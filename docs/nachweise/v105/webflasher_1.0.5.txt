@@ -1,0 +1,14 @@
+Veröffentlichung 1.0.5 (28.11.2026, nach OK des Nutzers vom 28.11.)
+main f19bc48 gepusht (vor_push_pruefen: Namen/Pfade 0, verbotene Dateien 0, Identität/Zeitzone 0, geheimnis_pruefen sauber).
+GitHub-Release v1.0.5 (Ziel main f19bc48, als neuestes markiert): 9 Dateien wie release/v1.0.5 (siehe release_paket_v1.0.5.txt).
+Web-Flasher: gh workflow run flasher.yml --ref main – Lauf 46159904410, Versuch 1 beim Deploy fehlgeschlagen
+("No artifacts named github-pages were found", Hochladen und sha256sum -c waren OK), Versuch 2 erfolgreich.
+Prüfung der ausgelieferten Dateien (https://theunkn0wnc0de.github.io/ESP32-OS/firmware/):
+manifest.json: "version": "1.0.5"
+bootloader.bin: OK
+doomapp.bin: OK
+esp32os.bin: OK
+otadata-leer.bin: OK
+partition-table.bin: OK
+quakeapp.bin: OK
+SHA256SUMS der Seite byte-gleich mit release/v1.0.5/SHA256SUMS.

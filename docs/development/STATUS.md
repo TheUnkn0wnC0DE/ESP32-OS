@@ -9,6 +9,46 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 28.11., abends – C5 vorbereitet (nichts abgeschickt)
+
+Alles liegt lokal in `promo.local/` (nicht im Repo). Einstieg:
+`promo.local/UEBERSICHT.md`.
+
+- **30 Stellen** (`kontaktliste.md`): 8 Subreddits (r/esp32, r/osdev,
+  r/itrunsdoom, r/coolgithubprojects, r/rust, r/embedded, r/RISCV,
+  r/quake), 11 Mails/Formulare (Adafruit, Elektor, Make, Golem, The
+  Register, Embedded Rustacean, Changelog, atomic14, Jeff Geerling,
+  bitluni, This Month in Rust OSDev), 7 Communities (Show HN,
+  KolibriOS-Forum, OSDev-Forum, Rust Users Forum, esp32.com Showcase,
+  Hackster.io, Hackaday.io), 4 awesome-Listen (awesome-esp32,
+  awesome-esp-rust, awesome-embedded-rust, awesome-os; awesome-rust erst
+  ab 50 Sternen).
+- Je Stelle: Weg, Regeln, fertige englische Nachricht (locker,
+  kleingeschrieben, angepasst). Nur Fakten aus dem Repo (`fakten.md`).
+- **Zeitplan** ab Mo 30.11., höchstens 2 Reddit-Posts pro Tag.
+- **Einsetzen musst du:** `PROTON-ADRESSE` (9× in mails.md), einen
+  Video-/Foto-Link vom Board für awesome-esp32, 1–2 Sätze „why“ für
+  Hackaday.io, die YouTube-Mailadressen von atomic14/bitluni.
+- **Wichtig:** Mehrere Stellen lehnen KI-Projekte ab (OSNews, r/opensource,
+  r/programming); darum sagt jede Nachricht offen, dass Claude Code
+  geholfen hat. Reddit-Regeln konnten nicht direkt gelesen werden – vor
+  jedem Post die Sidebar lesen.
+- **Repo:** 9 Topics ergänzt, GIF oben in der README, Social-Preview-Bild
+  `docs/press/social_preview.png`. **Hochladen musst du selbst:** Settings →
+  Social preview → Edit → Upload → die Datei wählen.
+
+## 28.11., 16:30 – 1.0.5 veröffentlicht
+
+- Dauertest 9 auf dem Release-Stand: 75 min, **0 Abstürze, 0 Neustarts**,
+  interner RAM 218 → 214 KB (`docs/nachweise/q4/dauertest9.txt`).
+- Release **v1.0.5** auf GitHub (neuestes, 9 Dateien), main f19bc48;
+  README, CHANGELOG, Pressemappe auf 1.0.5.
+- **Web-Flasher liefert 1.0.5** (geprüft: manifest 1.0.5, alle Abbilder
+  gegen SHA256SUMS OK; erster Deploy-Versuch schlug bei GitHub fehl, der
+  zweite ging) – `docs/nachweise/v105/webflasher_1.0.5.txt`.
+- C4 abgehakt. Jetzt: **C5** (Werbematerial in `promo.local/`, nichts wird
+  abgeschickt).
+
 ## 28.11. – weiter nach Wochenlimit
 
 - Deine Antworten: Doom – du hast keine `DOOM1.WAD` und hast nichts daran

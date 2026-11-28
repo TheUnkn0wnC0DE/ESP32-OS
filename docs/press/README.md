@@ -23,3 +23,4 @@ ESP32-OS is a small desktop operating system for the ESP32-P4 microcontroller, i
 | `music_player_ogg.png` | Music player playing an Ogg Vorbis file (new in 1.0.5) |
 | `app_store.png` | App store: remove and reinstall Doom, Quake and other programs (new in 1.0.5) |
 | `quake.png` | Quake running on the board at 27 frames per second |
+| `social_preview.png` | 1280 × 640 banner (title and Start menu screenshot), e.g. for link previews |

@@ -2,7 +2,7 @@
 
 A KolibriOS-compatible OS running natively on an ESP32-P4 touch console.
 
-![ESP32-OS desktop on the board](docs/images/desktop.png)
+![ESP32-OS on the board: desktop, browser, App store, music player, PDF viewer, weather, Quake and file manager (screenshots from the framebuffer)](docs/images/esp32-os.gif)
 
 | | |
 |---|---|

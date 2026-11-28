@@ -2560,10 +2560,17 @@ Die Punkt-Kürzel BR1/BR2 bleiben (B1/B2 sind im Plan schon vergeben).
   `docs/nachweise/sc/sc_auswertung.txt`, Fotos `sc_board_*min.png`.
   C2 (WLAN 6) ist nicht enthalten (wartet auf das OK zum C6-Flashen) –
   nach C2 eine weitere Runde.
-- [ ] **C4 v1.1 vorbereiten** – README, CHANGELOG, Release-Paket,
+- [x] **C4 v1.1 vorbereiten** – README, CHANGELOG, Release-Paket,
   Release-Check (Web-Flasher bleibt auf 1.0.1, Nutzer 24.11.); OK des
   Nutzers in STATUS erbitten, nicht warten.
-- [ ] **C5 ESP32-OS bekannter machen** (Auftrag 28.11.) – erst beginnen,
+  Nachweis: als **1.0.5** veröffentlicht (OK des Nutzers 28.11.) – Paket
+  `docs/nachweise/v105/release_paket_v1.0.5.txt`, Dauertest 9 (75 min,
+  0 Abstürze, 0 Neustarts) `docs/nachweise/q4/dauertest9.txt`, Release
+  v1.0.5 auf main f19bc48, Web-Flasher liefert 1.0.5 (manifest 1.0.5, alle
+  Abbilder gegen SHA256SUMS OK) `docs/nachweise/v105/webflasher_1.0.5.txt`.
+  Der Web-Flasher folgt jetzt dem neuesten Release (OK 28.11. ersetzt die
+  Regel vom 24.11.).
+- [x] **C5 ESP32-OS bekannter machen** (Auftrag 28.11.) – erst beginnen,
   wenn 1.0.5 veröffentlicht ist (OK des Nutzers) und der Web-Flasher 1.0.5
   ausliefert; bis dahin normal am Plan weiter. Alle Texte beschreiben den
   Stand 1.0.5, Bilder aus `docs/press/` dürfen verlinkt werden. Nichts
@@ -2584,6 +2591,14 @@ Die Punkt-Kürzel BR1/BR2 bleiben (B1/B2 sind im Plan schon vergeben).
   Proton-Adresse des Nutzers; nur Fakten aus dem Repo, keine erfundenen
   Zahlen. Nachweis: Übersicht des Vorbereiteten in STATUS, `promo.local/`
   vorhanden und nicht im Repo (`git check-ignore`).
+  Nachweis (28.11.): `promo.local/` mit UEBERSICHT, kontaktliste (30
+  Stellen), zeitplan, fakten und nachrichten/ (reddit 8, mails 11,
+  communities 7, awesome 4); `git check-ignore -v promo.local/UEBERSICHT.md`
+  → `.gitignore:45:promo.local/`; private Suchbegriffe in promo.local: 0
+  Treffer; nichts abgeschickt. Repo: 9 Topics ergänzt (17), GIF oben in der
+  README (`docs/images/esp32-os.gif`, 8 Framebuffer-Fotos),
+  `docs/press/social_preview.png` – Hochladen durch den Nutzer (Abweichung
+  „C5 Social-Preview“). Übersicht in STATUS 28.11.
 
 Stand der früheren Punkte (bis 23.11.):
 
@@ -2799,6 +2814,15 @@ und Verzeichnis auf GitHub).
   OK in STATUS erbitten. Am Ende: Liste aller Punkte mit Nachweis.
 
 ## Abweichungen
+
+- **C5 Social-Preview (28.11.):** Das Bild kann nur in den
+  Repo-Einstellungen auf github.com hochgeladen werden (keine API), und der
+  eingebaute Browser ist nicht bei GitHub angemeldet. Ersatz: Bild
+  `docs/press/social_preview.png` im Repo, Anleitung (3 Schritte) in
+  `promo.local/UEBERSICHT.md` und STATUS; der Nutzer lädt es hoch. Ebenso
+  Platzhalter, die nur der Nutzer füllen kann: Proton-Adresse,
+  Beweis-Link (Video vom Board) für awesome-esp32, eigene Gründe für
+  Hackaday.io, YouTube-Mailadressen (nur mit Captcha abrufbar).
 
 - **D2 Ogg-Testdatei (27.11., erledigt 28.11.):** Zuerst gab es keine frei
   lizenzierte Ogg-Datei fürs Repo; Test und Board-Nachweis liefen mit einer
