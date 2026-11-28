@@ -2813,9 +2813,95 @@ und Verzeichnis auf GitHub).
 - [ ] **R12 v1.2 vorbereiten** – README, CHANGELOG, Paket, Release-Check;
   OK in STATUS erbitten. Am Ende: Liste aller Punkte mit Nachweis.
 
+## Q2. Qualität 1.0.6 (Nutzer 28.11.)
+
+Der Reihe nach abarbeiten. Punkte heissen Q2.1–Q2.5 (nicht zu
+verwechseln mit dem älteren Punkt „Q2 Wetter-App“ in Teil Q). Bei der
+Absturzsuche gilt `EFFORT: xhigh empfohlen`. Kein Release ohne OK des
+Nutzers.
+
+- [ ] **Q2.1 Tastatur-Absturz beim Schnelltippen** – stürzt ohne Meldung
+  ab. Mit dem Autopilot sehr schnelle Touch-Folgen auf die
+  Bildschirmtastatur einspeisen (z. B. 20 Tasten pro Sekunde, zwei Finger
+  gleichzeitig, Tippen während des Wechsels auf Grossbuchstaben oder
+  Zahlen). Erst den Absturz nachstellen, dann die Ursache finden und
+  beheben, nicht nur abfangen. Nachweis: 10 Minuten Schnelltippen ohne
+  Absturz, Bildschirmfoto mit richtigem Text.
+  Nachweis (28.11.): `docs/nachweise/q2_1/q21_board.txt` – 10 Minuten
+  Schnelltippen am Board (q21_lauf.ps1: 20 Tasten/s, zwei Finger,
+  Rollover, Tippen 5 ms nach Shift/123, Rück, Enter): 0 Abstürze,
+  0 Neustarts, kein Wächter/Stapelüberlauf, @tastatur-Speicher gleich;
+  Schlussfoto `q21_schluss_esp32_os_test.png` zeigt „esp32 os test“.
+  Gefunden und an der Ursache behoben: (1) Kern hatte je Fenster nur einen
+  Platz für einen gedrückten Knopf – schnelle Tipps überschrieben sich
+  (nach 2 min 5–40 Zeichen statt Hunderten) → Warteschlange (32);
+  (2) jeder Ebenenwechsel löschte alle Knöpfe und zeichnete die Tastatur
+  ganz neu – halb leere Tastatur sichtbar (`q21_vorher_halbe_tastatur.png`),
+  Tipps gingen ins Leere → Tasten werden an ihrer Stelle übermalt.
+  PC-Test `desktop/tests/tastatur_schnell.rs`, Autopilot-Wiederholung
+  `a:b:n:7` mit Test `autopilot_wiederholung.rs`. Der gemeldete Absturz
+  selbst liess sich nicht auslösen (Abweichung „Q2.1 Absturz nicht
+  nachgestellt“).
+  **Wieder offen (Nutzer 29.11.):** Der Fehler trat im Browser auf – der
+  Lauf oben tippte in die Notizen. Nächster Schritt: Schnelltippen im
+  Browser nachstellen (Adressleiste und Formularfeld), Ursache dort
+  beheben, 10-Minuten-Nachweis im Browser.
+- [x] **Q2.2 Hellblaues Aufblitzen** – im Code suchen, wo Hellblau als
+  Farbe vorkommt (Füllfarbe, Boot-Farbe, leerer Puffer, Löschen vor dem
+  Neuzeichnen) und wann ein halbfertiges Bild auf den Bildschirm kommt
+  (PPA, DMA, Pufferwechsel). Mit Logs nachweisen, in welchem Moment es
+  passiert. Beheben, sodass nie ein leeres oder halbfertiges Bild sichtbar
+  ist. Nachweis: Log vorher/nachher, Ursache und Änderung.
+  Nachweis (29.11.): `docs/nachweise/q2_2/q22_board.txt` – Bildwächter im
+  Desktop (meldet jedes Bild, das zu ≥ 25 % ohne Fenster ist). **Vorher:**
+  „leeres Bild (100 % Kern-Hintergrund 3a6ea5) bei 61 ms … vorbei bei 227
+  ms“ – nach dem Einschalten 166 ms hellblau: `@start` las erst die
+  Einstellungen aus dem Flash und legte danach sein Fenster an; der Kern
+  zeigt ohne Fenster seinen Hintergrund 0x3A6EA5 (Ablauf: Panel lila →
+  hellblau → schwarzer neuer Fensterpuffer → Startbild). **Nachher:** kein
+  leeres Bild; „erstes Bild mit Fenster bei 61 ms (vorher nichts
+  gezeigt)“, 0 Abstürze. Änderungen: Desktop gibt vor dem ersten Fenster
+  kein Bild aus; Panel-Füllung, Kern-Hintergrund (Board) und neuer
+  Startbild-Puffer in der Startfarbe 0x0E1A2B; `@start` legt das Fenster
+  vor dem Laden der Einstellungen an. **Halbfertige Fenster:** Der Kern
+  übernimmt ein Fenster nicht, solange sein Programm zwischen 12.1 und 12.2
+  neu zeichnet (höchstens 100 ms) – PC-Test `neuzeichnen_halten.rs`
+  (halbrotes Fenster nie sichtbar; ohne die Änderung nach 2,9 ms sichtbar,
+  Test schlägt fehl). PPA/Pufferwechsel geprüft: Umschalten erst am
+  Bildende, geänderte Zeilen über alle drei Bildspeicher nachgetragen.
+- [ ] **Q2.3 Weitere Bildfehler** – alle Programme öffnen, schliessen,
+  verschieben, schnell wechseln, Startmenü schnell auf und zu. Jeden
+  sichtbaren Fehler (Flackern, falsche Farben, Reste alter Fenster,
+  abgeschnittene Ränder) mit Bildschirmfoto in einer Liste festhalten und
+  beheben. Nachweis: Liste mit Foto vorher/nachher je Fehler.
+- [ ] **Q2.4 Browser zeigt immer, was passiert** – nie nur eine weisse
+  Seite. Ruhige, kurze Meldung als schmale Leiste oben, auf Deutsch, für:
+  lädt gerade (Fortschritt oder sich bewegende Anzeige); Seite zu gross,
+  nach 512 KB abgeschnitten; JavaScript-Speicher voll, Seite ohne
+  JavaScript angezeigt; Fehler beim Laden (keine Verbindung,
+  Zeitüberschreitung, Zertifikat). Nachweis: Bildschirmfoto für jeden Fall.
+- [ ] **Q2.5 Stabilitätsrunde** wie bei 1.0.5 (Dauertest 75 Minuten,
+  m4_lauf.ps1). Nachweis: 0 Abstürze, 0 Neustarts.
+
 ## Abweichungen
 
-- **C5 Social-Preview (28.11.):** Das Bild kann nur in den
+- **Q2.1 Absturz nicht nachgestellt (28.11.):** In drei Board-Läufen
+  (2 + 2 + 10 Minuten Schnelltippen mit allen genannten Mustern) gab es
+  keinen Absturz, keinen Neustart, keinen Wächter- oder Stapelfehler; auch
+  der PC-Test nicht. Gefunden wurden zwei Fehler, die beim schnellen Tippen
+  genau wie ein Absturz ohne Meldung aussehen: Die Tastatur war bei jedem
+  Wechsel Shift/123 einen Moment halb leer und nahm keine Tipps an, und
+  schnelle Tipps gingen im Kern verloren. Beide sind an der Ursache behoben
+  (siehe Q2.1). Grenze des Nachweises: Der Autopilot geht nicht durch den
+  echten Touch-Treiber (GT911); dessen Code wurde geprüft (höchstens 5
+  Punkte, Grenzen sicher). Ersatz: Sollte der Absturz wieder auftreten,
+  bitte notieren, in welchem Programm getippt wurde – das Log der
+  seriellen Schnittstelle zeigt dann die Ursache.
+
+- **C5 Social-Preview (28.11., erledigt 29.11.):** Laut Nutzer (29.11.)
+  hat er die Werbung und die offenen Punkte selbst erledigt („Hake
+  Promotion ab, hab ich separat gelöst“).
+  Ursprünglich: Das Bild kann nur in den
   Repo-Einstellungen auf github.com hochgeladen werden (keine API), und der
   eingebaute Browser ist nicht bei GitHub angemeldet. Ersatz: Bild
   `docs/press/social_preview.png` im Repo, Anleitung (3 Schritte) in

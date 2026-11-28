@@ -113,6 +113,18 @@ pub fn messung_holen() -> Messung {
     }
 }
 
+/// Wiederholter Autopilot-Block (siehe [`Desktop::autopilot`]).
+struct Wiederholung {
+    /// Einträge relativ zum Blockanfang, aufsteigend
+    block: Vec<(u64, [Option<(i32, i32)>; 2])>,
+    periode: u64,
+    /// Anfang der laufenden Runde (ms seit Start)
+    beginn: u64,
+    naechster: usize,
+    /// Runden einschliesslich der laufenden
+    rest: u32,
+}
+
 pub struct Desktop {
     /// Eingespielte Finger: (ms seit Start, Finger), absteigend sortiert.
     autopilot: Vec<(u64, [Option<(i32, i32)>; 2])>,
@@ -122,6 +134,10 @@ pub struct Desktop {
     /// Fenster, die sich über die Runden summieren.
     ap_aufraeumen: Vec<u64>,
     ap_finger: [Option<(i32, i32)>; 2],
+    /// Wiederholter Block (`a:b:n:7`), z. B. 10 Minuten Schnelltippen aus
+    /// einem kurzen Muster (Q2.1) – das ausgeschriebene Skript passte nicht
+    /// mehr in den Flash-Platz der Firmware.
+    ap_wdh: Option<Wiederholung>,
     /// Die Firmware rückt den Autopiloten selbst vor (`fremde_eingabe`).
     ap_extern: bool,
     /// Berührung dient nur dem Aufwecken (Firmware, Bildschirmschoner).
@@ -138,6 +154,12 @@ pub struct Desktop {
     schirm: Schirm,
     aktuell: Option<usize>,
     unveraendert: bool,
+    /// Bildwächter (Q2.2): Das zuletzt gezeigte Bild bestand zu einem grossen
+    /// Teil aus dem nackten Kern-Hintergrund (kein Fenster darüber).
+    leeres_bild: bool,
+    /// Seit dem Start lag schon ein Fenster auf dem Schirm (vorher wird
+    /// kein Bild gezeigt – das Panel behält seine Startfarbe, Q2.2).
+    fenster_gesehen: bool,
     uhr: fn() -> u64,
 }
 
@@ -148,6 +170,7 @@ impl Desktop {
             autopilot: Vec::new(),
             ap_aufraeumen: Vec::new(),
             ap_finger: [None, None],
+            ap_wdh: None,
             ap_extern: false,
             gesperrt: false,
             gesten: gesten::Gesten::default(),
@@ -159,7 +182,36 @@ impl Desktop {
             schirm: Schirm::default(),
             aktuell: None,
             unveraendert: false,
+            leeres_bild: false,
+            fenster_gesehen: false,
             uhr,
+        }
+    }
+
+    /// Bildwächter (Q2.2): Anteil des Bildes, über dem kein Fenster liegt
+    /// (dort zeigt der Kern nur seinen Hintergrund – ein leeres Bild, z. B.
+    /// wenn der Desktop fehlt). Gemessen an einem Raster von 32 × 18 Punkten
+    /// über die Fensterlagen, unabhängig von Farben. Ab einem Viertel meldet
+    /// das Log Beginn (mit Zeit und offenen Fenstern) und Ende.
+    fn bild_pruefen(&mut self) {
+        let (frei, fenster) = kern::fenster::mit_welt(|w| {
+            let mut frei = 0usize;
+            for gy in 0..18 {
+                for gx in 0..32 {
+                    let (x, y) = (gx * w.w / 32 + w.w / 64, gy * w.h / 18 + w.h / 36);
+                    frei += usize::from(w.fenster_bei(x, y).is_none());
+                }
+            }
+            (frei, if frei * 4 >= 32 * 18 { w.fenster_liste().into_iter().map(|f| f.titel).collect::<Vec<_>>() } else { Vec::new() })
+        });
+        let anteil = frei * 100 / (32 * 18);
+        let ms = ((self.uhr)() - self.start_us) / 1000;
+        if anteil >= 25 && !self.leeres_bild {
+            self.leeres_bild = true;
+            kern::sys::debug_text(&format!("Bildwächter: leeres Bild ({anteil} % ohne Fenster) bei {ms} ms, Fenster {fenster:?}"));
+        } else if anteil < 25 && self.leeres_bild {
+            self.leeres_bild = false;
+            kern::sys::debug_text(&format!("Bildwächter: leeres Bild vorbei bei {ms} ms"));
         }
     }
 
@@ -168,6 +220,26 @@ impl Desktop {
     /// Zustand – sonst fielen Druck und Loslassen in ein Bild.
     fn ap_vorruecken(&mut self) {
         let ms = ((self.uhr)() - self.start_us) / 1000;
+        // Block durch: nächste Runde (oder fertig)
+        if let Some(w) = &mut self.ap_wdh
+            && w.naechster >= w.block.len()
+            && ms >= w.beginn + w.periode
+        {
+            w.rest -= 1;
+            w.beginn += w.periode;
+            w.naechster = 0;
+            if w.rest == 0 {
+                self.ap_wdh = None;
+            }
+        }
+        if let Some(w) = &mut self.ap_wdh
+            && let Some(&(dt, f)) = w.block.get(w.naechster)
+            && w.beginn + dt <= ms
+        {
+            self.ap_finger = f;
+            w.naechster += 1;
+            return;
+        }
         if self.autopilot.last().is_some_and(|e| e.0 <= ms)
             && let Some((_, f)) = self.autopilot.pop()
         {
@@ -179,6 +251,8 @@ impl Desktop {
     /// "ms:x:y:1" Finger auf/zu (x, y), "ms:x:y:0" Finger weg,
     /// "ms:x1:y1:x2:y2" zwei Finger. Die Fingerlage gilt bis zum nächsten
     /// Eintrag und geht durch die Gestenerkennung wie echte Berührungen.
+    /// "a:b:n:7": die Einträge von a bis vor b n-mal hintereinander (spätere
+    /// Einträge rücken um (n-1)·(b-a) nach hinten); "ms:0:0:9" räumt auf.
     pub fn autopilot(&mut self, skript: &str) {
         konfig::AUTOPILOT_AKTIV.store(true, Relaxed);
         self.ap_aufraeumen = skript
@@ -194,7 +268,8 @@ impl Desktop {
             .split(',')
             .filter_map(|t| {
                 let v: Vec<i64> = t.split(':').filter_map(|z| z.trim().parse().ok()).collect();
-                if v.len() == 4 && v[3] == 9 {
+                // Aufräumen (9) und Wiederholung (7) sind keine Finger
+                if v.len() == 4 && (v[3] == 9 || v[3] == 7) {
                     return None;
                 }
                 let f = match v.len() {
@@ -207,6 +282,23 @@ impl Desktop {
             })
             .collect();
         self.autopilot.sort_by_key(|e| e.0);
+        let wdh = skript.split(',').find_map(|t| {
+            let v: Vec<u64> = t.split(':').filter_map(|z| z.trim().parse().ok()).collect();
+            (v.len() == 4 && v[3] == 7 && v[1] > v[0] && v[2] > 0).then(|| (v[0], v[1], v[2] as u32))
+        });
+        if let Some((a, b, n)) = wdh {
+            let periode = b - a;
+            let block: Vec<_> = self.autopilot.iter().filter(|e| (a..b).contains(&e.0)).map(|&(t, f)| (t - a, f)).collect();
+            let spaeter = u64::from(n - 1) * periode;
+            self.autopilot.retain(|e| !(a..b).contains(&e.0));
+            for e in self.autopilot.iter_mut().filter(|e| e.0 >= b) {
+                e.0 += spaeter;
+            }
+            for t in self.ap_aufraeumen.iter_mut().filter(|t| **t >= b) {
+                *t += spaeter;
+            }
+            self.ap_wdh = Some(Wiederholung { block, periode, beginn: a, naechster: 0, rest: n });
+        }
         self.autopilot.reverse();
     }
 }
@@ -260,6 +352,17 @@ impl Spiel for Desktop {
         let t0 = (self.uhr)();
         let neu = self.schirm.aktualisieren();
         M_ZEIT.fetch_add(((self.uhr)() - t0) as u32, Relaxed);
+        // Q2.2: Vor dem ersten Fenster (Startbild) ist das Bild nur der nackte
+        // Kern-Hintergrund – nicht zeigen, das Panel bleibt in der Startfarbe
+        if !self.fenster_gesehen {
+            if kern::fenster::mit_welt(|w| w.fenster_liste().is_empty()) {
+                self.unveraendert = true;
+                return;
+            }
+            self.fenster_gesehen = true;
+            let ms = ((self.uhr)() - self.start_us) / 1000;
+            kern::sys::debug_text(&format!("Bildwächter: erstes Bild mit Fenster bei {ms} ms (vorher nichts gezeigt)"));
+        }
         self.unveraendert = neu.is_none() && self.aktuell.is_some();
         if self.unveraendert {
             M_LEER.fetch_add(1, Relaxed);
@@ -269,6 +372,9 @@ impl Spiel for Desktop {
         M_FLAECHE.fetch_add(self.schirm.letzte_flaeche as u32, Relaxed);
         let i = neu.or(self.aktuell).unwrap_or(0);
         self.aktuell = Some(i);
+        if neu.is_some() {
+            self.bild_pruefen();
+        }
         fd.flach(BREITE, HOEHE, &|_| 0, &mut |_| {});
         let p = &self.schirm.puffer[i];
         // SAFETY: Doppelpuffer – Puffer i wird erst übernächstes Bild wieder

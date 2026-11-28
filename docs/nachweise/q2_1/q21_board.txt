@@ -1,0 +1,16 @@
+Q2.1 Schnelltippen am Board, 10 Minuten (q21_lauf.ps1, Autopilot q21_autopilot.txt: 60-s-Block × 10)
+Muster: 20 Tasten/s, zwei Finger gleichzeitig, Rollover, Tippen 5 ms nach Shift/123, Rück, Enter; in einer ungespeicherten Notiz.
+Stand: Kern mit Knopf-Warteschlange, Tastatur wechselt die Ebene ohne Knöpfe zu löschen.
+
+Q2.1 Schnelltippen 2026-11-28T20:18:44, Port COM3
+Guru Meditation (CPU-Fehler)   0
+abort()                        0
+Rust-Panik                     0
+Programm abgestürzt            0
+Speicher voll                  0
+Neustart (Boot-ROM)            0
+Summe: 0
+Stapelüberlauf/Wächter (stack overflow, Task/Interrupt watchdog): 0
+Speicher (t, interner RAM frei, @tastatur belegt/Heap): I (2451) pudding_fw::speicherwacht: SPEICHER t=0s intern frei 287 KB (Block 160, Min 223) PSRAM frei 26666 KB (Block 266 | t=120s 217 KB 52/308 KB (Spitze 60) | t=270s 217 KB 56/308 KB (Spitze 60) | t=420s 217 KB 56/308 KB (Spitze 60) | t=570s 217 KB 52/308 KB (Spitze 60) | t=660s 217 KB 52/308 KB (Spitze 60)
+Schlussfoto q21_schluss_esp32_os_test.png: Zeile „esp32 os test“ wie getippt, Tastatur vollständig.
+Vorher (ohne Korrektur, Lauf 1): q21_vorher_halbe_tastatur.png – Tastatur halb gezeichnet, nach 2 min nur 5–40 Zeichen statt Hunderten.

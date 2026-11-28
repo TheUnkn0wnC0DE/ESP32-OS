@@ -175,7 +175,15 @@ pub struct FadenZ {
     pub maske: u32,
     pub redraw: bool,
     pub tasten: VecDeque<u32>,
-    pub knopf: Option<u32>,
+    /// Gedrückte Knöpfe (Funktion 17), älteste zuerst. Eine Warteschlange
+    /// statt eines Platzes: beim schnellen Tippen auf der Bildschirmtastatur
+    /// kommt der nächste Klick, bevor der Dienst den vorigen geholt hat –
+    /// mit nur einem Platz überschrieb er ihn (Q2.1).
+    pub gedrueckte_knoepfe: VecDeque<u32>,
+    /// Q2.2: Das Programm zeichnet gerade neu (Funktion 12.1 bis 12.2), seit
+    /// diesem Zeitpunkt (ns). Der Bildschirm übernimmt sein Fenster erst
+    /// danach – sonst käme ein halb gezeichnetes Fenster auf den Schirm.
+    pub neuzeichnen_seit: Option<u64>,
     pub maus_ev: bool,
     /// Ereignis-Bits wie Funktion 37.3 (8–10 gedrückt, 16–18 losgelassen,
     /// 15/23 Rollen) – je Faden, nur für Mausereignisse, die er auch bekommt:
@@ -373,6 +381,19 @@ impl Welt {
         }
     }
 
+    /// Q2.2: Fenster, deren Programm gerade neu zeichnet (12.1 ohne 12.2,
+    /// höchstens [`NEUZEICHNEN_HALTEN_NS`] lang – ein Programm, das 12.2
+    /// vergisst, hält den Schirm so nicht an).
+    pub fn in_arbeit(&self, jetzt_ns: u64) -> Vec<Clip> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.as_ref().and_then(|f| f.neuzeichnen_seit).is_some_and(|t| jetzt_ns.saturating_sub(t) < NEUZEICHNEN_HALTEN_NS))
+            .map(|(s, _)| self.fenster_rechteck(s))
+            .filter(|r| !r.leer())
+            .collect()
+    }
+
     /// Fenster in Slot `s` als geändert merken.
     pub fn markiere_fenster(&mut self, s: usize) {
         let r = self.fenster_rechteck(s);
@@ -440,7 +461,8 @@ impl Welt {
             maske: 7,
             redraw: true,
             tasten: VecDeque::new(),
-            knopf: None,
+            gedrueckte_knoepfe: VecDeque::new(),
+            neuzeichnen_seit: None,
             maus_ev: false,
             maus_ereignisse: 0,
             druck_lage: None,
@@ -739,8 +761,10 @@ impl Welt {
                     if let Some(f) = self.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) {
                         f.minimiert = true;
                     }
-                } else if let Some(fz) = self.slots[s].as_mut() {
-                    fz.knopf = Some(id << 8 | (t & !1 & 0xFF));
+                } else if let Some(fz) = self.slots[s].as_mut()
+                    && fz.gedrueckte_knoepfe.len() < KNOPF_PUFFER
+                {
+                    fz.gedrueckte_knoepfe.push_back(id << 8 | (t & !1 & 0xFF));
                 }
             }
         }
@@ -868,6 +892,14 @@ impl Welt {
         wecken();
     }
 }
+
+/// Q2.2: So lange hält der Bildschirm ein Fenster zurück, dessen Programm
+/// neu zeichnet (danach zeigt er es trotzdem).
+pub const NEUZEICHNEN_HALTEN_NS: u64 = 100_000_000;
+
+/// Höchstens so viele gedrückte Knöpfe warten je Faden (wie die
+/// Tastenwarteschlange begrenzt, falls ein Programm nie abholt).
+const KNOPF_PUFFER: usize = 32;
 
 fn knopf_bei(f: &Fenster, x: i32, y: i32) -> Option<&Knopf> {
     f.knoepfe.iter().rev().find(|k| x >= k.x && y >= k.y && x < k.x + k.w && y < k.y + k.h)

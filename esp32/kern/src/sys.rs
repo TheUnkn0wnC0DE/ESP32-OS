@@ -259,13 +259,23 @@ pub fn fenster_bewegen(x: i32, y: i32, bw: i32, bh: i32) {
 /// Funktion 12: 1 = Neuzeichnen beginnt (löscht Knöpfe), 2 = Ende.
 pub fn neuzeichnen(sub: u32) {
     if sub == 1 {
+        let jetzt = crate::zeit::nanos();
         mit_faden(|w, s| {
-            if let Some(f) = w.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) {
-                f.knoepfe.clear();
+            if let Some(fz) = w.slots[s].as_mut() {
+                fz.neuzeichnen_seit = Some(jetzt);
+                if let Some(f) = fz.fenster.as_mut() {
+                    f.knoepfe.clear();
+                }
             }
         });
     } else {
-        pruefe_ende();
+        // Q2.2: fertig – zurückgehaltene Bereiche kommen beim nächsten Bild
+        mit_faden(|w, s| {
+            if let Some(fz) = w.slots[s].as_mut() {
+                fz.neuzeichnen_seit = None;
+            }
+        });
+        fenster::wecken();
     }
 }
 
@@ -436,7 +446,7 @@ fn ereignis_holen(w: &mut Welt, s: usize) -> u32 {
     if m & 2 != 0 && aktiv && !fz.tasten.is_empty() {
         return 2;
     }
-    if m & 4 != 0 && fz.knopf.is_some() {
+    if m & 4 != 0 && !fz.gedrueckte_knoepfe.is_empty() {
         return 3;
     }
     if m & 16 != 0 && fz.hg_ev {
@@ -596,7 +606,7 @@ pub fn taste() -> u32 {
 
 /// Funktion 17: Knopf holen (1 = Puffer leer).
 pub fn knopf_id() -> u32 {
-    mit_faden(|w, s| w.slots[s].as_mut().and_then(|f| f.knopf.take()).unwrap_or(1)).unwrap_or(1)
+    mit_faden(|w, s| w.slots[s].as_mut().and_then(|f| f.gedrueckte_knoepfe.pop_front()).unwrap_or(1)).unwrap_or(1)
 }
 
 /// Zoom-Geste abholen (ESP32-OS-Erweiterung): (Faktor in Tausendstel seit
@@ -1466,6 +1476,26 @@ impl Schirm {
                     self.puffer[i] = Puffer::neu(w.w as usize, w.h as usize, 0);
                     rects = vec![ganz];
                     self.vorige = vec![ganz];
+                }
+                // Q2.2: Bereiche über Fenstern, deren Programm gerade neu
+                // zeichnet, erst nach dessen Ende übernehmen (bleiben gemerkt)
+                // (auch die des vorigen Bildes, die in diesen Puffer noch
+                // nachgetragen würden)
+                let arbeit = w.in_arbeit(crate::zeit::nanos());
+                let mut gehalten = Vec::new();
+                if !arbeit.is_empty() {
+                    for liste in [&mut rects, &mut self.vorige] {
+                        liste.retain(|r| {
+                            let halten = arbeit.iter().any(|a| !a.schnitt(*r).leer());
+                            if halten {
+                                gehalten.push(*r);
+                            }
+                            !halten
+                        });
+                    }
+                }
+                for r in gehalten {
+                    w.markiere(r);
                 }
                 if rects.is_empty() && self.vorige.is_empty() {
                     return None;

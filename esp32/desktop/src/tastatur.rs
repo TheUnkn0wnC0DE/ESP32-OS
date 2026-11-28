@@ -182,10 +182,9 @@ fn taste_zeichnen(t: &Taste, gedrueckt: bool) {
     );
 }
 
-fn zeichnen(e: Ebene, w: i32) -> Vec<Taste> {
+/// Lage aller Tasten einer Ebene (Fensterkoordinaten), ohne zu zeichnen.
+fn lage_berechnen(e: Ebene, w: i32) -> Vec<Taste> {
     let mut lage = Vec::new();
-    sys::neuzeichnen(1);
-    sys::rechteck(w as u32, HOEHE as u32, GRUND);
     for (zi, zeile) in tasten(e).iter().enumerate() {
         let breite: i32 = zeile.iter().map(|t| t.2).sum::<i32>() * EINHEIT;
         let mut x = (w - breite) / 2;
@@ -197,21 +196,50 @@ fn zeichnen(e: Ebene, w: i32) -> Vec<Taste> {
                 Aktion::Umschalt if e == Ebene::Gross => 0x3A7AC0,
                 _ => 0x434C5E,
             };
-            let t = Taste { x, y, b: bw, id: 10 + (zi * 20 + i) as u32, a: *a, text: text.clone(), farbe };
-            sys::knopf((x as u32) << 16 | (bw - 3) as u32, (y as u32) << 16 | (TASTE_H - 4) as u32, t.id, farbe);
-            let n = text.chars().count() as i32 * 8;
-            sys::text(
-                ((x + (bw - 2 - n) / 2) as u32) << 16 | (y + (TASTE_H - 4 - 16) / 2) as u32,
-                0x30FF_FFFF,
-                text.as_bytes(),
-                text.chars().count() as u32,
-                0,
-            );
-            lage.push(t);
+            lage.push(Taste { x, y, b: bw, id: 10 + (zi * 20 + i) as u32, a: *a, text: text.clone(), farbe });
             x += bw;
         }
     }
+    lage
+}
+
+/// Ganze Tastatur neu (Fenster neu gezeichnet: Ereignis 1 oder erstes Mal).
+fn zeichnen(e: Ebene, w: i32) -> Vec<Taste> {
+    let lage = lage_berechnen(e, w);
+    sys::neuzeichnen(1);
+    sys::rechteck(w as u32, HOEHE as u32, GRUND);
+    for t in &lage {
+        taste_zeichnen(t, false);
+    }
     sys::neuzeichnen(2);
+    lage
+}
+
+/// Ebene wechseln (Shift, 123, nach einem Grossbuchstaben, Layout), ohne die
+/// Knöpfe zu löschen (Q2.1): Jede Taste wird an ihrer Stelle übermalt – der
+/// Kern ersetzt einen Knopf mit gleicher Kennung und gleichem Rechteck in
+/// einem Schritt. So bleibt die Tastatur während des Wechsels bedienbar
+/// (vorher löschte „Neuzeichnen beginnen“ alle Knöpfe, ein Tippen in dieser
+/// Zeit ging verloren) und ist nie halb leer zu sehen. Nur Reihen, deren
+/// Tasten anders liegen (die untere Zeichenreihe von 123 hat eine Taste
+/// weniger), verlieren ihre alten Knöpfe und werden mit dem Grund gefüllt,
+/// bevor die neuen kommen.
+fn umschalten(alt: &[Taste], e: Ebene, w: i32) -> Vec<Taste> {
+    let lage = lage_berechnen(e, w);
+    let reihe = |l: &[Taste], y: i32| l.iter().filter(|t| t.y == y).map(|t| (t.id, t.x, t.b)).collect::<Vec<_>>();
+    for zi in 0..ZEILEN {
+        let y = 2 + zi * TASTE_H;
+        let vorher = reihe(alt, y);
+        if vorher != reihe(&lage, y) {
+            for (id, _, _) in &vorher {
+                sys::knopf(0, 0, 0x8000_0000 | id, 0);
+            }
+            sys::rechteck(w as u32, (y as u32) << 16 | TASTE_H as u32, GRUND);
+        }
+    }
+    for t in &lage {
+        taste_zeichnen(t, false);
+    }
     lage
 }
 
@@ -303,7 +331,7 @@ pub fn dienst() {
                         senden(c);
                         if ebene == Ebene::Gross {
                             ebene = Ebene::Normal;
-                            lage = zeichnen(ebene, w);
+                            lage = umschalten(&lage, ebene, w);
                             gedrueckt = None;
                         }
                     }
@@ -314,12 +342,12 @@ pub fn dienst() {
                     Aktion::Rechts => sys::eingabe::taste(0xB3 << 8),
                     Aktion::Umschalt => {
                         ebene = if ebene == Ebene::Gross { Ebene::Normal } else { Ebene::Gross };
-                        lage = zeichnen(ebene, w);
+                        lage = umschalten(&lage, ebene, w);
                         gedrueckt = None;
                     }
                     Aktion::Sonder => {
                         ebene = if ebene == Ebene::Sonder { Ebene::Normal } else { Ebene::Sonder };
-                        lage = zeichnen(ebene, w);
+                        lage = umschalten(&lage, ebene, w);
                         gedrueckt = None;
                     }
                     Aktion::Weg => sys::tastatur_umschalten(),
@@ -328,7 +356,7 @@ pub fn dienst() {
                         if !crate::konfig::layout_setzen(neu) {
                             sys::debug_text("Tastatur: Layout nicht gespeichert\n");
                         }
-                        lage = zeichnen(ebene, w);
+                        lage = umschalten(&lage, ebene, w);
                         gedrueckt = None;
                     }
                 }

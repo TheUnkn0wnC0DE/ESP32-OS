@@ -9,6 +9,46 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 29.11., 00:40 – Q2.2 erledigt, Q2.1 wieder offen (Browser)
+
+- **Q2.2 hellblaues Aufblitzen:** Ursache am Board im Log nachgewiesen –
+  nach dem Einschalten 166 ms lang ein Bild nur aus dem Kern-Hintergrund
+  0x3A6EA5 (hellblau), weil noch kein Fenster da war. Behoben (Startfarbe
+  überall, kein Bild vor dem ersten Fenster). Ausserdem zeigt der Kern ein
+  Fenster nicht mehr halb gezeichnet (wartet bis zum Ende des Neuzeichnens,
+  höchstens 100 ms). Nachweis `docs/nachweise/q2_2/`.
+- **Q2.1:** Du schreibst, der Tippfehler kam im **Browser** vor – Punkt
+  wieder offen, nächster Schritt: Schnelltippen im Browser nachstellen.
+- **C5:** von dir separat erledigt, im PLAN vermerkt.
+
+## 28.11., 20:10 – Q2 Qualität 1.0.6 begonnen (Q2.1 Tastatur)
+
+- Q2.1–Q2.5 im PLAN (89ba3b1). C5 fertig, `main` gepusht (93dfd6e).
+- **Q2.1 bisher:** Schnelltippen am Board nachgestellt (Autopilot
+  `werkzeuge/board/q21_lauf.ps1`, 20 Tasten/s, zwei Finger, Rollover,
+  Tippen direkt nach Shift/123, Enter, in einer ungespeicherten Notiz).
+  In 2 × 2 Minuten **kein Absturz und kein Neustart** im Log – aber zwei
+  echte Fehler gefunden:
+  1. **Tipps gingen verloren:** Der Kern hatte je Fenster nur *einen*
+     Platz für einen gedrückten Knopf; kam der nächste Tipp, bevor die
+     Tastatur den vorigen abgeholt hatte, war er überschrieben (nach 2 min
+     standen nur 5–40 Zeichen da). Jetzt eine Warteschlange (32).
+  2. **Halb gezeichnete Tastatur sichtbar:** Jeder Wechsel Shift/123
+     zeichnete die ganze Tastatur neu („Neuzeichnen beginnen“ löschte alle
+     Knöpfe, Grund füllen, 60 Tasten neu) – Fotos zeigen die Tastatur halb
+     leer, Tipps in dieser Zeit gingen ins Leere. Jetzt wird jede Taste an
+     ihrer Stelle übermalt, die Knöpfe bleiben bestehen.
+  **10-Minuten-Lauf mit beiden Korrekturen: 0 Abstürze, 0 Neustarts,
+  Tastatur in allen Fotos vollständig, Schlussfoto „esp32 os test“** –
+  Q2.1 abgehakt (`docs/nachweise/q2_1/`).
+  Hinweis Tests: einmal wich `d8_tastatur` nur in der Taskleiste ab
+  (Eintrag „Notiz“ nicht hervorgehoben, Zeitfrage unter Last der ganzen
+  Testreihe); allein 3× und in der Wiederholung der ganzen Reihe grün. Ein „Absturz ohne
+  Meldung“ liess sich mit dem Autopiloten bisher nicht auslösen;
+  vermutlich war das, was man sieht, die halb leere, nicht reagierende
+  Tastatur. Der Autopilot geht nicht durch den echten Touch-Treiber
+  (GT911); dessen Code ist geprüft (höchstens 5 Punkte, Grenzen sicher).
+
 ## 28.11., abends – C5 vorbereitet (nichts abgeschickt)
 
 Alles liegt lokal in `promo.local/` (nicht im Repo). Einstieg:

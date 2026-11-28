@@ -359,7 +359,8 @@ fn main() {
     }
 
     // --- Display und Ausgabe --------------------------------------------------
-    let mut disp = Display::new(hex(0x2A1030)).expect("Display");
+    // Q2.2: Panel beim Einschalten in der Farbe des Startbilds (vorher lila)
+    let mut disp = Display::new(hex(desktop::shell::START_GRUND)).expect("Display");
     let mut pipeline = Pipeline::new().expect("PPA");
     // M4: Programm-Pool erst jetzt (Bildspeicher von Anzeige und Pipeline
     // liegen schon) – nur im Desktop (Spiele haben ihre eigenen Abbilder)
@@ -417,6 +418,9 @@ fn main() {
         }
         _ if desktop_start => {
             kern::fenster::bildschirm(desktop::BREITE as i32, desktop::HOEHE as i32);
+            // Q2.2: wo kein Fenster liegt, zeigt der Kern seinen Hintergrund –
+            // am Board die Startfarbe statt Hellblau (0x3A6EA5)
+            kern::fenster::mit_welt(|w| w.hintergrund = desktop::shell::START_GRUND);
             if let Err(e) = kern::skin::anwenden(kern::skin::STANDARD, 2) {
                 log::error!("Skin: {e}");
             }

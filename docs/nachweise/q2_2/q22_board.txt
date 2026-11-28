@@ -1,0 +1,36 @@
+Q2.2 Hellblaues Aufblitzen – Board-Läufe mit dem Bildwächter (Desktop::bild_pruefen), Ablauf s3_lauf.ps1
+(Start, Startmenü, Fenster auf/zu, Dateimanager wischen, Notizen tippen, Browser wischen).
+
+VORHER (Bildwächter nach Farbe, Stand d97514f + Wächter):
+I (2962) pudding_p4: ESP32-OS-Desktop startet (@start)
+I (3025) pudding_p4: [debug] Bildwächter: leeres Bild (100 % Kern-Hintergrund 3a6ea5) bei 61 ms, Fenster []
+I (3190) pudding_p4: [debug] Bildwächter: leeres Bild vorbei bei 227 ms
+I (3791) pudding_p4: [debug] Startbild: Desktop bereit nach 511 ms
+→ 166 ms nach dem Start ein Bild zu 100 % aus dem Kern-Hintergrund 0x3A6EA5 (hellblau), ohne Fenster:
+  @start lud zuerst die Einstellungen aus dem Flash und legte erst dann sein Fenster an.
+  Ablauf am Schirm war: Panel lila 0x2A1030 → hellblau 0x3A6EA5 → schwarz (neuer Fensterpuffer) → Startbild 0x0E1A2B.
+  Sonst im ganzen Lauf kein leeres Bild.
+
+NACHHER (Wächter nach Fensterlage: Anteil ohne Fenster, Raster 32×18):
+I (2965) pudding_p4: ESP32-OS-Desktop startet (@start)
+I (3027) pudding_p4: [debug] Bildwächter: erstes Bild mit Fenster bei 61 ms (vorher nichts gezeigt)
+I (3704) pudding_p4: [debug] Startbild: Desktop bereit nach 512 ms
+→ kein leeres Bild mehr; das erste Bild kommt erst mit Fenster (Panel bis dahin in der Startfarbe).
+
+S3 Bildrate q22_final 2026-11-29T00:23:14, Port COM3
+Guru Meditation (CPU-Fehler)   0
+abort()                        0
+Rust-Panik                     0
+Programm abgestürzt            0
+Speicher voll                  0
+Neustart (Boot-ROM)            0
+Summe: 0
+S3 Bildrate q22_final (Desktop-Start bei 2965 ms)
+Phase          Fenster  Bilder/s    min  Fläche px  Compositor ms
+ruhe                 2       0.0    0.0          0           0.01
+menue                5       4.5    4.0     103977           0.17
+fenster             10       3.0    0.0      64763           0.11
+dateimanager         4      46.0   45.9      49823           3.44
+tastatur             5      10.2   10.0      39708           0.22
+tastatur_schnell       3      16.9   15.0      62865           0.78
+browser              4      29.1   27.9     132930           2.94

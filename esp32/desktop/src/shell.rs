@@ -332,18 +332,27 @@ pub use kolibri::dialog::kontextmenue;
 
 // ------------------------------------------------------------ @start
 
+/// Farbe des Startbilds – auch Füllfarbe des Panels beim Einschalten und
+/// Hintergrund des Kerns am Board (Q2.2: vorher lila Panel, dann 166 ms
+/// hellblauer Kern-Hintergrund 0x3A6EA5 ohne Fenster, dann schwarz, dann
+/// dieses Dunkelblau).
+pub const START_GRUND: u32 = 0x0E1A2B;
+
 /// Startbild „ESP32-OS“, danach Desktop und Taskleiste.
 pub fn start() {
-    crate::konfig::laden();
     let (w, h) = bildschirm();
     sys::pruefe_ereignis();
-    sys::fenster((w - 1) as u32, (h - 1) as u32, 0x01_000000, 0, None);
+    // Q2.2: Fenster gleich in der Startfarbe (der Kern füllt den neuen
+    // Fensterpuffer mit dieser Farbe – vorher schwarz bis zum Rechteck) und
+    // vor dem Laden der Einstellungen (das liest den Flash und dauerte am
+    // Board über 100 ms, so lange lag kein Fenster auf dem Schirm)
+    let hg = START_GRUND;
+    sys::fenster((w - 1) as u32, (h - 1) as u32, 0x01_000000 | hg, 0, None);
     sys::fensterebene(2, u32::MAX, 1);
-    let hg = 0x0E1A2B;
-    sys::rechteck((w as u32) << 0, h as u32, hg);
     let logo = symbol(49, 128);
     bild_auf(&logo, (w - 128) / 2, h / 2 - 110, |_, _| hg);
     text_gross((w - 8 * 3 * NAME.len() as i32) / 2, h / 2 + 30, NAME, 0xFFFFFF, 3);
+    crate::konfig::laden();
     let unter = kern::sprache::t("KolibriOS native on ESP32-P4", "KolibriOS nativ auf ESP32-P4");
     text((w - 8 * unter.chars().count() as i32) / 2, h / 2 + 90, unter, 0x9FB4D0);
     // O7 (Startzeit): Desktop sofort starten, das Startbild bleibt nur, bis
