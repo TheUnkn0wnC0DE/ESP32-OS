@@ -9,6 +9,17 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 29.11., 16:05 – Release 1.0.6 veröffentlicht
+
+- Mit deinem OK, ohne neuen Dauertest. Alle Tests grün, Paket gebaut,
+  Datenschutz-Prüfung der 9 Dateien sauber, GitHub-Release v1.0.6
+  (neuestes), Web-Flasher liefert 1.0.6 (`docs/nachweise/v106/`).
+- Release-Text nennt ehrlich: Q2-Korrekturen, Meldungsleiste (nur
+  Deutsch), Ko-fi; bekannte Probleme inkl. Wikipedia-Abbruch am Board.
+- Spenden (vorher am 29.11.): FUNDING.yml (Ko-fi), README-Abschnitt,
+  Footer-Link im Web-Flasher; was nur du einstellen kannst, steht in
+  `promo.local/sponsors.md` (lokal).
+
 ## 29.11., 15:05 – Q2 Qualität 1.0.6: Stand bei Arbeitsende
 
 - **Q2.1** Tastatur Schnelltippen (Notizen und Browser, je 10 min am Board,

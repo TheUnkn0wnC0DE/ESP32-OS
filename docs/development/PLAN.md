@@ -2955,6 +2955,14 @@ Nutzers.
   während dieses Laufs dazu: Tests grün, Firmware danach gebaut und
   geflasht, aber nicht mehr im Dauertest.
 
+- [x] **Release 1.0.6** (OK des Nutzers 29.11., ohne neuen Dauertest –
+  die zwei Läufe aus Q2.5 gelten). Nachweis: `docs/nachweise/v106/` –
+  alle Tests grün; Paket `release_paket.ps1 -Version 1.0.6`, Prüfungen der
+  9 Dateien sauber (keine WLAN-Daten, keine Pfade, private Suchbegriffe 0
+  in exakter Schreibweise); GitHub-Release v1.0.6 (Ziel main 0fc98a9,
+  neuestes), Dateien geprüft; Web-Flasher liefert 1.0.6 (Lauf
+  46275599152). Release-Text `docs/release/v1.0.6.md`.
+
 ## Abweichungen
 
 - **Review Q2 Rest (29.11.):** Nicht mehr behoben (Zeit bis 15:00,

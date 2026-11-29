@@ -1,0 +1,15 @@
+Veröffentlichung 1.0.6 (29.11.2026, nach OK des Nutzers vom 29.11.; kein neuer Dauertest, die zwei 75-min-Läufe aus Q2.5 gelten)
+Alle Tests vorher grün (FEHLER=0: 64 kern 53, kolibri 15, desktop 79, pudding-core 51; i686 kern 53, kolibri 19, desktop 11; netsurf 47 / 50).
+main 0fc98a9 gepusht (vor_push_pruefen: Namen/Pfade 0, verbotene Dateien 0, Identität/Zeitzone 0, geheimnis_pruefen sauber).
+GitHub-Release v1.0.6 (Ziel main 0fc98a9, als neuestes markiert, kein Entwurf): 9 Dateien wie release/v1.0.6 (siehe release_paket_v1.0.6.txt);
+heruntergeladen und mit sha256sum -c geprüft: alle OK, SHA256SUMS gleich.
+Web-Flasher: gh workflow run flasher.yml --ref main – Lauf 46275599152, erfolgreich.
+Prüfung der ausgelieferten Dateien (https://theunkn0wnc0de.github.io/ESP32-OS/firmware/):
+manifest.json: "version": "1.0.6"
+bootloader.bin: OK
+doomapp.bin: OK
+esp32os.bin: OK
+otadata-leer.bin: OK
+partition-table.bin: OK
+quakeapp.bin: OK
+SHA256SUMS der Seite byte-gleich mit release/v1.0.6/SHA256SUMS. Footer der Seite mit Ko-fi-Link.
