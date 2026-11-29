@@ -267,12 +267,19 @@ pub fn neuzeichnen(sub: u32) {
         let jetzt = crate::zeit::nanos();
         mit_faden(|w, s| {
             if let Some(fz) = w.slots[s].as_mut() {
+                let schon = fz.neuzeichnen_seit.is_some();
                 fz.neuzeichnen_seit = Some(jetzt);
                 if sub == 1
                     && let Some(f) = fz.fenster.as_mut()
                 {
-                    // die alten Knöpfe bis 12.2 für einen Druck merken
-                    f.knoepfe_vorher = std::mem::take(&mut f.knoepfe);
+                    // die alten Knöpfe bis 12.2 für einen Druck merken; ein
+                    // zweites 12.1 ohne 12.2 behält die letzte ganze Liste
+                    // (Review Q2: sonst die halb angelegte)
+                    if schon {
+                        f.knoepfe.clear();
+                    } else {
+                        f.knoepfe_vorher = std::mem::take(&mut f.knoepfe);
+                    }
                 }
             }
         });

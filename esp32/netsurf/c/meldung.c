@@ -202,17 +202,23 @@ void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 	if (l == NULL)
 		return;
 	if (an) {
-		const void *c = bw != NULL ? (const void *)bw->loading_content : NULL;
+		struct hlcache_handle *h = bw != NULL ? bw->loading_content : NULL;
+		const void *c = h;
 		if (c == NULL || c == l->inhalt) {
 			/* Iframe o. ä.: gehört zum laufenden oder fertigen Laden */
 			return;
 		}
 		l->inhalt = c;
 		if (l->fehlerseite_folgt) {
-			/* Fehlerseite: die rote Leiste bleibt stehen */
+			/* Fehlerseiten von NetSurf sind about:query/…; kam keine
+			 * (Review Q2), ist das ein gewöhnliches neues Laden */
+			nsurl *u = hlcache_handle_get_url(h);
 			l->fehlerseite_folgt = false;
-			l->laedt = false;
-			return;
+			if (u != NULL && strncmp(nsurl_access(u), "about:", 6) == 0) {
+				/* Fehlerseite: die rote Leiste bleibt stehen */
+				l->laedt = false;
+				return;
+			}
 		}
 		/* neues Laden: Fehler und Zähler zurück; gemerkte Gründe bleiben
 		 * (das Neuladen ohne JavaScript beginnt nach dem Merken) */

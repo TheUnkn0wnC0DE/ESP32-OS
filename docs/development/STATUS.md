@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 29.11., 15:00 – Q2 Qualität 1.0.6: Stand bei Arbeitsende
+## 29.11., 15:05 – Q2 Qualität 1.0.6: Stand bei Arbeitsende
 
 - **Q2.1** Tastatur Schnelltippen (Notizen und Browser, je 10 min am Board,
   0 Abstürze, Text richtig) – erledigt; den ursprünglichen Absturz konnte
@@ -24,14 +24,16 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   gross“, „JavaScript-Speicher voll“, „Fehler beim Laden: …“; Fotos PC und
   Board in `docs/nachweise/q2_4/`). „Seite zu gross“ nur am PC fotografiert
   (Abweichung).
-- **Review Q2** (Subagent): 2 Befunde behoben (Schirm zeigte beim Halten
-  kurz einen alten Stand; Iframes zählten als neues Laden), 6 Befunde mit
-  geringer Sicherheit offen (PLAN, Abweichung „Review Q2 Rest“).
+- **Review Q2** (Subagent): 5 von 8 Befunden behoben, je mit Test (Schirm
+  zeigte beim Halten kurz einen alten Stand; Programm, das ohne Pause neu
+  zeichnet, stand still; Iframes zählten als neues Laden; rote Leiste
+  blieb ohne Fehlerseite; alte Knöpfe galten bis 12.2). 3 offen mit
+  geringer Sicherheit (PLAN, Abweichung „Review Q2 Rest“).
 - **Q2.5** Dauertest 75 min am Board – erledigt: **0 Abstürze, 0
   Neustarts, 0 Startfehler**, interner RAM 218 → 214 KB (−4 KB)
-  (`docs/nachweise/q2_5/`). Die zwei Review-Korrekturen kamen erst nach
-  dem Start des Dauertests dazu (Tests grün, Firmware gebaut und
-  geflasht).
+  (`docs/nachweise/q2_5/`). Zweiter Lauf mit den Review-Korrekturen 1
+  und 3: ebenso 0 Abstürze, 0 Neustarts, −4 KB. Korrekturen 2, 4, 7 nur
+  mit Tests und Firmware-Bau (nicht im Dauertest).
 - Offen: Ursache des Lesefehlers bei Wikipedia am Board; Review-Rest;
   thashview-Text englisch (KolibriOS-Original). Kein Release gemacht.
 

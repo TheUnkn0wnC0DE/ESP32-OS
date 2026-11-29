@@ -2929,8 +2929,16 @@ Nutzers.
   Iframes, Hinweis steht nach dem Neuladen; der Test ist auch mit dem alten
   Code grün, weil das Neuladen sofort beginnt – das sichtbare alte
   Fehlerbild war der KB-Zähler, der bei jedem Iframe auf 0 sprang; dafür
-  kein eigener Test). Offen (geringe
-  Sicherheit, siehe Abweichung „Review Q2 Rest“): 2, 4–8.
+  kein eigener Test). Nachgezogen (13:40): (2) ein Programm, das ohne
+  Pause neu zeichnet, stand auf dem Schirm still – jetzt höchstens 100 ms
+  am Stück gehalten, dann ein Bild (Test neuzeichnen_halten Fall 1d: ohne
+  Korrektur 0 Wechsel in 480 ms); (4) die rote Leiste bleibt nur für
+  NetSurfs Fehlerseite (about:…), sonst beginnt ein gewöhnliches Laden
+  (Test meldungsleiste_keine_verbindung sichert die Fehlerseite ab);
+  (7) alte Knöpfe gelten nur noch während der Haltezeit, ein zweites 12.1
+  behält die letzte ganze Liste (Test knopf_beim_neuzeichnen Fall 4, ohne
+  Korrektur rot). Offen (geringe Sicherheit, siehe Abweichung „Review Q2
+  Rest“): 5, 6, 8.
 - [x] **Q2.5 Stabilitätsrunde** wie bei 1.0.5 (Dauertest 75 Minuten,
   m4_lauf.ps1). Nachweis: 0 Abstürze, 0 Neustarts.
   Nachweis (29.11.): `docs/nachweise/q2_5/dauertest_75min.txt` – 75 min,
@@ -2940,20 +2948,22 @@ Nutzers.
   frei 218 KB → 214 KB (−4 KB, tiefster Wert 212 KB). Foto nach 70 min
   `dauertest_70min.png`. Lief mit dem Stand Q2.1–Q2.4 vor den zwei
   Review-Korrekturen (Schirm-Halten, Iframe-Zählung); diese sind danach
-  gebaut und am Board geflasht (bau_normal fehlerfrei), aber nicht mehr
-  im Dauertest.
+  gebaut und am Board geflasht (bau_normal fehlerfrei).
+  Zweiter Lauf (13:23–14:38, `dauertest_75min_2.txt`, mit den
+  Review-Korrekturen 1 und 3): wieder 0 Abstürze, 0 Neustarts, 0
+  Startfehler, RAM 218 → 214 KB (−4 KB). Die Korrekturen 2, 4 und 7 kamen
+  während dieses Laufs dazu: Tests grün, Firmware danach gebaut und
+  geflasht, aber nicht mehr im Dauertest.
 
 ## Abweichungen
 
 - **Review Q2 Rest (29.11.):** Nicht mehr behoben (Zeit bis 15:00,
-  Befunde mit geringer Sicherheit, ohne Fehlerbild am Board): (2) ein
-  Programm, das ohne Pause neu zeichnet, könnte länger als 100 ms gehalten
-  werden (Frist beginnt bei jedem 12.1 neu); (4) bleibt nach einem Fehler
-  die Fehlerseite aus, behält das nächste Laden die rote Leiste; (5) die
+  Befunde mit geringer Sicherheit, ohne Fehlerbild am Board): (5) die
   gemerkten Gründe der Leiste gelten für alle Tabs gemeinsam; (6) ein Tipp
   auf die Taskleiste während ihres Neuzeichnens kann bei gleichzeitig
-  geschlossenem Fenster das nächste Fenster treffen; (7) alte Knöpfe
-  bleiben als Ersatz, bis 12.2 kommt; (8) beim Ebenenwechsel der Tastatur
+  geschlossenem Fenster das nächste Fenster treffen (seit (7) nur noch
+  innerhalb von 100 ms nach Beginn des Neuzeichnens); (8) beim
+  Ebenenwechsel der Tastatur
   kann ein Tipp auf eine Taste ohne Gegenstück verloren gehen. Ersatz:
   Liste hier, nächster Schritt in 1.0.7.
 

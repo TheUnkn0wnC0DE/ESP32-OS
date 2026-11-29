@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 #[global_allocator]
 static A: KernAlloc = KernAlloc;
 
-/// 1 = jetzt neu zeichnen und die Knöpfe 200 ms weglassen
+/// 1 = jetzt neu zeichnen und die Knöpfe 200 ms weglassen, 2 = ebenso 400 ms
 static NEU: AtomicU32 = AtomicU32::new(0);
 /// Anzahl angekommener Klicks auf Knopf 7
 static KLICKS: AtomicU32 = AtomicU32::new(0);
@@ -25,10 +25,11 @@ fn programm() {
     zeichnen();
     sys::maske(0x07);
     loop {
-        if NEU.swap(0, Ordering::SeqCst) == 1 {
-            // Neuzeichnen beginnt: Knöpfe weg, erst nach 200 ms wieder da
+        let neu = NEU.swap(0, Ordering::SeqCst);
+        if neu != 0 {
+            // Neuzeichnen beginnt: Knöpfe weg, erst nach 200 (400) ms wieder da
             sys::neuzeichnen(1);
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(if neu == 1 { 200 } else { 400 }));
             sys::knopf(20 << 16 | 99, 20 << 16 | 39, 7, 0x3A7AC0);
             sys::neuzeichnen(2);
         }
@@ -79,4 +80,17 @@ fn klick_waehrend_neuzeichnen_kommt_an() {
     sys::eingabe::maus(x + 150, y, 0);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(KLICKS.load(Ordering::SeqCst), 3, "ausserhalb losgelassen: kein Klick");
+    // 4) Review Q2: die alten Knöpfe gelten nur während der Haltezeit
+    // (100 ms) – ein Druck 200 ms nach Beginn trifft keinen alten Knopf mehr
+    NEU.store(2, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(200));
+    sys::eingabe::maus(x, y, 1);
+    sys::eingabe::maus(x, y, 0);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(KLICKS.load(Ordering::SeqCst), 3, "nach der Haltezeit kein alter Knopf");
+    // danach ist der neue Knopf da: Klick kommt an
+    sys::eingabe::maus(x, y, 1);
+    sys::eingabe::maus(x, y, 0);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(KLICKS.load(Ordering::SeqCst), 4, "neuer Knopf nach dem Neuzeichnen");
 }

@@ -11,7 +11,8 @@ static A: KernAlloc = KernAlloc;
 
 /// 0 = warten, 1 = rot (halb) → grün, 2 = rot ohne 12.2,
 /// 3 = wie 1 mit 12.3 (Knöpfe bleiben), 4 = blau (ganz),
-/// 5 = 80 ms neu zeichnen ohne Änderung
+/// 5 = 80 ms neu zeichnen ohne Änderung, 6 = 12× ohne Pause neu zeichnen
+/// (abwechselnd grün und weiss)
 static SCHRITT: AtomicU32 = AtomicU32::new(0);
 /// Programm ist mit dem Schritt fertig
 static FERTIG: AtomicU32 = AtomicU32::new(0);
@@ -59,6 +60,15 @@ fn maler() {
                 sys::rechteck(200, 100, BLAU);
                 sys::neuzeichnen(2);
                 FERTIG.store(5, Ordering::SeqCst);
+            }
+            6 => {
+                for n in 0..12 {
+                    sys::neuzeichnen(3);
+                    sys::rechteck(200, 100, if n % 2 == 0 { GRUEN } else { WEISS });
+                    std::thread::sleep(Duration::from_millis(40));
+                    sys::neuzeichnen(2);
+                }
+                FERTIG.store(6, Ordering::SeqCst);
             }
             2 => {
                 sys::neuzeichnen(1);
@@ -157,6 +167,26 @@ fn halb_gezeichnetes_fenster_nie_sichtbar() {
     assert_eq!(c, BLAU, "gehaltenes Fenster zeigt den jetzigen Stand, nicht den von vor zwei Bildern");
     while FERTIG.load(Ordering::SeqCst) != 5 {
         std::thread::sleep(Duration::from_millis(1));
+    }
+    // 1d) Review Q2: zeichnet ein Programm ohne Pause neu, zeigt der
+    // Schirm trotzdem mindestens alle 100 ms einen Stand (sonst stünde das
+    // Fenster bis zum Ende still)
+    SCHRITT.store(6, Ordering::SeqCst);
+    let mut wechsel = 0;
+    let mut letzte = mitte(&mut s, &mut i);
+    while FERTIG.load(Ordering::SeqCst) != 6 {
+        let c = mitte(&mut s, &mut i);
+        if c != letzte {
+            wechsel += 1;
+            letzte = c;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(wechsel >= 2, "Fenster steht beim Neuzeichnen ohne Pause still ({wechsel} Wechsel in 480 ms)");
+    // Pause mit Bildern: das nächste Halten beginnt frisch
+    for _ in 0..40 {
+        mitte(&mut s, &mut i);
+        std::thread::sleep(Duration::from_millis(2));
     }
     // 2) ohne 12.2: nach höchstens 100 ms (+ Spielraum) trotzdem sichtbar
     SCHRITT.store(2, Ordering::SeqCst);

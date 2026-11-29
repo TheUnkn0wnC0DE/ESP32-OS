@@ -12,6 +12,8 @@ A KolibriOS-compatible OS running natively on an ESP32-P4 touch console.
 
 ESP32-OS re-implements the KolibriOS system functions in Rust instead of emulating x86. Original KolibriOS C programs are compiled for the RISC-V CPU and run unchanged. On top of that run a touch desktop, system programs, the NetSurf web browser and four games.
 
+ESP32-OS is free and open source and stays that way. If you'd like to chip in: [support it on Ko-fi](https://ko-fi.com/theunknowncode) ([what for](#support-esp32-os)).
+
 ## Facts
 
 Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x, 360 MHz):
@@ -124,14 +126,13 @@ ESP32-OS is licensed under the GNU General Public License v2.0 ([`LICENSE`](LICE
 
 - [XDA Developers](https://www.xda-developers.com/someone-used-claude-code-to-make-a-kolibrios-compatible-os-that-runs-off-an-esp32-p4/), 25 November 2026
 
-
 ## Support ESP32-OS
 
-If you enjoy ESP32-OS and appreciate the work behind it, consider supporting its continued development.
+ESP32-OS is free and open source (GPL-2.0), and it will stay that way: no paid version, no features behind a paywall. If you'd like to support it, you can leave a tip on Ko-fi. It goes into test hardware (more boards and displays to try things on) and time for new features and fixes.
 
-<a href="https://ko-fi.com/theunknowncode">
-  <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" />
-</a>
+<a href="https://ko-fi.com/theunknowncode"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support ESP32-OS on Ko-fi" /></a>
+
+Tips are entirely optional. Bug reports, testing on your own board and pull requests help just as much.
 
 ## Credits
 

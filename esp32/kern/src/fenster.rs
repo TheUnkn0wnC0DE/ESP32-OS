@@ -188,6 +188,12 @@ pub struct FadenZ {
     /// diesem Zeitpunkt (ns). Der Bildschirm übernimmt sein Fenster erst
     /// danach – sonst käme ein halb gezeichnetes Fenster auf den Schirm.
     pub neuzeichnen_seit: Option<u64>,
+    /// Seit wann der Bildschirm das Fenster am Stück zurückhält (ns).
+    /// Höchstens [`NEUZEICHNEN_HALTEN_NS`], dann zeigt ein Bild den Stand –
+    /// ein Programm, das ohne Pause neu zeichnet (12.2, gleich wieder
+    /// 12.1), stünde sonst still (Review Q2). (Beginn, letzte Prüfung):
+    /// eine Lücke von über 50 ms zwischen zwei Prüfungen beginnt neu.
+    pub gehalten_seit: Option<(u64, u64)>,
     pub maus_ev: bool,
     /// Ereignis-Bits wie Funktion 37.3 (8–10 gedrückt, 16–18 losgelassen,
     /// 15/23 Rollen) – je Faden, nur für Mausereignisse, die er auch bekommt:
@@ -393,14 +399,33 @@ impl Welt {
     /// Q2.2: Fenster, deren Programm gerade neu zeichnet (12.1 ohne 12.2,
     /// höchstens [`NEUZEICHNEN_HALTEN_NS`] lang – ein Programm, das 12.2
     /// vergisst, hält den Schirm so nicht an).
-    pub fn in_arbeit(&self, jetzt_ns: u64) -> Vec<Clip> {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.as_ref().and_then(|f| f.neuzeichnen_seit).is_some_and(|t| jetzt_ns.saturating_sub(t) < NEUZEICHNEN_HALTEN_NS))
-            .map(|(s, _)| self.fenster_rechteck(s))
-            .filter(|r| !r.leer())
-            .collect()
+    pub fn in_arbeit(&mut self, jetzt_ns: u64) -> Vec<Clip> {
+        /// längere Pause zwischen zwei Bildern: das Halten beginnt neu
+        const HALTEN_LUECKE_NS: u64 = 50_000_000;
+        let mut aus = Vec::new();
+        for s in 0..self.slots.len() {
+            let Some(f) = self.slots[s].as_mut() else { continue };
+            let zeichnet = f.neuzeichnen_seit.is_some_and(|t| jetzt_ns.saturating_sub(t) < NEUZEICHNEN_HALTEN_NS);
+            if !zeichnet {
+                f.gehalten_seit = None;
+                continue;
+            }
+            let seit = match f.gehalten_seit {
+                Some((b, zuletzt)) if jetzt_ns.saturating_sub(zuletzt) <= HALTEN_LUECKE_NS => b,
+                _ => jetzt_ns,
+            };
+            f.gehalten_seit = Some((seit, jetzt_ns));
+            if jetzt_ns.saturating_sub(seit) >= NEUZEICHNEN_HALTEN_NS {
+                // lange genug gehalten: dieses Bild zeigt den Stand
+                f.gehalten_seit = None;
+                continue;
+            }
+            let r = self.fenster_rechteck(s);
+            if !r.leer() {
+                aus.push(r);
+            }
+        }
+        aus
     }
 
     /// Fenster in Slot `s` als geändert merken.
@@ -472,6 +497,7 @@ impl Welt {
             tasten: VecDeque::new(),
             gedrueckte_knoepfe: VecDeque::new(),
             neuzeichnen_seit: None,
+            gehalten_seit: None,
             maus_ev: false,
             maus_ereignisse: 0,
             druck_lage: None,
@@ -747,9 +773,17 @@ impl Welt {
                 if self.ebene_von(s) >= -1 {
                     self.aktivieren(s);
                 }
+                // alte Knöpfe nur während des Neuzeichnens (höchstens
+                // NEUZEICHNEN_HALTEN_NS, Review Q2: nicht für immer)
+                let jetzt = crate::zeit::nanos();
+                let zeichnet = self.slots[s]
+                    .as_ref()
+                    .and_then(|f| f.neuzeichnen_seit)
+                    .is_some_and(|t| jetzt.saturating_sub(t) < NEUZEICHNEN_HALTEN_NS);
                 if let Some(f) = self.slots[s].as_ref().and_then(|f| f.fenster.as_ref())
-                    && let Some(k) = knopf_bei(f, x - f.x, y - f.y)
-                        .or_else(|| f.knoepfe_vorher.iter().rev().find(|k| k.enthaelt(x - f.x, y - f.y)))
+                    && let Some(k) = knopf_bei(f, x - f.x, y - f.y).or_else(|| {
+                        f.knoepfe_vorher.iter().rev().filter(|_| zeichnet).find(|k| k.enthaelt(x - f.x, y - f.y))
+                    })
                 {
                     self.druck = Some((s, k.id, tasten, (k.x, k.y, k.w, k.h)));
                 }
