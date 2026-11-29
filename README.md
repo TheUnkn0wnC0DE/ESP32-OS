@@ -124,6 +124,15 @@ ESP32-OS is licensed under the GNU General Public License v2.0 ([`LICENSE`](LICE
 
 - [XDA Developers](https://www.xda-developers.com/someone-used-claude-code-to-make-a-kolibrios-compatible-os-that-runs-off-an-esp32-p4/), 25 November 2026
 
+
+## Support ESP32-OS
+
+If you enjoy ESP32-OS and appreciate the work behind it, consider supporting its continued development.
+
+<a href="https://ko-fi.com/theunknowncode">
+  <img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" />
+</a>
+
 ## Credits
 
 - [KolibriOS](https://kolibrios.org): system function interface, C programs, libraries, skin, fonts and icons
