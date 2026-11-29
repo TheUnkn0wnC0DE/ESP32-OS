@@ -36,6 +36,11 @@
 
 #include "transport.h"
 
+/* Sprache der Fehlertexte wie die Meldungsleiste (c/meldung.c): Deutsch
+ * bei LANGUAGE=de…, sonst Englisch */
+extern _Bool ns_deutsch(void);
+#define SPRACHE(de, en) (ns_deutsch() ? (de) : (en))
+
 #define PARALLEL 2
 #define STAPEL (12 * 1024)
 /* BR1: neue Verbindung nur mit dieser Reserve an internem RAM (WLAN,
@@ -386,11 +391,11 @@ static void verbindung_erklaeren(struct ns_transport *t, char *m, size_t n)
 		char d[48] = "-";
 		if (dns != NULL)
 			ipaddr_ntoa_r(dns, d, sizeof d);
-		snprintf(wlan, sizeof wlan, " (eigene IP %s, Router %s, DNS %s)", esp_ip4addr_ntoa(&ip.ip, a1, sizeof a1),
+		snprintf(wlan, sizeof wlan, SPRACHE(" (eigene IP %s, Router %s, DNS %s)", " (own IP %s, router %s, DNS %s)"), esp_ip4addr_ntoa(&ip.ip, a1, sizeof a1),
 			 esp_ip4addr_ntoa(&ip.gw, a2, sizeof a2), d);
 	}
 	if (!url_rechner(url, rechner, sizeof rechner, &port)) {
-		snprintf(m, n, "Verbindung gescheitert%s", wlan);
+		snprintf(m, n, SPRACHE("Verbindung gescheitert%s", "Connection failed%s"), wlan);
 		return;
 	}
 	taskENTER_CRITICAL(&sperre);
@@ -402,7 +407,7 @@ static void verbindung_erklaeren(struct ns_transport *t, char *m, size_t n)
 	}
 	taskEXIT_CRITICAL(&sperre);
 	if (t->abgebrochen || verwaist(t)) {
-		snprintf(m, n, "Abgebrochen");
+		snprintf(m, n, "%s", SPRACHE("Abgebrochen", "Cancelled"));
 		return;
 	}
 	memset(&hinweis, 0, sizeof hinweis);
@@ -410,8 +415,10 @@ static void verbindung_erklaeren(struct ns_transport *t, char *m, size_t n)
 	hinweis.ai_socktype = SOCK_STREAM;
 	if (lwip_getaddrinfo(rechner, NULL, &hinweis, &ai) != 0 || ai == NULL) {
 		snprintf(m, n,
-			 "Adresse %s nicht gefunden (DNS-Fehler): Der Namensserver antwortet nicht oder kennt den Namen nicht%s. "
-			 "Hat dieses WLAN Internet?",
+			 SPRACHE("Adresse %s nicht gefunden (DNS-Fehler): Der Namensserver antwortet nicht oder kennt den Namen nicht%s. "
+				 "Hat dieses WLAN Internet?",
+				 "Address %s not found (DNS error): the name server does not answer or does not know the name%s. "
+				 "Does this Wi-Fi have internet access?"),
 			 rechner, wlan);
 		return;
 	}
@@ -420,7 +427,7 @@ static void verbindung_erklaeren(struct ns_transport *t, char *m, size_t n)
 	ziel.sin_port = htons((uint16_t)port);
 	inet_ntoa_r(ziel.sin_addr, ziel_text, sizeof ziel_text);
 	if (t->abgebrochen || verwaist(t)) {
-		snprintf(m, n, "Abgebrochen");
+		snprintf(m, n, "%s", SPRACHE("Abgebrochen", "Cancelled"));
 		return;
 	}
 	s = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -448,19 +455,22 @@ static void verbindung_erklaeren(struct ns_transport *t, char *m, size_t n)
 		fehler = ENOMEM;
 	}
 	if (fehler == ECONNREFUSED) {
-		snprintf(m, n, "Der Server %s (%s) lehnt die Verbindung auf Port %d ab.", rechner, ziel_text, port);
+		snprintf(m, n, SPRACHE("Der Server %s (%s) lehnt die Verbindung auf Port %d ab.", "The server %s (%s) refuses the connection on port %d."), rechner, ziel_text, port);
 	} else if (fehler != 0) {
 		snprintf(m, n,
-			 "Keine Verbindung ins Internet: %s (%s) antwortet nicht. Das WLAN ist verbunden%s, lässt aber "
-			 "nichts durch – Anmeldeseite des WLANs (Hotel, Zug, Café) oder Router ohne Internet?",
+			 SPRACHE("Keine Verbindung ins Internet: %s (%s) antwortet nicht. Das WLAN ist verbunden%s, lässt aber "
+				 "nichts durch – Anmeldeseite des WLANs (Hotel, Zug, Café) oder Router ohne Internet?",
+				 "No connection to the internet: %s (%s) does not answer. The Wi-Fi is connected%s but lets "
+				 "nothing through – Wi-Fi login page (hotel, train, café) or router without internet?"),
 			 rechner, ziel_text, wlan);
 	} else if (port == 443 || strncmp(url, "https", 5) == 0) {
 		snprintf(m, n,
-			 "Sichere Verbindung zu %s gescheitert (TLS): Zertifikat ungültig, abgelaufen oder die Uhrzeit "
-			 "stimmt nicht.",
+			 SPRACHE("Sichere Verbindung zu %s gescheitert (TLS): Zertifikat ungültig, abgelaufen oder die Uhrzeit "
+				 "stimmt nicht.",
+				 "Secure connection to %s failed (TLS): certificate invalid or expired, or the clock is wrong."),
 			 rechner);
 	} else {
-		snprintf(m, n, "Der Server %s antwortet nicht wie erwartet.", rechner);
+		snprintf(m, n, SPRACHE("Der Server %s antwortet nicht wie erwartet.", "The server %s does not answer as expected."), rechner);
 	}
 	taskENTER_CRITICAL(&sperre);
 	snprintf(zuletzt_erklaert.rechner, sizeof zuletzt_erklaert.rechner, "%s", rechner);
@@ -485,7 +495,7 @@ static void ablauf(struct ns_transport *t)
 		if (esp_timer_get_time() - beginn > WARTE_INTERN_US) {
 			ESP_LOGW(TAG, "zu wenig interner RAM (%u KB) - nicht verbunden: %s",
 				 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), t->url);
-			melden(t, NS_T_FEHLER, 0, "Zu wenig Speicher für eine weitere Verbindung", NULL, 0);
+			melden(t, NS_T_FEHLER, 0, SPRACHE("Zu wenig Speicher für eine weitere Verbindung", "Not enough memory for another connection"), NULL, 0);
 			return;
 		}
 		vTaskDelay(pdMS_TO_TICKS(100));
@@ -504,7 +514,7 @@ static void ablauf(struct ns_transport *t)
 	c.method = strcmp(t->methode, "POST") == 0 ? HTTP_METHOD_POST : HTTP_METHOD_GET;
 	cl = esp_http_client_init(&c);
 	if (cl == NULL) {
-		melden(t, NS_T_FEHLER, 0, "Abruf konnte nicht angelegt werden (Speicher)", NULL, 0);
+		melden(t, NS_T_FEHLER, 0, SPRACHE("Abruf konnte nicht angelegt werden (Speicher)", "Could not create the request (memory)"), NULL, 0);
 		return;
 	}
 	kopfzeilen_setzen(cl, t->kopfzeilen);
@@ -526,7 +536,7 @@ static void ablauf(struct ns_transport *t)
 		geschrieben += (size_t)n;
 	}
 	if (esp_http_client_fetch_headers(cl) < 0 && esp_http_client_get_status_code(cl) <= 0) {
-		melden(t, NS_T_FEHLER, 0, "Keine Antwort vom Server", NULL, 0);
+		melden(t, NS_T_FEHLER, 0, SPRACHE("Keine Antwort vom Server", "No response from the server"), NULL, 0);
 		esp_http_client_cleanup(cl);
 		return;
 	}
@@ -546,7 +556,7 @@ static void ablauf(struct ns_transport *t)
 	melden(t, NS_T_KOPF_ENDE, 0, NULL, NULL, 0);
 	puffer = neu(BLOCK);
 	if (puffer == NULL) {
-		melden(t, NS_T_FEHLER, 0, "Kein Speicher für den Abruf", NULL, 0);
+		melden(t, NS_T_FEHLER, 0, SPRACHE("Kein Speicher für den Abruf", "No memory for the request"), NULL, 0);
 		esp_http_client_cleanup(cl);
 		return;
 	}
@@ -563,14 +573,14 @@ static void ablauf(struct ns_transport *t)
 				break;
 			/* Zeitüberschreitung beim Lesen */
 			ESP_LOGW(TAG, "Lesen: Zeitüberschreitung nach %u Byte: %.100s", (unsigned)gesamt, t->url);
-			melden(t, NS_T_FEHLER, 0, "Verbindung abgebrochen (Zeitüberschreitung)", NULL, 0);
+			melden(t, NS_T_FEHLER, 0, SPRACHE("Verbindung abgebrochen (Zeitüberschreitung)", "Connection aborted (timeout)"), NULL, 0);
 			heap_caps_free(puffer);
 			esp_http_client_cleanup(cl);
 			return;
 		} else {
 			/* Q2.4: Ursache ins Log (vorher stand nur die Meldung im Browser) */
 			ESP_LOGW(TAG, "Lesen: Fehler %d nach %u Byte: %.100s", n, (unsigned)gesamt, t->url);
-			melden(t, NS_T_FEHLER, 0, "Verbindung abgebrochen (Fehler beim Lesen der Antwort)", NULL, 0);
+			melden(t, NS_T_FEHLER, 0, SPRACHE("Verbindung abgebrochen (Fehler beim Lesen der Antwort)", "Connection aborted (error reading the response)"), NULL, 0);
 			heap_caps_free(puffer);
 			esp_http_client_cleanup(cl);
 			return;

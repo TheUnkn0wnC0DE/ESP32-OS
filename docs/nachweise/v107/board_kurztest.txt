@@ -1,0 +1,10 @@
+1.0.7 Kurztest am Board (29.11.2026, Firmware 1.0.7 mit allen Änderungen, q21_lauf.ps1 -Browser, 6 Fotos):
+Start: Desktop bereit nach 511 ms (board_start.png). 0 Abstürze, 0 Neustarts (auswertung: Summe 0).
+Wikipedia direkt nach dem WLAN gestartet (wie der fehlgeschlagene Lauf q24_wiki vom 28./29.11.):
+  W ns_abruf: HTML nach 512 KB abgeschnitten (Speicher): https://en.wikipedia.org/wiki/Germany
+  I ns_abruf: 200, 860160 Byte, 6023 ms: https://en.wikipedia.org/wiki/Germany
+  kein „Lesen: Fehler“ (board_wikipedia_30s.png).
+Logzeilen während Bildschirmfotos (Aufgabe 2): 64 Zeilen mit Zeitstempel innerhalb der 6 Foto-Übertragungen
+(z. B. 6968–13867 ms) stehen jetzt im Log (vorher verworfen), z. B. „I (10177) wlan: mit dem Zugangspunkt verbunden“.
+Nebenbefund: 34 Zeilen „HÄNGT bei Bild 718“ der Bildschleife – alle innerhalb der Foto-Übertragungen (das Foto
+hält die Bildschleife an; vorher unsichtbar, weil verworfen). Messartefakt des Foto-Werkzeugs, kein Hänger.

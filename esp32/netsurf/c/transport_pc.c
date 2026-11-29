@@ -20,6 +20,11 @@
 
 #include "transport.h"
 
+/* Sprache der Fehlertexte wie die Meldungsleiste (c/meldung.c): Deutsch
+ * bei LANGUAGE=de…, sonst Englisch */
+extern _Bool ns_deutsch(void);
+#define SPRACHE(de, en) (ns_deutsch() ? (de) : (en))
+
 #define MAX_EREIGNISSE 2048
 
 struct ns_transport {
@@ -152,7 +157,7 @@ static void anfragen(struct ns_transport *t, const char *url, const char *method
 	hint.ai_family = AF_INET;
 	hint.ai_socktype = SOCK_STREAM;
 	if (getaddrinfo(ziel_host, ziel_port, &hint, &ai) != 0 || ai == NULL) {
-		fehler(t, "Rechner nicht gefunden");
+		fehler(t, SPRACHE("Rechner nicht gefunden", "Host not found"));
 		return;
 	}
 	s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
@@ -160,7 +165,7 @@ static void anfragen(struct ns_transport *t, const char *url, const char *method
 		freeaddrinfo(ai);
 		if (s != INVALID_SOCKET)
 			closesocket(s);
-		fehler(t, "Verbindung abgelehnt");
+		fehler(t, SPRACHE("Verbindung abgelehnt", "Connection refused"));
 		return;
 	}
 	freeaddrinfo(ai);
@@ -189,12 +194,12 @@ static void anfragen(struct ns_transport *t, const char *url, const char *method
 	}
 	closesocket(s);
 	if (t->antwort == NULL || strncmp(t->antwort, "HTTP/", 5) != 0) {
-		fehler(t, "keine HTTP-Antwort");
+		fehler(t, SPRACHE("keine HTTP-Antwort", "No HTTP response"));
 		return;
 	}
 	ende = strstr(t->antwort, "\r\n\r\n");
 	if (ende == NULL) {
-		fehler(t, "Kopf unvollständig");
+		fehler(t, SPRACHE("Kopf unvollständig", "Incomplete header"));
 		return;
 	}
 	p = strchr(t->antwort, ' ');

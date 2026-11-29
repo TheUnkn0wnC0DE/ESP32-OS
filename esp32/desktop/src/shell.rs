@@ -681,7 +681,10 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
     for (i, f) in liste.iter().take(platz).enumerate() {
         let x = START_W + 4 + i as i32 * fw;
         let c = if f.aktiv { 0x7887A6 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
-        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + i as u32, c);
+        // Knopf nach dem Fenster-Slot, nicht nach der Stelle in der Liste: ein
+        // Tipp während des Neuzeichnens trifft sonst bei gleichzeitig
+        // geschlossenem Fenster das nächste (Review Q2, Befund 6)
+        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + f.slot as u32, c);
         // Q1: zu lange Titel mit „..“ statt hart abgeschnitten
         let max = ((fw - 14) / 8).max(3) as usize;
         let t: String = if f.titel.chars().count() <= max { f.titel.clone() } else { f.titel.chars().take(max - 2).collect::<String>() + ".." };
@@ -784,7 +787,7 @@ pub fn taskbar() {
                         let _ = kern::datei::starten("/sys/einstellungen", "wifi");
                     }
                     id if id >= KNOPF_FENSTER => {
-                        if let Some(f) = liste.get((id - KNOPF_FENSTER) as usize) {
+                        if let Some(f) = liste.iter().find(|f| f.slot as u32 == id - KNOPF_FENSTER) {
                             // aktiv → minimieren, sonst nach vorne
                             sys::minimieren(if f.aktiv { 0 } else { 2 }, f.slot as u32);
                         }

@@ -142,9 +142,9 @@ pub fn log_einrichten() {
 /// zeilengepufferter Strom: eine ganze Zeile je Aufruf.
 fn stdout_umleiten() {
     unsafe extern "C" fn schreiben(_k: *mut core::ffi::c_void, buf: *const core::ffi::c_char, n: core::ffi::c_int) -> core::ffi::c_int {
-        if n > 0 && !LOG_STUMM.load(core::sync::atomic::Ordering::Acquire) {
-            // SAFETY: `buf` gilt für `n` Bytes (newlib); kopiert in den Ringpuffer.
-            unsafe { sys::uart_write_bytes(0, buf.cast(), n as usize) };
+        if n > 0 {
+            // SAFETY: `buf` gilt für `n` Bytes (newlib).
+            ausgeben(unsafe { core::slice::from_raw_parts(buf.cast::<u8>(), n as usize) });
         }
         n
     }
@@ -166,7 +166,59 @@ fn stdout_umleiten() {
 }
 
 /// Logausgabe kurz aussetzen (Bildschirmfoto über dieselbe Leitung).
+/// Was in dieser Zeit ausgegeben wird, kommt in [`NACHHOLEN`] und nach dem
+/// Foto hinaus ([`log_laut`]) – vorher ging es verloren (1.0.7: App-Store
+/// „installiert und geprüft“ fehlte im Log).
 pub static LOG_STUMM: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// Während eines Fotos gepufferte Ausgabe (höchstens [`NACHHOLEN_MAX`]).
+static NACHHOLEN: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+const NACHHOLEN_MAX: usize = 16 * 1024;
+/// Ausgaben, die nicht mehr in den Puffer passten.
+static VERWORFEN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Bytes auf die Konsole – während eines Fotos in den Puffer.
+fn ausgeben(b: &[u8]) {
+    use core::sync::atomic::Ordering;
+    if LOG_STUMM.load(Ordering::Acquire) {
+        if let Ok(mut v) = NACHHOLEN.lock() {
+            // erneut prüfen: log_laut setzt den Schalter unter der Sperre zurück
+            if LOG_STUMM.load(Ordering::Acquire) {
+                if v.len() + b.len() <= NACHHOLEN_MAX {
+                    v.extend_from_slice(b);
+                } else {
+                    VERWORFEN.fetch_add(1, Ordering::Relaxed);
+                }
+                return;
+            }
+        }
+    }
+    // SAFETY: Puffer gültig während des Aufrufs; kopiert in den Ringpuffer
+    // (wartet nur, wenn er voll ist).
+    unsafe { sys::uart_write_bytes(0, b.as_ptr().cast(), b.len()) };
+}
+
+/// Nach dem Foto: Logausgabe wieder an, gepufferte Zeilen zuerst hinaus.
+pub fn log_laut() {
+    use core::sync::atomic::Ordering;
+    let v = match NACHHOLEN.lock() {
+        Ok(mut v) => {
+            LOG_STUMM.store(false, Ordering::Release);
+            std::mem::take(&mut *v)
+        }
+        Err(_) => {
+            LOG_STUMM.store(false, Ordering::Release);
+            Vec::new()
+        }
+    };
+    if !v.is_empty() {
+        // SAFETY: wie in `ausgeben`.
+        unsafe { sys::uart_write_bytes(0, v.as_ptr().cast(), v.len()) };
+    }
+    let n = VERWORFEN.swap(0, Ordering::Relaxed);
+    if n > 0 {
+        log::warn!("{n} Ausgaben während des Bildschirmfotos verworfen (Puffer voll)");
+    }
+}
 
 /// Zeilen wie der ESP-IDF-Logger: `I (Millisekunden) Ziel: Text`.
 struct UartLog;
@@ -177,7 +229,7 @@ impl log::Log for UartLog {
     }
 
     fn log(&self, r: &log::Record) {
-        if !self.enabled(r.metadata()) || LOG_STUMM.load(core::sync::atomic::Ordering::Acquire) {
+        if !self.enabled(r.metadata()) {
             return;
         }
         use std::fmt::Write;
@@ -192,14 +244,11 @@ impl log::Log for UartLog {
         // SAFETY: reine Abfrage der Laufzeit.
         let ms = unsafe { sys::esp_log_timestamp() };
         let _ = writeln!(z, "{k} ({ms}) {}: {}", r.target(), r.args());
-        // SAFETY: Puffer gültig während des Aufrufs; kopiert in den Ringpuffer
-        // (wartet nur, wenn er voll ist).
-        unsafe {
-            sys::uart_write_bytes(0, z.as_ptr().cast(), z.len());
-            // Fehler (auch Panik) sofort hinaus – danach kann ein Neustart folgen.
-            if r.level() == log::Level::Error {
-                sys::uart_wait_tx_done(0, 100);
-            }
+        ausgeben(z.as_bytes());
+        // Fehler (auch Panik) sofort hinaus – danach kann ein Neustart folgen.
+        if r.level() == log::Level::Error {
+            // SAFETY: reine Wartefunktion des UART-Treibers.
+            unsafe { sys::uart_wait_tx_done(0, 100) };
         }
     }
 

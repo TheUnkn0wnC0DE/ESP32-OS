@@ -9,6 +9,16 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 29.11., abends – Release 1.0.7
+
+- Fehlerseite des Browsers folgt der Sprache, Logzeilen während Fotos
+  bleiben erhalten, Leistenzustand je Tab, Taskleisten-Knöpfe nach Slot.
+  Wikipedia am Board ohne Abbruch (Ursache des einmaligen Abbruchs offen,
+  Abweichung), Review-Befund 8 bewusst nicht geändert (Abweichung).
+- Alle Tests grün, Board-Kurztest 0 Abstürze, Paket und Datenschutz-Check
+  sauber (`docs/nachweise/v107/`); Veröffentlichung siehe
+  `webflasher_1.0.7.txt`.
+
 ## 29.11., 17:20 – 1.0.7 vorbereitet (nicht veröffentlicht)
 
 - Meldungsleiste im Browser folgt der Sprache, Englisch Standard (Foto

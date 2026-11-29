@@ -2113,6 +2113,13 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         assert_eq!(r, 0);
         assert_eq!(meldung(), "Error loading: no connection");
         assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        // Detailzeile der Fehlerseite (Text des Abrufs) ebenfalls Englisch
+        unsafe extern "C" {
+            fn ns_meldung_grund() -> *const core::ffi::c_char;
+        }
+        // SAFETY: statischer Puffer in c/meldung.c, NetSurf ist beendet
+        let grund = unsafe { std::ffi::CStr::from_ptr(ns_meldung_grund()) }.to_string_lossy().into_owned();
+        assert_eq!(grund, "Connection refused");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("q107_pc_englisch.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
         unsafe extern "C" {
@@ -2123,6 +2130,14 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
             ("Zeitüberschreitung", "Error loading: timeout"),
             ("Adresse x.invalid nicht gefunden", "Error loading: address not found"),
             ("Verbindung abgebrochen (Fehler beim Lesen der Antwort)", "Error loading: connection aborted"),
+            // englische Texte des Board-Abrufs (c/transport_esp.c)
+            ("Secure connection to x failed (TLS): certificate invalid or expired, or the clock is wrong.", "Error loading: certificate invalid"),
+            ("Address x.invalid not found (DNS error): the name server does not answer", "Error loading: address not found"),
+            ("No connection to the internet: 10.255.255.1 (10.255.255.1) does not answer.", "Error loading: timeout"),
+            ("No response from the server", "Error loading: timeout"),
+            ("Connection aborted (timeout)", "Error loading: timeout"),
+            ("Connection aborted (error reading the response)", "Error loading: connection aborted"),
+            ("The server 127.0.0.1 (127.0.0.1) refuses the connection on port 1.", "Error loading: no connection"),
         ] {
             let c = std::ffi::CString::new(eingabe).unwrap();
             // SAFETY: reine Funktion, gibt einen statischen Text zurück

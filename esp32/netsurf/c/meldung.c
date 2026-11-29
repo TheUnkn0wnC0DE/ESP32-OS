@@ -72,6 +72,10 @@ struct leiste {
 	 * meldet auch Ladebeginne von Iframes an das Hauptfenster; nur ein
 	 * neuer Inhalt des Hauptfensters ist ein neues Laden (Review Q2) */
 	const void *inhalt;
+	/* Gründe aus dem Abruf, Grenze, Ladebeginne seit „ohne JS“, geladene
+	 * Bytes: je Tab (Review Q2, Befund 5 – vorher für alle Tabs gemeinsam) */
+	unsigned gemerkt, grenze_kb, starts_seit_ohne_js;
+	uint32_t geladen;
 	unsigned takt; /* Punkte der Lädt-Anzeige */
 	char text[160];
 };
@@ -80,27 +84,25 @@ static struct leiste leisten[MAX_FENSTER];
 
 /* Gründe aus dem Abruf (nicht an ein Fenster gebunden: gilt für das nächste
  * Ende eines Ladens) */
-static unsigned gemerkt;
 /* Grenze, an der die Seite abgeschnitten wurde (KB, am Board 512) */
-static unsigned grenze_kb;
 /* Ladebeginne seit dem Merken von „ohne JavaScript“: der Hinweis gehört
  * an das Ende des Neuladens, nicht an das Ende des ersten Ladens (sonst
  * stünde er nur kurz da und „Lädt …“ des Neuladens überdeckte ihn) */
-static unsigned starts_seit_ohne_js;
 #define OHNE_JS (NS_MELDUNG_OHNE_JS_SPEICHER | NS_MELDUNG_OHNE_JS_LANGSAM)
 /* Geladene Bytes seit dem Beginn des letzten Ladens (alle Abrufe) */
-static uint32_t geladen;
 /* für Tests: zuletzt gezeigter Text (auch nach dem Ausblenden) */
 static char letzter_text[160];
+/* für Tests: letzter Grund eines Fehlers (Detailzeile der Fehlerseite) */
+static char letzter_grund[256];
 
 /* Sprache der Texte wie der Knopf „Ohne JS“ (ohne_js.c): Deutsch bei
  * LANGUAGE=de…, sonst Englisch */
-static bool deutsch(void)
+bool ns_deutsch(void)
 {
 	const char *s = getenv("LANGUAGE");
 	return s != NULL && strncmp(s, "de", 2) == 0;
 }
-#define TEXT(de, en) (deutsch() ? (de) : (en))
+#define TEXT(de, en) (ns_deutsch() ? (de) : (en))
 
 static struct leiste *finden(struct gui_window *gw)
 {
@@ -161,8 +163,8 @@ static void laden_takt(void *p)
 	if (l == NULL || !l->laedt)
 		return;
 	l->takt++;
-	if (geladen >= 1024)
-		snprintf(t, sizeof t, TEXT("Lädt %s  %u KB", "Loading %s  %u KB"), punkte[l->takt % 3], (unsigned)(geladen / 1024));
+	if (l->geladen >= 1024)
+		snprintf(t, sizeof t, TEXT("Lädt %s  %u KB", "Loading %s  %u KB"), punkte[l->takt % 3], (unsigned)(l->geladen / 1024));
 	else
 		snprintf(t, sizeof t, TEXT("Lädt %s", "Loading %s"), punkte[l->takt % 3]);
 	zeigen(l, t, LADEN);
@@ -235,9 +237,9 @@ void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 		l->laedt = true;
 		l->fehler = false;
 		l->takt = 0;
-		geladen = 0;
-		if (gemerkt & OHNE_JS)
-			starts_seit_ohne_js++;
+		l->geladen = 0;
+		if (l->gemerkt & OHNE_JS)
+			l->starts_seit_ohne_js++;
 		framebuffer_schedule(-1, hinweis_weg, gw);
 		framebuffer_schedule(-1, laden_takt, gw);
 		laden_takt(gw);
@@ -255,47 +257,78 @@ void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 	framebuffer_schedule(-1, laden_takt, gw);
 	if (l->fehler)
 		return;
-	if ((gemerkt & OHNE_JS) && starts_seit_ohne_js == 0 && !(gemerkt & NS_MELDUNG_ABGESCHNITTEN)) {
+	if ((l->gemerkt & OHNE_JS) && l->starts_seit_ohne_js == 0 && !(l->gemerkt & NS_MELDUNG_ABGESCHNITTEN)) {
 		/* erstes Laden endet, das Neuladen ohne JavaScript kommt erst */
 		verbergen(l);
 		return;
 	}
-	if ((gemerkt & NS_MELDUNG_OHNE_JS_SPEICHER) && starts_seit_ohne_js > 0) {
+	if ((l->gemerkt & NS_MELDUNG_OHNE_JS_SPEICHER) && l->starts_seit_ohne_js > 0) {
 		zeigen(l, TEXT("JavaScript-Speicher voll – Seite ohne JavaScript angezeigt", "JavaScript memory full – page shown without JavaScript"), HINWEIS);
-	} else if ((gemerkt & NS_MELDUNG_OHNE_JS_LANGSAM) && starts_seit_ohne_js > 0) {
+	} else if ((l->gemerkt & NS_MELDUNG_OHNE_JS_LANGSAM) && l->starts_seit_ohne_js > 0) {
 		zeigen(l, TEXT("Seite erschien nicht – ohne JavaScript angezeigt", "Page did not appear – shown without JavaScript"), HINWEIS);
-	} else if (gemerkt & NS_MELDUNG_ABGESCHNITTEN) {
+	} else if (l->gemerkt & NS_MELDUNG_ABGESCHNITTEN) {
 		char t[80];
-		snprintf(t, sizeof t, TEXT("Seite zu gross – nach %u KB abgeschnitten", "Page too large – cut off after %u KB"), grenze_kb);
+		snprintf(t, sizeof t, TEXT("Seite zu gross – nach %u KB abgeschnitten", "Page too large – cut off after %u KB"), l->grenze_kb);
 		zeigen(l, t, HINWEIS);
 	} else {
 		verbergen(l);
 		return;
 	}
 	/* gezeigt: Abschneiden immer vergessen, „ohne JS“ nur nach dem Neuladen */
-	if (starts_seit_ohne_js > 0)
-		gemerkt = 0;
+	if (l->starts_seit_ohne_js > 0)
+		l->gemerkt = 0;
 	else
-		gemerkt &= ~NS_MELDUNG_ABGESCHNITTEN;
+		l->gemerkt &= ~NS_MELDUNG_ABGESCHNITTEN;
 	framebuffer_schedule(HINWEIS_MS, hinweis_weg, gw);
+}
+
+/* Gründe ohne Fenster (Abruf, „ohne JS“) gehören zum Tab, der gerade lädt;
+ * lädt keiner, zu allen (ein Neuladen ohne JS beginnt erst danach) */
+static void fuer_ladende(void (*f)(struct leiste *, size_t), size_t wert)
+{
+	bool einer = false;
+	for (int i = 0; i < MAX_FENSTER; i++)
+		if (leisten[i].gw != NULL && leisten[i].laedt) {
+			f(&leisten[i], wert);
+			einer = true;
+		}
+	if (!einer)
+		for (int i = 0; i < MAX_FENSTER; i++)
+			if (leisten[i].gw != NULL)
+				f(&leisten[i], wert);
+}
+
+static void merken_in(struct leiste *l, size_t grund)
+{
+	if (grund & OHNE_JS)
+		l->starts_seit_ohne_js = 0;
+	l->gemerkt |= (unsigned)grund;
+}
+
+static void abgeschnitten_in(struct leiste *l, size_t grenze)
+{
+	l->grenze_kb = (unsigned)((grenze + 1023) / 1024);
+	l->gemerkt |= NS_MELDUNG_ABGESCHNITTEN;
+}
+
+static void bytes_in(struct leiste *l, size_t n)
+{
+	l->geladen += (uint32_t)n;
 }
 
 void ns_meldung_merken(unsigned grund)
 {
-	if (grund & OHNE_JS)
-		starts_seit_ohne_js = 0;
-	gemerkt |= grund;
+	fuer_ladende(merken_in, grund);
 }
 
 void ns_meldung_abgeschnitten(size_t grenze)
 {
-	grenze_kb = (unsigned)((grenze + 1023) / 1024);
-	gemerkt |= NS_MELDUNG_ABGESCHNITTEN;
+	fuer_ladende(abgeschnitten_in, grenze);
 }
 
 void ns_meldung_bytes(size_t n)
 {
-	geladen += (uint32_t)n;
+	fuer_ladende(bytes_in, n);
 }
 
 /* Kurzer deutscher Text zu einem Fehler beim Laden: aus dem Fehlercode
@@ -304,15 +337,16 @@ void ns_meldung_bytes(size_t n)
 const char *ns_meldung_fehlertext(nserror code, const char *text)
 {
 	const char *t = text != NULL ? text : "";
-	if (code == NSERROR_BAD_CERTS || strstr(t, "TLS") != NULL || strstr(t, "Zertifikat") != NULL)
+	if (code == NSERROR_BAD_CERTS || strstr(t, "TLS") != NULL || strstr(t, "Zertifikat") != NULL || strstr(t, "certificate") != NULL)
 		return TEXT("Fehler beim Laden: Zertifikat ungültig", "Error loading: certificate invalid");
 	/* „nicht gefunden“ vor „antwortet nicht“: der DNS-Text enthält beides */
-	if (code == NSERROR_NOT_FOUND || code == NSERROR_BAD_URL || strstr(t, "nicht gefunden") != NULL)
+	if (code == NSERROR_NOT_FOUND || code == NSERROR_BAD_URL || strstr(t, "nicht gefunden") != NULL || strstr(t, "not found") != NULL)
 		return TEXT("Fehler beim Laden: Adresse nicht gefunden", "Error loading: address not found");
 	if (code == NSERROR_TIMEOUT || strstr(t, "Zeitüberschreitung") != NULL || strstr(t, "antwortet nicht") != NULL ||
-	    strstr(t, "Keine Antwort") != NULL)
+	    strstr(t, "Keine Antwort") != NULL || strstr(t, "timeout") != NULL ||
+	    strstr(t, "does not answer") != NULL || strstr(t, "No response") != NULL)
 		return TEXT("Fehler beim Laden: Zeitüberschreitung", "Error loading: timeout");
-	if (strstr(t, "abgebrochen") != NULL)
+	if (strstr(t, "abgebrochen") != NULL || strstr(t, "aborted") != NULL)
 		return TEXT("Fehler beim Laden: Verbindung abgebrochen", "Error loading: connection aborted");
 	return TEXT("Fehler beim Laden: keine Verbindung", "Error loading: no connection");
 }
@@ -321,6 +355,7 @@ void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grun
 {
 	struct leiste *l = bw != NULL ? finden(bw->window) : NULL;
 	const char *text = ns_meldung_fehlertext(code, grund);
+	snprintf(letzter_grund, sizeof letzter_grund, "%s", grund != NULL ? grund : "");
 	if (l == NULL)
 		return;
 	l->fehler = true;
@@ -329,8 +364,13 @@ void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grun
 	/* der fehlgeschlagene Inhalt ist weg (Adresse wird frei) */
 	l->inhalt = NULL;
 	framebuffer_schedule(-1, laden_takt, bw->window);
-	gemerkt = 0;
+	l->gemerkt = 0;
 	zeigen(l, text, FEHLER);
+}
+
+const char *ns_meldung_grund(void)
+{
+	return letzter_grund;
 }
 
 const char *ns_meldung_text(void)

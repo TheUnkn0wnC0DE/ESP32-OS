@@ -1,8 +1,13 @@
 # Changelog
 
-## 1.0.7 (not released yet)
+## 1.0.7 (2026-11-29)
 
 - Browser: the status bar follows the language setting – English by default ("Loading …", "Page too large – cut off after 512 KB", "JavaScript memory full – page shown without JavaScript", "Error loading: no connection" and so on), German when the system language is German.
+- Browser: the detail line on the error page ("Connection refused", "Address … not found (DNS error) …", "Secure connection … failed (TLS) …") also follows the language setting; before it was always German.
+- Browser: the notes in the status bar belong to the tab that is loading (before, two tabs loading at the same time could mix them up).
+- Taskbar: a tap while the taskbar redraws can no longer switch to the wrong window when another window closes at the same moment.
+- Log (developer tool): lines written while a screenshot is sent over the serial line are kept and printed afterwards instead of being lost.
+- Wikipedia on the board: the "connection aborted" seen once during the 1.0.6 work did not come back in the board test (en.wikipedia.org/wiki/Germany loads, cut off after 512 KB as intended); the cause of that one failure is not known, read errors are now logged with their cause.
 
 ## 1.0.6 (2026-11-29)
 

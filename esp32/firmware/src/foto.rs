@@ -54,7 +54,7 @@ pub fn senden(fb: *const u16, nummer: u32, gedreht: bool) {
         sys::uart_set_baudrate(0, BAUD_NORMAL);
         sys::vTaskDelay(300);
     }
-    crate::hw::LOG_STUMM.store(false, core::sync::atomic::Ordering::Release);
+    crate::hw::log_laut();
     PAUSE_MS.fetch_add(((crate::hw::now_us() - beginn).max(0) / 1000) as u32, core::sync::atomic::Ordering::Relaxed);
     log::info!("BILD {nummer} gesendet");
 }

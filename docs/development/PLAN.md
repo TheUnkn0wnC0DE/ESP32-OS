@@ -2971,7 +2971,32 @@ Nutzers.
   `docs/nachweise/v107/neuer_nutzer.txt`. VERSION 1.0.7, CHANGELOG,
   Entwurf `docs/release/v1.0.7.md`.
 
+- [x] **1.0.7 Nacharbeit** (29.11.): (1) Detailzeile der Fehlerseite folgt
+  der Sprache (transport_esp.c/transport_pc.c, Englisch Standard; Test
+  meldungsleiste_englisch prüft „Connection refused“ und die englischen
+  Kurztexte); (2) Logzeilen während eines Bildschirmfotos werden
+  gepuffert und danach ausgegeben (hw.rs; Board: 64 Zeilen aus den
+  Fotofenstern im Log, `docs/nachweise/v107/board_kurztest.txt`);
+  (3) Wikipedia am Board ohne Abbruch (860 KB, bei 512 KB abgeschnitten,
+  direkt nach dem WLAN gestartet wie im fehlgeschlagenen Lauf) – siehe
+  Abweichung; (4) Review-Rest: Befund 5 behoben (Leistenzustand je Tab,
+  Tests meldung/ohne_js/abgeschnitten grün), Befund 6 behoben
+  (Taskleisten-Knöpfe nach Fenster-Slot, Test taskleiste_eintraege grün),
+  Befund 8 kein Fehler (siehe Abweichung).
+
 ## Abweichungen
+
+- **1.0.7 Wikipedia (29.11.):** Der Abbruch „Verbindung abgebrochen“ trat
+  im Kurztest nicht mehr auf; die Ursache des einmaligen Abbruchs im
+  Q2.4-Lauf ist nicht gefunden (damals noch ohne Log der Lesefehler).
+  Ersatz: transport_esp.c schreibt Lesefehler mit Rückgabewert und
+  Byte-Zahl ins Log – tritt es wieder auf, steht die Ursache im Log.
+- **1.0.7 Review-Befund 8 (29.11.):** Tipps, die während eines
+  Ebenenwechsels der Tastatur eingehen, werden in der neuen Ebene gedeutet.
+  Das ist gewollt: schnelles „Shift, a“ ergibt „A“ (Q2.1: 10 min
+  Schnelltippen direkt nach Shift/123 mit richtigem Text). Nur ein Tipp auf
+  eine Taste der unteren Reihe ohne Gegenstück entfällt – sicherer als ein
+  falsches Zeichen. Nicht geändert.
 
 - **1.0.7 Ersteinrichtung (29.11.):** Die Ersteinrichtung eines wirklich
   neuen Geräts wurde am Board nicht durchlaufen – sie überschriebe Sprache,
