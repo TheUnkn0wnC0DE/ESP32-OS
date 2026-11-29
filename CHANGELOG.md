@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.6 (2026-11-29)
+
+- On-screen keyboard: fast typing no longer loses letters. The system kept only one pressed key per window, so a second fast tap overwrote the first; now up to 32 taps wait in line. Switching to capitals or numbers redraws the keys in place, so the keyboard is never shown half drawn and taps during the switch still count. Measured: 10 minutes of fast typing (20 keys per second, two fingers) in Notes and in the browser, no crash and the right text. The crash that was reported while typing fast could not be reproduced; these are the input faults found while looking for it.
+- No more light-blue flash when the board starts (166 ms of empty background before the first window). Windows are no longer shown half drawn: while a program redraws, the screen keeps the previous picture for up to 100 ms. Programs that redraw all the time still update at least every 100 ms.
+- Browser: a thin status bar at the top says what is happening instead of a blank white page: "Lädt … N KB" while loading, a note when a page was cut off after 512 KB or shown without JavaScript (JavaScript memory full, or the page did not appear in time), and the reason when loading fails (no connection, timeout, certificate invalid, address not found, connection aborted). The texts are in German only for now.
+- Start menu: opening and closing it quickly no longer loses taps or leaves it open by mistake (on the board 20 of 20 quick taps arrived). The open menu no longer shows up as a taskbar entry.
+- Taskbar: every open window gets an entry (before, the third of three windows had none); entries get narrower when needed and keep their order.
+- A tap on a button is no longer lost when the program redraws between press and release.
+- Music player: the "No music files" note is no longer cut off. Task manager: "Fäden" with umlaut.
+- Support: a Ko-fi link in the README and in the footer of the web flasher. ESP32-OS stays free and open source.
+- Measured: two 75-minute endurance runs during this work (all programs, Start menu, browser, sleep mode): 0 crashes, 0 restarts, internal RAM stable (218 → 214 KB).
+
 ## 1.0.5 (2026-11-28)
 
 - Music player: also plays Ogg Vorbis files (.ogg, .oga) with stb_vorbis 1.25 (MIT / public domain). Broken or cut-off files end with a message or at the last readable part, never with a crash.

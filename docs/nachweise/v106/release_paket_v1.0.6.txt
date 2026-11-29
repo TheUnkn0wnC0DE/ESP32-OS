@@ -1,0 +1,20 @@
+Release-Paket v1.0.6 (release_paket.ps1 -Version 1.0.6, 29.11.2026 nachmittags, Stand esp32-os nach 89954bd mit VERSION 1.0.6)
+Release-Pruefung esp32os.elf: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine lokalen Pfade
+Release-Pruefung doomapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine lokalen Pfade
+Release-Pruefung quakeapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine lokalen Pfade
+b64297c7bbeed9fb47b3255b36ff3c3c8fedf735865f47d7b4e5f172766c5296  bootloader.bin
+a0c0489143780e4f577bc98bd2ce7250c147f9e3e96f2772825d5c64ec70bee8  doomapp.bin
+b2df8075d604a1fabed095968d783ad47fb9efcde9612af981c54ad37d65a055  esp32os.bin
+7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f  otadata-leer.bin
+caac202b70ef8688d9b8536a5fe7d0c97b6ee698ba9b4f649155ca200f9b9c1e  partition-table.bin
+4a90ee808c1282a1dea9fe40b33e7517a4d10a9624ed4c9a92a494461fff35f3  quakeapp.bin
+Grössen: esp32os.bin 5954960 (95.65 % von 6225920), doomapp.bin 1745232, quakeapp.bin 1761360, bootloader.bin 24160, partition-table.bin 3072, otadata-leer.bin 8192, manifest.json 1557, SHA256SUMS 485, esp32os.bin.sha256 78
+Private Suchbegriffe (alle 9 Dateien, UTF-8 und UTF-16, exakte Schreibweise): 0 Treffer. Ohne Gross/Klein 2 Treffer, beide in gewöhnlichen Programmwörtern (Quake-Konsolenvariable, Cookie-Attribut in NetSurf) und gleich wie in 1.0.5.
+WLAN: esp32os.bin enthält nur Oberflächentext „Testnetz (wlan.local)“ und Log-Formate „ssid="%.32s"“, keine Zugangsdaten.
+manifest.json: version 1.0.6, Offsets 0x2000/0x8000/0x10000/0x20000/0xC00000/0xE00000 wie partitions.csv. esp32os.bin enthält „1.0.6“.
