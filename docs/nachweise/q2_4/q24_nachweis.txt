@@ -1,0 +1,28 @@
+Q2.4 Browser zeigt immer, was passiert – Meldungsleiste oben (c/meldung.c)
+
+Schmale Leiste oben über der Seite, nur sichtbar, solange es etwas zu sagen gibt, auf Deutsch:
+  grau  „Lädt …  123 KB“        während des Ladens (Punkte laufen, geladene Menge wächst)
+  gelb  „Seite zu gross – nach 512 KB abgeschnitten“   8 s nach dem Laden (Grenze am Board 512 KB)
+  gelb  „JavaScript-Speicher voll – Seite ohne JavaScript angezeigt“   8 s nach dem Neuladen ohne JS
+  gelb  „Seite erschien nicht – ohne JavaScript angezeigt“   (Rückfall nach Zeit)
+  rot   „Fehler beim Laden: keine Verbindung | Zeitüberschreitung | Zertifikat ungültig |
+         Adresse nicht gefunden | Verbindung abgebrochen“   bis zum nächsten Laden
+
+PC (netsurf-Tests, Bild aus der Prüf-Fläche):
+  q24_pc_laedt.png              meldungsleiste_laedt: Server antwortet erst nach 4 s – „Lädt ..“, graue Leiste, keine leere weisse Seite
+  q24_pc_zu_gross.png           html_abgeschnitten: „Seite zu gross – nach 20 KB abgeschnitten“ (Testgrenze NS_HTML_MAX 20 000)
+  q24_pc_js_speicher_voll.png   ohne_js_rueckfall_speicher: „JavaScript-Speicher voll – Seite ohne JavaScript angezeigt“
+  q24_pc_keine_verbindung.png   meldungsleiste_keine_verbindung: Port 1 geschlossen – „Fehler beim Laden: keine Verbindung“
+  ohne_js_rueckfall_zeit: „Seite erschien nicht – ohne JavaScript angezeigt“
+  meldung_fehlertexte: Texte des Board-Abrufs → kurzer Text (Zertifikat, Zeitüberschreitung, nicht gefunden, keine Verbindung, abgebrochen)
+
+Board (q21_lauf.ps1 -Browser, je eine Adresse, Fotos aus dem Framebuffer; 0 Abstürze in allen Läufen):
+  board_laedt_130kb.png                 en.wikipedia.org/wiki/Germany: „Lädt .  130 KB“
+  board_fehler_keine_verbindung.png     dieselbe Seite: Abruf bricht ab – rote Leiste (vorher blieb die Seite nur weiss)
+  board_ohne_javascript.png             www.openstreetmap.org: „Seite erschien nicht – ohne JavaScript angezeigt“, Seite sichtbar
+  board_fehler_zertifikat.png           expired.badssl.com: „Fehler beim Laden: Zertifikat ungültig“
+  board_fehler_zeitueberschreitung.png  http://10.255.255.1/: „Fehler beim Laden: Zeitüberschreitung“
+
+Beobachtung: Wikipedia lädt am Board die Bilder, der Abruf des HTML bricht aber ab (vorher: weisse Seite ohne Meldung,
+auch im Pressefoto-Lauf 28.11.). Die Leiste zeigt jetzt den Fehler; Ursache offen – transport_esp.c protokolliert
+Lesefehler jetzt mit Rückgabewert und Byte-Zahl.

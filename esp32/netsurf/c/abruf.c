@@ -31,6 +31,7 @@
 #include "content/urldb.h"
 
 #include "transport.h"
+#include "meldung.h"
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
 #endif
@@ -349,6 +350,8 @@ static bool verarbeiten(struct abruf *a)
 			if (zu_gross)
 				n = grenze > a->menge ? grenze - a->menge : 0;
 			a->menge += n;
+			/* Q2.4: geladene Menge für „Lädt …“ */
+			ns_meldung_bytes(n);
 			if (n > 0) {
 				m.type = FETCH_DATA;
 				m.data.header_or_data.buf = e.daten;
@@ -358,6 +361,8 @@ static bool verarbeiten(struct abruf *a)
 			if (zu_gross) {
 				/* Rest verwerfen, das Dokument gilt als vollständig */
 				gekuerzt++;
+				/* Q2.4: Hinweis „Seite zu gross“ nach dem Laden */
+				ns_meldung_abgeschnitten(grenze);
 				NSLOG(netsurf, WARNING, "HTML nach %zu Bytes abgeschnitten: %s", grenze, nsurl_access(a->url));
 #ifdef ESP_PLATFORM
 				ESP_LOGW("ns_abruf", "HTML nach %u KB abgeschnitten (Speicher): %s", (unsigned)(grenze / 1024),

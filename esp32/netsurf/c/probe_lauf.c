@@ -13,7 +13,9 @@
  *   „ms:Z:prozent“ Pinch-Zoom um den Faktor prozent/100
  * B8:
  *   „ms:D:x0:y0:x1:y1“ Ziehen mit gedrückter Taste 1 (Text markieren), wie
- *                 die Geste „Halten, dann Ziehen“ am Board */
+ *                 die Geste „Halten, dann Ziehen“ am Board
+ * Q2.1: im Text „\l“ / „\r“ = Pfeil links / rechts (Tasten <- und -> der
+ *                 Bildschirmtastatur) */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -42,8 +44,9 @@ static long ende_ms, start_ms;
 static long jetzt_ms(void);
 
 /* Eingabe-Skript (NS_TEST_EINGABE) und Warteschlange der Ereignisse */
-#define MAX_SCHRITTE 32
-#define MAX_EREIGNISSE 512
+/* Q2.1: Schnelltippen-Lauf mit vielen Schritten */
+#define MAX_SCHRITTE 256
+#define MAX_EREIGNISSE 2048
 static struct {
 	long ms;
 	char art; /* 'K' Tippen, 'T' Text, 'S' Scrollen, 'Z' Zoom, 'D' Ziehen */
@@ -97,6 +100,10 @@ static void skript_lesen(void)
 					t += 2;
 				} else if (t[0] == '\\' && t[1] == 'b') {
 					schritte[n_schritte].text[k++] = '\b';
+					t += 2;
+				} else if (t[0] == '\\' && (t[1] == 'l' || t[1] == 'r')) {
+					/* Pfeile als Steuerzeichen 0x01 / 0x02 */
+					schritte[n_schritte].text[k++] = t[1] == 'l' ? 1 : 2;
 					t += 2;
 				} else if (t[0] == '\\' && t[1] == 'u' && strlen(t) >= 6 && k + 4 < sizeof schritte[n_schritte].text) {
 					/* „\uXXXX“: Zeichen als UTF-8 (Umgebungsvariablen
@@ -186,7 +193,8 @@ static void schritte_ausloesen(void)
 					while (n-- > 0 && (*t & 0xC0) == 0x80)
 						u = (u << 6) | (*t++ & 0x3F);
 				}
-				k = u == '\n' ? NSFB_KEY_RETURN : u == '\b' ? NSFB_KEY_BACKSPACE : 0x10000 + u;
+				k = u == '\n' ? NSFB_KEY_RETURN : u == '\b' ? NSFB_KEY_BACKSPACE
+				  : u == 1 ? NSFB_KEY_LEFT : u == 2 ? NSFB_KEY_RIGHT : 0x10000 + u;
 				dazu(NSFB_EVENT_KEY_DOWN, k, 0, 0);
 				dazu(NSFB_EVENT_KEY_UP, k, 0, 0);
 			}

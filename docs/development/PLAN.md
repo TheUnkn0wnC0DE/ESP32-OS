@@ -2820,7 +2820,7 @@ verwechseln mit dem älteren Punkt „Q2 Wetter-App“ in Teil Q). Bei der
 Absturzsuche gilt `EFFORT: xhigh empfohlen`. Kein Release ohne OK des
 Nutzers.
 
-- [ ] **Q2.1 Tastatur-Absturz beim Schnelltippen** – stürzt ohne Meldung
+- [x] **Q2.1 Tastatur-Absturz beim Schnelltippen** – stürzt ohne Meldung
   ab. Mit dem Autopilot sehr schnelle Touch-Folgen auf die
   Bildschirmtastatur einspeisen (z. B. 20 Tasten pro Sekunde, zwei Finger
   gleichzeitig, Tippen während des Wechsels auf Grossbuchstaben oder
@@ -2842,10 +2842,17 @@ Nutzers.
   `a:b:n:7` mit Test `autopilot_wiederholung.rs`. Der gemeldete Absturz
   selbst liess sich nicht auslösen (Abweichung „Q2.1 Absturz nicht
   nachgestellt“).
-  **Wieder offen (Nutzer 29.11.):** Der Fehler trat im Browser auf – der
-  Lauf oben tippte in die Notizen. Nächster Schritt: Schnelltippen im
-  Browser nachstellen (Adressleiste und Formularfeld), Ursache dort
-  beheben, 10-Minuten-Nachweis im Browser.
+  **Nachtrag Browser (Nutzer 29.11.: der Fehler trat im Browser auf):**
+  `docs/nachweise/q2_1/q21_browser_board.txt` – Adressleiste 3 min und
+  Textfeld einer Seite (Skript baut bei jeder Eingabe das DOM neu)
+  **10 min** Schnelltippen am Board: 0 Abstürze, 0 Neustarts, Browser
+  läuft weiter; Schlussfoto `q21_browser_schluss_esp32_os_test.png`
+  („Q esp32 os test“). PC-Test `netsurf` `schnelltippen` (64 Bit und
+  i686, Zeichen aller Ebenen, Rück, Pfeile, Enter) grün. Dabei gefunden
+  und behoben: Tastatur war mitten im Ebenenwechsel sichtbar
+  (`q21_browser_vorher_halb_umgeschaltet.png`) → neue Funktion 12.3
+  „Neuzeichnen beginnen, Knöpfe behalten“, die Tastatur zeigt den
+  Wechsel erst ganz (Test `neuzeichnen_halten.rs`).
 - [x] **Q2.2 Hellblaues Aufblitzen** – im Code suchen, wo Hellblau als
   Farbe vorkommt (Füllfarbe, Boot-Farbe, leerer Puffer, Löschen vor dem
   Neuzeichnen) und wann ein halbfertiges Bild auf den Bildschirm kommt
@@ -2869,23 +2876,99 @@ Nutzers.
   (halbrotes Fenster nie sichtbar; ohne die Änderung nach 2,9 ms sichtbar,
   Test schlägt fehl). PPA/Pufferwechsel geprüft: Umschalten erst am
   Bildende, geänderte Zeilen über alle drei Bildspeicher nachgetragen.
-- [ ] **Q2.3 Weitere Bildfehler** – alle Programme öffnen, schliessen,
+- [x] **Q2.3 Weitere Bildfehler** – alle Programme öffnen, schliessen,
   verschieben, schnell wechseln, Startmenü schnell auf und zu. Jeden
   sichtbaren Fehler (Flackern, falsche Farben, Reste alter Fenster,
   abgeschnittene Ränder) mit Bildschirmfoto in einer Liste festhalten und
   beheben. Nachweis: Liste mit Foto vorher/nachher je Fehler.
-- [ ] **Q2.4 Browser zeigt immer, was passiert** – nie nur eine weisse
+  Nachweis (29.11.): `docs/nachweise/q2_3/q23_liste.txt` – Rundgang am
+  Board (Autopilot `q23_lauf.ps1`, alle Programme öffnen, ziehen,
+  schliessen, Taskleiste wechseln, Menü 10× schnell; 58 Fotos je Lauf,
+  0 Abstürze, Bildwächter ohne leeres Bild). 7 Fehler mit Foto
+  vorher/nachher: Musik-Hinweis abgeschnitten, Taskleiste zeigte nur 2
+  von 3 Fenstern, Taskleisten-Reihenfolge sprang, offenes Startmenü als
+  Taskleisten-Eintrag, Startmenü schnell auf/zu verlor Tipps und blieb
+  offen (Menü-Zustand atomar; Kern prüft beim Loslassen das Rechteck des
+  gedrückten Knopfs und nimmt beim Drücken während des Neuzeichnens die
+  Knöpfe von vorher – Board: 20 von 20 Tipps, am Ende zu,
+  board_menue_20_tipps_zu.png), Tastatur halb umgeschaltet (Q2.1),
+  Task-Manager „Faeden“ → „Fäden“. Tests knopf_beim_neuzeichnen,
+  bildfehler_lauf, taskleiste_eintraege. Nicht behoben: thashview
+  (KolibriOS-Originaltext) zeigt „No file selected!“ englisch.
+- [x] **Q2.4 Browser zeigt immer, was passiert** – nie nur eine weisse
   Seite. Ruhige, kurze Meldung als schmale Leiste oben, auf Deutsch, für:
   lädt gerade (Fortschritt oder sich bewegende Anzeige); Seite zu gross,
   nach 512 KB abgeschnitten; JavaScript-Speicher voll, Seite ohne
   JavaScript angezeigt; Fehler beim Laden (keine Verbindung,
   Zeitüberschreitung, Zertifikat). Nachweis: Bildschirmfoto für jeden Fall.
-- [ ] **Q2.5 Stabilitätsrunde** wie bei 1.0.5 (Dauertest 75 Minuten,
+  Nachweis (29.11.): `docs/nachweise/q2_4/q24_nachweis.txt` – Meldungsleiste
+  oben über der Seite (c/meldung.c, nur sichtbar, wenn es etwas zu sagen
+  gibt): grau „Lädt …  N KB“, gelb „Seite zu gross – nach 512 KB
+  abgeschnitten“ / „JavaScript-Speicher voll – Seite ohne JavaScript
+  angezeigt“ / „Seite erschien nicht – ohne JavaScript angezeigt“, rot
+  „Fehler beim Laden: keine Verbindung | Zeitüberschreitung | Zertifikat
+  ungültig | Adresse nicht gefunden | Verbindung abgebrochen“. Fotos je
+  Fall: PC (q24_pc_laedt, _zu_gross, _js_speicher_voll, _keine_verbindung;
+  Tests meldungsleiste_laedt, html_abgeschnitten, ohne_js_rueckfall_speicher
+  und _zeit, meldungsleiste_keine_verbindung, meldung_fehlertexte) und Board
+  (board_laedt_130kb, _fehler_keine_verbindung, _ohne_javascript,
+  _fehler_zertifikat, _fehler_zeitueberschreitung; 0 Abstürze). Die Leiste
+  liegt als eigenes Feld nur während der Anzeige über der Seite, wird nach
+  jedem Zeichnen der Seite mitgezeichnet und beim Rollen nicht mitkopiert.
+  „Seite zu gross“ am Board nicht fotografiert (Gutenberg in Wartung,
+  Wikipedia bricht vorher ab) – Abweichung „Q2.4 zu gross am Board“.
+- **Review Q2 (29.11., Subagent, Diff seit 89ba3b1 gegen PLAN und
+  Abschnitt 9):** kein Absturz-, Speicher- oder 64-Bit-Atomic-Fund.
+  Behoben: (1) Schirm: ein gehaltener Bereich zeigte im anderen Puffer
+  kurz den Stand von vor zwei Bildern (Taste sprang zurück) – gehaltene
+  Bereiche kommen jetzt aus dem angezeigten Puffer (Test
+  neuzeichnen_halten Fall 1c, ohne Korrektur rot); (3) Meldungsleiste:
+  Ladebeginne von Iframes zählten als neues Laden (Zähler zurück, Hinweis
+  „ohne JavaScript“ fehlte nach dem Neuladen) – nur ein neuer Inhalt des
+  Hauptfensters zählt (Test ohne_js_hinweis_mit_iframe: Seite mit
+  Iframes, Hinweis steht nach dem Neuladen; der Test ist auch mit dem alten
+  Code grün, weil das Neuladen sofort beginnt – das sichtbare alte
+  Fehlerbild war der KB-Zähler, der bei jedem Iframe auf 0 sprang; dafür
+  kein eigener Test). Offen (geringe
+  Sicherheit, siehe Abweichung „Review Q2 Rest“): 2, 4–8.
+- [x] **Q2.5 Stabilitätsrunde** wie bei 1.0.5 (Dauertest 75 Minuten,
   m4_lauf.ps1). Nachweis: 0 Abstürze, 0 Neustarts.
+  Nachweis (29.11.): `docs/nachweise/q2_5/dauertest_75min.txt` – 75 min,
+  10 Runden (alle Programme, Menü auf/zu, Browser mit Links, Ruhezustand):
+  0 Guru Meditation, 0 abort(), 0 Panik, 0 Programmabstürze, 0 Speicher
+  voll, 0 Neustarts, 0 Startfehler, 0 Runden mit Resten; interner RAM
+  frei 218 KB → 214 KB (−4 KB, tiefster Wert 212 KB). Foto nach 70 min
+  `dauertest_70min.png`. Lief mit dem Stand Q2.1–Q2.4 vor den zwei
+  Review-Korrekturen (Schirm-Halten, Iframe-Zählung); diese sind danach
+  gebaut und am Board geflasht (bau_normal fehlerfrei), aber nicht mehr
+  im Dauertest.
 
 ## Abweichungen
 
-- **Q2.1 Absturz nicht nachgestellt (28.11.):** In drei Board-Läufen
+- **Review Q2 Rest (29.11.):** Nicht mehr behoben (Zeit bis 15:00,
+  Befunde mit geringer Sicherheit, ohne Fehlerbild am Board): (2) ein
+  Programm, das ohne Pause neu zeichnet, könnte länger als 100 ms gehalten
+  werden (Frist beginnt bei jedem 12.1 neu); (4) bleibt nach einem Fehler
+  die Fehlerseite aus, behält das nächste Laden die rote Leiste; (5) die
+  gemerkten Gründe der Leiste gelten für alle Tabs gemeinsam; (6) ein Tipp
+  auf die Taskleiste während ihres Neuzeichnens kann bei gleichzeitig
+  geschlossenem Fenster das nächste Fenster treffen; (7) alte Knöpfe
+  bleiben als Ersatz, bis 12.2 kommt; (8) beim Ebenenwechsel der Tastatur
+  kann ein Tipp auf eine Taste ohne Gegenstück verloren gehen. Ersatz:
+  Liste hier, nächster Schritt in 1.0.7.
+
+- **Q2.4 zu gross am Board (29.11.):** Für „Seite zu gross“ gibt es das
+  PC-Foto (Testgrenze 20 KB, gleicher Code wie am Board mit 512 KB). Am
+  Board war die grosse Testseite (Gutenberg) in Wartung, und Wikipedia
+  bricht vor der Grenze ab: der HTML-Abruf endet mit einem Lesefehler –
+  vorher blieb die Seite dabei nur weiss, jetzt steht der Fehler in der
+  Leiste. Ursache offen; transport_esp.c schreibt Lesefehler jetzt mit
+  Rückgabewert und Byte-Zahl ins Log (nächster Schritt: Board-Lauf mit
+  Wikipedia, Log auswerten).
+
+- **Q2.1 Absturz nicht nachgestellt (28.11., ergänzt 29.11.):** Auch im
+  Browser (Adressleiste 3 min, Seitenfeld 4 + 10 min, PC-Test NetSurf
+  64/32 Bit) kein Absturz. In drei Board-Läufen in den Notizen
   (2 + 2 + 10 Minuten Schnelltippen mit allen genannten Mustern) gab es
   keinen Absturz, keinen Neustart, keinen Wächter- oder Stapelfehler; auch
   der PC-Test nicht. Gefunden wurden zwei Fehler, die beim schnellen Tippen

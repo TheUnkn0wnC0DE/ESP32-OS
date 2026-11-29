@@ -159,6 +159,7 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
                 titel: titel.unwrap_or("").into(),
                 buf,
                 knoepfe: Vec::new(),
+                knoepfe_vorher: Vec::new(),
                 minimiert: false,
                 vor_max: None,
                 immer_oben: false,
@@ -257,14 +258,21 @@ pub fn fenster_bewegen(x: i32, y: i32, bw: i32, bh: i32) {
 }
 
 /// Funktion 12: 1 = Neuzeichnen beginnt (löscht Knöpfe), 2 = Ende.
+/// Funktion 12: 1 Neuzeichnen beginnen (Knöpfe weg), 2 beenden.
+/// ESP32-OS-Erweiterung 3 (Q2.1): beginnen, aber die Knöpfe behalten – für
+/// Programme, die nur übermalen (Bildschirmtastatur beim Ebenenwechsel): der
+/// Bildschirm zeigt den Wechsel erst ganz (wie bei 1), Tippen geht weiter.
 pub fn neuzeichnen(sub: u32) {
-    if sub == 1 {
+    if sub == 1 || sub == 3 {
         let jetzt = crate::zeit::nanos();
         mit_faden(|w, s| {
             if let Some(fz) = w.slots[s].as_mut() {
                 fz.neuzeichnen_seit = Some(jetzt);
-                if let Some(f) = fz.fenster.as_mut() {
-                    f.knoepfe.clear();
+                if sub == 1
+                    && let Some(f) = fz.fenster.as_mut()
+                {
+                    // die alten Knöpfe bis 12.2 für einen Druck merken
+                    f.knoepfe_vorher = std::mem::take(&mut f.knoepfe);
                 }
             }
         });
@@ -273,6 +281,9 @@ pub fn neuzeichnen(sub: u32) {
         mit_faden(|w, s| {
             if let Some(fz) = w.slots[s].as_mut() {
                 fz.neuzeichnen_seit = None;
+                if let Some(f) = fz.fenster.as_mut() {
+                    f.knoepfe_vorher.clear();
+                }
             }
         });
         fenster::wecken();
@@ -1494,12 +1505,17 @@ impl Schirm {
                         });
                     }
                 }
-                for r in gehalten {
-                    w.markiere(r);
+                for r in &gehalten {
+                    w.markiere(*r);
                 }
                 if rects.is_empty() && self.vorige.is_empty() {
                     return None;
                 }
+                // Gehaltene Bereiche zeigen weiter, was jetzt zu sehen ist:
+                // aus dem angezeigten Puffer (1 - i) übernehmen. Puffer i
+                // hätte dort den Stand von vor zwei Bildern (Review Q2:
+                // Taste sprang kurz in den alten Zustand zurück).
+                kopiere_bereiche(&mut self.puffer, 1 - i, &gehalten);
                 let mut alle = rects.clone();
                 alle.extend_from_slice(&self.vorige);
                 let alle = rechtecke_zusammenfassen(alle);
@@ -1516,6 +1532,28 @@ impl Schirm {
                 Some(i)
             })
         })
+    }
+}
+
+/// Bereiche aus Puffer `von` in den anderen kopieren (gleiche Grösse nötig;
+/// sonst hat der andere ohnehin alles neu bekommen).
+fn kopiere_bereiche(puffer: &mut [Puffer; 2], von: usize, bereiche: &[Clip]) {
+    let [a, b] = puffer;
+    let (q, z) = if von == 0 { (&*a, b) } else { (&*b, a) };
+    if q.w != z.w || q.h != z.h {
+        return;
+    }
+    let (w, h) = (q.w as i32, q.h as i32);
+    for r in bereiche {
+        let (x0, x1) = (r.x0.clamp(0, w) as usize, r.x1.clamp(0, w) as usize);
+        let (y0, y1) = (r.y0.clamp(0, h) as usize, r.y1.clamp(0, h) as usize);
+        if x0 >= x1 {
+            continue;
+        }
+        for y in y0..y1 {
+            let s = y * q.w;
+            z.px[s + x0..s + x1].copy_from_slice(&q.px[s + x0..s + x1]);
+        }
     }
 }
 

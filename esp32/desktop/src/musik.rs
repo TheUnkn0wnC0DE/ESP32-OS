@@ -595,7 +595,9 @@ fn anzeige_zeichnen(z: &mut Zustand) {
         text(RX, 200, &kurz(m, 36), 0xB03020, 1);
     } else if z.titel.is_empty() {
         // zwei Zeilen: in einer war der Ordner abgeschnitten (Rundgang 1.0.4)
-        text(RX, 200, kern::sprache::t("No music files (MP3, WAV, MIDI, Ogg)", "Keine Musikdateien (MP3, WAV, MIDI, Ogg)"), 0x606060, 1);
+        // Q2.3: seit Ogg war die deutsche Zeile 41 Zeichen lang und am Rand
+        // abgeschnitten – kürzer, und wie die zweite Zeile höchstens 36
+        text(RX, 200, &kurz(kern::sprache::t("No music files (MP3, WAV, MIDI, Ogg)", "Keine Musik (MP3, WAV, MIDI, Ogg)"), 36), 0x606060, 1);
         text(RX, 218, &kurz(&format!("{} {}", kern::sprache::t("in", "in"), z.ordner), 36), 0x606060, 1);
     }
 }

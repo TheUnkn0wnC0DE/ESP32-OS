@@ -46,6 +46,7 @@
 #include "desktop/gui_internal.h"
 #include "html/private.h"
 #include "javascript/js.h"
+#include "meldung.h"
 
 /* gui.c-Kopie: Beschriftung des Knopfs (ohne Neuladen) */
 void ns_js_knopf_text(const char *text);
@@ -236,6 +237,8 @@ static void pruefen(void *p)
 	rueckfaelle++;
 	MELDEN("Seite nach %d ms nicht angezeigt – ohne JavaScript neu laden: %s", pruef_ms, nsurl_access(u));
 	aufnehmen(u);
+	/* Q2.4: Hinweis nach dem Neuladen */
+	ns_meldung_merken(NS_MELDUNG_OHNE_JS_LANGSAM);
 	js_aus((html_content *)hlcache_handle_get_content(h));
 	neu_laden(bw, u);
 }
@@ -266,6 +269,8 @@ void ns_ohne_js_anfordern(struct browser_window *bw, html_content *htmlc)
 	rueckfaelle++;
 	MELDEN("JS-Speichergrenze überschritten – ohne JavaScript neu laden: %s", nsurl_access(u));
 	aufnehmen(u);
+	/* Q2.4: Hinweis „JavaScript-Speicher voll“ nach dem Neuladen */
+	ns_meldung_merken(NS_MELDUNG_OHNE_JS_SPEICHER);
 	/* läuft aus dem Skript heraus: js_closethread setzt nur Merker und
 	 * hält Zeitgeber/Neu-Layout an, das Skript endet ohnehin mit Fehler;
 	 * neu_laden plant nur (Anhalten und Laden kommen über den Planer) */

@@ -226,6 +226,9 @@ fn zeichnen(e: Ebene, w: i32) -> Vec<Taste> {
 /// bevor die neuen kommen.
 fn umschalten(alt: &[Taste], e: Ebene, w: i32) -> Vec<Taste> {
     let lage = lage_berechnen(e, w);
+    // 12.3: Knöpfe bleiben, der Bildschirm zeigt den Wechsel erst ganz
+    // (Board-Foto 29.11.: halb umgeschaltete Tastatur, eine Reihe leer)
+    sys::neuzeichnen(3);
     let reihe = |l: &[Taste], y: i32| l.iter().filter(|t| t.y == y).map(|t| (t.id, t.x, t.b)).collect::<Vec<_>>();
     for zi in 0..ZEILEN {
         let y = 2 + zi * TASTE_H;
@@ -240,6 +243,7 @@ fn umschalten(alt: &[Taste], e: Ebene, w: i32) -> Vec<Taste> {
     for t in &lage {
         taste_zeichnen(t, false);
     }
+    sys::neuzeichnen(2);
     lage
 }
 

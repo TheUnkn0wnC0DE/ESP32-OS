@@ -8,7 +8,14 @@
 param(
     [Parameter(Mandatory)][string]$Ziel,
     [string]$Port = 'COM3',
-    [string]$Fotos = '10,60,120'
+    [string]$Fotos = '10,60,120',
+    # Q2.1 (29.11.): in der Adressleiste des Browsers tippen (startet nach
+    # dem WLAN mit -Seite), Autopilot q21_browser_autopilot.txt
+    [switch]$Browser,
+    [string]$Seite = 'https://html.duckduckgo.com/html/',
+    # Autopilot-Name (Standard q21 bzw. q21_browser), z. B. q21_feld (Seite:
+    # q21_feldseite.html als data:-URL, voll prozentkodiert, über -Seite)
+    [string]$Name = ''
 )
 # Logs als UTF-8 (PowerShell 5 schriebe mit *> UTF-16)
 $env:PYTHONIOENCODING = 'utf-8'
@@ -21,8 +28,10 @@ function Umgebung-Leeren {
 }
 
 Umgebung-Leeren
-$env:ESP32OS_AUTOPILOT_DATEI = (Resolve-Path "$PSScriptRoot\q21_autopilot.txt").Path
-$ende = [int](Get-Content "$PSScriptRoot\q21_ende_ms.txt" -Raw).Trim()
+$name = if ($Name) { $Name } elseif ($Browser) { 'q21_browser' } else { 'q21' }
+if ($Browser) { $env:ESP32OS_START_NACH_WLAN = "browser $Seite" }
+$env:ESP32OS_AUTOPILOT_DATEI = (Resolve-Path "$PSScriptRoot\${name}_autopilot.txt").Path
+$ende = [int](Get-Content "$PSScriptRoot\${name}_ende_ms.txt" -Raw).Trim()
 # Schlussfoto nach dem Ende des Autopiloten
 $fotoliste = "$Fotos,$([int]($ende / 1000) + 5)"
 $env:KONSOLE_BILDER = $fotoliste

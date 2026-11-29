@@ -237,6 +237,13 @@ fn main() {
         }
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
+        // Entwicklung: `ESP32OS_HELLIGKEIT_SETZEN=8` setzt die gespeicherte
+        // Helligkeit einmal (Wiederherstellen nach einem Testlauf, der sie
+        // verstellt hat; Release-Bauten lehnen ESP32OS_* ab)
+        if let Some(h) = option_env!("ESP32OS_HELLIGKEIT_SETZEN").and_then(|s| s.parse::<u8>().ok()) {
+            let ok = desktop::konfig::helligkeit_setzen(h);
+            log::warn!("ESP32OS_HELLIGKEIT_SETZEN: Helligkeit {h} gespeichert: {ok}");
+        }
         {
             use core::sync::atomic::Ordering::Relaxed;
             log::info!(

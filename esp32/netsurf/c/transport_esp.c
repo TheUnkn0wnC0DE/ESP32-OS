@@ -562,12 +562,15 @@ static void ablauf(struct ns_transport *t)
 			if (esp_http_client_is_complete_data_received(cl) || esp_http_client_get_content_length(cl) <= 0)
 				break;
 			/* Zeitüberschreitung beim Lesen */
+			ESP_LOGW(TAG, "Lesen: Zeitüberschreitung nach %u Byte: %.100s", (unsigned)gesamt, t->url);
 			melden(t, NS_T_FEHLER, 0, "Verbindung abgebrochen (Zeitüberschreitung)", NULL, 0);
 			heap_caps_free(puffer);
 			esp_http_client_cleanup(cl);
 			return;
 		} else {
-			melden(t, NS_T_FEHLER, 0, "Fehler beim Lesen der Antwort", NULL, 0);
+			/* Q2.4: Ursache ins Log (vorher stand nur die Meldung im Browser) */
+			ESP_LOGW(TAG, "Lesen: Fehler %d nach %u Byte: %.100s", n, (unsigned)gesamt, t->url);
+			melden(t, NS_T_FEHLER, 0, "Verbindung abgebrochen (Fehler beim Lesen der Antwort)", NULL, 0);
 			heap_caps_free(puffer);
 			esp_http_client_cleanup(cl);
 			return;

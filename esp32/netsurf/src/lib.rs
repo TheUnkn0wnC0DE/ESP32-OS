@@ -1103,6 +1103,99 @@ setTimeout(() => {
         }
     }
 
+    /// Q2.1: Schnelltippen wie auf der Bildschirmtastatur – in schnellen
+    /// Folgen Zeichen aller Ebenen (auch ohne cp866 wie „¾“, „€“, „«“),
+    /// Rück, Pfeile und Enter abwechselnd in die Adressleiste, ein Textfeld
+    /// und ein Textfeld mit mehreren Zeilen; die Seite ändert bei jeder
+    /// Eingabe ihr DOM (wie Suchvorschläge). Das Frontend muss normal enden
+    /// und die Seite danach noch Skripte ausführen.
+    #[test]
+    fn schnelltippen() {
+        c(schnelltippen_innen);
+    }
+
+    fn schnelltippen_innen() {
+        if im_eigenen_prozess("schnelltippen") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        js_konsole(true);
+        let port = pruefserver(|_| {
+            (
+                200,
+                "Content-Type: text/html; charset=utf-8\r\n",
+                r#"<html><body style="margin:0;background:white">
+<input id="q" style="display:block;margin:0;border:0;padding:0;width:300px;height:40px;font-size:24px;background:#eee">
+<textarea id="t" style="display:block;margin:0;border:0;padding:0;width:300px;height:60px"></textarea>
+<div id="aus"></div>
+<script>
+const q = document.getElementById('q'), t = document.getElementById('t'), aus = document.getElementById('aus');
+let n = 0;
+for (const f of [q, t]) f.addEventListener('input', () => {
+  n++;
+  aus.innerHTML = '<b>' + f.value.length + '</b> ' + f.value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+});
+setTimeout(() => console.log('lebt', n > 0, q.value.length >= 0, t.value.length >= 0), 13500);
+</script></body></html>"#
+                    .into(),
+            )
+        });
+        // Zeichen der Bildschirmtastatur (alle Ebenen, CH und US)
+        let zeichen: Vec<char> = "1234567890'^qwertzuiopü¨asdfghjklöä$<yxcvbnm,.-+\"*ç%&/()=?`QWERTZUIOPè!ASDFGHJKLéà£>YXCVBNM;:_\
+             ¦@#°§¬|¢´~{}[]€\\«»¾·µ²³½¼¿¡ß !@#$%^&*()_+{}|:\"~<>?"
+            .chars()
+            .collect();
+        let mut z: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut zufall = |m: usize| {
+            z ^= z << 13;
+            z ^= z >> 7;
+            z ^= z << 17;
+            (z % m as u64) as usize
+        };
+        // Text für NS_TEST_EINGABE: „;“, „\“ und Nicht-ASCII als \uXXXX
+        let kodiert = |c: char| match c {
+            ';' | '\\' => format!("\\u{:04x}", c as u32),
+            c if c.is_ascii() => c.to_string(),
+            c => format!("\\u{:04x}", c as u32),
+        };
+        let mut schritte = Vec::new();
+        let mut t = 1200;
+        // Ziele: Adressleiste, Textfeld (Seite ab y 30: 30–70), mehrzeilig (70–130)
+        let ziele = [(300, 15, false), (100, 50, false), (100, 100, true)];
+        for runde in 0..60 {
+            let (x, y, enter) = ziele[runde % 3];
+            schritte.push(format!("{t}:{x}:{y}"));
+            for b in 0..3 {
+                let mut s = String::new();
+                for _ in 0..14 {
+                    s += &match zufall(20) {
+                        0 => "\\b".to_string(),
+                        1 => "\\l".to_string(),
+                        2 => "\\r".to_string(),
+                        3 if enter => "\\n".to_string(),
+                        _ => kodiert(zeichen[zufall(zeichen.len())]),
+                    };
+                }
+                assert!(s.len() < 100, "Schritt zu lang: {s}");
+                schritte.push(format!("{}:T:{s}", t + 60 + b * 40));
+            }
+            t += 200;
+        }
+        assert!(schritte.len() <= 256);
+        assert!(c_umgebung("NS_TEST_EINGABE", &schritte.join(";")));
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 15000, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        assert!(k.contains("log: lebt true true true"), "Seite reagiert nach dem Tippen noch:\n{k}");
+    }
+
     /// B7: Formulare mit Skript, per Tippen und Antippen bedient – „input“
     /// je Zeichen, „submit“ vor dem Abschicken (abbrechbar), value/focus()
     /// setzen NetSurfs Feld (Tippen ohne Antippen landet dort), select()
@@ -1866,7 +1959,138 @@ document.getElementById('r').innerHTML = '<div style="width:200px;height:100px;b
         assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall");
         let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_00FF).count();
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
-        assert!(blau >= 200 * 100 * 9 / 10 && rot == 0, "blau {blau}, rot {rot}");
+        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
+        assert!(blau >= 200 * 70 && rot == 0, "blau {blau}, rot {rot}");
+        // Q2.4: Hinweis in der Meldungsleiste oben (gelb), auf Deutsch
+        assert_eq!(meldung(), "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt");
+        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
+        std::fs::write(dir.join("q24_pc_js_speicher_voll.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
+    }
+
+    /// Review Q2: NetSurf meldet auch den Ladebeginn eines Iframes an das
+    /// Hauptfenster. Das ist kein neues Laden: sonst zählte der Iframe des
+    /// ersten Ladens als Neuladen ohne JavaScript, der Hinweis stand nur
+    /// kurz da und fehlte nach dem echten Neuladen.
+    #[test]
+    fn ohne_js_hinweis_mit_iframe() {
+        c(ohne_js_hinweis_mit_iframe_innen);
+    }
+
+    fn ohne_js_hinweis_mit_iframe_innen() {
+        if im_eigenen_prozess("ohne_js_hinweis_mit_iframe") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let port = pruefserver(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            (200, "Content-Type: text/html\r\n", "<html><body>rahmen</body></html>".into())
+        });
+        let html = format!(
+            r#"<html><body style="margin:0;background:white">
+<div style="width:200px;height:100px;background:#0000ff"></div>
+<script>
+const a = []; while (true) a.push(new Array(1000).fill(1));
+</script>
+<iframe src="http://127.0.0.1:{port}/a" width="100" height="40"></iframe>
+<iframe src="http://127.0.0.1:{port}/b" width="100" height="40"></iframe>
+</body></html>"#
+        );
+        let (r, bild) = lauf_mit(&data_url(&html), 480, 320, 6000, true).expect("Bild");
+        assert_eq!(r, 0);
+        assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall");
+        assert_eq!(meldung(), "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt");
+        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste nach dem Neuladen noch da");
+    }
+
+    /// Q2.4: Fehler beim Laden – die Texte des Board-Abrufs
+    /// (c/transport_esp.c, Deutsch) ergeben den kurzen Text der Leiste:
+    /// Zertifikat, Zeitüberschreitung, Adresse nicht gefunden, keine
+    /// Verbindung.
+    #[test]
+    fn meldung_fehlertexte() {
+        unsafe extern "C" {
+            fn ns_meldung_fehlertext(code: i32, text: *const core::ffi::c_char) -> *const core::ffi::c_char;
+        }
+        let fall = |t: &str| {
+            let c = std::ffi::CString::new(t).unwrap();
+            // SAFETY: reine Funktion, gibt einen statischen Text zurück; Code 0
+            // (OK) – zugeordnet wird nach dem Text des Abrufs.
+            unsafe { std::ffi::CStr::from_ptr(ns_meldung_fehlertext(0, c.as_ptr())) }.to_string_lossy().into_owned()
+        };
+        for (eingabe, soll) in [
+            ("Sichere Verbindung zu expired.badssl.com gescheitert (TLS): Zertifikat ungültig, abgelaufen oder die Uhrzeit stimmt nicht.", "Zertifikat ungültig"),
+            ("Verbindung abgebrochen (Zeitüberschreitung)", "Zeitüberschreitung"),
+            ("Keine Verbindung ins Internet: 10.255.255.1 (10.255.255.1) antwortet nicht. Das WLAN ist verbunden", "Zeitüberschreitung"),
+            ("Keine Antwort vom Server", "Zeitüberschreitung"),
+            ("Adresse x.invalid nicht gefunden (DNS-Fehler): Der Namensserver antwortet nicht", "Adresse nicht gefunden"),
+            ("Rechner nicht gefunden", "Adresse nicht gefunden"),
+            ("Der Server 127.0.0.1 (127.0.0.1) lehnt die Verbindung auf Port 1 ab.", "keine Verbindung"),
+            ("Verbindung abgelehnt", "keine Verbindung"),
+            ("Verbindung abgebrochen (Fehler beim Lesen der Antwort)", "Verbindung abgebrochen"),
+        ] {
+            assert_eq!(fall(eingabe), format!("Fehler beim Laden: {soll}"), "{eingabe}");
+        }
+    }
+
+    /// Q2.4: zuletzt in der Meldungsleiste gezeigter Text (c/meldung.c).
+    fn meldung() -> String {
+        unsafe extern "C" {
+            fn ns_meldung_text() -> *const core::ffi::c_char;
+        }
+        // SAFETY: nullterminierter statischer Text aus c/meldung.c.
+        unsafe { std::ffi::CStr::from_ptr(ns_meldung_text()) }.to_string_lossy().into_owned()
+    }
+
+    /// Q2.4: Punkte der Farbe `farbe` in der Zeile der Meldungsleiste
+    /// (Werkzeugleiste bis y 30, Leiste 30–50).
+    fn leistenpunkte(bild: &Bild, farbe: u32) -> usize {
+        let y = 40usize;
+        bild.px[y * bild.breite as usize..(y + 1) * bild.breite as usize].iter().filter(|&&p| p & 0xFF_FFFF == farbe).count()
+    }
+
+    /// Q2.4: „Lädt …“ während des Ladens (Antwort nach 4 s, Bild nach 2 s) –
+    /// keine leere weisse Seite; Bildschirmfoto.
+    #[test]
+    fn meldungsleiste_laedt() {
+        c(meldungsleiste_laedt_innen);
+    }
+
+    fn meldungsleiste_laedt_innen() {
+        if im_eigenen_prozess("meldungsleiste_laedt") {
+            return;
+        }
+        ressourcen();
+        let port = pruefserver(|_| {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            (200, "Content-Type: text/html\r\n", "<html><body>spaet</body></html>".into())
+        });
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 640, 360, 2000, false).expect("Bild");
+        assert_eq!(r, 0);
+        assert!(meldung().starts_with("Lädt"), "während des Ladens: {:?}", meldung());
+        assert!(leistenpunkte(&bild, 0xF2_F2F2) >= 200, "graue Leiste oben – keine leere weisse Seite");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+        std::fs::write(dir.join("q24_pc_laedt.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
+    }
+
+    /// Q2.4: Fehler beim Laden – geschlossener Port: „keine Verbindung“
+    /// (rote Leiste oben); Bildschirmfoto.
+    #[test]
+    fn meldungsleiste_keine_verbindung() {
+        c(meldungsleiste_keine_verbindung_innen);
+    }
+
+    fn meldungsleiste_keine_verbindung_innen() {
+        if im_eigenen_prozess("meldungsleiste_keine_verbindung") {
+            return;
+        }
+        ressourcen();
+        let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 6000, false).expect("Bild");
+        assert_eq!(r, 0);
+        assert_eq!(meldung(), "Fehler beim Laden: keine Verbindung");
+        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+        std::fs::write(dir.join("q24_pc_keine_verbindung.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
 
     /// Q3: JavaScript darf den Heap des Programms nur bis auf eine Reserve
@@ -2064,7 +2288,10 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
         assert_eq!(rot, 0, "Skript lief nicht mehr");
         let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_00FF).count();
-        assert!(blau >= 200 * 100, "<noscript> der neu geladenen Seite sichtbar ({blau} px)");
+        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
+        assert!(blau >= 200 * 80, "<noscript> der neu geladenen Seite sichtbar ({blau} px)");
+        assert_eq!(meldung(), "Seite erschien nicht – ohne JavaScript angezeigt");
+        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
     }
 
     /// Seite auf der Liste „ohne JavaScript“ (Knopf „Ohne JS“, Neuladen):
@@ -2830,10 +3057,16 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(r, 0);
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
         let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
-        assert!(rot >= 300 * 100, "Anfang der Seite sichtbar ({rot} px)");
+        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
+        assert!(rot >= 300 * 80, "Anfang der Seite sichtbar ({rot} px)");
         assert_eq!(gruen, 0, "Ende der Seite abgeschnitten");
         // SAFETY: Zähler aus c/abruf.c, NetSurf läuft nicht mehr.
         assert_eq!(unsafe { ns_abruf_gekuerzt() }, 1);
+        // Q2.4: Hinweis oben (am Board „nach 512 KB“)
+        assert_eq!(meldung(), "Seite zu gross – nach 20 KB abgeschnitten");
+        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+        std::fs::write(dir.join("q24_pc_zu_gross.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
 
     /// B-Review: Tab schliessen, während er noch lädt („X“ in der
@@ -3031,4 +3264,3 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert!(zeichensatz(0, b"x", "KEIN-ZEICHENSATZ").is_none());
     }
 }
-

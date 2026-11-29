@@ -1,0 +1,351 @@
+/* ESP32-OS, Q2.4 (Nutzer 28.11.): Der Browser zeigt immer, was gerade
+ * passiert – nie nur eine weisse Seite. Eine schmale Leiste oben über der
+ * Seite (nur sichtbar, solange es etwas zu sagen gibt), ruhig und kurz, auf
+ * Deutsch:
+ *   - lädt: „Lädt …  123 KB“ (Punkte laufen, geladene Menge wächst),
+ *   - Seite zu gross: „Seite zu gross – nach 512 KB abgeschnitten“ (die
+ *     Grenze, am Board 512 KB),
+ *   - JavaScript-Speicher voll bzw. Seite erschien nicht: „… ohne
+ *     JavaScript angezeigt“,
+ *   - Fehler beim Laden: keine Verbindung, Zeitüberschreitung, Zertifikat.
+ * Hinweise nach dem Laden bleiben HINWEIS_MS stehen, Fehler bis zum
+ * nächsten Laden. Die gui.c-Kopie ruft anlegen/lage/laden/weg je Fenster
+ * (Tab); abruf.c, ohne_js.c und browser_window.c melden die Gründe. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "utils/errors.h"
+#include "utils/nsurl.h"
+#include "netsurf/browser_window.h"
+#include "netsurf/content.h"
+#include "content/content.h"
+#include "content/hlcache.h"
+#include "desktop/browser_private.h"
+
+#include <libnsfb.h>
+#include <libnsfb_event.h>
+
+#include "framebuffer/gui.h"
+#include "framebuffer/fbtk.h"
+#include "framebuffer/schedule.h"
+
+#include "meldung.h"
+
+/* Höhe der Leiste (Schrift 16 px + Rand) */
+#define HOEHE 20
+/* Hinweise (abgeschnitten, ohne JavaScript) so lange zeigen */
+#define HINWEIS_MS 8000
+/* Lädt-Anzeige so oft auffrischen */
+#define TAKT_MS 300
+
+/* Arten und ihre Farben (fbtk: 0xAABBGGRR) */
+enum art { LADEN, HINWEIS, FEHLER, ARTEN };
+static const colour GRUND[ARTEN] = {
+	0xFFF2F2F2, /* hellgrau */
+	0xFFCEF4FF, /* hellgelb (RGB ff f4 ce) */
+	0xFFE2E2FD, /* hellrot (RGB fd e2 e2) */
+};
+#define SCHRIFT 0xFF202020
+
+#define MAX_FENSTER 16
+
+/* Das Textfeld der Leiste gibt es nur, solange sie sichtbar ist: angelegt
+ * beim Zeigen (liegt dann oben), entfernt beim Verbergen. Unsichtbare
+ * Felder im Fenster liessen am Board die Seite weiss (Lauf 29.11.: Seite
+ * geladen und antippbar, aber nicht gezeichnet); fbtk ändert die
+ * Grundfarbe eines Felds ausserdem nicht nachträglich. */
+struct leiste {
+	struct gui_window *gw;
+	fbtk_widget_t *fenster; /* Fenster des Tabs (Eltern des Felds) */
+	int y, breite;          /* Lage unter der Werkzeugleiste */
+	fbtk_widget_t *w;       /* Feld, nur solange sichtbar */
+	int sichtbar;           /* Art des gezeigten Felds, -1 = keines */
+	bool laedt;
+	bool fehler;   /* Fehler steht bis zum nächsten Laden */
+	/* nach einem Fehler lädt NetSurf seine Fehlerseite (about:query/…):
+	 * dieses Laden behält die Fehlermeldung */
+	bool fehlerseite_folgt;
+	/* Inhalt, den das Hauptfenster beim letzten Ladebeginn lud: NetSurf
+	 * meldet auch Ladebeginne von Iframes an das Hauptfenster; nur ein
+	 * neuer Inhalt des Hauptfensters ist ein neues Laden (Review Q2) */
+	const void *inhalt;
+	unsigned takt; /* Punkte der Lädt-Anzeige */
+	char text[160];
+};
+
+static struct leiste leisten[MAX_FENSTER];
+
+/* Gründe aus dem Abruf (nicht an ein Fenster gebunden: gilt für das nächste
+ * Ende eines Ladens) */
+static unsigned gemerkt;
+/* Grenze, an der die Seite abgeschnitten wurde (KB, am Board 512) */
+static unsigned grenze_kb;
+/* Ladebeginne seit dem Merken von „ohne JavaScript“: der Hinweis gehört
+ * an das Ende des Neuladens, nicht an das Ende des ersten Ladens (sonst
+ * stünde er nur kurz da und „Lädt …“ des Neuladens überdeckte ihn) */
+static unsigned starts_seit_ohne_js;
+#define OHNE_JS (NS_MELDUNG_OHNE_JS_SPEICHER | NS_MELDUNG_OHNE_JS_LANGSAM)
+/* Geladene Bytes seit dem Beginn des letzten Ladens (alle Abrufe) */
+static uint32_t geladen;
+/* für Tests: zuletzt gezeigter Text (auch nach dem Ausblenden) */
+static char letzter_text[160];
+
+static struct leiste *finden(struct gui_window *gw)
+{
+	if (gw == NULL)
+		return NULL;
+	for (int i = 0; i < MAX_FENSTER; i++)
+		if (leisten[i].gw == gw)
+			return &leisten[i];
+	return NULL;
+}
+
+static void verbergen(struct leiste *l)
+{
+	if (l == NULL || l->w == NULL)
+		return;
+	fbtk_destroy_widget(l->w);
+	l->w = NULL;
+	l->sichtbar = -1;
+	l->text[0] = 0;
+	/* die Seite unter der Leiste wieder zeichnen */
+	fbtk_request_redraw(l->fenster);
+}
+
+static void zeigen(struct leiste *l, const char *text, enum art a)
+{
+	if (l == NULL || l->fenster == NULL)
+		return;
+	if (l->w != NULL && l->sichtbar != (int)a) {
+		fbtk_destroy_widget(l->w);
+		l->w = NULL;
+	}
+	if (l->w == NULL) {
+		l->w = fbtk_create_text(l->fenster, 0, l->y, l->breite, HOEHE, GRUND[a], SCHRIFT, false);
+		if (l->w == NULL)
+			return;
+		l->sichtbar = (int)a;
+		l->text[0] = 0;
+	}
+	if (strcmp(l->text, text) != 0) {
+		snprintf(l->text, sizeof l->text, "%s", text);
+		snprintf(letzter_text, sizeof letzter_text, "%s", text);
+		fbtk_set_text(l->w, l->text);
+	}
+}
+
+static void hinweis_weg(void *p)
+{
+	struct leiste *l = finden(p);
+	if (l != NULL && !l->laedt && !l->fehler)
+		verbergen(l);
+}
+
+static void laden_takt(void *p)
+{
+	static const char *const punkte[] = { ".  ", ".. ", "..." };
+	struct leiste *l = finden(p);
+	char t[64];
+	if (l == NULL || !l->laedt)
+		return;
+	l->takt++;
+	if (geladen >= 1024)
+		snprintf(t, sizeof t, "Lädt %s  %u KB", punkte[l->takt % 3], (unsigned)(geladen / 1024));
+	else
+		snprintf(t, sizeof t, "Lädt %s", punkte[l->takt % 3]);
+	zeigen(l, t, LADEN);
+	framebuffer_schedule(TAKT_MS, laden_takt, p);
+}
+
+void ns_meldung_anlegen(struct gui_window *gw, fbtk_widget_t *fenster, int y, int breite)
+{
+	for (int i = 0; i < MAX_FENSTER; i++) {
+		if (leisten[i].gw != NULL)
+			continue;
+		memset(&leisten[i], 0, sizeof leisten[i]);
+		leisten[i].gw = gw;
+		leisten[i].fenster = fenster;
+		leisten[i].y = y;
+		leisten[i].breite = breite;
+		leisten[i].sichtbar = -1;
+		return;
+	}
+}
+
+void ns_meldung_lage(struct gui_window *gw, int y, int breite)
+{
+	struct leiste *l = finden(gw);
+	if (l == NULL)
+		return;
+	l->y = y;
+	l->breite = breite;
+	if (l->w != NULL)
+		fbtk_set_pos_and_size(l->w, 0, y, breite, HOEHE);
+}
+
+void ns_meldung_weg(struct gui_window *gw)
+{
+	struct leiste *l = finden(gw);
+	if (l == NULL)
+		return;
+	framebuffer_schedule(-1, laden_takt, gw);
+	framebuffer_schedule(-1, hinweis_weg, gw);
+	/* die Felder gehören zum Fenster und gehen mit ihm */
+	memset(l, 0, sizeof *l);
+}
+
+void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
+{
+	struct leiste *l = finden(gw);
+	if (l == NULL)
+		return;
+	if (an) {
+		const void *c = bw != NULL ? (const void *)bw->loading_content : NULL;
+		if (c == NULL || c == l->inhalt) {
+			/* Iframe o. ä.: gehört zum laufenden oder fertigen Laden */
+			return;
+		}
+		l->inhalt = c;
+		if (l->fehlerseite_folgt) {
+			/* Fehlerseite: die rote Leiste bleibt stehen */
+			l->fehlerseite_folgt = false;
+			l->laedt = false;
+			return;
+		}
+		/* neues Laden: Fehler und Zähler zurück; gemerkte Gründe bleiben
+		 * (das Neuladen ohne JavaScript beginnt nach dem Merken) */
+		l->laedt = true;
+		l->fehler = false;
+		l->takt = 0;
+		geladen = 0;
+		if (gemerkt & OHNE_JS)
+			starts_seit_ohne_js++;
+		framebuffer_schedule(-1, hinweis_weg, gw);
+		framebuffer_schedule(-1, laden_takt, gw);
+		laden_takt(gw);
+		return;
+	}
+	if (!l->laedt) {
+		/* Ende eines nicht gezählten Ladens (Iframe nach dem Seitenende,
+		 * Fehlerseite): Leiste bleibt, wie sie ist */
+		return;
+	}
+	l->laedt = false;
+	/* der Griff kann nach dem Ende freigegeben werden; ein neuer an
+	 * derselben Adresse ist ein neues Laden */
+	l->inhalt = NULL;
+	framebuffer_schedule(-1, laden_takt, gw);
+	if (l->fehler)
+		return;
+	if ((gemerkt & OHNE_JS) && starts_seit_ohne_js == 0 && !(gemerkt & NS_MELDUNG_ABGESCHNITTEN)) {
+		/* erstes Laden endet, das Neuladen ohne JavaScript kommt erst */
+		verbergen(l);
+		return;
+	}
+	if ((gemerkt & NS_MELDUNG_OHNE_JS_SPEICHER) && starts_seit_ohne_js > 0) {
+		zeigen(l, "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt", HINWEIS);
+	} else if ((gemerkt & NS_MELDUNG_OHNE_JS_LANGSAM) && starts_seit_ohne_js > 0) {
+		zeigen(l, "Seite erschien nicht – ohne JavaScript angezeigt", HINWEIS);
+	} else if (gemerkt & NS_MELDUNG_ABGESCHNITTEN) {
+		char t[80];
+		snprintf(t, sizeof t, "Seite zu gross – nach %u KB abgeschnitten", grenze_kb);
+		zeigen(l, t, HINWEIS);
+	} else {
+		verbergen(l);
+		return;
+	}
+	/* gezeigt: Abschneiden immer vergessen, „ohne JS“ nur nach dem Neuladen */
+	if (starts_seit_ohne_js > 0)
+		gemerkt = 0;
+	else
+		gemerkt &= ~NS_MELDUNG_ABGESCHNITTEN;
+	framebuffer_schedule(HINWEIS_MS, hinweis_weg, gw);
+}
+
+void ns_meldung_merken(unsigned grund)
+{
+	if (grund & OHNE_JS)
+		starts_seit_ohne_js = 0;
+	gemerkt |= grund;
+}
+
+void ns_meldung_abgeschnitten(size_t grenze)
+{
+	grenze_kb = (unsigned)((grenze + 1023) / 1024);
+	gemerkt |= NS_MELDUNG_ABGESCHNITTEN;
+}
+
+void ns_meldung_bytes(size_t n)
+{
+	geladen += (uint32_t)n;
+}
+
+/* Kurzer deutscher Text zu einem Fehler beim Laden: aus dem Fehlercode
+ * und dem Text des Abrufs (c/transport_esp.c erklärt die Ursache auf
+ * Deutsch, der Code ist dort meist allgemein) */
+const char *ns_meldung_fehlertext(nserror code, const char *text)
+{
+	const char *t = text != NULL ? text : "";
+	if (code == NSERROR_BAD_CERTS || strstr(t, "TLS") != NULL || strstr(t, "Zertifikat") != NULL)
+		return "Fehler beim Laden: Zertifikat ungültig";
+	/* „nicht gefunden“ vor „antwortet nicht“: der DNS-Text enthält beides */
+	if (code == NSERROR_NOT_FOUND || code == NSERROR_BAD_URL || strstr(t, "nicht gefunden") != NULL)
+		return "Fehler beim Laden: Adresse nicht gefunden";
+	if (code == NSERROR_TIMEOUT || strstr(t, "Zeitüberschreitung") != NULL || strstr(t, "antwortet nicht") != NULL ||
+	    strstr(t, "Keine Antwort") != NULL)
+		return "Fehler beim Laden: Zeitüberschreitung";
+	if (strstr(t, "abgebrochen") != NULL)
+		return "Fehler beim Laden: Verbindung abgebrochen";
+	return "Fehler beim Laden: keine Verbindung";
+}
+
+void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund)
+{
+	struct leiste *l = bw != NULL ? finden(bw->window) : NULL;
+	const char *text = ns_meldung_fehlertext(code, grund);
+	if (l == NULL)
+		return;
+	l->fehler = true;
+	l->fehlerseite_folgt = true;
+	l->laedt = false;
+	/* der fehlgeschlagene Inhalt ist weg (Adresse wird frei) */
+	l->inhalt = NULL;
+	framebuffer_schedule(-1, laden_takt, bw->window);
+	gemerkt = 0;
+	zeigen(l, text, FEHLER);
+}
+
+const char *ns_meldung_text(void)
+{
+	return letzter_text;
+}
+
+bool ns_meldung_sichtbar(void)
+{
+	for (int i = 0; i < MAX_FENSTER; i++)
+		if (leisten[i].gw != NULL && leisten[i].w != NULL)
+			return true;
+	return false;
+}
+
+/* gui.c-Kopie, nach jedem Zeichnen der Seite: die Leiste liegt als eigenes
+ * Feld über der Seite und wird im selben Durchlauf danach neu gezeichnet
+ * (sie steht nach dem Browser in der Liste) – die Seite übermalt sie nie
+ * sichtbar. */
+void ns_meldung_ueber_seite(struct gui_window *gw)
+{
+	struct leiste *l = finden(gw);
+	if (l != NULL && l->w != NULL)
+		fbtk_request_redraw(l->w);
+}
+
+/* gui.c-Kopie (Verschieben beim Rollen): Höhe der sichtbaren Leiste – der
+ * Streifen darunter wird nicht mitkopiert (sonst stünde beim Rollen nach
+ * oben eine Kopie der Leiste in der Seite) */
+int ns_meldung_hoehe_bw(struct browser_window *bw)
+{
+	struct leiste *l = bw != NULL ? finden(bw->window) : NULL;
+	return l != NULL && l->w != NULL ? HOEHE : 0;
+}

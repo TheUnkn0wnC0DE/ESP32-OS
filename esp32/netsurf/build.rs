@@ -349,6 +349,8 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     g.f(fbtk_kopie(q, aus));
     // B8: Tabs (braucht die Frontend-Kopfdateien)
     g.f(c("tabs.c")).f(c("download.c"));
+    // Q2.4: Meldungsleiste oben im Browser (lädt, abgeschnitten, ohne JS, Fehler)
+    g.f(c("meldung.c"));
     // event.c und text.c als geprüfte Kopien (B8: Zeichen der
     // Bildschirmtastatur als Unicode, Textfeld in UTF-8)
     g.f(event_kopie(q, aus)).f(text_kopie(q, aus));
@@ -837,6 +839,58 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
             "\t*sx = bwidget->scrollx;\n\t*sy = bwidget->scrolly;\n",
             "\t/* ESP32-OS (B7): vorgemerktes Rollen mitzählen */\n\t*sx = bwidget->scrollx + bwidget->panx;\n\t*sy = bwidget->scrolly + bwidget->pany;\n",
         ),
+        // Q2.4: Meldungsleiste oben über der Seite (c/meldung.c)
+        (
+            "static void throbber_advance(void *pw);\n",
+            "static void throbber_advance(void *pw);\n/* ESP32-OS (Q2.4): Meldungsleiste oben (c/meldung.c, Erklärung in c/meldung.h) */\n\
+             void ns_meldung_anlegen(struct gui_window *gw, fbtk_widget_t *fenster, int y, int breite);\n\
+             void ns_meldung_lage(struct gui_window *gw, int y, int breite);\n\
+             void ns_meldung_weg(struct gui_window *gw);\n\
+             void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an);\n\
+             void ns_meldung_ueber_seite(struct gui_window *gw);\n\
+             int ns_meldung_hoehe_bw(struct browser_window *bw);\n",
+        ),
+        (
+            "\t/* browser widget */\n\tcreate_browser_widget(gw, toolbar_height, nsoption_int(fb_furniture_size));\n",
+            "\t/* browser widget */\n\tcreate_browser_widget(gw, toolbar_height, nsoption_int(fb_furniture_size));\n\
+             \t/* ESP32-OS (Q2.4): Meldungsleiste über der Seite – nach dem Browser\n\
+             \t * angelegt, liegt sie oben und wird nach ihm gezeichnet */\n\
+             \tns_meldung_anlegen(gw, gw->window, toolbar_height, fbtk_get_width(gw->window) - furniture_width);\n",
+        ),
+        (
+            "\tresize_browser_widget(gw,\n\t\t\t0, toolbar_height,\n\t\t\twidth - furniture_width,\n\t\t\theight - furniture_width - toolbar_height);\n}\n",
+            "\tresize_browser_widget(gw,\n\t\t\t0, toolbar_height,\n\t\t\twidth - furniture_width,\n\t\t\theight - furniture_width - toolbar_height);\n\
+             \t/* ESP32-OS (Q2.4) */\n\tns_meldung_lage(gw, toolbar_height, width - furniture_width);\n}\n",
+        ),
+        (
+            "\t\tfb_redraw(widget, bwidget, gw->bw);\n\t}\n\treturn 0;\n}\n",
+            "\t\tfb_redraw(widget, bwidget, gw->bw);\n\t}\n\
+             \t/* ESP32-OS (Q2.4): Meldungsleiste wieder über die Seite */\n\tns_meldung_ueber_seite(gw);\n\treturn 0;\n}\n",
+        ),
+        (
+            "\t\tsrcbox.x0 = x;\n\t\tsrcbox.y0 = y;\n\t\tsrcbox.x1 = srcbox.x0 + width;\n\t\tsrcbox.y1 = srcbox.y0 + height + bwidget->pany;\n\n\
+             \t\tdstbox.x0 = x;\n\t\tdstbox.y0 = y - bwidget->pany;\n\t\tdstbox.x1 = dstbox.x0 + width;\n\t\tdstbox.y1 = dstbox.y0 + height + bwidget->pany;\n\n\
+             \t\t/* move part that remains visible up */\n\t\tNS_MESS(ns_mess_kopie_us, nsfb_plot_copy(nsfb, &srcbox, nsfb, &dstbox));\n\n\
+             \t\t/* redraw newly exposed area */\n\t\tbwidget->scrolly += bwidget->pany;\n\t\tfb_queue_redraw(widget, 0, 0, width, - bwidget->pany);\n",
+            "\t\t/* ESP32-OS (Q2.4): die Meldungsleiste oben nicht mitschieben */\n\
+             \t\tint hb = ns_meldung_hoehe_bw(bw);\n\
+             \t\tsrcbox.x0 = x;\n\t\tsrcbox.y0 = y + hb;\n\t\tsrcbox.x1 = srcbox.x0 + width;\n\t\tsrcbox.y1 = y + height + bwidget->pany;\n\n\
+             \t\tdstbox.x0 = x;\n\t\tdstbox.y0 = y + hb - bwidget->pany;\n\t\tdstbox.x1 = dstbox.x0 + width;\n\t\tdstbox.y1 = y + height;\n\n\
+             \t\t/* move part that remains visible up */\n\t\tif (srcbox.y1 > srcbox.y0)\n\t\t\tNS_MESS(ns_mess_kopie_us, nsfb_plot_copy(nsfb, &srcbox, nsfb, &dstbox));\n\n\
+             \t\t/* redraw newly exposed area */\n\t\tbwidget->scrolly += bwidget->pany;\n\t\tfb_queue_redraw(widget, 0, 0, width, hb - bwidget->pany);\n",
+        ),
+        (
+            "\tns_ohne_js_ladestart(g->bw);\n",
+            "\tns_ohne_js_ladestart(g->bw);\n\t/* ESP32-OS (Q2.4): „Lädt …“ */\n\tns_meldung_laden(g, g->bw, true);\n",
+        ),
+        (
+            "\tgw->throbber_index = -1;\n\tfbtk_set_bitmap(gw->throbber, &throbber0);\n",
+            "\tgw->throbber_index = -1;\n\tfbtk_set_bitmap(gw->throbber, &throbber0);\n\t/* ESP32-OS (Q2.4): Laden fertig (Hinweis oder weg) */\n\tns_meldung_laden(gw, gw->bw, false);\n",
+        ),
+        (
+            "\tns_ohne_js_fenster_weg(gw->bw);\n",
+            "\tns_ohne_js_fenster_weg(gw->bw);\n\tns_meldung_weg(gw);\n",
+        ),
     ] {
         assert_eq!(t.matches(alt).count(), 1, "gui.c: Originaltext nicht (genau einmal) gefunden: {alt:?}");
         t = t.replacen(alt, neu, 1);
@@ -1127,6 +1181,11 @@ fn browser_window_kopie(q: &Path, ziel: &Path) -> PathBuf {
         &[(
             "\tNSLOG(netsurf, INFO, \"bw %p, url %s\", bw, nsurl_access(url));\n",
             "\tNSLOG(netsurf, INFO, \"bw %p, url %s\", bw, nsurl_access(url));\n\n\t/* ESP32-OS Q3: neue Seite im Hauptfenster: CSS-Variablen leeren */\n\tif (bw->parent == NULL) {\n\t\textern void ns_css_variablen_leeren(void);\n\t\tns_css_variablen_leeren();\n\t}\n",
+        ),
+        (
+            // Q2.4: Fehler beim Laden in der Meldungsleiste (c/meldung.c)
+            "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n",
+            "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n\n\t/* ESP32-OS (Q2.4): Meldungsleiste (c/meldung.c) */\n\t{\n\t\textern void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund);\n\t\tns_meldung_fehler(bw, code, event->data.errordata.errormsg);\n\t}\n",
         )],
     )
 }

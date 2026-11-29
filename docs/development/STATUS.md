@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 24.11.2026 – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 29.11.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,48 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 29.11., 15:00 – Q2 Qualität 1.0.6: Stand bei Arbeitsende
+
+- **Q2.1** Tastatur Schnelltippen (Notizen und Browser, je 10 min am Board,
+  0 Abstürze, Text richtig) – erledigt; den ursprünglichen Absturz konnte
+  ich nicht nachstellen (Abweichung), behoben wurden verlorene Tipps und
+  die halb gezeichnete Tastatur.
+- **Q2.2** hellblaues Aufblitzen – erledigt (Log-Nachweis, Startfarbe,
+  kein Bild vor dem ersten Fenster, halbe Fenster werden gehalten).
+- **Q2.3** weitere Bildfehler – erledigt: 7 Fehler mit Foto vorher/nachher
+  (`docs/nachweise/q2_3/q23_liste.txt`); Startmenü am Board 20 von 20
+  Tipps, am Ende zu.
+- **Q2.4** Browser-Meldungsleiste – erledigt („Lädt … N KB“, „Seite zu
+  gross“, „JavaScript-Speicher voll“, „Fehler beim Laden: …“; Fotos PC und
+  Board in `docs/nachweise/q2_4/`). „Seite zu gross“ nur am PC fotografiert
+  (Abweichung).
+- **Review Q2** (Subagent): 2 Befunde behoben (Schirm zeigte beim Halten
+  kurz einen alten Stand; Iframes zählten als neues Laden), 6 Befunde mit
+  geringer Sicherheit offen (PLAN, Abweichung „Review Q2 Rest“).
+- **Q2.5** Dauertest 75 min am Board – erledigt: **0 Abstürze, 0
+  Neustarts, 0 Startfehler**, interner RAM 218 → 214 KB (−4 KB)
+  (`docs/nachweise/q2_5/`). Die zwei Review-Korrekturen kamen erst nach
+  dem Start des Dauertests dazu (Tests grün, Firmware gebaut und
+  geflasht).
+- Offen: Ursache des Lesefehlers bei Wikipedia am Board; Review-Rest;
+  thashview-Text englisch (KolibriOS-Original). Kein Release gemacht.
+
+## 29.11., 01:30 – Vorfall bei einem Testlauf (behoben)
+
+- Ein Schnelltipp-Lauf im Browser traf das Textfeld der Testseite nicht
+  (NetSurf zeichnete es nur 168 px breit); die Tastatur kam nicht, und die
+  Tipps landeten 4 Minuten im Browser und auf dem Desktop. Dabei wurden
+  Dateimanager, Einstellungen, Musik, Notizen und Info geöffnet.
+- **Geändert wurde nur die Helligkeit (8 → 6)** – wieder auf 8 gesetzt
+  (einmaliger Entwicklungsschalter `ESP32OS_HELLIGKEIT_SETZEN`, Log
+  „Helligkeit 8 gespeichert: true“). Alles andere geprüft und
+  unverändert: Sprache, Bildschirm aus, Ruhe, Lautstärke, Layout,
+  Hintergrund, 3 bekannte WLAN-Netze; SD-Karte (16 vollständige Listen der
+  Wurzel gleich, 26 Einträge), Papierkörbe leer, interner Speicher gleich.
+- Lehre (gilt ab jetzt): vor jedem langen Tipp-Lauf ein kurzer Vorlauf mit
+  Foto, das die Tastatur an der erwarteten Stelle zeigt; Koordinaten aus
+  einem echten Board-Foto.
 
 ## 29.11., 00:40 – Q2.2 erledigt, Q2.1 wieder offen (Browser)
 

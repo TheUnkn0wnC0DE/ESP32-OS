@@ -237,33 +237,55 @@ pub fn spieldaten_hinweis(id: konsole::SpielId, unbrauchbar: bool) -> (&'static 
     (kern::sprache::t("Game data missing", "Spieldaten fehlen"), text)
 }
 
-/// Startknopf bei offenem Menü: das Menü schliesst sich (Umschalten wie in
-/// anderen Systemen; vorher blieb es offen – Autopilot und Nutzer mussten
-/// eine freie Stelle des Desktops treffen).
-static MENUE_ZU: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-/// Zeitpunkt (ms) des letzten Menüstarts (Review Q4: Doppelstart verhindern).
-static MENUE_START_MS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+use core::sync::atomic::Ordering::SeqCst as R;
+
+/// Startmenü (Q2.3): Zustand mit atomaren Übergängen statt Raten an
+/// Prozessliste und Fenster. Vorher ging beim schnellen Auf und Zu ein Tipp
+/// verloren (genau beim Start oder beim Schliessen des Menüs), danach war
+/// Auf und Zu vertauscht und das Menü blieb offen.
+/// - `MENUE_OFFEN`: das Menü läuft und soll offen bleiben,
+/// - `MENUE_ZU_ANGEFORDERT`: der Startknopf will es zu (das Menü sieht es
+///   bei seinem nächsten Durchlauf),
+/// - `MENUE_SCHLIESST`: es schliesst (oder ist zu) – ein Tipp öffnet neu.
+const MENUE_OFFEN: u8 = 1;
+const MENUE_ZU_ANGEFORDERT: u8 = 0;
+const MENUE_SCHLIESST: u8 = 2;
+static MENUE_ZUSTAND: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(MENUE_SCHLIESST);
+/// PID des zuletzt gestarteten Menüs (lebt es noch? auch wenn es ohne
+/// Rückmeldung endete – Speicher voll, Absturz)
+static MENUE_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Der Start des nächsten Menüs kam von `starten` (sonst, z. B. direkt
+/// gestartet, soll es offen sein).
+static MENUE_ANGEFORDERT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Menü oder Unterordner starten (soll offen sein).
+fn menue_starten(ordner: &str) {
+    MENUE_ZUSTAND.store(MENUE_OFFEN, R);
+    MENUE_ANGEFORDERT.store(true, R);
+    let r = kern::datei::starten("/sys/@menu", ordner);
+    MENUE_PID.store(if r > 0 { r as u32 } else { 0 }, R);
+}
 
 /// Programm starten (wie Funktion 70.7 mit /sys/<name>).
 pub fn starten(programm: &str) {
-    // Umschalten nur, wenn das Menü noch ein Fenster hat: ein gerade
-    // geschlossenes Menü steht kurz noch in der Prozessliste (vorher schloss
-    // der nächste Tipp dann ein Menü, das gar nicht mehr offen war)
-    let liste = kern::liste();
-    let menue_offen = liste.iter().filter(|p| p.name == "@menu").any(|p| sys::fenster_liste().iter().any(|f| f.pid == p.pid));
-    let menue_startet = liste.iter().any(|p| p.name == "@menu" && !p.endet);
-    let jetzt_ms = (kern::zeit::nanos() / 1_000_000) as u32;
-    if programm == "@menu" && menue_offen {
-        MENUE_ZU.store(true, core::sync::atomic::Ordering::Relaxed);
-        return;
-    }
-    // Menü gestartet, aber noch ohne Fenster (am Board 100-300 ms):
-    // ein zweiter Tipp startet kein zweites Menü
-    if programm == "@menu" && menue_startet && jetzt_ms.wrapping_sub(MENUE_START_MS.load(core::sync::atomic::Ordering::Relaxed)) < 700 {
-        return;
-    }
     if programm == "@menu" {
-        MENUE_START_MS.store(jetzt_ms, core::sync::atomic::Ordering::Relaxed);
+        let pid = MENUE_PID.load(R);
+        let lebt = pid != 0 && kern::ende_von(pid).is_none() && kern::liste().iter().any(|p| p.pid == pid && !p.endet);
+        let vorher = MENUE_ZUSTAND.load(R);
+        if lebt {
+            // offen → zu anfordern; zu angefordert, noch nicht gesehen →
+            // bleibt doch offen
+            if MENUE_ZUSTAND.compare_exchange(MENUE_OFFEN, MENUE_ZU_ANGEFORDERT, R, R).is_ok()
+                || MENUE_ZUSTAND.compare_exchange(MENUE_ZU_ANGEFORDERT, MENUE_OFFEN, R, R).is_ok()
+            {
+                sys::debug_text(&format!("Startknopf: Menü {pid} {vorher} -> {}", MENUE_ZUSTAND.load(R)));
+                return;
+            }
+        }
+        // kein Menü, oder es schliesst gerade: neues öffnen
+        menue_starten("");
+        sys::debug_text(&format!("Startknopf: Menü {pid} ({}) {vorher} -> neu {}", if lebt { "lebt" } else { "weg" }, MENUE_PID.load(R)));
+        return;
     }
     match programm {
         p if p.starts_with("@spiel_") && crate::konfig::AUTOPILOT_AKTIV.load(core::sync::atomic::Ordering::Relaxed) => {
@@ -294,17 +316,17 @@ pub fn starten(programm: &str) {
             }
         }
         "@spiele" => {
-            let _ = kern::datei::starten("/sys/@menu", "spiele");
+            menue_starten("spiele");
         }
         "@touchpad" => {
             let _ = crate::konfig::touchpad_setzen(!sys::eingabe::touchpad());
         }
         "@ruhe" => crate::konfig::RUHE_JETZT.store(true, core::sync::atomic::Ordering::Relaxed),
         "@mehr" => {
-            let _ = kern::datei::starten("/sys/@menu", "mehr");
+            menue_starten("mehr");
         }
         "@system" => {
-            let _ = kern::datei::starten("/sys/@menu", "system");
+            menue_starten("system");
         }
         "@neustart" => {
             let _ = crate::konfig::uhr_sichern();
@@ -609,6 +631,22 @@ pub fn wlan_stand() -> u32 {
 }
 const KNOPF_FENSTER: u32 = 100;
 
+/// Schmalster Eintrag eines Fensters in der Taskleiste (Q2.3).
+const FENSTER_MIN_W: i32 = 56;
+
+/// Breite eines Fenstereintrags bei `anzahl` Fenstern und `frei` Pixeln.
+fn eintrag_breite(frei: i32, anzahl: usize) -> i32 {
+    (frei / anzahl.max(1) as i32).clamp(FENSTER_MIN_W, FENSTER_W)
+}
+
+/// Mitte des Eintrags `i` von `anzahl` Fenstern in der Taskleiste (Tests,
+/// Autopilot; ohne Akku, mit WLAN-Anzeige wie am Board).
+pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
+    let (w, h) = bildschirm();
+    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W), anzahl);
+    (START_W + 4 + i as i32 * fw + (fw - 6) / 2, h - LEISTE_H / 2)
+}
+
 fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInfo> {
     let bg = farbe(0); // taskbar (dtp)
     let tf = farbe(1); // taskbar_text
@@ -623,20 +661,29 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
     // Fenster der Programme
     // ohne Dienste, deren Fenster noch den Programmnamen tragen („@icon“,
     // bevor es auf die unterste Ebene geht – sonst beim Start kurz sichtbar)
-    let liste: Vec<_> = sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@')).collect();
+    // Q2.3: auch ohne das Startmenü (es ist kein Programm) und in fester
+    // Reihenfolge nach dem Start – nach der Stapelreihenfolge sprangen die
+    // Einträge bei jedem Wechsel, derselbe Tipp traf ein anderes Programm
+    let menue: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@menu").map(|p| p.pid).collect();
+    let mut liste: Vec<_> =
+        sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@') && !menue.contains(&f.pid)).collect();
+    liste.sort_by_key(|f| (f.pid, f.tid));
     // Akkustand (nur wenn die Firmware misst, siehe board.rs) links neben
     // dem Tastaturknopf
     let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
     // WLAN-Anzeige (W6) links davon, wenn es WLAN gibt
     let wlan = wlan_stand();
     let rechts = 64 + 48 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
-    let platz = ((w - START_W - rechts) / FENSTER_W).max(0) as usize;
+    // Q2.3: Einträge schmaler, wenn mehr Fenster offen sind (vorher passten
+    // bei 640 px nur zwei – ein drittes Fenster war nicht erreichbar)
+    let fw = eintrag_breite(w - START_W - rechts, liste.len());
+    let platz = ((w - START_W - rechts) / fw).max(0) as usize;
     for (i, f) in liste.iter().take(platz).enumerate() {
-        let x = START_W + 4 + i as i32 * FENSTER_W;
+        let x = START_W + 4 + i as i32 * fw;
         let c = if f.aktiv { 0x7887A6 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
-        sys::knopf((x as u32) << 16 | (FENSTER_W - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + i as u32, c);
+        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + i as u32, c);
         // Q1: zu lange Titel mit „..“ statt hart abgeschnitten
-        let max = ((FENSTER_W - 14) / 8) as usize;
+        let max = ((fw - 14) / 8).max(3) as usize;
         let t: String = if f.titel.chars().count() <= max { f.titel.clone() } else { f.titel.chars().take(max - 2).collect::<String>() + ".." };
         text(x + 6, (LEISTE_H - 16) / 2, &t, tf);
     }
@@ -850,10 +897,17 @@ pub fn menu() {
     };
     let eigen = kern::eigene_tid();
     let mut gezeigt = false;
-    MENUE_ZU.store(false, core::sync::atomic::Ordering::Relaxed);
+    // direkt gestartet (nicht über den Startknopf): soll offen sein
+    if !MENUE_ANGEFORDERT.swap(false, R) {
+        MENUE_ZUSTAND.store(MENUE_OFFEN, R);
+        if let Some(pid) = kern::eigene_pid() {
+            MENUE_PID.store(pid, R);
+        }
+    }
     loop {
-        // Startknopf noch einmal gedrückt: zu
-        if MENUE_ZU.swap(false, core::sync::atomic::Ordering::Relaxed) {
+        // Startknopf noch einmal gedrückt: zu (atomar – ein Tipp genau jetzt
+        // findet „schliesst“ und öffnet ein neues Menü)
+        if MENUE_ZUSTAND.compare_exchange(MENUE_ZU_ANGEFORDERT, MENUE_SCHLIESST, R, R).is_ok() {
             return;
         }
         match sys::warte_ereignis_max(10) {
@@ -864,9 +918,12 @@ pub fn menu() {
             3 => {
                 let id = sys::knopf_id() >> 8;
                 if id == 1 {
+                    MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
                     return;
                 }
                 if let Some((_, p, _)) = id.checked_sub(10).and_then(|i| eintraege.get(i as usize)) {
+                    // erst zu, dann starten (ein Unterordner öffnet neu)
+                    MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
                     starten(p);
                     return;
                 }
@@ -876,6 +933,7 @@ pub fn menu() {
         // Menü schliesst, sobald etwas anderes angetippt wird
         let aktiv = sys::system(7, 0);
         if gezeigt && eigen.is_some_and(|t| sys::system(21, t) != aktiv) && sys::fenster_liste().iter().any(|f| f.aktiv) {
+            MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
             return;
         }
     }

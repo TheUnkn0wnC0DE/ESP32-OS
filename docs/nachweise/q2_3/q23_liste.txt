@@ -1,0 +1,30 @@
+Q2.3 Bildfehler – Liste (Board-Läufe q23_lauf.ps1: 17 Programme öffnen, am Titel ziehen, schliessen; drei Fenster über die
+Taskleiste schnell wechseln; Startmenü 10× schnell auf und zu; 58 Fotos je Lauf, 0 Abstürze, kein leeres Bild)
+
+Nr  Fehler                                                   Foto vorher                              Behoben / Nachweis
+1   Musik: Hinweis „Keine Musikdateien (…, Ogg)“ am           vorher_musik_text_abgeschnitten.png      kürzer, höchstens 36 Zeichen (musik.rs) –
+    rechten Rand abgeschnitten (41 Zeichen seit Ogg)                                                   nachher_musik_text.png
+2   Taskleiste: nur 2 von 3 offenen Fenstern hatten einen     vorher_taskleiste_2_von_3.png            Einträge schmaler, wenn mehr Fenster offen sind
+    Eintrag (640 px, 132 px je Eintrag) – drittes Fenster                                              (56–132 px) – nachher_taskleiste_3_fenster.png;
+    nicht erreichbar                                                                                   Test taskleiste_eintraege (4 Fenster; mit alter
+                                                                                                       Breite rot)
+3   Taskleiste: Reihenfolge der Einträge sprang bei jedem     vorher_taskleiste_reihenfolge.png        feste Reihenfolge nach dem Start (pid) – Test
+    Wechsel (Stapelreihenfolge)                                                                        taskleiste_eintraege (3 Runden, Eintrag i holt
+                                                                                                       immer das i-te Programm)
+4   Offenes Startmenü als Taskleisten-Eintrag „ESP32-OS“      vorher_menue_in_taskleiste.png           Menü ausgenommen – nachher_menue_ohne_eintrag.png;
+                                                                                                       Erwartungsbild d1_menue erneuert
+5   Startmenü schnell auf und zu: Tipps gingen verloren,      (PC-Lauf bildfehler_lauf: am Ende offen) Menü als Zustand mit atomaren Übergängen und PID
+    danach war Auf/Zu vertauscht, Menü blieb offen                                                     (shell.rs); Kern prüft beim Loslassen das Rechteck
+                                                                                                       des gedrückten Knopfs (Taskleiste zeichnete beim
+                                                                                                       Menüwechsel neu, 12.1 löschte ihre Knöpfe: am Board
+                                                                                                       kamen 18 von 20 Tipps an) – Tests
+                                                                                                       knopf_beim_neuzeichnen (alte Prüfung rot),
+                                                                                                       bildfehler_lauf, browser_menue
+                                                                                                       Board 29.11. (20 Tipps auf den Startknopf, je 150 ms Abstand):
+                                                                                                       alle 20 angekommen, Log abwechselnd „neu“/„1 -> 0“,
+                                                                                                       am Ende zu – board_menue_20_tipps_zu.png, 0 Abstürze
+6   Tastatur beim Ebenenwechsel halb umgeschaltet sichtbar    q2_1/q21_browser_vorher_halb_umgeschaltet 12.3 (siehe Q2.1)
+7   Task-Manager: Spalte „Faeden“                              vorher_taskmanager_faeden.png            „Fäden“ – nachher_taskmanager_faeden.png
+
+Nicht behoben (Originaltext eines KolibriOS-Programms): Prüfsummen (thashview) zeigt nach „Abbrechen“ „No file selected!“ auf Englisch.
+Bildwächter in beiden Läufen: nur „erstes Bild mit Fenster“ beim Start, kein leeres Bild.

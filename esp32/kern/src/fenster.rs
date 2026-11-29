@@ -102,6 +102,10 @@ pub struct Fenster {
     pub titel: String,
     pub buf: Puffer,
     pub knoepfe: Vec<Knopf>,
+    /// Q2.3: Knöpfe vor dem laufenden Neuzeichnen (12.1 bis 12.2) – ein
+    /// Druck in dieser Zeit findet seinen Knopf hier (vorher ging er
+    /// verloren: Taskleiste beim schnellen Auf und Zu des Startmenüs).
+    pub knoepfe_vorher: Vec<Knopf>,
     pub minimiert: bool,
     /// Gespeicherte Lage vor dem Maximieren.
     pub vor_max: Option<(i32, i32, i32, i32)>,
@@ -226,7 +230,12 @@ pub struct Welt {
     /// Slots mit Fenster, unten → oben.
     pub stapel: Vec<usize>,
     pub maus: Maus,
-    druck: Option<(usize, u32, u32)>,
+    /// Gedrückter Knopf: (Slot, Kennung, Tasten, Rechteck im Fenster beim
+    /// Drücken). Q2.3: Beim Loslassen zählt dieses Rechteck – nicht die
+    /// Knopfliste von jetzt: zeichnete das Programm dazwischen neu (12.1
+    /// löscht seine Knöpfe), ging der Klick verloren (Taskleiste beim
+    /// schnellen Auf und Zu des Startmenüs: 18 von 20 Tipps kamen an).
+    druck: Option<(usize, u32, u32, (i32, i32, i32, i32))>,
     pub hintergrund: u32,
     pub hintergrund_bild: Option<Puffer>,
     /// Hintergrundbild (Funktion 15): Grösse, Daten BGR, Modus 1 kacheln / 2 strecken.
@@ -740,21 +749,21 @@ impl Welt {
                 }
                 if let Some(f) = self.slots[s].as_ref().and_then(|f| f.fenster.as_ref())
                     && let Some(k) = knopf_bei(f, x - f.x, y - f.y)
+                        .or_else(|| f.knoepfe_vorher.iter().rev().find(|k| k.enthaelt(x - f.x, y - f.y)))
                 {
-                    self.druck = Some((s, k.id, tasten));
+                    self.druck = Some((s, k.id, tasten, (k.x, k.y, k.w, k.h)));
                 }
             }
         }
         if los != 0
-            && let Some((s, id, t)) = self.druck
+            && let Some((s, id, t, (kx, ky, kw, kh))) = self.druck
             && los & t != 0
         {
             self.druck = None;
             let noch_drin = self.slots[s]
                 .as_ref()
                 .and_then(|f| f.fenster.as_ref())
-                .and_then(|f| knopf_bei(f, x - f.x, y - f.y))
-                .is_some_and(|k| k.id == id);
+                .is_some_and(|f| (kx..kx + kw).contains(&(x - f.x)) && (ky..ky + kh).contains(&(y - f.y)));
             if noch_drin {
                 if id == 0xFFFF {
                     self.markiere_fenster(s);
@@ -902,7 +911,13 @@ pub const NEUZEICHNEN_HALTEN_NS: u64 = 100_000_000;
 const KNOPF_PUFFER: usize = 32;
 
 fn knopf_bei(f: &Fenster, x: i32, y: i32) -> Option<&Knopf> {
-    f.knoepfe.iter().rev().find(|k| x >= k.x && y >= k.y && x < k.x + k.w && y < k.y + k.h)
+    f.knoepfe.iter().rev().find(|k| k.enthaelt(x, y))
+}
+
+impl Knopf {
+    fn enthaelt(&self, x: i32, y: i32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
 }
 
 fn heller(c: u32, d: i32) -> u32 {

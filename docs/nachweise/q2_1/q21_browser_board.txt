@@ -1,0 +1,36 @@
+Q2.1 Schnelltippen im Browser (Nutzer 29.11.: der Fehler trat im Browser auf)
+
+1) Adressleiste, 3 Minuten (q21_lauf.ps1 -Browser, html.duckduckgo.com): 20 Tasten/s, zwei Finger, Rollover, Tippen nach Shift/123, Rück:
+Q2.1 Schnelltippen 2026-11-29T00:54:03, Port COM3
+Guru Meditation (CPU-Fehler)   0
+abort()                        0
+Rust-Panik                     0
+Programm abgestürzt            0
+Speicher voll                  0
+Neustart (Boot-ROM)            0
+Stapelüberlauf/Wächter         0
+Summe: 0
+
+2) Textfeld einer Seite, 10 Minuten (data:-Seite, deren Skript bei jeder Eingabe das DOM neu baut; Feld laut Board-Foto x 5–173, y 259–285):
+Q2.1 Schnelltippen 2026-11-29T01:50:37, Port COM3
+Guru Meditation (CPU-Fehler)   0
+abort()                        0
+Rust-Panik                     0
+Programm abgestürzt            0
+Speicher voll                  0
+Neustart (Boot-ROM)            0
+Stapelüberlauf/Wächter         0
+Summe: 0
+Speicher (t, interner RAM frei, Browser belegt/Heap):
+t=20s 216 KB browser 1709/11140 KB (Spitze 2970)
+t=90s 215 KB browser 1726/11140 KB (Spitze 2970)
+t=180s 215 KB browser 1747/11140 KB (Spitze 2970)
+t=270s 215 KB browser 1776/11140 KB (Spitze 2970)
+t=360s 216 KB browser 1798/11140 KB (Spitze 2970)
+t=450s 215 KB browser 1824/11140 KB (Spitze 2970)
+t=540s 215 KB browser 1854/11140 KB (Spitze 2970)
+t=630s 215 KB browser 1871/11140 KB (Spitze 2970)
+Schlussfoto q21_browser_schluss_esp32_os_test.png: Feld endet mit „Q esp32 os test“, Tastatur vollständig.
+Vorher (ohne 12.3): q21_browser_vorher_halb_umgeschaltet.png – Tastatur mitten im Ebenenwechsel sichtbar (eine Reihe leer).
+
+3) PC: netsurf-Test schnelltippen (64 Bit und i686): Zeichen aller Ebenen inkl. ¾ € « », Rück, Pfeile, Enter in Adressleiste, Textfeld, Textfeld mehrzeilig; Seite reagiert danach noch – grün.

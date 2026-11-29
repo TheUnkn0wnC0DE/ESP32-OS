@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 #[global_allocator]
 static A: KernAlloc = KernAlloc;
 
-/// 0 = warten, 1 = rot (halb) → grün, 2 = rot ohne 12.2
+/// 0 = warten, 1 = rot (halb) → grün, 2 = rot ohne 12.2,
+/// 3 = wie 1 mit 12.3 (Knöpfe bleiben), 4 = blau (ganz),
+/// 5 = 80 ms neu zeichnen ohne Änderung
 static SCHRITT: AtomicU32 = AtomicU32::new(0);
 /// Programm ist mit dem Schritt fertig
 static FERTIG: AtomicU32 = AtomicU32::new(0);
@@ -17,20 +19,46 @@ static FERTIG: AtomicU32 = AtomicU32::new(0);
 const ROT: u32 = 0xFF0000;
 const GRUEN: u32 = 0x00FF00;
 const WEISS: u32 = 0xFFFFFF;
+const BLAU: u32 = 0x0000FF;
 
 fn maler() {
     sys::neuzeichnen(1);
     sys::fenster(100 << 16 | 199, 100 << 16 | 99, 0x01_000000 | WEISS, 0, None);
+    // unsichtbarer Knopf über dem ganzen Fenster (für 12.3)
+    sys::knopf(199, 99, 0x4000_0000 | 5, 0);
     sys::neuzeichnen(2);
     loop {
         match SCHRITT.swap(0, Ordering::SeqCst) {
+            3 => {
+                sys::neuzeichnen(3);
+                sys::rechteck(200, 100, ROT);
+                std::thread::sleep(Duration::from_millis(60));
+                sys::rechteck(200, 100, WEISS);
+                sys::neuzeichnen(2);
+                FERTIG.store(3, Ordering::SeqCst);
+            }
             1 => {
                 sys::neuzeichnen(1);
                 sys::rechteck(200, 100, ROT);
                 std::thread::sleep(Duration::from_millis(60));
                 sys::rechteck(200, 100, GRUEN);
+                // 12.1 hat die Knöpfe gelöscht: wie jedes Programm neu anlegen
+                sys::knopf(199, 99, 0x4000_0000 | 5, 0);
                 sys::neuzeichnen(2);
                 FERTIG.store(1, Ordering::SeqCst);
+            }
+            4 => {
+                sys::neuzeichnen(3);
+                sys::rechteck(200, 100, BLAU);
+                sys::neuzeichnen(2);
+                FERTIG.store(4, Ordering::SeqCst);
+            }
+            5 => {
+                sys::neuzeichnen(3);
+                std::thread::sleep(Duration::from_millis(80));
+                sys::rechteck(200, 100, BLAU);
+                sys::neuzeichnen(2);
+                FERTIG.store(5, Ordering::SeqCst);
             }
             2 => {
                 sys::neuzeichnen(1);
@@ -86,6 +114,50 @@ fn halb_gezeichnetes_fenster_nie_sichtbar() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(gesehen, [WEISS, GRUEN], "nur ganze Bilder");
+    // 1b) 12.3: ebenso nie rot, und der Knopf bleibt die ganze Zeit bestehen
+    let knoepfe = || {
+        kern::fenster::mit_welt(|w| {
+            w.slots.iter().flatten().filter_map(|f| f.fenster.as_ref()).map(|f| f.knoepfe.iter().filter(|k| k.id == 5).count()).sum::<usize>()
+        })
+    };
+    assert_eq!(knoepfe(), 1, "Knopf vorhanden");
+    SCHRITT.store(3, Ordering::SeqCst);
+    let t = Instant::now();
+    let mut gesehen = Vec::new();
+    loop {
+        let c = mitte(&mut s, &mut i);
+        assert_ne!(c, ROT, "12.3: halb gezeichnet sichtbar nach {:?}", t.elapsed());
+        assert_eq!(knoepfe(), 1, "12.3: Knopf bleibt während des Neuzeichnens");
+        if gesehen.last() != Some(&c) {
+            gesehen.push(c);
+        }
+        if FERTIG.load(Ordering::SeqCst) == 3 && c == WEISS {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(3), "weiss erscheint (gesehen {gesehen:x?})");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(gesehen, [GRUEN, WEISS], "12.3: nur ganze Bilder");
+    // 1c) Review Q2: Fenster wird blau (ein Bild), dann zeichnet das
+    // Programm neu, während sich anderswo etwas ändert. Das nächste Bild
+    // (anderer Puffer) darf im Fenster nicht den Stand von vor zwei
+    // Bildern (weiss) zeigen.
+    SCHRITT.store(4, Ordering::SeqCst);
+    let t = Instant::now();
+    while FERTIG.load(Ordering::SeqCst) != 4 || mitte(&mut s, &mut i) != BLAU {
+        assert!(t.elapsed() < Duration::from_secs(3), "blau erscheint");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    SCHRITT.store(5, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(20));
+    kern::fenster::mit_welt(|w| w.markiere(kern::grafik::Clip { x0: 0, y0: 0, x1: 20, y1: 20 }));
+    let vorher = i;
+    let c = mitte(&mut s, &mut i);
+    assert_ne!(i, vorher, "anderer Puffer zusammengesetzt");
+    assert_eq!(c, BLAU, "gehaltenes Fenster zeigt den jetzigen Stand, nicht den von vor zwei Bildern");
+    while FERTIG.load(Ordering::SeqCst) != 5 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     // 2) ohne 12.2: nach höchstens 100 ms (+ Spielraum) trotzdem sichtbar
     SCHRITT.store(2, Ordering::SeqCst);
     while FERTIG.load(Ordering::SeqCst) != 2 {

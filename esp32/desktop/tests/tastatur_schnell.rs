@@ -216,10 +216,29 @@ fn board_autopilot_schreiben() {
     }
     let zahl = |n: &str, d: u64| std::env::var(n).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
     let (block_s, runden) = (zahl("Q21_BLOCK_SEKUNDEN", 60), zahl("Q21_RUNDEN", 10));
+    // Q21_ZIEL=browser: Adressleiste des Browsers (startet nach dem WLAN,
+    // q21_lauf.ps1 -Browser) statt der Notizen; ohne Enter (das liesse den
+    // Browser eine Seite laden, die Tastatur ginge zu)
+    let ziel = std::env::var("Q21_ZIEL").unwrap_or_default();
+    // „feld“: Textfeld einer Seite (q21_lauf.ps1 -Browser -Seite <data:-URL>,
+    // Feld bei y 258–298, die Seite baut bei jeder Eingabe ihr DOM neu) –
+    // die Tastatur liegt dann ganz oben (Feld unterhalb ihrer Höhe)
+    let feld = ziel == "feld";
+    let browser = ziel == "browser" || feld;
     // Tastatur in den Notizen: ganz unten über der Taskleiste (das Textfeld
-    // reicht bis unter y_unten), wie im S3-Lauf
-    let oben = 360 - HOEHE;
-    assert_eq!(oben, 126, "Lage der Tastatur wie im S3-Lauf");
+    // reicht bis unter y_unten), wie im S3-Lauf; beim Browser liegt die
+    // Adressleiste oben (y 49–75), die Tastatur über der Taskleiste
+    let oben = if feld {
+        0
+    } else if browser {
+        360 - desktop::shell::LEISTE_H - HOEHE
+    } else {
+        360 - HOEHE
+    };
+    assert_eq!(oben, if feld { 0 } else if browser { 78 } else { 126 }, "Lage der Tastatur");
+    // Adressleiste (Pressefoto des Browsers, 640×360) bzw. Textfeld der Seite
+    // (Feld laut Board-Foto 29.11.: x 5–173, y 259–285)
+    let adressleiste = if feld { (80, 272) } else { (440, 62) };
     let auf = |(x, y): (i32, i32)| (x, oben + y);
     let taste = |c: char| auf(tastenmitte(c, 640).map(|(_, x, y)| (x, y)).unwrap_or_else(|| panic!("keine Taste für {c}")));
     let buchstaben: Vec<(i32, i32)> = "qwertzuiopasdfghjklyxcvbnm1234567890".chars().map(taste).collect();
@@ -232,12 +251,18 @@ fn board_autopilot_schreiben() {
         ev.push(format!("{t}:{x}:{y}:1"));
         ev.push(format!("{}:{x}:{y}:0", t + ms));
     };
-    // Startmenü, Notizen, Textfeld (Koordinaten aus s3_autopilot.txt)
-    tipp(&mut ev, 4000, (40, 340), 120);
-    tipp(&mut ev, 5500, (109, 231), 120);
-    tipp(&mut ev, 8800, (401, 188), 120);
+    let beginn = if browser {
+        // Browser startet nach dem WLAN (~15 s) und lädt die Startseite
+        tipp(&mut ev, 30_000, adressleiste, 120);
+        33_000u64
+    } else {
+        // Startmenü, Notizen, Textfeld (Koordinaten aus s3_autopilot.txt)
+        tipp(&mut ev, 4000, (40, 340), 120);
+        tipp(&mut ev, 5500, (109, 231), 120);
+        tipp(&mut ev, 8800, (401, 188), 120);
+        11_000u64
+    };
     let mut z = Zufall(0x9E37_79B9_7F4A_7C15);
-    let beginn = 11_000u64;
     let mut t = beginn;
     let block_ende = beginn + block_s * 1000;
     while t < block_ende - 200 {
@@ -254,7 +279,7 @@ fn board_autopilot_schreiben() {
             3 => tipp(&mut ev, t, rueck, 25),
             // Enter: neue Zeile (Notizen rücken die Zeile nach oben, die
             // Tastatur kann die Lage wechseln)
-            4 => tipp(&mut ev, t, enter, 25),
+            4 => tipp(&mut ev, t, if browser { rueck } else { enter }, 25),
             // Rollover wie beim schnellen Tippen: B setzt auf, bevor A weg ist
             5 => {
                 let b = buchstaben[z.n(buchstaben.len())];
@@ -275,7 +300,12 @@ fn board_autopilot_schreiben() {
     ev.push(format!("{beginn}:{block_ende}:{runden}:7"));
     // Schluss (Zeiten ohne die Wiederholung; der Autopilot schiebt sie nach hinten)
     let mut t = block_ende + 3000;
-    for p in [shift, taste('q'), enter] {
+    if browser {
+        // Adressleiste neu antippen (Tastatur bleibt), dann wie unten
+        tipp(&mut ev, t, adressleiste, 120);
+        t += 1500;
+    }
+    for p in [shift, taste('q'), if browser { taste(' ') } else { enter }] {
         tipp(&mut ev, t, p, 100);
         t += 600;
     }
@@ -286,6 +316,13 @@ fn board_autopilot_schreiben() {
     let ende = t + (runden - 1) * block_s * 1000;
     eprintln!("Board-Autopilot: {} Ereignisse, Ende {ende} ms", ev.len());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../werkzeuge/board");
-    std::fs::write(dir.join("q21_autopilot.txt"), ev.join(",")).unwrap();
-    std::fs::write(dir.join("q21_ende_ms.txt"), ende.to_string()).unwrap();
+    let name = if feld {
+        "q21_feld"
+    } else if browser {
+        "q21_browser"
+    } else {
+        "q21"
+    };
+    std::fs::write(dir.join(format!("{name}_autopilot.txt")), ev.join(",")).unwrap();
+    std::fs::write(dir.join(format!("{name}_ende_ms.txt")), ende.to_string()).unwrap();
 }

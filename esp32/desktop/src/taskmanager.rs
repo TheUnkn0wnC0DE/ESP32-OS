@@ -182,7 +182,7 @@ fn zeichnen(l: &mut Lage, v: &[kern::ProzessInfo]) {
     let grau = 0x606060;
     text(8, 3, t("Program", "Programm"), grau);
     text(210, 3, "PID", grau);
-    text(262, 3, t("Threads", "Faeden"), grau);
+    text(262, 3, t("Threads", "Fäden"), grau);
     text(340, 3, t("Memory (KB)", "Speicher (KB)"), grau);
     for (i, p) in v.iter().skip(l.oben).take(ZEILEN).enumerate() {
         let y = LISTE_Y + i as i32 * ZEILE_H;
