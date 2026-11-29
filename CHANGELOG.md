@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7 (not released yet)
+
+- Browser: the status bar follows the language setting – English by default ("Loading …", "Page too large – cut off after 512 KB", "JavaScript memory full – page shown without JavaScript", "Error loading: no connection" and so on), German when the system language is German.
+
 ## 1.0.6 (2026-11-29)
 
 - On-screen keyboard: fast typing no longer loses letters. The system kept only one pressed key per window, so a second fast tap overwrote the first; now up to 32 taps wait in line. Switching to capitals or numbers redraws the keys in place, so the keyboard is never shown half drawn and taps during the switch still count. Measured: 10 minutes of fast typing (20 keys per second, two fingers) in Notes and in the browser, no crash and the right text. The crash that was reported while typing fast could not be reproduced; these are the input faults found while looking for it.

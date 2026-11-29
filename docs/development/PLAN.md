@@ -2963,7 +2963,20 @@ Nutzers.
   neuestes), Dateien geprüft; Web-Flasher liefert 1.0.6 (Lauf
   46275599152). Release-Text `docs/release/v1.0.6.md`.
 
+- [x] **1.0.7 vorbereitet** (29.11., nicht veröffentlicht): Meldungsleiste
+  folgt der Sprache (LANGUAGE, Englisch Standard) – Test
+  meldungsleiste_englisch, Foto `docs/nachweise/v107/meldungsleiste_englisch.png`.
+  Ablauf neuer Nutzer am Board (Start, Desktop, englische Seite, Doom aus
+  dem App-Store, bytegleich mit v1.0.6): 0 Abstürze; 3 Fehler notiert in
+  `docs/nachweise/v107/neuer_nutzer.txt`. VERSION 1.0.7, CHANGELOG,
+  Entwurf `docs/release/v1.0.7.md`.
+
 ## Abweichungen
+
+- **1.0.7 Ersteinrichtung (29.11.):** Die Ersteinrichtung eines wirklich
+  neuen Geräts wurde am Board nicht durchlaufen – sie überschriebe Sprache,
+  WLAN und Einstellungen des Nutzers. Ersatz: Ablauf ab Desktop mit den
+  Einstellungen des Boards (Deutsch); Englisch der Leiste am PC belegt.
 
 - **Review Q2 Rest (29.11.):** Nicht mehr behoben (Zeit bis 15:00,
   Befunde mit geringer Sicherheit, ohne Fehlerbild am Board): (5) die

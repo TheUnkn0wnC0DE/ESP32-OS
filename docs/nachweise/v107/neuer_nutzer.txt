@@ -1,0 +1,16 @@
+1.0.7 vorbereitet (29.11.2026): Ablauf eines neuen Nutzers am Board (Firmware mit Meldungsleiste nach Sprache).
+Start → Desktop: erstes Bild mit Fenster nach 16 ms, Desktop bereit nach 500 ms, kein leeres Bild (neu_start_desktop.png).
+Browser mit englischer Seite https://www.gnu.org/philosophy/free-sw.en.html (nach WLAN): Seite und 8 Bilder/CSS alle 200,
+HTML 51084 Byte in 2,8 s (neu_browser_gnu_en.png). 0 Abstürze, 0 Neustarts.
+Doom aus dem App-Store (Ablauf wie D3: entfernen, aus dem neuesten Release v1.0.6 neu installieren): Download über HTTPS,
+Zertifikate geprüft; danach espflash read-flash 0xC00000 (1745232 Byte): SHA-256 a0c04891…c70bee8 = doomapp.bin von v1.0.6
+(bytegleich) (neu_appstore_doom.png). 0 Abstürze, 0 Neustarts.
+Gefundene Fehler (nur notiert, nicht behoben):
+1. Fehlerseite des Browsers: die Detailzeile kommt aus dem Abruf und ist immer Deutsch („Verbindung abgelehnt“), auch bei
+   englischer Spracheinstellung (Meldungsleiste selbst ist Englisch).
+2. App-Store: die Logzeile „installiert und geprüft“ fehlt, wenn gleichzeitig ein Bildschirmfoto über die serielle Leitung
+   geht (wie schon in D3; Installation selbst bytegleich).
+3. Beim Start: „E eh_init_evt: major version mismatch – OTA coprocessor from host“ und nach 130 s „iTWT – der C6 antwortet
+   nicht (Firmware zu alt)“: bekannt (C6 mit Werks-Firmware, W2), ohne sichtbare Folge.
+Nicht geprüft: die Ersteinrichtung eines wirklich neuen Geräts (würde Sprache, WLAN und Einstellungen des Nutzers am Board
+überschreiben) – das Board läuft mit Sprache Deutsch.

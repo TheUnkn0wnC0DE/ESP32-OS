@@ -9,6 +9,15 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 29.11., 17:20 – 1.0.7 vorbereitet (nicht veröffentlicht)
+
+- Meldungsleiste im Browser folgt der Sprache, Englisch Standard (Foto
+  `docs/nachweise/v107/meldungsleiste_englisch.png`).
+- Neuer-Nutzer-Ablauf am Board ohne Absturz; 3 Fehler notiert
+  (`docs/nachweise/v107/neuer_nutzer.txt`), nicht behoben.
+- VERSION 1.0.7, CHANGELOG, Release-Entwurf; veröffentlicht wird erst mit
+  deinem OK.
+
 ## 29.11., 16:05 – Release 1.0.6 veröffentlicht
 
 - Mit deinem OK, ohne neuen Dauertest. Alle Tests grün, Paket gebaut,

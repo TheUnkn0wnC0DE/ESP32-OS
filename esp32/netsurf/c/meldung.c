@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "utils/errors.h"
@@ -92,6 +93,15 @@ static uint32_t geladen;
 /* für Tests: zuletzt gezeigter Text (auch nach dem Ausblenden) */
 static char letzter_text[160];
 
+/* Sprache der Texte wie der Knopf „Ohne JS“ (ohne_js.c): Deutsch bei
+ * LANGUAGE=de…, sonst Englisch */
+static bool deutsch(void)
+{
+	const char *s = getenv("LANGUAGE");
+	return s != NULL && strncmp(s, "de", 2) == 0;
+}
+#define TEXT(de, en) (deutsch() ? (de) : (en))
+
 static struct leiste *finden(struct gui_window *gw)
 {
 	if (gw == NULL)
@@ -152,9 +162,9 @@ static void laden_takt(void *p)
 		return;
 	l->takt++;
 	if (geladen >= 1024)
-		snprintf(t, sizeof t, "Lädt %s  %u KB", punkte[l->takt % 3], (unsigned)(geladen / 1024));
+		snprintf(t, sizeof t, TEXT("Lädt %s  %u KB", "Loading %s  %u KB"), punkte[l->takt % 3], (unsigned)(geladen / 1024));
 	else
-		snprintf(t, sizeof t, "Lädt %s", punkte[l->takt % 3]);
+		snprintf(t, sizeof t, TEXT("Lädt %s", "Loading %s"), punkte[l->takt % 3]);
 	zeigen(l, t, LADEN);
 	framebuffer_schedule(TAKT_MS, laden_takt, p);
 }
@@ -251,12 +261,12 @@ void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 		return;
 	}
 	if ((gemerkt & NS_MELDUNG_OHNE_JS_SPEICHER) && starts_seit_ohne_js > 0) {
-		zeigen(l, "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt", HINWEIS);
+		zeigen(l, TEXT("JavaScript-Speicher voll – Seite ohne JavaScript angezeigt", "JavaScript memory full – page shown without JavaScript"), HINWEIS);
 	} else if ((gemerkt & NS_MELDUNG_OHNE_JS_LANGSAM) && starts_seit_ohne_js > 0) {
-		zeigen(l, "Seite erschien nicht – ohne JavaScript angezeigt", HINWEIS);
+		zeigen(l, TEXT("Seite erschien nicht – ohne JavaScript angezeigt", "Page did not appear – shown without JavaScript"), HINWEIS);
 	} else if (gemerkt & NS_MELDUNG_ABGESCHNITTEN) {
 		char t[80];
-		snprintf(t, sizeof t, "Seite zu gross – nach %u KB abgeschnitten", grenze_kb);
+		snprintf(t, sizeof t, TEXT("Seite zu gross – nach %u KB abgeschnitten", "Page too large – cut off after %u KB"), grenze_kb);
 		zeigen(l, t, HINWEIS);
 	} else {
 		verbergen(l);
@@ -295,16 +305,16 @@ const char *ns_meldung_fehlertext(nserror code, const char *text)
 {
 	const char *t = text != NULL ? text : "";
 	if (code == NSERROR_BAD_CERTS || strstr(t, "TLS") != NULL || strstr(t, "Zertifikat") != NULL)
-		return "Fehler beim Laden: Zertifikat ungültig";
+		return TEXT("Fehler beim Laden: Zertifikat ungültig", "Error loading: certificate invalid");
 	/* „nicht gefunden“ vor „antwortet nicht“: der DNS-Text enthält beides */
 	if (code == NSERROR_NOT_FOUND || code == NSERROR_BAD_URL || strstr(t, "nicht gefunden") != NULL)
-		return "Fehler beim Laden: Adresse nicht gefunden";
+		return TEXT("Fehler beim Laden: Adresse nicht gefunden", "Error loading: address not found");
 	if (code == NSERROR_TIMEOUT || strstr(t, "Zeitüberschreitung") != NULL || strstr(t, "antwortet nicht") != NULL ||
 	    strstr(t, "Keine Antwort") != NULL)
-		return "Fehler beim Laden: Zeitüberschreitung";
+		return TEXT("Fehler beim Laden: Zeitüberschreitung", "Error loading: timeout");
 	if (strstr(t, "abgebrochen") != NULL)
-		return "Fehler beim Laden: Verbindung abgebrochen";
-	return "Fehler beim Laden: keine Verbindung";
+		return TEXT("Fehler beim Laden: Verbindung abgebrochen", "Error loading: connection aborted");
+	return TEXT("Fehler beim Laden: keine Verbindung", "Error loading: no connection");
 }
 
 void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund)

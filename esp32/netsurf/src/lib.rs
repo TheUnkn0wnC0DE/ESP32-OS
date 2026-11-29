@@ -2012,6 +2012,8 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         unsafe extern "C" {
             fn ns_meldung_fehlertext(code: i32, text: *const core::ffi::c_char) -> *const core::ffi::c_char;
         }
+        // deutsche Texte (die englischen prüft meldungsleiste_englisch)
+        assert!(c_umgebung("LANGUAGE", "de"));
         let fall = |t: &str| {
             let c = std::ffi::CString::new(t).unwrap();
             // SAFETY: reine Funktion, gibt einen statischen Text zurück; Code 0
@@ -2091,6 +2093,48 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("q24_pc_keine_verbindung.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
+    }
+
+    /// 1.0.7: Die Meldungsleiste folgt der Spracheinstellung (LANGUAGE),
+    /// Englisch ist Standard: geschlossener Port → „Error loading: no
+    /// connection“; Bildschirmfoto. Dazu die übrigen englischen Texte.
+    #[test]
+    fn meldungsleiste_englisch() {
+        c(meldungsleiste_englisch_innen);
+    }
+
+    fn meldungsleiste_englisch_innen() {
+        if im_eigenen_prozess("meldungsleiste_englisch") {
+            return;
+        }
+        ressourcen();
+        assert!(c_umgebung("LANGUAGE", "en"));
+        let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 6000, false).expect("Bild");
+        assert_eq!(r, 0);
+        assert_eq!(meldung(), "Error loading: no connection");
+        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+        std::fs::write(dir.join("q107_pc_englisch.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
+        unsafe extern "C" {
+            fn ns_meldung_fehlertext(code: i32, text: *const core::ffi::c_char) -> *const core::ffi::c_char;
+        }
+        for (eingabe, soll) in [
+            ("Zertifikat ungültig (TLS)", "Error loading: certificate invalid"),
+            ("Zeitüberschreitung", "Error loading: timeout"),
+            ("Adresse x.invalid nicht gefunden", "Error loading: address not found"),
+            ("Verbindung abgebrochen (Fehler beim Lesen der Antwort)", "Error loading: connection aborted"),
+        ] {
+            let c = std::ffi::CString::new(eingabe).unwrap();
+            // SAFETY: reine Funktion, gibt einen statischen Text zurück
+            let ist = unsafe { std::ffi::CStr::from_ptr(ns_meldung_fehlertext(0, c.as_ptr())) }.to_string_lossy().into_owned();
+            assert_eq!(ist, soll, "{eingabe}");
+        }
+        // ohne Angabe: Englisch
+        assert!(c_umgebung("LANGUAGE", ""));
+        let c = std::ffi::CString::new("Verbindung abgelehnt").unwrap();
+        // SAFETY: wie oben
+        let ist = unsafe { std::ffi::CStr::from_ptr(ns_meldung_fehlertext(0, c.as_ptr())) }.to_string_lossy().into_owned();
+        assert_eq!(ist, "Error loading: no connection");
     }
 
     /// Q3: JavaScript darf den Heap des Programms nur bis auf eine Reserve
