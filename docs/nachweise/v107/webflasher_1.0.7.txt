@@ -1,0 +1,9 @@
+Veröffentlichung 1.0.7 (29.11.2026, nach OK des Nutzers vom 29.11.; kein neuer Dauertest)
+Alle Tests vorher grün (FEHLER=0: 64 kern 53, kolibri 15, desktop 79, pudding-core 51; i686 kern 53, kolibri 19, desktop 11; netsurf 48 / 51).
+Board-Kurztest mit Firmware 1.0.7: 0 Abstürze, 0 Neustarts (board_kurztest.txt).
+main 7af24ae gepusht (vor_push_pruefen: OK).
+GitHub-Release v1.0.7 (Ziel main 7af24ae, neuestes, kein Entwurf): 9 Dateien wie release/v1.0.7 (release_paket_v1.0.7.txt);
+heruntergeladen, sha256sum -c: alle OK, SHA256SUMS gleich.
+Web-Flasher: gh workflow run flasher.yml --ref main – Lauf 46286884262, erfolgreich.
+Ausgelieferte Dateien (https://theunkn0wnc0de.github.io/ESP32-OS/firmware/): manifest.json "version": "1.0.7",
+alle 6 Abbilder OK gegen SHA256SUMS, SHA256SUMS der Seite byte-gleich mit release/v1.0.7/SHA256SUMS.
