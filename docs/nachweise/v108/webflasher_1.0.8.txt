@@ -1,0 +1,7 @@
+Veröffentlichung 1.0.8 (05.12.2026, Auftrag des Nutzers „merge den request und veröffentliche die software“)
+Alle Tests grün (FEHLER=0: 64 kern 54, kolibri 15, desktop 79, pudding-core 52; i686 kern 54, kolibri 19, desktop 11; netsurf 48 / 51).
+Waveshare mit 1.0.8: Start, Wikipedia, App-Store, Dauertest 30 min – 0 Abstürze, 0 Neustarts (waveshare_dauertest_30min.txt).
+main 9701f2a gepusht (vor_push_pruefen OK; PR #3 als Commit bb77cc9 mit aramix als Co-Autor).
+GitHub-Release v1.0.8 (neuestes, kein Entwurf): 9 Dateien wie release/v1.0.8; heruntergeladen, sha256sum -c alle OK.
+Web-Flasher: Lauf 47544538545 erfolgreich; manifest.json "version": "1.0.8", 6 Abbilder OK, SHA256SUMS byte-gleich.
+Web-Flasher-Seite unverändert (Board-Auswahl der PR erst nach OK des Nutzers).
