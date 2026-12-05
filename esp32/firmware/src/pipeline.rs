@@ -475,6 +475,17 @@ impl CoreCtx {
                 st.scale_us += (now_us() - t4) as u32;
                 continue;
             }
+            // Guition (×1,25): ebenso ohne PPA. Dort blieb der PPA beim Laden
+            // von Seiten im Browser stehen (ein Auftrag kam nie zurück, die
+            // Anstösse füllten die Warteschlange – Bild stand still, Log voll
+            // „exceed maximum pending transactions“, 05.12.).
+            if f.cpu {
+                let t4 = now_us();
+                // SAFETY: wie oben; drehen_skaliert prüft Streifen und Block.
+                unsafe { pudding_core::present::drehen_skaliert(&self.color[..n], y1 - y0, f.fb, y0, &l) };
+                st.scale_us += (now_us() - t4) as u32;
+                continue;
+            }
             let mut r0 = y0;
             while r0 < y1 {
                 let r1 = (r0 + l.chunk_rows()).min(y1);

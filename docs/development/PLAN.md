@@ -3011,6 +3011,12 @@ Nutzers.
   mit 6,25"-Panel (720×1560) und eigenen Korrekturen; nach PR #3 prüfen, ob
   es sich als weitere Board-Wahl wie beim Guition einfügen lässt.
 
+- [x] **Fehler 05.12.** Guition-Hänger im Browser (PPA) und „no connection“
+  bei 20min.ch (eigentlich Speicher voll) behoben, Build-Lücke bei
+  esp32/netsurf/c geschlossen. Nachweis `docs/nachweise/fix_1205/`.
+- [ ] **Browser-Speicher bei grossen Nachrichtenseiten** (20min.ch: Bilder
+  füllen die 10,5 MB) – Bildspeicher begrenzen statt die Seite abzubrechen.
+
 ## Abweichungen
 
 - **1.0.7 Wikipedia (29.11.):** Der Abbruch „Verbindung abgebrochen“ trat

@@ -198,7 +198,7 @@ try {
     # nicht: dann sdkconfig.defaults anfassen – ESP-IDF baut neu (nur Geändertes).
     $stempel = "$eo\doom_c.stamp"
     # (auch die angepasste esp_hosted-Kopie unter C:\ec, siehe komponenten_holen.py)
-    $neuste = Get-ChildItem O:\esp32\doom\doomgeneric, O:\esp32\quake\quakegeneric, O:\esp32\firmware\komponenten, O:\esp32\kolibri\kolibri_c, O:\esp32\kolibri\c, O:\esp32\kolibri\include, C:\ec\v3.1.0 -File -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $neuste = Get-ChildItem O:\esp32\doom\doomgeneric, O:\esp32\quake\quakegeneric, O:\esp32\firmware\komponenten, O:\esp32\kolibri\kolibri_c, O:\esp32\kolibri\c, O:\esp32\kolibri\include, O:\esp32\netsurf\c, C:\ec\v3.1.0 -File -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not (Test-Path $stempel) -or $neuste.LastWriteTime -gt (Get-Item $stempel).LastWriteTime) {
         (Get-Item O:\esp32\firmware\sdkconfig.defaults).LastWriteTime = Get-Date
         New-Item -ItemType File -Force $stempel | Out-Null

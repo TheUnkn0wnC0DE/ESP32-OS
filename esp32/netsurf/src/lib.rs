@@ -2033,6 +2033,12 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         ] {
             assert_eq!(fall(eingabe), format!("Fehler beim Laden: {soll}"), "{eingabe}");
         }
+        // NetSurf: Speicher voll (NSERROR_NOMEM = 2) ist keine Verbindungsfrage
+        // (20min.ch am Board 05.12.: die Leiste sagte „keine Verbindung“)
+        let leer = std::ffi::CString::new("").unwrap();
+        // SAFETY: reine Funktion, statischer Text
+        let ist = unsafe { std::ffi::CStr::from_ptr(ns_meldung_fehlertext(2, leer.as_ptr())) }.to_string_lossy().into_owned();
+        assert_eq!(ist, "Fehler beim Laden: zu wenig Speicher (Seite zu gross)");
     }
 
     /// Q2.4: zuletzt in der Meldungsleiste gezeigter Text (c/meldung.c).
@@ -2137,6 +2143,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
             ("No response from the server", "Error loading: timeout"),
             ("Connection aborted (timeout)", "Error loading: timeout"),
             ("Connection aborted (error reading the response)", "Error loading: connection aborted"),
+            ("Not enough memory for another connection", "Error loading: not enough memory (page too large)"),
             ("The server 127.0.0.1 (127.0.0.1) refuses the connection on port 1.", "Error loading: no connection"),
         ] {
             let c = std::ffi::CString::new(eingabe).unwrap();

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Guition: the picture no longer freezes in the browser. The picture processor (PPA) sometimes never finished a job while pages loaded; the CPU now scales and rotates the desktop itself, as on the Waveshare.
+- Browser: when a page needs more memory than the browser has, the status bar says "Error loading: not enough memory (page too large)" instead of "no connection". Errors of embedded frames (for example a blocked consent frame) no longer turn the bar red.
+
 ## 1.0.8 (2026-12-05)
 
 - New board, contributed by aramix (PR #3): Guition JC4880P443C_I_W (4.3" 480×800 ST7701, 16 MB flash), selected at build time; the Waveshare board stays the default. On the Guition the 640×360 desktop is shown scaled ×1.25 with black bars, log and flashing use the USB Serial/JTAG port, and updates over Wi-Fi are off. New build script for macOS/Linux: `esp32/firmware/build_flash.sh --board guition|waveshare`.

@@ -1,0 +1,26 @@
+Fehler 05.12.2026 (vom Nutzer gemeldet) – Ursache, Behebung, Nachweis
+
+1. Guition: Bild hing im Browser.
+   Ursache: Der PPA (Skalieren/Drehen ×1,25) gab einen Auftrag nie zurück; die Anstösse füllten die
+   Warteschlange des Treibers, jeder weitere Auftrag wurde abgelehnt („exceed maximum pending
+   transactions“, ~340/s), das Bild stand still. Nachgestellt: Browser mit en.wikipedia.org/wiki/Germany,
+   Hänger 8,3 s nach dem Start, 102315 Fehlerzeilen.
+   Behebung: Desktop (scharf) skaliert und dreht die CPU selbst, ohne PPA (present.rs drehen_skaliert,
+   wie S3 beim Waveshare). Tests game/tests/cpu_drehen.rs: ×2 bitgleich mit drehen_verdoppelt (beide
+   Drehrichtungen), ×1,25 jeder Panelpunkt richtig, Ränder unberührt.
+   Board: gleicher Lauf über 11 min: 0 PPA-Fehler, 0 Abstürze, 0 Neustarts (guition_wikipedia_ohne_ppa.png).
+   Nicht abgedeckt: Rollen (die Wisch-Gesten des Autopiloten rollten die Seite nicht).
+
+2. Waveshare: „Error loading: no connection“ bei verbundenem WLAN (20min.ch).
+   Ursache: NetSurf geht der Speicher aus (Heap 10,9 MB, Bild-Cache 4,3 MB nicht freigebbar; Fehler 2 =
+   NSERROR_NOMEM im Hauptfenster, Log „ns_meldung: Fehler 2 … Hauptfenster, Adresse https://www.20min.ch/“).
+   Die Meldungsleiste kannte den Code nicht und zeigte „keine Verbindung“.
+   Behebung: eigener Text „Error loading: not enough memory (page too large)“ / „Fehler beim Laden: zu
+   wenig Speicher (Seite zu gross)“; Fehler von Unterfenstern (Iframes) färben die Leiste nicht mehr;
+   Fehler werden mit Code, Fenster und Adresse ins Log geschrieben. Tests meldung_fehlertexte,
+   meldungsleiste_englisch. Board: waveshare_20min_zu_wenig_speicher.png (vorher: ..._vorher_keine_verbindung.png).
+   Offen: 20min.ch selbst passt nicht in die 10,5 MB des Browsers (Bilder); eigener Punkt.
+
+3. Fund beim Nachstellen: bauen_flashen.ps1 übersetzte geänderte C-Dateien des Browsers (esp32/netsurf/c)
+   nicht zuverlässig neu (Zeitstempel-Prüfung ohne diesen Ordner). Jetzt mit; Nachweis: Log-Zeile
+   „ns_meldung: Fehler“ erst danach im Abbild. Die Releases 1.0.7/1.0.8 enthalten die 1.0.7-Texte (geprüft).

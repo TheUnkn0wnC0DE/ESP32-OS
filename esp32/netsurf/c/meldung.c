@@ -337,6 +337,10 @@ void ns_meldung_bytes(size_t n)
 const char *ns_meldung_fehlertext(nserror code, const char *text)
 {
 	const char *t = text != NULL ? text : "";
+	/* Speicher voll (NetSurf, 20min.ch am Board 05.12.): vorher hiess das
+	 * „keine Verbindung“, obwohl das WLAN verbunden war */
+	if (code == NSERROR_NOMEM || strstr(t, "Speicher") != NULL || strstr(t, "memory") != NULL)
+		return TEXT("Fehler beim Laden: zu wenig Speicher (Seite zu gross)", "Error loading: not enough memory (page too large)");
 	if (code == NSERROR_BAD_CERTS || strstr(t, "TLS") != NULL || strstr(t, "Zertifikat") != NULL || strstr(t, "certificate") != NULL)
 		return TEXT("Fehler beim Laden: Zertifikat ungültig", "Error loading: certificate invalid");
 	/* „nicht gefunden“ vor „antwortet nicht“: der DNS-Text enthält beides */
@@ -356,6 +360,21 @@ void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grun
 	struct leiste *l = bw != NULL ? finden(bw->window) : NULL;
 	const char *text = ns_meldung_fehlertext(code, grund);
 	snprintf(letzter_grund, sizeof letzter_grund, "%s", grund != NULL ? grund : "");
+	/* Ursache ins Log: welcher Abruf welches Fensters (20min.ch am Board
+	 * 05.12.: Leiste „keine Verbindung“ bei verbundenem WLAN) */
+	{
+		struct hlcache_handle *h = bw != NULL ? bw->loading_content : NULL;
+		nsurl *u = h != NULL ? hlcache_handle_get_url(h) : NULL;
+		fprintf(stderr, "ns_meldung: Fehler %d (%.120s) im %s, Adresse %.100s\n", (int)code,
+			grund != NULL ? grund : "-", bw != NULL && bw->parent != NULL ? "Unterfenster" : "Hauptfenster",
+			u != NULL ? nsurl_access(u) : "-");
+	}
+	/* Fehler eines Unterfensters (Iframe, z. B. ein vom DNS gesperrter
+	 * Werbe- oder Einwilligungsrahmen): die Seite selbst ist geladen, die
+	 * Leiste bleibt ruhig (20min.ch: „keine Verbindung“ bei verbundenem
+	 * WLAN) */
+	if (bw != NULL && bw->parent != NULL)
+		return;
 	if (l == NULL)
 		return;
 	l->fehler = true;

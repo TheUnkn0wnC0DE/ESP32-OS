@@ -146,6 +146,44 @@ pub unsafe fn drehen_verdoppelt(src: &[u16], w: usize, rows: usize, fb: *mut u16
     }
 }
 
+/// Quellzeilen `y0..y0+rows` (je `l.w` Pixel, quer) nach dem Layout `l`
+/// (beliebiger Faktor in Sechzehnteln, Nearest Neighbor) gedreht in den
+/// Bildspeicher `fb` schreiben – Lage und Drehung wie der PPA
+/// ([`Layout::block_offset`]): 90° gegen den Uhrzeigersinn: Blockpixel
+/// (X, Y) → Panel (ox + Y, oy + B − 1 − X), B = skalierte Breite; gedreht
+/// (270°): (ox + H − 1 − Y, oy + X), H = skalierte Blockhöhe. Die Ränder
+/// bleiben unberührt. Für den Guition (×1,25): dort blieb der PPA beim
+/// Laden von Seiten im Browser stehen (Auftrag kam nie zurück).
+///
+/// # Safety
+/// `fb` zeigt auf `l.panel_w` × `l.panel_h` Pixel; `src` hat mindestens
+/// `l.w`·`rows` Pixel; `y0 + rows` ≤ `l.h`.
+#[cfg_attr(target_os = "espidf", unsafe(link_section = ".iram1.pudding"))]
+#[inline(never)]
+pub unsafe fn drehen_skaliert(src: &[u16], rows: usize, fb: *mut u16, y0: usize, l: &Layout) {
+    let w = l.w;
+    assert!(src.len() >= w * rows && y0 + rows <= l.h, "Streifen ausserhalb");
+    // Ausgabe des Blocks quer: B × H, ganzzahlig (Layout::new prüft Streifen)
+    let (bb, bh) = (l.scaled(w), l.scaled(y0 + rows) - l.scaled(y0));
+    let (ox, oy) = l.block_offset(y0, y0 + rows);
+    assert!(ox + bh <= l.panel_w && oy + bb <= l.panel_h, "Block ausserhalb des Panels");
+    // Quellzeile je Ausgabezeile des Blocks (wie die Zeilen des ganzen
+    // Bildes, damit Streifengrenzen nahtlos bleiben)
+    let a = l.scaled(y0);
+    for xs in 0..bb {
+        let x = xs * 16 / l.scale16;
+        let zeile = if l.flip { oy + xs } else { oy + bb - 1 - xs };
+        // SAFETY: zeile < panel_h, Spalten ox..ox+bh < panel_w (geprüft).
+        let z = unsafe { fb.add(zeile * l.panel_w + ox) };
+        for ys in 0..bh {
+            let r = ((a + ys) * 16 / l.scale16).clamp(y0, y0 + rows - 1) - y0;
+            let spalte = if l.flip { bh - 1 - ys } else { ys };
+            // SAFETY: r < rows, x < w; Zielspalte innerhalb des Blocks.
+            unsafe { z.add(spalte).write(*src.get_unchecked(r * w + x)) };
+        }
+    }
+}
+
 /// Nearest-Neighbor-Vergrößerung um den ganzzahligen Faktor `s`: `rows`
 /// Zeilen zu je `w` Pixeln aus `src` → `dst` mit (w·s)×(rows·s) Pixeln.
 #[cfg_attr(target_os = "espidf", unsafe(link_section = ".iram1.pudding"))]
