@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New board: Guition JC4880P443C_I_W (4.3" 480×800 ST7701, 16 MB flash), selected at build time; the Waveshare board stays the default. On the Guition the 640×360 desktop is shown scaled ×1.25 with black bars, log and flashing use the USB Serial/JTAG port, and updates over Wi-Fi are off. New build script for macOS/Linux: `esp32/firmware/build_flash.sh --board guition|waveshare`.
+
 ## 1.0.7 (2026-11-29)
 
 - Browser: the status bar follows the language setting – English by default ("Loading …", "Page too large – cut off after 512 KB", "JavaScript memory full – page shown without JavaScript", "Error loading: no connection" and so on), German when the system language is German.

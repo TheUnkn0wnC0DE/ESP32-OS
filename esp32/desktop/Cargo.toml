@@ -17,6 +17,10 @@ miniz_oxide = { version = "0.9", default-features = false, features = ["with-all
 # ESP-IDF-Komponente (firmware/komponenten/stb_vorbis)
 cc = "1"
 
+[features]
+# Guition JC4880P443C_I_W (board name in the About dialog)
+guition = []
+
 [dependencies]
 kern = { path = "../kern" }
 kolibri = { path = "../kolibri" }

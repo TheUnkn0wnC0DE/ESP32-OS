@@ -304,10 +304,12 @@ pub fn im_hintergrund_starten() {
             }
         });
         kern::wlan::treiber_setzen(Box::new(C6));
-        // Updates von GitHub (U1)
-        kern::aktualisierung::quelle_setzen(Box::new(crate::update::GitHub));
-        // D3: App-Store (Doom und Quake aus dem neuesten Release)
-        kern::aktualisierung::abbilder_setzen(Box::new(crate::update::GitHubAbbilder));
+        // Updates und App-Store von GitHub (U1, D3), nur mit einem Repository
+        // (update.rs; beim Guition ohne Updater)
+        if crate::update::REPO.is_some() {
+            kern::aktualisierung::quelle_setzen(Box::new(crate::update::GitHub));
+            kern::aktualisierung::abbilder_setzen(Box::new(crate::update::GitHubAbbilder));
+        }
         // Q2: HTTPS-Abrufe der Programme (Wetter-App)
         kern::abruf::abrufer_setzen(Box::new(crate::update::Https));
         // Entwicklung (W8): Durchsatz-Messung mit werkzeuge/durchsatz.py,

@@ -32,6 +32,7 @@ The original copyright notices in the individual files are kept unchanged.
 | **quakegeneric** (based on the id Software WinQuake source) | `esp32/quake/quakegeneric/` | id Software, Inc.; the quakegeneric authors – upstream presumably https://github.com/erysdren/quakegeneric (not recorded in the imported files) | GPL-2.0-or-later (`esp32/quake/quakegeneric/LICENSE`) |
 | **stb_vorbis v1.25** (Ogg Vorbis decoder, unchanged; from the official repository https://github.com/nothings/stb, file `stb_vorbis.c` at commit 033efa1bcb750136ac98e997d53833b758e0089b, SHA-256 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764) | `esp32/desktop/c/stb_vorbis.c` | Sean Barrett and contributors | MIT or Public Domain (Unlicense), at the user's choice (license text at the end of the file) |
 | **Ogg Vorbis test sound** ("En-voristu-daring heart.ogg" from Wikimedia Commons, https://commons.wikimedia.org/wiki/File:En-voristu-daring_heart.ogg, unchanged, SHA-256 96267911d4240ddc99c95fcbb25e89609f52916f59cb454de0076abc821f78f3) | `esp32/desktop/tests/daten/cc0_daring_heart.ogg` | Wikimedia Commons user Voristu | CC0 1.0 (public domain dedication) |
+| **esp_lcd_st7701 1.1.3** (LCD driver, from Guition's demo package: init sequence for this panel; panel ID read removed) | `esp32/firmware/komponenten/esp_lcd_st7701/` | Espressif Systems; init sequence: Guition | Apache-2.0 (`license.txt`) |
 
 KolibriOS: https://kolibrios.org, source https://git.kolibrios.org/KolibriOS/kolibrios.
 The ESP32-OS kernel (`esp32/kern`) re-implements the KolibriOS system

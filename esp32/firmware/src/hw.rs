@@ -112,17 +112,15 @@ pub fn spawn_pinned(
     handle
 }
 
-/// Logausgabe einrichten: eigener Logger, der jede Zeile über den
-/// UART-Treiber in einen Ringpuffer schreibt (ein Interrupt sendet sie).
+/// Set up logging: our own logger writes each line into a ring buffer through
+/// the console driver ([`crate::serial`]); an interrupt sends it.
 /// Der Weg über stdout schrieb blockierend mit 115200 Baud – ~9 ms je
 /// Zeile; die Statistik alle 2 s hielt die Spielschleife so ~70 ms an, ein
 /// sichtbarer Hänger. Ohne Treiber bleibt es beim Logger von ESP-IDF.
 pub fn log_einrichten() {
-    // SAFETY: einmal beim Start; UART0 ist die Konsole (COM3).
-    let ok = unsafe { esp!(sys::uart_driver_install(0, 256, 8192, 0, core::ptr::null_mut(), 0)) };
-    match ok {
+    match crate::serial::init() {
         Ok(()) => {
-            static LOGGER: UartLog = UartLog;
+            static LOGGER: SerialLog = SerialLog;
             if log::set_logger(&LOGGER).is_ok() {
                 log::set_max_level(log::LevelFilter::Info);
             }
@@ -130,7 +128,7 @@ pub fn log_einrichten() {
         }
         Err(e) => {
             esp_idf_svc::log::EspLogger::initialize_default();
-            log::error!("UART-Treiber: {e} – Logausgabe blockiert");
+            log::error!("console driver: {e} - logging blocks");
         }
     }
 }
@@ -192,9 +190,9 @@ fn ausgeben(b: &[u8]) {
             }
         }
     }
-    // SAFETY: Puffer gültig während des Aufrufs; kopiert in den Ringpuffer
-    // (wartet nur, wenn er voll ist).
-    unsafe { sys::uart_write_bytes(0, b.as_ptr().cast(), b.len()) };
+    // Puffer gültig während des Aufrufs; der Treiber kopiert ihn
+    // (UART oder USB je nach Board, crate::serial)
+    crate::serial::write(b.as_ptr(), b.len());
 }
 
 /// Nach dem Foto: Logausgabe wieder an, gepufferte Zeilen zuerst hinaus.
@@ -211,8 +209,7 @@ pub fn log_laut() {
         }
     };
     if !v.is_empty() {
-        // SAFETY: wie in `ausgeben`.
-        unsafe { sys::uart_write_bytes(0, v.as_ptr().cast(), v.len()) };
+        crate::serial::write(v.as_ptr(), v.len());
     }
     let n = VERWORFEN.swap(0, Ordering::Relaxed);
     if n > 0 {
@@ -221,9 +218,9 @@ pub fn log_laut() {
 }
 
 /// Zeilen wie der ESP-IDF-Logger: `I (Millisekunden) Ziel: Text`.
-struct UartLog;
+struct SerialLog;
 
-impl log::Log for UartLog {
+impl log::Log for SerialLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
         m.level() <= log::max_level()
     }
@@ -247,8 +244,7 @@ impl log::Log for UartLog {
         ausgeben(z.as_bytes());
         // Fehler (auch Panik) sofort hinaus – danach kann ein Neustart folgen.
         if r.level() == log::Level::Error {
-            // SAFETY: reine Wartefunktion des UART-Treibers.
-            unsafe { sys::uart_wait_tx_done(0, 100) };
+            crate::serial::flush();
         }
     }
 
