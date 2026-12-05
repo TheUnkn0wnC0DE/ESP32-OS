@@ -1,0 +1,12 @@
+Guition-Release-Dateien v1.0.8 und Board-Auswahl im Web-Flasher (05.12.2026, OK des Nutzers: „Bau die Board-Auswahl in den Web-Flasher ein“)
+Bau: bauen_flashen.ps1 -Board guition -Release -NurBauen (Release-Prüfungen: keine WLAN-Zugangsdaten, keine lokalen Pfade), dann guition_release.py 1.0.8.
+8d5de6e63def7e6f78660e25380daa987975756feb29e91d79ab51d781aa1242  guition-bootloader.bin
+cad1e5fec797831e30e6e30df4e064aa6f339ea4fa49aa558abe8ead69d77bb9  guition-doomapp.bin
+c48c0ebed53d14854c867f3e2d19cf2c6f9c1f3eb8048e736218fe4709bffb06  guition-esp32os.bin
+7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f  guition-otadata-leer.bin
+2363efa38009289d6c4d3e0424327193e5f7865d221c9ff587c28a9d18b7a664  guition-partition-table.bin
+3f2819d98c13313656071a7c4628af84a1339ec5b9e1978055c94c8ab59953c2  guition-quakeapp.bin
+Private Suchbegriffe (8 Dateien, exakte Schreibweise): 0 Treffer. guition-esp32os.bin enthält „1.0.8“.
+Aufspieltest: die 6 Abbilder mit espflash write-bin an den Adressen der Web-Flasher-Seite auf den Guition geschrieben; verify_flash: Bootloader, Partitionstabelle, esp32os, doomapp verify OK; Start: Desktop bereit nach 511 ms.
+Fund und behoben: guition_release.py schrieb guition-SHA256SUMS unter Windows mit CRLF – sha256sum -c im Web-Flasher-Workflow (Linux) wäre gescheitert; jetzt immer LF.
+Web-Flasher (index.html, flasher.yml) aus PR #3 von aramix: Board-Auswahl ohne Vorauswahl, Hinweise je Board, Ko-fi-Link im Fuss bleibt.

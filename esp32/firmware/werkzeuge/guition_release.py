@@ -76,7 +76,8 @@ def main():
     for name, (_, data) in sorted(files.items()):
         (out / f"guition-{name}").write_bytes(data)
         sums.append(f"{hashlib.sha256(data).hexdigest()}  guition-{name}\n")
-    (out / "guition-SHA256SUMS").write_text("".join(sums))
+    # LF on every system: sha256sum -c on Linux (web flasher) rejects CR
+    (out / "guition-SHA256SUMS").write_text("".join(sums), newline="\n")
     manifest = {
         "name": "ESP32-OS (Guition JC4880P443C_I_W)",
         "version": version,
@@ -84,7 +85,7 @@ def main():
         "builds": [{"chipFamily": "ESP32-P4",
                     "parts": [{"path": f"guition-{n}", "offset": o} for n, (o, _) in sorted(files.items(), key=lambda f: f[1][0])]}],
     }
-    (out / "guition-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / "guition-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", newline="\n")
     print(f"Release files ready in {out} (nothing published)")
 
 

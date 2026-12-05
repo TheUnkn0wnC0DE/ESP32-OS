@@ -33,15 +33,13 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 | Board | Panel | Flash | Install |
 |---|---|---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (default) | 5" 720×1280 | 32 MB | releases or build from source |
-| Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | build from source ([Building](#building)); no release carries its firmware yet |
+| Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | release files starting with `guition-` and the web flasher (choose the board); or build from source ([Building](#building)) |
 
 The screenshots and measurements above are from the Waveshare board.
 
 ## Quick start
 
-This section is for the **Waveshare** board. Do not flash these release files on the Guition.
-
-Install the latest release (1.0.8, chip revision v1.x). The web flasher installs 1.0.8.
+Install the latest release (1.0.8, chip revision v1.x). In the web flasher, choose your board first. Release files without a prefix are for the Waveshare, files starting with `guition-` are for the Guition; never flash one board's files on the other. The steps below describe the Waveshare; on the Guition use its USB port ("USB JTAG/serial debug unit").
 
 **Web flasher** (Chrome or Edge on a desktop computer): open the [ESP32-OS web flasher](https://theunkn0wnc0de.github.io/ESP32-OS/), connect the board's USB TO UART port, click *Connect*, choose the board's serial port and click *Install*. Without *Erase device*, settings and saved Wi-Fi networks are kept ([o8_webflasher.txt](docs/nachweise/o8/o8_webflasher.txt)).
 
@@ -84,8 +82,8 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 - All programs share one address space. A faulty program is stopped and reported, but can still disturb the system.
 - No battery gauge and no camera support yet (planned for 1.1).
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether they may be distributed in this form is being clarified; the source code is not affected.
-- The Windows build script builds for the Waveshare board only; the Guition is built with the macOS/Linux script (tried on macOS only).
-- Guition: no updates over Wi-Fi and a single firmware slot, so there is no previous version to roll back to; about 5.9 MB of internal storage. Sound, the microSD slot and Quake have not been tested on it.
+- Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
+- Guition: no updates over Wi-Fi and a single firmware slot, so there is no previous version to roll back to; about 5.9 MB of internal storage. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
 
 Full list with reasons: `docs/development/PLAN.md`, section "Abweichungen" (German).
 
