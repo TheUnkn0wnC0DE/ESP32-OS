@@ -1,0 +1,19 @@
+Release-Paket v1.0.8 (release_paket.ps1 -Version 1.0.8, 05.12.2026, Stand esp32-os mit PR #3)
+Release-Pruefung esp32os.elf: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine lokalen Pfade
+Release-Pruefung doomapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine lokalen Pfade
+Release-Pruefung quakeapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine lokalen Pfade
+b64297c7bbeed9fb47b3255b36ff3c3c8fedf735865f47d7b4e5f172766c5296  bootloader.bin
+8fb614d8a9a45d4e4ee4c0a6a3e7eb892ebe79471269b6d0432cd2fba35f1f30  doomapp.bin
+2a9934209a785259815108e4522c0fab9950c9ef33a81a131dff308c6071c906  esp32os.bin
+7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f  otadata-leer.bin
+caac202b70ef8688d9b8536a5fe7d0c97b6ee698ba9b4f649155ca200f9b9c1e  partition-table.bin
+d15b8accf1bc8ea8c2099d9f08e8b807484fca5fe437b1991ee4e6c03d077275  quakeapp.bin
+Grössen: esp32os.bin 5957936 (95.70 % von 6225920), doomapp.bin 1745488, quakeapp.bin 1761616, bootloader.bin 24160, partition-table.bin 3072, otadata-leer.bin 8192, manifest.json 1557, SHA256SUMS 485, esp32os.bin.sha256 78
+Private Suchbegriffe (9 Dateien, UTF-8/UTF-16, exakte Schreibweise): 0 Treffer; ohne Gross/Klein 2 gewöhnliche Programmwörter wie seit 1.0.5.
+Waveshare-Tests mit 1.0.8: Start (Desktop nach 512 ms), Browser Wikipedia (839680 Byte, bei 512 KB abgeschnitten), App-Store Doom entfernt + installiert (Logzeile „installiert und geprüft“ vorhanden), Dauertest 30 min: 0 Abstürze, 0 Neustarts, RAM 219 → 215 KB.

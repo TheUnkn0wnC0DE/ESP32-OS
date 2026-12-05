@@ -61,6 +61,12 @@ fn cpu_drehen(src: &[u16], rows: usize, fb: *mut u16, y0: usize) {
 
 /// Misst und schreibt je Fall: µs je Auftrag, µs je 1280×16-Einheit, MB/s.
 pub fn lauf() {
+    // nur für 720×1280 (Waveshare): beim Guition schriebe die Messung über
+    // den Bildspeicher hinaus (Review PR #3)
+    if crate::board::LCD_W != 720 || crate::board::LCD_H != 1280 {
+        log::warn!("PPA-Messung nur auf dem Waveshare (720×1280)");
+        return;
+    }
     let mut cfg: sys::ppa_client_config_t = zeroed();
     cfg.oper_type = sys::ppa_operation_t_PPA_OPERATION_SRM;
     cfg.max_pending_trans_num = 1;

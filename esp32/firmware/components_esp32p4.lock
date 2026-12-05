@@ -6,7 +6,7 @@ dependencies:
       require: private
       version: '>=4.1'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 0.5.3
   espressif/eppp_link:
@@ -172,10 +172,12 @@ dependencies:
     - esp32p4
     version: 2.1.0
 direct_dependencies:
+- espressif/cmake_utilities
 - espressif/esp_hosted
 - espressif/esp_lcd_touch_gt911
 - espressif/esp_wifi_remote
+- idf
 - waveshare/esp_lcd_hx8394
-manifest_hash: 7ef0e03b5be814b947ee33ea9e86c5a735a2758cc0021ce012811e81bd060f84
+manifest_hash: 640318e6a7bfe543f16d4d1b215766a05f5827600a871ac9bedb5521a076cbc5
 target: esp32p4
 version: 2.0.0

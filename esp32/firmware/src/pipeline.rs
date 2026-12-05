@@ -466,7 +466,7 @@ impl CoreCtx {
             // welche Blockgrösse; die CPU verdoppelt und dreht mit ~60 MB/s je
             // Kern). Den Cache schreibt das Anzeigen zurück
             // (esp_lcd_panel_draw_bitmap, C2M über den Bildspeicher).
-            if f.cpu && l.scale == 2 && l.cpu_scale() == 2 && l.panel_w == 2 * f.h && l.panel_h == 2 * f.w {
+            if f.cpu && l.scale16 == 32 && l.cpu_scale() == 2 && l.panel_w == 2 * f.h && l.panel_h == 2 * f.w {
                 let t4 = now_us();
                 // SAFETY: `fb` ist ein ganzer Bildspeicher (panel_w × panel_h),
                 // der gerade nicht angezeigt wird (Display::acquire); jeder

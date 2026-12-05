@@ -2984,6 +2984,33 @@ Nutzers.
   (Taskleisten-Knöpfe nach Fenster-Slot, Test taskleiste_eintraege grün),
   Befund 8 kein Fehler (siehe Abweichung).
 
+- [x] **PR #3 Guition JC4880P443C_I_W** (aramix, 05.12.): auf beiden Boards
+  testen und übernehmen (ohne Web-Flasher-Teil, der kommt erst nach OK des
+  Nutzers). Stand 05.12. (Zweig `guition`, lokal): PR übernommen (Autor
+  aramix, ed58174) und integriert (f021708, d99896b: Review-Punkte
+  cmake_utilities 0.5.3 und Änderungshinweis, `bauen_flashen.ps1 -Board`,
+  Review-Befunde behoben). Alle Tests grün (64 Bit und i686), Firmware
+  beider Boards gebaut. Guition (Rev. v1.3, 16 MB, ohne SD-Karte) vorher
+  komplett gesichert (`sicherung/guition_original_16mb.bin`, verify OK),
+  getestet: Erststart-Einrichtung, Desktop ×1,25 nach 0,5 s, Ecken von Hand
+  (Nutzer) und per Autopilot, Startmenü, Tastatur, Schnelltippen, Rundgang
+  16 Programme (58 Fotos), Browser (lokale Startseite), Updater/App-Store
+  aus; 0 Abstürze in allen Läufen (`docs/nachweise/pr3/`). Nicht geprüft:
+  Doom/Quake (keine SD-Karte, Autopilot startet keine Spiele), Browser mit
+  Netz (Testnetz aus wlan.local abgelehnt). **Offen:** Waveshare-Tests wie
+  1.0.7 + 30 min Dauertest (Board war nicht angeschlossen), dann in
+  esp32-os übernehmen, pre-push, main pushen; PR-Kommentar-Entwurf in
+  `promo.local/pr3_kommentar.md`.
+  Abschluss 05.12. (Nutzer: „merge den request und veröffentliche die
+  software“): Waveshare mit 1.0.8 geprüft – Start, Wikipedia, App-Store
+  (installiert und geprüft), Dauertest 30 min 0 Abstürze, 0 Neustarts
+  (`docs/nachweise/v108/`); alle Tests grün; als 1.0.8 veröffentlicht
+  (Waveshare-Dateien, Guition aus den Quellen, Web-Flasher unverändert
+  bis auf die Version).
+- [ ] **Später: drittes Board (Issue #4, Ratty7198)** – ESP32-P4-Core-DEV-KIT
+  mit 6,25"-Panel (720×1560) und eigenen Korrekturen; nach PR #3 prüfen, ob
+  es sich als weitere Board-Wahl wie beim Guition einfügen lässt.
+
 ## Abweichungen
 
 - **1.0.7 Wikipedia (29.11.):** Der Abbruch „Verbindung abgebrochen“ trat

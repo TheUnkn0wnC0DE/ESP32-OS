@@ -1,0 +1,11 @@
+﻿M4 Dauertest 2026-12-05T17:46:20, 30 min, Port COM3
+Guru Meditation (CPU-Fehler)   0
+abort()                        0
+Rust-Panik                     0
+Programm abgestürzt            0
+Speicher voll                  0
+Neustart (Boot-ROM)            0
+Summe: 0
+Startfehler                    0
+Runden mit offenen Resten      0
+interner RAM frei: Anfang 219 KB (t=20 s), Ende 215 KB (t=1771 s), tiefster Wert 214 KB, Differenz -4 KB

@@ -8,6 +8,10 @@
 param(
     [Parameter(Mandatory)][string]$Ziel,
     [string]$Port = 'COM3',
+    # Board (PR #3): waveshare oder guition (Guition: -Port des USB-Serial/JTAG)
+    [ValidateSet('waveshare', 'guition')][string]$Board = 'waveshare',
+    # Testnetz aus wlan.local (nur der Autopilot-Lauf, nie im Repo)
+    [switch]$Wlan,
     [string]$Fotos = '10,60,120',
     # Q2.1 (29.11.): in der Adressleiste des Browsers tippen (startet nach
     # dem WLAN mit -Seite), Autopilot q21_browser_autopilot.txt
@@ -38,7 +42,9 @@ $env:KONSOLE_BILDER = $fotoliste
 $sek = [int]($ende / 1000) + 30
 # je Foto ~8 s Übertragung, die der Autopilot anhält (foto::pause_us)
 $sek += 8 * $fotoliste.Split(",").Count
-& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Port $Port -Anhalten *> "$Ziel\bau.log"
+# -Wlan als eigenes Argument (powershell -File kennt -Schalter:$false nicht)
+$wl = @(); if ($Wlan) { $wl = @('-Wlan') }
+& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Board $Board -Nur esp32os -Port $Port -Anhalten @wl *> "$Ziel\bau.log"
 $rc = $LASTEXITCODE
 Umgebung-Leeren
 if ($rc -ne 0) { "BAU FEHLER $rc (siehe $Ziel\bau.log)"; exit 1 }
@@ -71,7 +77,7 @@ $zeilen | Set-Content "$Ziel\auswertung.txt" -Encoding UTF8
 $zeilen
 
 # Board wieder mit der normalen Firmware (ohne Autopilot)
-& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Port $Port *> "$Ziel\bau_normal.log"
+& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Board $Board -Nur esp32os -Port $Port *> "$Ziel\bau_normal.log"
 if ($LASTEXITCODE -ne 0) { "NORMALE FIRMWARE NICHT GESCHRIEBEN (siehe $Ziel\bau_normal.log)"; exit 1 }
 if ($summe -ne 0) { exit 2 }
 "FERTIG: 0 Abstürze"

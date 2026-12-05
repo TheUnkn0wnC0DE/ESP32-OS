@@ -2,6 +2,12 @@
  * SPDX-FileCopyrightText: 2023-2024 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for ESP32-OS (Guition JC4880P443C_I_W, contributed by aramix,
+ * 2026): the read of the panel ID during initialisation was removed (on
+ * ESP-IDF 5.5 the DSI generic read has no timeout and hangs when the panel
+ * does not answer), and the default init sequence is the one for this
+ * panel from Guition's demo package (as listed in THIRD_PARTY_NOTICES.md).
  */
 #include "soc/soc_caps.h"
 

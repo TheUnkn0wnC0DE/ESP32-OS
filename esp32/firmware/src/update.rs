@@ -9,10 +9,15 @@ use std::ffi::CString;
 /// Release repository, per board ([`crate::board::UPDATE_REPO`]); override at
 /// build time with `ESP32OS_UPDATE_REPO=owner/name`. Without one there are no
 /// updates over Wi-Fi.
+/// The Guition never gets one: the release images are built for the
+/// Waveshare (other panel, console and flash size; review of PR #3).
+#[cfg(not(feature = "guition"))]
 pub const REPO: Option<&str> = match option_env!("ESP32OS_UPDATE_REPO") {
     Some(r) => Some(r),
     None => crate::board::UPDATE_REPO,
 };
+#[cfg(feature = "guition")]
+pub const REPO: Option<&str> = crate::board::UPDATE_REPO;
 
 unsafe extern "C" {
     fn esp32os_https_text(url: *const c_char, json: c_int, puffer: *mut c_char, max: c_int, status: *mut c_int) -> c_int;
@@ -148,7 +153,9 @@ impl kern::aktualisierung::Abbilder for GitHubAbbilder {
         if !kern::wlan::zustand().verbunden {
             return Err(kern::sprache::t("No Wi-Fi connection", "Keine WLAN-Verbindung").into());
         }
-        let (status, json) = https_text(&format!("https://api.github.com/repos/{REPO}/releases/latest"), true)?;
+        // nur mit einem Release-Repository (beim Guition ohne Updater, PR #3)
+        let repo = REPO.ok_or("ESP32OS_UPDATE_REPO")?;
+        let (status, json) = https_text(&format!("https://api.github.com/repos/{repo}/releases/latest"), true)?;
         if status != 200 {
             return Err(format!("HTTP {status}"));
         }

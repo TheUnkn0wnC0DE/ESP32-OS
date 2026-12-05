@@ -20,7 +20,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 
 | | Value | Evidence |
 |---|---|---|
-| OS image | 5.7 MiB (5,957,424 bytes), 95.7 % of its 5.9 MiB flash slot | [release_paket_v1.0.7.txt](docs/nachweise/v107/release_paket_v1.0.7.txt) |
+| OS image | 5.7 MiB (5,957,936 bytes), 95.7 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.0.8.txt](docs/nachweise/v108/release_paket_v1.0.8.txt) |
 | Power-on to desktop | 3.5 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
@@ -41,7 +41,7 @@ The screenshots and measurements above are from the Waveshare board.
 
 This section is for the **Waveshare** board. Do not flash these release files on the Guition.
 
-Install the latest release (1.0.7, chip revision v1.x). The web flasher installs 1.0.7.
+Install the latest release (1.0.8, chip revision v1.x). The web flasher installs 1.0.8.
 
 **Web flasher** (Chrome or Edge on a desktop computer): open the [ESP32-OS web flasher](https://theunkn0wnc0de.github.io/ESP32-OS/), connect the board's USB TO UART port, click *Connect*, choose the board's serial port and click *Install*. Without *Erase device*, settings and saved Wi-Fi networks are kept ([o8_webflasher.txt](docs/nachweise/o8/o8_webflasher.txt)).
 
@@ -164,6 +164,7 @@ ESP32-OS is licensed under the GNU General Public License v2.0 ([`LICENSE`](LICE
 ## Press
 
 - [XDA Developers](https://www.xda-developers.com/someone-used-claude-code-to-make-a-kolibrios-compatible-os-that-runs-off-an-esp32-p4/), 25 November 2026
+- [Adafruit Blog](https://blog.adafruit.com/2026/11/30/esp32-os-a-little-desktop-os-for-the-esp32-p4-with-a-browser-doom-and-quake/), 30 November 2026
 
 ## Support ESP32-OS
 

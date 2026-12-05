@@ -46,6 +46,9 @@
 # Werkzeuge: rustup (Toolchain aus rust-toolchain.toml), cargo install ldproxy espflash.
 param(
     [ValidateSet('pudding-p4', 'hwtest')][string]$Bin = 'pudding-p4',
+    # Board (PR #3): waveshare (ESP32-P4-WIFI6-Touch-LCD-5, 32 MB) oder
+    # guition (JC4880P443C_I_W, 16 MB, USB-Serial/JTAG) – wie build_flash.sh
+    [ValidateSet('waveshare', 'guition')][string]$Board = 'waveshare',
     [string]$Port = 'COM3',
     [ValidateSet('alle', 'esp32os', 'factory', 'doomapp', 'quakeapp')][string]$Nur = 'alle',
     [switch]$NurBauen,
@@ -144,7 +147,17 @@ if ($o_ziel) {
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
     [Environment]::GetEnvironmentVariable('Path', 'User') + ';C:\Program Files\LLVM\bin'
 $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
-$env:CARGO_TARGET_DIR = 'C:\eo'
+# Jedes Board baut in einen eigenen Ordner (nie das Abbild des anderen)
+$eo = if ($Board -eq 'guition') { 'C:\eo_guition' } else { 'C:\eo' }
+$groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }
+$tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } else { 'partitions.csv' }
+if ($Board -eq 'guition') {
+    $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'sdkconfig.defaults;sdkconfig.defaults.rev1_3;sdkconfig.defaults.guition'
+    if ($Daten) { throw '-Daten gibt es nur beim Waveshare (Partition daten)' }
+} else {
+    Remove-Item Env:ESP_IDF_SDKCONFIG_DEFAULTS -ErrorAction SilentlyContinue
+}
+$env:CARGO_TARGET_DIR = $eo
 $env:CARGO_WORKSPACE_DIR = 'O:\esp32\firmware'
 # Zwischenspeicher des Komponenten-Managers mit kurzem Pfad: esp_hosted
 # enthält Beispiele mit sehr tiefen Ordnern (Windows-Grenze 260 Zeichen).
@@ -165,9 +178,12 @@ if ($Wlan) {
 # Programm → Cargo-Merkmal und Adresse der App-Partition.
 $programme = @(
     @{ Name = 'esp32os';  Merkmal = '';      Adresse = '0x20000' },
-    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = '0xC00000' },
-    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = '0xE00000' }
+    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = $(if ($Board -eq 'guition') { '0x610000' } else { '0xC00000' }) },
+    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = $(if ($Board -eq 'guition') { '0x810000' } else { '0xE00000' }) }
 )
+if ($Board -eq 'guition') {
+    foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
+}
 if ($Nur -eq 'factory') { $Nur = 'esp32os' }
 if ($Bin -ne 'pudding-p4') { $programme = @($programme[0]) }
 elseif ($Nur -ne 'alle') { $programme = @($programme | Where-Object { $_.Name -eq $Nur }) }
@@ -180,14 +196,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Komponenten holen fehlgeschlagen' }
     # esp-idf-sys bemerkt Änderungen am C-Code der Komponenten (Doom, Quake)
     # nicht: dann sdkconfig.defaults anfassen – ESP-IDF baut neu (nur Geändertes).
-    $stempel = 'C:\eo\doom_c.stamp'
+    $stempel = "$eo\doom_c.stamp"
     # (auch die angepasste esp_hosted-Kopie unter C:\ec, siehe komponenten_holen.py)
     $neuste = Get-ChildItem O:\esp32\doom\doomgeneric, O:\esp32\quake\quakegeneric, O:\esp32\firmware\komponenten, O:\esp32\kolibri\kolibri_c, O:\esp32\kolibri\c, O:\esp32\kolibri\include, C:\ec\v3.1.0 -File -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not (Test-Path $stempel) -or $neuste.LastWriteTime -gt (Get-Item $stempel).LastWriteTime) {
         (Get-Item O:\esp32\firmware\sdkconfig.defaults).LastWriteTime = Get-Date
         New-Item -ItemType File -Force $stempel | Out-Null
     }
-    $elf = "C:\eo\riscv32imafc-esp-espidf\release\$Bin"
+    $elf = "$eo\riscv32imafc-esp-espidf\release\$Bin"
     # Pfade im Benutzerverzeichnis (.rustup, .cargo, Repo) in Panikmeldungen
     # und Debug-Infos als ~ (C-Code: -ffile-prefix-map in den Komponenten)
     $pfadschutz = "target.riscv32imafc-esp-espidf.rustflags=['--remap-path-prefix=$($env:USERPROFILE)=~']"
@@ -198,29 +214,29 @@ try {
             cargo build --release --bin $Bin --config $pfadschutz
         }
         if ($LASTEXITCODE -ne 0) { throw "Build $($p.Name) fehlgeschlagen" }
-        Copy-Item $elf "C:\eo\$($p.Name).elf" -Force
-        espflash save-image --chip esp32p4 --flash-size 32mb "C:\eo\$($p.Name).elf" "C:\eo\$($p.Name).bin"
+        Copy-Item $elf "$eo\$($p.Name).elf" -Force
+        espflash save-image --chip esp32p4 --flash-size $groesse "$eo\$($p.Name).elf" "$eo\$($p.Name).bin"
         if ($LASTEXITCODE -ne 0) { throw "Abbild $($p.Name) fehlgeschlagen" }
         if ($Release) {
             try {
-                Test-ReleaseAbbild "C:\eo\$($p.Name).elf"
-                Test-ReleaseAbbild "C:\eo\$($p.Name).bin"
-                Test-ReleasePfade "C:\eo\$($p.Name).bin"
+                Test-ReleaseAbbild "$eo\$($p.Name).elf"
+                Test-ReleaseAbbild "$eo\$($p.Name).bin"
+                Test-ReleasePfade "$eo\$($p.Name).bin"
             } catch {
-                Remove-Item "C:\eo\$($p.Name).elf", "C:\eo\$($p.Name).bin" -Force -ErrorAction SilentlyContinue
+                Remove-Item "$eo\$($p.Name).elf", "$eo\$($p.Name).bin" -Force -ErrorAction SilentlyContinue
                 throw
             }
         }
     }
     if ($NurBauen) { return }
     # Bootloader von ESP-IDF (mit Rollback, CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE)
-    $boot = Get-ChildItem C:\eo\riscv32imafc-esp-espidf\release\build\esp-idf-sys -Filter bootloader.bin -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $boot = Get-ChildItem "$eo\riscv32imafc-esp-espidf\release\build\esp-idf-sys" -Filter bootloader.bin -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     foreach ($p in $programme) {
         if ($p.Name -eq 'esp32os') {
             # Mit Bootloader und Partitionstabelle; otadata löschen → Start in esp32os_a.
-            espflash flash --port $Port --baud 921600 --flash-size 32mb --bootloader $boot.FullName --partition-table partitions.csv --target-app-partition esp32os_a --erase-parts otadata --non-interactive @danach "C:\eo\esp32os.elf"
+            espflash flash --port $Port --baud 921600 --flash-size $groesse --bootloader $boot.FullName --partition-table $tabelle --target-app-partition esp32os_a --erase-parts otadata --non-interactive @danach "$eo\esp32os.elf"
         } else {
-            espflash write-bin --port $Port --baud 921600 --non-interactive @danach $p.Adresse "C:\eo\$($p.Name).bin"
+            espflash write-bin --port $Port --baud 921600 --non-interactive @danach $p.Adresse "$eo\$($p.Name).bin"
         }
         if ($LASTEXITCODE -ne 0) { throw "Aufspielen $($p.Name) fehlgeschlagen (Board an `"USB TO UART`"? Sonst BOOT halten + RESET)" }
     }

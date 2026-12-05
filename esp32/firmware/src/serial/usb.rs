@@ -20,8 +20,19 @@ pub fn init() -> Result<(), EspError> {
 /// Copy `n` bytes from `buf` into the ring buffer without waiting: if it is
 /// full (no PC is reading), they are dropped instead of stalling the system.
 pub fn write(buf: *const u8, n: usize) {
-    // SAFETY: `buf` is valid for `n` bytes; the driver copies them.
-    unsafe { sys::usb_serial_jtag_write_bytes(buf.cast(), n as _, 0) };
+    // In pieces of at most 4 KB, each waiting at most 20 ms: the driver takes
+    // a write only whole, so a large one (log lines held back during a
+    // screenshot, up to 16 KB) would otherwise be dropped completely even
+    // with a PC reading (review of PR #3).
+    // SAFETY: `buf` is valid for `n` bytes.
+    let daten = unsafe { core::slice::from_raw_parts(buf, n) };
+    for stueck in daten.chunks(4096) {
+        // SAFETY: valid piece; the driver copies it.
+        let w = unsafe { sys::usb_serial_jtag_write_bytes(stueck.as_ptr().cast(), stueck.len() as _, 20) };
+        if w <= 0 {
+            break; // nobody reads: drop the rest instead of stalling
+        }
+    }
 }
 
 /// Wait briefly until everything has been sent.

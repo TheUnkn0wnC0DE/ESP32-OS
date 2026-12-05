@@ -9,6 +9,23 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 05.12., abends – PR #3 übernommen, Release 1.0.8
+
+- Waveshare mit 1.0.8 grün (Start, Wikipedia, App-Store, Dauertest 30 min:
+  0 Abstürze). PR #3 in esp32-os und main übernommen (aramix Autor bzw.
+  Co-Autor), Release 1.0.8 (`docs/nachweise/v108/`).
+
+## 05.12. – PR #3 (Guition) halb fertig, wartet auf das Waveshare
+
+- Zweig `guition` (lokal, nicht gepusht): PR #3 übernommen und integriert,
+  Guition getestet (0 Abstürze, Fotos in `docs/nachweise/pr3/`), Review
+  behoben. Original-Firmware des Guition gesichert in `sicherung/`.
+- Weiter: Waveshare an USB TO UART anschliessen → Tests wie 1.0.7
+  (`q21_lauf.ps1 -Browser` mit Wikipedia, `d23_lauf.ps1` App-Store) und
+  `m4_lauf.ps1 -Minuten 30`; wenn grün: `guition` in `esp32-os` übernehmen,
+  pre-push, main pushen; PR-Kommentar zeigen (nicht posten).
+- README-Zeile „Adafruit Blog“ (Press) liegt noch im Stash `adafruit-readme`.
+
 ## 29.11., abends – Release 1.0.7
 
 - Fehlerseite des Browsers folgt der Sprache, Logzeilen während Fotos

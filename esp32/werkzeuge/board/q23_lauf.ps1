@@ -8,6 +8,7 @@
 #   powershell -File esp32\werkzeuge\board\q23_lauf.ps1 -Ziel C:\pfad\q23
 param(
     [Parameter(Mandatory)][string]$Ziel,
+    [ValidateSet('waveshare', 'guition')][string]$Board = 'waveshare',
     [string]$Port = 'COM3'
 )
 # Logs als UTF-8 (PowerShell 5 schriebe mit *> UTF-16)
@@ -27,7 +28,7 @@ $env:KONSOLE_BILDER = $fotos
 $sek = [int]($fotos.Split(",")[-1]) + 40
 # je Foto ~8 s Übertragung, die der Autopilot anhält (foto::pause_us)
 $sek += 8 * $fotos.Split(",").Count
-& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Port $Port -Anhalten *> "$Ziel\bau.log"
+& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Board $Board -Nur esp32os -Port $Port -Anhalten *> "$Ziel\bau.log"
 $rc = $LASTEXITCODE
 Umgebung-Leeren
 if ($rc -ne 0) { "BAU FEHLER $rc (siehe $Ziel\bau.log)"; exit 1 }
@@ -60,7 +61,7 @@ $zeilen | Set-Content "$Ziel\auswertung.txt" -Encoding UTF8
 $zeilen
 
 # Board wieder mit der normalen Firmware (ohne Autopilot)
-& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Port $Port *> "$Ziel\bau_normal.log"
+& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Board $Board -Nur esp32os -Port $Port *> "$Ziel\bau_normal.log"
 if ($LASTEXITCODE -ne 0) { "NORMALE FIRMWARE NICHT GESCHRIEBEN (siehe $Ziel\bau_normal.log)"; exit 1 }
 if ($summe -ne 0) { exit 2 }
 "FERTIG: 0 Abstürze"
