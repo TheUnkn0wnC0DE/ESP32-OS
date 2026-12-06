@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.9 (2026-12-06)
 
 - Guition: the picture no longer freezes in the browser. The picture processor (PPA) sometimes never finished a job while pages loaded; the CPU now scales and rotates the desktop itself, as on the Waveshare.
 - Browser: when a page needs more memory than the browser has, the status bar says "Error loading: not enough memory (page too large)" instead of "no connection". Errors of embedded frames (for example a blocked consent frame) no longer turn the bar red.

@@ -1,0 +1,25 @@
+Release-Paket v1.0.9 (06.12.2026): Waveshare release_paket.ps1 -Version 1.0.9, Guition bauen_flashen.ps1 -Board guition -Release + guition_release.py 1.0.9
+Release-Pruefung esp32os.elf: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine WLAN-Zugangsdaten
+Release-Pruefung esp32os.bin: keine lokalen Pfade
+Release-Pruefung doomapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung doomapp.bin: keine lokalen Pfade
+Release-Pruefung quakeapp.elf: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine WLAN-Zugangsdaten
+Release-Pruefung quakeapp.bin: keine lokalen Pfade
+b64297c7bbeed9fb47b3255b36ff3c3c8fedf735865f47d7b4e5f172766c5296  bootloader.bin
+8612d1a1553958458df016d9ddd5500ac482320958c06600b7c965d157e3ffcc  doomapp.bin
+ea1beba2a2f4f5377b9d466fe87a5d757f180dce2e4e388dcf0159c638bdb6cc  esp32os.bin
+7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f  otadata-leer.bin
+caac202b70ef8688d9b8536a5fe7d0c97b6ee698ba9b4f649155ca200f9b9c1e  partition-table.bin
+7109d473fecc5f97e2cf33413aab73de7f6c1f06f74b176183e3ba792e09f84d  quakeapp.bin
+8d5de6e63def7e6f78660e25380daa987975756feb29e91d79ab51d781aa1242  guition-bootloader.bin
+8d7b19509db473e2be8b4bddebfa320ba8fb9fb3e1a26279f1cf2fcbf542fa31  guition-doomapp.bin
+d27015083b6fcda3c11344831c69f8bdd7e503ad3b3206f369a721c3e1c2cf6f  guition-esp32os.bin
+7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f  guition-otadata-leer.bin
+2363efa38009289d6c4d3e0424327193e5f7865d221c9ff587c28a9d18b7a664  guition-partition-table.bin
+08cbc7978eb0f548d23b20fbfec33cca2d92617180e321569b995dbd1fc491ff  guition-quakeapp.bin
+Private Suchbegriffe (17 Dateien, exakte Schreibweise): 0 Treffer; ohne Gross/Klein je 2 gewöhnliche Programmwörter wie seit 1.0.5.
+Beide esp32os-Abbilder enthalten 1.0.9, den Speichertext („not enough memory (page too large)“) und die Fehler-Logzeile.
+Starttest mit den Release-Dateien (6 Abbilder je Board wie in der Anleitung geschrieben, esp32os mit verify_flash geprüft): Guition Desktop nach 508 ms, Waveshare nach 513 ms, 0 Abstürze.

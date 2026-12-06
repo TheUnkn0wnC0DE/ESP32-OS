@@ -3017,6 +3017,14 @@ Nutzers.
 - [ ] **Browser-Speicher bei grossen Nachrichtenseiten** (20min.ch: Bilder
   füllen die 10,5 MB) – Bildspeicher begrenzen statt die Seite abzubrechen.
 
+- [x] **Release 1.0.9** (06.12., OK des Nutzers): Guition-Hänger und
+  Speichermeldung; beide Pakete, Datenschutz-Check, Starttest beider Boards
+  mit den Release-Dateien (`docs/nachweise/v109/`).
+- [ ] **Tastatur-Tests unter Last robuster machen:** d8_tastatur und
+  gedrueckte_taste_kleiner_und_dunkler schlugen je einmal fehl, als
+  parallel Firmware gebaut wurde (feste Wartezeit 150 ms); ohne Last
+  6 × 79/79 grün (06.12.). Auf ein Ereignis warten statt auf eine Zeit.
+
 ## Abweichungen
 
 - **1.0.7 Wikipedia (29.11.):** Der Abbruch „Verbindung abgebrochen“ trat
