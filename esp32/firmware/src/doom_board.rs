@@ -28,16 +28,32 @@ pub fn wad_laden() -> Option<&'static [u8]> {
                 return None;
             }
             let v = std::fs::read(WAD_SD).inspect_err(|e| log::error!("Doom: {WAD_SD}: {e}")).ok()?;
+            // Guition: /daten hat nur 768 KB – die WAD bleibt dann auf der
+            // SD-Karte und wird bei jedem Start von dort geladen.
+            let frei = crate::speicher::frei_kb("/daten").unwrap_or(0);
+            if frei < v.len() as u64 / 1024 + 64 {
+                log::info!("Doom: /daten hat nur {frei} KB frei – WAD bleibt auf der SD-Karte");
+                return pruefen(v, t0);
+            }
             let _ = std::fs::create_dir_all("/daten/doom");
             match std::fs::write(WAD_DATEI, &v) {
                 Ok(()) => log::info!("Doom: WAD von der SD übernommen ({} KB)", v.len() / 1024),
-                Err(e) => log::error!("Doom: {WAD_DATEI} schreiben: {e}"),
+                Err(e) => {
+                    // kein Teilstück liegen lassen (sonst beim nächsten Start kaputte WAD)
+                    let _ = std::fs::remove_file(WAD_DATEI);
+                    log::error!("Doom: {WAD_DATEI} schreiben: {e}");
+                }
             }
             v
         }
     };
+    pruefen(v, t0)
+}
+
+/// WAD-Kopf prüfen und die Daten für die ganze Laufzeit behalten.
+fn pruefen(v: Vec<u8>, t0: i64) -> Option<&'static [u8]> {
     if v.len() < 12 || &v[..4] != b"IWAD" {
-        log::error!("Doom: {WAD_DATEI} ist keine WAD");
+        log::error!("Doom: DOOM1.WAD ist keine WAD");
         return None;
     }
     log::info!("Doom: WAD {} KB in {} ms geladen", v.len() / 1024, (crate::hw::now_us() - t0) / 1000);

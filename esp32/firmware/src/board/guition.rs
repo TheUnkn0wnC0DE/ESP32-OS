@@ -19,9 +19,12 @@
 use crate::hw::zeroed;
 use esp_idf_svc::sys::{self, EspError, esp};
 
-/// No updates over Wi-Fi: the ESP32-OS releases are built for the Waveshare
-/// board.
-pub const UPDATE_REPO: Option<&str> = None;
+/// Updates over Wi-Fi from the ESP32-OS releases (06.12.): only the
+/// Guition files ([`DATEI_PRAEFIX`]), into the second OS slot.
+pub const UPDATE_REPO: Option<&str> = Some("TheUnkn0wnC0DE/ESP32-OS");
+/// Prefix of this board's release files (`guition-esp32os.bin`,
+/// `guition-doomapp.bin`, `guition-SHA256SUMS`, …).
+pub const DATEI_PRAEFIX: &str = "guition-";
 /// Black: the PPA never writes the bars next to the picture.
 pub const BOOT_COLOR: u32 = 0x000000;
 

@@ -166,6 +166,15 @@ pub extern "C" fn ns_cp866_zu_uni(c: u8) -> u32 {
     kern::schrift::cp866_zu_uni(c)
 }
 
+/// Schliessen-Knopf (c/flaeche_esp32os.c): Fenster gleich vom Schirm –
+/// Verlauf, Lesezeichen und Cookies sichert der Browser danach unsichtbar
+/// (dauerte beim Laden bis 4,7 s, Extremtest 7.12.).
+#[cfg(target_pointer_width = "32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ns_fenster_entfernen() {
+    kern::sys::fenster_entfernen();
+}
+
 /// B5: Zoom-Geste des Desktops (Faktor in Tausendstel seit dem letzten
 /// Abholen, Mittelpunkt) für die Fläche des Browsers (c/flaeche_esp32os.c).
 #[cfg(target_pointer_width = "32")]
@@ -416,6 +425,7 @@ pub unsafe extern "C" fn ns_bild_dekodieren(
 unsafe extern "C" {
     fn ns_probe_html(daten: *const u8, laenge: usize, tag: *const core::ffi::c_char) -> i32;
     fn ns_probe_css(daten: *const u8, laenge: usize) -> core::ffi::c_long;
+    fn ns_probe_css_auswahl_fehler() -> i32;
     fn ns_probe_url(basis: *const core::ffi::c_char, rel: *const core::ffi::c_char, aus: *mut u8, max: usize) -> core::ffi::c_long;
     fn ns_probe_zeichensatz(richtung: i32, ein: *const u8, n: usize, enc: *const core::ffi::c_char, aus: *mut u8, max: usize) -> core::ffi::c_long;
     fn ns_probe_fb(innen: *mut u32, aussen: *mut u32, linie: *mut u32) -> i32;
@@ -721,6 +731,27 @@ mod tests {
     #[test]
     fn css_wird_geparst() {
         c(css_wird_geparst_innen);
+    }
+
+    /// Extremtest 07.12.: Scheitert die Stilauswahl eines Knotens nach dem
+    /// Holen des Bloom-Filters seines Elternknotens (Speichermangel), gab
+    /// libcss den geliehenen Filter frei; beim Löschen des Elternknotens
+    /// folgte die zweite Freigabe (am Board Abstürze im Browser, am PC ein
+    /// Kreis im Heap). Der Heap des Programms (32 Bit) erkennt doppelte
+    /// Freigaben und lehnt sie ab – hier darf es keine geben.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn css_auswahl_fehlerpfad_ohne_doppelte_freigabe() {
+        c(css_auswahl_fehlerpfad_innen);
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    fn css_auswahl_fehlerpfad_innen() {
+        let vorher = kern::heap::abgelehnte_freigaben();
+        // SAFETY: reine C-Probe ohne Zeiger von hier.
+        let r = unsafe { ns_probe_css_auswahl_fehler() };
+        assert_eq!(r, 0, "Ablauf der Probe");
+        assert_eq!(kern::heap::abgelehnte_freigaben() - vorher, 0, "doppelte Freigabe im Fehlerpfad der Stilauswahl");
     }
 
     fn css_wird_geparst_innen() {

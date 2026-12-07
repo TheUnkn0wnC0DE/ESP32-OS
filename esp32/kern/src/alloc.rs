@@ -312,7 +312,11 @@ unsafe impl GlobalAlloc for KernAlloc {
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         match region_von(p) {
             // SAFETY: p stammt aus diesem Heap.
-            Some(h) => unsafe { h.free(p) },
+            Some(h) => {
+                if !unsafe { h.free(p) } {
+                    crate::sys::freigabe_abgelehnt(p);
+                }
+            }
             None => {
                 not_austragen(p);
                 SYSTEM_BYTES.fetch_sub(l.size() as isize, Ordering::Relaxed);

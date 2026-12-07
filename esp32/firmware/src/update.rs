@@ -8,16 +8,33 @@ use std::ffi::CString;
 
 /// Release repository, per board ([`crate::board::UPDATE_REPO`]); override at
 /// build time with `ESP32OS_UPDATE_REPO=owner/name`. Without one there are no
-/// updates over Wi-Fi.
-/// The Guition never gets one: the release images are built for the
-/// Waveshare (other panel, console and flash size; review of PR #3).
-#[cfg(not(feature = "guition"))]
+/// updates over Wi-Fi. Each board only takes its own files
+/// ([`crate::board::DATEI_PRAEFIX`]: `esp32os.bin` resp.
+/// `guition-esp32os.bin`, the same for the app store images).
 pub const REPO: Option<&str> = match option_env!("ESP32OS_UPDATE_REPO") {
     Some(r) => Some(r),
     None => crate::board::UPDATE_REPO,
 };
-#[cfg(feature = "guition")]
-pub const REPO: Option<&str> = crate::board::UPDATE_REPO;
+
+/// Development builds only (`ESP32OS_UPDATE_QUELLE=http://PC:PORT`): local
+/// test source instead of GitHub – `<QUELLE>/releases/latest` answers like
+/// the GitHub API, plain HTTP is allowed for it. `bauen_flashen.ps1
+/// -Release` refuses every `ESP32OS_*` variable, so a release never has it.
+pub const QUELLE: Option<&str> = option_env!("ESP32OS_UPDATE_QUELLE");
+
+/// Updates and app store available (repository or local test source)?
+pub fn verfuegbar() -> bool {
+    REPO.is_some() || QUELLE.is_some()
+}
+
+/// Address of the newest release (GitHub API or the local test source).
+fn neueste_url() -> Result<String, String> {
+    match (QUELLE, REPO) {
+        (Some(q), _) => Ok(format!("{}/releases/latest", q.trim_end_matches('/'))),
+        (None, Some(r)) => Ok(format!("https://api.github.com/repos/{r}/releases/latest")),
+        (None, None) => Err("ESP32OS_UPDATE_REPO".into()),
+    }
+}
 
 unsafe extern "C" {
     fn esp32os_https_text(url: *const c_char, json: c_int, puffer: *mut c_char, max: c_int, status: *mut c_int) -> c_int;
@@ -109,12 +126,11 @@ impl kern::aktualisierung::Quelle for GitHub {
         if !kern::wlan::zustand().verbunden {
             return Err(kern::sprache::t("No Wi-Fi connection", "Keine WLAN-Verbindung").into());
         }
-        let repo = REPO.ok_or("ESP32OS_UPDATE_REPO")?;
-        let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+        let url = neueste_url()?;
         let (status, json) = https_text(&url, true)?;
         log::info!("UPDATE: Abfrage {url}: HTTP {status}, {} Byte", json.len());
         match status {
-            200 => kern::aktualisierung::freigabe_aus_json(&json),
+            200 => kern::aktualisierung::freigabe_fuer_board(&json, crate::board::DATEI_PRAEFIX, QUELLE.is_some()),
             404 => Err(kern::sprache::t("No release published yet", "Noch kein Release veröffentlicht").into()),
             s => Err(format!("HTTP {s}")),
         }
@@ -153,19 +169,22 @@ impl kern::aktualisierung::Abbilder for GitHubAbbilder {
         if !kern::wlan::zustand().verbunden {
             return Err(kern::sprache::t("No Wi-Fi connection", "Keine WLAN-Verbindung").into());
         }
-        // nur mit einem Release-Repository (beim Guition ohne Updater, PR #3)
-        let repo = REPO.ok_or("ESP32OS_UPDATE_REPO")?;
-        let (status, json) = https_text(&format!("https://api.github.com/repos/{repo}/releases/latest"), true)?;
+        // nur die Dateien dieses Boards (Guition: guition-doomapp.bin und
+        // guition-SHA256SUMS)
+        let (status, json) = https_text(&neueste_url()?, true)?;
         if status != 200 {
             return Err(format!("HTTP {status}"));
         }
-        let bild = kern::aktualisierung::datei_url(&json, datei).ok_or_else(|| format!("{} {datei}", kern::sprache::t("Release without", "Release ohne")))?;
-        let summen_url = kern::aktualisierung::datei_url(&json, "SHA256SUMS").ok_or("Release ohne SHA256SUMS")?;
+        let http = QUELLE.is_some();
+        let datei = format!("{}{datei}", crate::board::DATEI_PRAEFIX);
+        let summen_name = format!("{}SHA256SUMS", crate::board::DATEI_PRAEFIX);
+        let bild = kern::aktualisierung::datei_url_fuer(&json, &datei, http).ok_or_else(|| format!("{} {datei}", kern::sprache::t("Release without", "Release ohne")))?;
+        let summen_url = kern::aktualisierung::datei_url_fuer(&json, &summen_name, http).ok_or_else(|| format!("Release ohne {summen_name}"))?;
         let (status, summen) = https_text(&summen_url, false)?;
         if status != 200 {
-            return Err(format!("SHA256SUMS: HTTP {status}"));
+            return Err(format!("{summen_name}: HTTP {status}"));
         }
-        let sha = kern::aktualisierung::sha256_fuer(&summen, datei).ok_or_else(|| format!("SHA256SUMS ohne {datei}"))?;
+        let sha = kern::aktualisierung::sha256_fuer(&summen, &datei).ok_or_else(|| format!("{summen_name} ohne {datei}"))?;
         log::info!("APP-STORE: {datei} → {platz}");
         let (url, label) = (CString::new(bild).map_err(|_| "URL")?, CString::new(platz).map_err(|_| "Platz")?);
         let mut f_ref: &mut dyn FnMut(u32) = fortschritt;
@@ -282,6 +301,8 @@ fn ota_fehler(r: c_int) -> Result<(), String> {
         -3 => Err(kern::sprache::t("Download incomplete", "Download unvollständig").into()),
         -2 => Err(kern::sprache::t("Connection failed", "Verbindung fehlgeschlagen").into()),
         -1 => Err(kern::sprache::t("No update slot", "Kein Update-Platz").into()),
+        // update.c: Board-Kennung im Abbild passt nicht (ESP_ERR_INVALID_VERSION)
+        0x10A => Err(kern::sprache::t("Image is for another board - not installed", "Abbild für ein anderes Board - nicht installiert").into()),
         e => Err(format!("{} (0x{e:x})", kern::sprache::t("Image rejected", "Abbild abgelehnt"))),
     }
 }

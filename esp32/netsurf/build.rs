@@ -145,13 +145,15 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
         .collect();
     autogen.sort();
     for f in dir_sources(&bib("libcss")).into_iter().chain(autogen) {
-        // Q3: language.c als geprüfte Kopie (meldet verworfene Deklarationen)
-        if f.ends_with("src/parse/language.c") {
+        // Q3: language.c als geprüfte Kopie (meldet verworfene Deklarationen);
+        // Extremtest 07.12.: select/select.c als Kopie (Fehlerpfad)
+        if f.ends_with("src/parse/language.c") || f.ends_with("src/select/select.c") {
             continue;
         }
         g.f(f);
     }
     g.f(css_sprache_kopie(&bib("libcss"), &aus.join("css"))).f(c("css_luecken.c"));
+    g.f(css_auswahl_kopie(&bib("libcss"), &aus.join("css")));
     v.push(g);
 
     // libnsutils, libnsbmp, libnsgif (je eigene Bibliothek)
@@ -526,6 +528,8 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              nserror ns_eingabe_zu_url(const char *text, struct nsurl **url);\n\
              /* ESP32-OS (B4): Verlauf und Lesezeichen speichern (gui_quit) */\n\
              void ns_daten_ende(void);\n\
+             /* ESP32-OS: Schritte beim Beenden mit Zeit (c/flaeche_esp32os.c) */\n\
+             void ns_ende_schritt(const char *was);\n\
              /* ESP32-OS (B5): Touch-Scrollen und Pinch-Zoom (c/touch.c) */\n\
              int ns_touch_scroll_nehmen(void);\n\
              bool ns_touch_zoom_nehmen(double *faktor);\n\
@@ -790,7 +794,17 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
             "\turldb_save_cookies(nsoption_charp(cookie_jar));\n\n\tframebuffer_finalise();\n",
             "\t/* ESP32-OS (B4): Verlauf und Lesezeichen speichern */\n\
              \tns_daten_ende();\n\
-             \turldb_save_cookies(nsoption_charp(cookie_jar));\n\n\tframebuffer_finalise();\n",
+             \tns_ende_schritt(\"Verlauf und Lesezeichen gespeichert\");\n\
+             \turldb_save_cookies(nsoption_charp(cookie_jar));\n\
+             \tns_ende_schritt(\"Cookies gespeichert\");\n\n\tframebuffer_finalise();\n",
+        ),
+        // Extremtest 7.12.: Schliessen beim Laden dauerte Sekunden – jeder
+        // Schritt des Beendens mit der Zeit seit dem Schliessen-Knopf im Log
+        (
+            "\t\tframebuffer_run();\n\n\t\tbrowser_window_destroy(bw);\n\t}\n\n\tnetsurf_exit();\n",
+            "\t\tframebuffer_run();\n\t\tns_ende_schritt(\"Hauptschleife verlassen\");\n\n\
+             \t\tbrowser_window_destroy(bw);\n\t\tns_ende_schritt(\"Browserfenster zerstört\");\n\t}\n\n\
+             \tnetsurf_exit();\n\tns_ende_schritt(\"netsurf_exit fertig\");\n",
         ),
         // B4: nach jeder neuen Adresse gibt die Adressleiste die Schreibmarke
         // ab – das nächste Antippen leert sie wieder (sonst landete neuer Text
@@ -1059,6 +1073,66 @@ fn kopie_aus(wurzel: &Path, ziel: &Path, rel: &str, name: &str, ersetzungen: &[(
     datei
 }
 
+/// `libcss/src/select/select.c` als geprüfte Kopie (Extremtest 07.12.,
+/// Browser-Abstürze am Board): Der Auswahlzustand eines Knotens leiht sich
+/// den Bloom-Filter des Elternknotens (`css__get_parent_bloom`), bis
+/// `css__set_node_data` ihn durch den eigenen ersetzt. Scheiterte die
+/// Auswahl dazwischen (Speichermangel), gab das Aufräumen
+/// (`css_select__finalise_selection_state`) den geliehenen Filter frei – der
+/// Elternknoten behielt den Zeiger, las danach freigegebenen Speicher und
+/// gab ihn beim Löschen ein zweites Mal frei. Zwei Ersetzungen:
+/// - Hat der Elternknoten Knotendaten ohne Filter, gehört ihm der neu
+///   angelegte (gesättigte) Filter (vorher gehörte er niemandem und ging
+///   verloren) – so ist der geliehene Filter immer fremd (Elternknoten oder
+///   statisch).
+/// - Das Aufräumen gibt den geliehenen Filter nicht frei.
+fn css_auswahl_kopie(libcss: &Path, ziel: &Path) -> PathBuf {
+    kopie_aus(
+        libcss,
+        ziel,
+        "src/select/select.c",
+        "css_select_select.c",
+        &[
+            (
+                "				/* Set parent node bloom filter */
+				error = handler->set_libcss_node_data(pw,
+						parent, node_data);
+				if (error != CSS_OK) {
+					css__destroy_node_data(node_data);
+					return error;
+				}
+			}
+		} else {",
+                "				/* Set parent node bloom filter */
+				error = handler->set_libcss_node_data(pw,
+						parent, node_data);
+				if (error != CSS_OK) {
+					css__destroy_node_data(node_data);
+					return error;
+				}
+			} else {
+				/* ESP32-OS (Extremtest 07.12.): der Elternknoten hat
+				 * Knotendaten ohne Filter – ihm gehört der neue Filter,
+				 * der Auswahlzustand leiht ihn nur */
+				node_data->bloom = bloom;
+			}
+		} else {",
+            ),
+            (
+                "	if (state->node_data != NULL) {
+		css__destroy_node_data(state->node_data);
+	}",
+                "	if (state->node_data != NULL) {
+		/* ESP32-OS (Extremtest 07.12.): bis css__set_node_data ist der
+		 * Filter geliehen (Elternknoten oder statisch) – nicht freigeben */
+		state->node_data->bloom = NULL;
+		css__destroy_node_data(state->node_data);
+	}",
+            ),
+        ],
+    )
+}
+
 /// `libcss/src/parse/language.c` als geprüfte Kopie (Q3): jede verworfene
 /// Deklaration an c/css_luecken.c melden – unbekannte Eigenschaft (Art 0),
 /// Wert mit unbekannter Funktion wie `var()`/`calc()` (Art 1) oder sonst
@@ -1192,6 +1266,21 @@ fn browser_window_kopie(q: &Path, ziel: &Path) -> PathBuf {
             // Q2.4: Fehler beim Laden in der Meldungsleiste (c/meldung.c)
             "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n",
             "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n\n\t/* ESP32-OS (Q2.4): Meldungsleiste (c/meldung.c) */\n\t{\n\t\textern void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund);\n\t\tns_meldung_fehler(bw, code, event->data.errordata.errormsg);\n\t}\n",
+        ),
+        (
+            // Extremtest 6.12. (Board, zwei Abstürze nach „HTML abgeschnitten“
+            // und NSERROR_DOM): die Adresse gehört dem Inhalt, der gleich
+            // freigegeben wird – danach lasen nsurl_ref/nsurl_access
+            // freigegebenen Speicher. Eigene Referenz bis zum Ende.
+            "\tnserror res;\n\tnsurl *url = hlcache_handle_get_url(c);\n",
+            "\tnserror res;\n\t/* ESP32-OS: eigene Referenz, der Inhalt wird unten freigegeben */\n\tnsurl *url = nsurl_ref(hlcache_handle_get_url(c));\n",
+        ),
+        (
+            // Scheitert die Fehlerseite selbst (Speicher), nicht wieder die
+            // Fehlerseite laden: am Board 109-mal hintereinander, bis zum
+            // Absturz. Die Meldungsleiste zeigt den Fehler trotzdem.
+            "\t\tres = browser_window__handle_fetcherror(bw, message, url);\n\t\tbreak;\n\t}\n\n\treturn res;\n}\n",
+            "\t\t/* ESP32-OS: keine Fehlerseite für die Fehlerseite (Schleife) */\n\t\tif (nsurl_compare(url, corestring_nsurl_about_query_fetcherror, NSURL_COMPLETE))\n\t\t\tres = NSERROR_OK;\n\t\telse\n\t\t\tres = browser_window__handle_fetcherror(bw, message, url);\n\t\tbreak;\n\t}\n\n\tnsurl_unref(url);\n\treturn res;\n}\n",
         )],
     )
 }

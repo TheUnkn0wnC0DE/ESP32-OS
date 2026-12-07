@@ -51,3 +51,62 @@ fn ohne_block_wie_bisher() {
     UHR2_US.store(150_000, Ordering::SeqCst);
     assert!(!d.fremde_eingabe());
 }
+
+/// Extremtest 6.12. (Board): Fehlt die Ablauf-Datei auf der SD-Karte, ist
+/// der Ablauf leer – das darf nicht abstürzen (vorher: `then_some(v[0])`
+/// wertete v[0] auch bei leerem `v` aus, Panik bei jedem Start).
+#[test]
+fn leerer_ablauf_stuerzt_nicht_ab() {
+    let mut d = desktop::Desktop::neu(|| 0);
+    d.autopilot("");
+    assert!(!d.fremde_eingabe());
+    d.autopilot(" , ,:");
+    assert!(!d.fremde_eingabe());
+}
+
+static UHR3_US: AtomicU64 = AtomicU64::new(0);
+
+/// Extremtest 6.12. (Board): Nach dem Neustart aus einem Spiel beginnt die
+/// Uhr des Boards bei 0, der Wiederaufsetzpunkt liegt aber bei z. B. 847 s.
+/// Vorher wurde `uhr − punkt` mit `saturating_sub` zu 0 – der Ablauf
+/// wartete die ganze Zeit seit dem Start nochmals in Echtzeit ab.
+#[test]
+fn nach_dem_spiel_sofort_weiter() {
+    let mut d = desktop::Desktop::neu(|| UHR3_US.load(Ordering::SeqCst));
+    d.autopilot("847024:!weiter,848000:10:10:1,848100:0:0:0");
+    // Board 3 s nach dem Neustart, Abfahrt ins Spiel war bei 846961 ms
+    UHR3_US.store(3_000_000, Ordering::SeqCst);
+    d.autopilot_ab(846_961);
+    assert_eq!(d.autopilot_ms(), 847_024);
+    assert!(!d.fremde_eingabe());
+    // knapp 1 s später ist der Finger unten, nicht erst nach 845 s
+    UHR3_US.store(3_000_000 + 976_000, Ordering::SeqCst);
+    assert!(d.fremde_eingabe());
+    UHR3_US.store(3_000_000 + 1_076_000, Ordering::SeqCst);
+    assert!(!d.fremde_eingabe());
+}
+
+static UHR4_US: AtomicU64 = AtomicU64::new(0);
+
+/// Extremtest 6.12. (Board, Lauf 2): Das Spiel startete 0,4 s nach dem
+/// `!weiter`-Punkt (Abfahrt 383724, Punkt 383300). Vorher ging es am
+/// nächsten Punkt (651482) weiter – sieben Szenarien fielen weg.
+#[test]
+fn abfahrt_knapp_nach_dem_punkt() {
+    let ablauf = "383300:!weiter,384000:10:10:1,384100:0:0:0,651482:!weiter";
+    let mut d = desktop::Desktop::neu(|| UHR4_US.load(Ordering::SeqCst));
+    d.autopilot(ablauf);
+    UHR4_US.store(3_000_000, Ordering::SeqCst);
+    d.autopilot_ab(383_724);
+    assert_eq!(d.autopilot_ms(), 383_300);
+    // knapp davor (Lauf 1: Abfahrt 383230) – derselbe Punkt
+    let mut d = desktop::Desktop::neu(|| UHR4_US.load(Ordering::SeqCst));
+    d.autopilot(ablauf);
+    d.autopilot_ab(383_230);
+    assert_eq!(d.autopilot_ms(), 383_300);
+    // weit weg von jedem Punkt (versehentlich gestartet): der nächste danach
+    let mut d = desktop::Desktop::neu(|| UHR4_US.load(Ordering::SeqCst));
+    d.autopilot(ablauf);
+    d.autopilot_ab(500_000);
+    assert_eq!(d.autopilot_ms(), 651_482);
+}

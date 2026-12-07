@@ -59,6 +59,9 @@ guition = ["desktop/guition"]
 
 [build-dependencies]
 embuild = "0.33"
+# Autopilot-Datei gepackt einbauen (lange Abläufe, Guition-Platz knapp);
+# entpackt wird mit kolibri::dekoder::inflate
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [profile.release]
 opt-level = 3

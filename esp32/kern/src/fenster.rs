@@ -517,6 +517,41 @@ impl Welt {
     }
 
     pub fn faden_weg(&mut self, tid: u32) {
+        self.fokus_weg(tid);
+        if let Some(s) = self.slot_von(tid) {
+            let alt_aktiv = self.aktiv();
+            self.markiere_fenster(s);
+            let hatte_fenster = self.slots[s].as_ref().is_some_and(|f| f.fenster.is_some());
+            self.slots[s] = None;
+            if self.listen_beobachter == Some(tid) {
+                self.listen_beobachter = None;
+            }
+            self.nach_fenster_weg(s, hatte_fenster, alt_aktiv);
+        }
+    }
+
+    /// Fenster des Fadens `tid` sofort vom Schirm (und aus der Taskleiste)
+    /// nehmen; der Faden läuft weiter (ESP32-OS-Erweiterung). Extremtest
+    /// 7.12.: der Browser speicherte nach dem Schliessen noch bis zu 4,7 s
+    /// Verlauf und Cookies – so lange stand sein Fenster und fing die
+    /// nächsten Tipps ab, die dem Fenster dahinter galten.
+    pub fn fenster_entfernen(&mut self, tid: u32) {
+        let Some(s) = self.slot_von(tid) else { return };
+        if !self.slots[s].as_ref().is_some_and(|f| f.fenster.is_some()) {
+            return;
+        }
+        self.fokus_weg(tid);
+        let alt_aktiv = self.aktiv();
+        self.markiere_fenster(s);
+        if let Some(f) = self.slots[s].as_mut() {
+            f.fenster = None;
+        }
+        let beobachter = self.listen_beobachter == Some(tid);
+        self.nach_fenster_weg(s, !beobachter, alt_aktiv);
+    }
+
+    /// Zeiger (Touchpad) und Textfokus eines Fadens freigeben.
+    fn fokus_weg(&mut self, tid: u32) {
         if self.touchpad && self.zeiger.iter().flatten().any(|(t, _)| *t == tid) {
             let r = self.zeiger_rechteck();
             self.markiere(r);
@@ -531,26 +566,23 @@ impl Welt {
             self.textfeld = None;
             self.tastatur_manuell = None;
         }
-        if let Some(s) = self.slot_von(tid) {
-            let alt_aktiv = self.aktiv();
-            self.markiere_fenster(s);
-            let hatte_fenster = self.slots[s].as_ref().is_some_and(|f| f.fenster.is_some());
-            self.slots[s] = None;
-            self.stapel.retain(|&x| x != s);
-            if self.listen_beobachter == Some(tid) {
-                self.listen_beobachter = None;
-            } else if hatte_fenster {
-                self.liste_geaendert();
-            }
-            if self.druck.is_some_and(|d| d.0 == s) {
-                self.druck = None;
-            }
-            if alt_aktiv == Some(s)
-                && let Some(n) = self.aktiv()
-            {
-                self.kopf_neu(n);
-                self.markiere_fenster(n);
-            }
+    }
+
+    /// Nach dem Entfernen des Fensters in Slot `s`: Stapel, Taskleiste,
+    /// gehaltener Druck, neues aktives Fenster.
+    fn nach_fenster_weg(&mut self, s: usize, liste_melden: bool, alt_aktiv: Option<usize>) {
+        self.stapel.retain(|&x| x != s);
+        if liste_melden {
+            self.liste_geaendert();
+        }
+        if self.druck.is_some_and(|d| d.0 == s) {
+            self.druck = None;
+        }
+        if alt_aktiv == Some(s)
+            && let Some(n) = self.aktiv()
+        {
+            self.kopf_neu(n);
+            self.markiere_fenster(n);
         }
     }
 

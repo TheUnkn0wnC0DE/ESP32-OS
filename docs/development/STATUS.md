@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 29.11.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 07.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,25 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 07.12. – Wochenabschluss, weiter am Samstag 12.12.
+
+- Auftrag (Guition): X2 Extremtest 2 h, X3 WLAN-Update Guition, X4
+  Gegenprüfung Waveshare, dann pushen (PLAN.md X2–X4). Kein Release, kein
+  Web-Flasher, C6 nie flashen.
+- X2: 17 Fehler behoben (Liste in PLAN.md X2). Lauf 5: alle 186
+  Szenarien, 0 Guru/Panic/Neustarts/Hänger, aber 3× Browser-Absturz.
+  Gefunden und behoben: libcss-Doppelfreigabe (Bloom) + Kern lehnt doppelte
+  Freigaben ab + Absturzmeldung mit Rücksprung und Stapeladressen.
+  Board-Kurztest danach: Absturz bleibt, jetzt mit Stapel →
+  `fbtk_text.c:589` `strcmp(NULL)` von `browser_window.c:4219`. **Da
+  weitermachen.** Werkzeuge: `werkzeuge/board/extrem_lauf.ps1` (Guition
+  COM6, Waveshare COM3), Auswertung `extrem_auswertung.py`; Mini-Ablauf
+  „Szenario 70 ×6“ mit `werkzeuge/board/mini_szenario.py` (aus `extrem_autopilot.txt` eines vollen Ablaufs), dann `extrem_lauf.ps1 -Ablauf <ordner>`.
+- Die SD-Karte des Waveshare steckt im Guition (Tests nur im eigenen
+  Testordner); für X4 zurück ins Waveshare. Auf dem Guition läuft noch die
+  Extrem-Firmware.
+- Gepusht am 07.12.: die behobenen Fehler (Stand esp32-os), X2–X4 offen.
 
 ## 05.12., abends – PR #3 übernommen, Release 1.0.8
 
@@ -2017,3 +2036,25 @@ powershell -File firmware\bauen_flashen.ps1 -NurBauen -Nur esp32os > log 2>&1
   die späteren Läufe (B2–B10, O1, O4) starteten den Browser aber meist
   direkt mit einer Adresse, die Willkommensseite selbst wurde selten
   geprüft – weiter beobachten.
+
+## Übergabe 6.12. (Extremtest Guition, Teil 1 läuft, nichts committet)
+
+- Fertig (ungetestet am Board bzw. nur Probelauf): Generator `desktop/tests/extrem.rs`
+  (2-h-Ablauf Seed 20261206: 186 Szenarien, 343 Prüfpunkte, in `werkzeuge/board/extrem_*.txt`),
+  `extrem_lauf.ps1`, `extrem_auswertung.py`, `update_testquelle.py`, `update_lauf.ps1`,
+  Autopilot-Befehl `!knopf`, gepackter Autopilot (build.rs + kolibri inflate), RAM-Zeile `SPEICHER`
+  alle 30 s, `ABSTURZ:`-Logzeile, Guition-Tabelle 2 OS-Plätze à 0x5D0000 + daten 768 KB,
+  WAD bleibt bei wenig Platz auf der SD, Release-Paket mit Guition-Dateien.
+- Guition: daten+NVS gesichert in `sicherung/guition_20261206/`, neue Tabelle aufgespielt.
+- Probelauf x0 (9 min) – Befunde:
+  1. ECHTER FEHLER: SD-Karte nach mehreren `esp_restart` (Spielwechsel) weg
+     (sdmmc 0x106/0x107), Chip-Reset (rst 0x17) heilt. Neustart-Testhook
+     `ESP32OS_SD_NEUSTART=n` in main.rs eingebaut, noch nicht gebaut/gelaufen.
+     Ideen: SD vor Neustart aushängen (Shutdown-Handler), LDO 4 aus/ein, Host neu.
+  2. Rückkehr aus Spiel: `AP_WEITER` wird nur bei `Wechsel::Starte` geschrieben, der
+     Spielstart läuft aber über `haken.spiel` (main.rs „Neustart ins Spiel“) – dort ergänzen.
+  3. DOOM1.WAD fehlt auf der SD (Waveshare hat sie intern): mit DATEI_EMPFANG senden
+     und im Extrem-Build nach ESP32-OS/doom verschieben.
+  4. Auswerter: Hänger während Fotoübertragung ignorieren; Neustarts über `rst:0x`
+     zählen, geplant = „Neustart ins Spiel|Neustart dorthin|(Neustart)“.
+- Offen danach: 2-h-Lauf, Teil 2 (Update-Tests), Waveshare-Gegentest, Review, Commit, Push.

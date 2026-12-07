@@ -288,7 +288,12 @@ pub fn starten(programm: &str) {
         return;
     }
     match programm {
-        p if p.starts_with("@spiel_") && crate::konfig::AUTOPILOT_AKTIV.load(core::sync::atomic::Ordering::Relaxed) => {
+        // Autopilot: Spiele nur, wenn der Ablauf nach dem Neustart weitermachen
+        // kann (Extremtest: Wiederaufsetzpunkte `!weiter`)
+        p if p.starts_with("@spiel_")
+            && crate::konfig::AUTOPILOT_AKTIV.load(core::sync::atomic::Ordering::Relaxed)
+            && !crate::konfig::AUTOPILOT_SPIELE.load(core::sync::atomic::Ordering::Relaxed) =>
+        {
             sys::debug_text(&format!("Autopilot: Spielstart {p} unterdrückt"));
         }
         p if p.starts_with("@spiel_") => {
@@ -747,7 +752,7 @@ pub fn taskbar() {
     sys::stil(6, (w - 1) as u32, (y0 - 1) as u32, &mut []);
     let mut liste = Vec::new();
     let mut erst = true;
-    let mut letzte = (u32::MAX, 0usize);
+    let mut letzte = (u32::MAX, Vec::new());
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
     sys::fensterliste_beobachten();
     loop {
@@ -757,7 +762,10 @@ pub fn taskbar() {
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
-            sys::fenster_liste().iter().map(|f| f.slot * 7 + f.aktiv as usize * 3 + f.minimiert as usize).sum(),
+            // Extremtest 06.12.: der ganze Stand je Fenster – eine Summe sah
+            // nicht, welches Fenster aktiv ist (nach einem Wechsel galt das
+            // vorige noch als aktiv, sein Eintrag minimierte statt nach vorn)
+            sys::fenster_liste().iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
         );
         match e {
             1 => {
@@ -787,9 +795,12 @@ pub fn taskbar() {
                         let _ = kern::datei::starten("/sys/einstellungen", "wifi");
                     }
                     id if id >= KNOPF_FENSTER => {
-                        if let Some(f) = liste.iter().find(|f| f.slot as u32 == id - KNOPF_FENSTER) {
-                            // aktiv → minimieren, sonst nach vorne
-                            sys::minimieren(if f.aktiv { 0 } else { 2 }, f.slot as u32);
+                        // aktiv → minimieren, sonst nach vorne – nach dem
+                        // Stand von jetzt, nicht dem der letzten Zeichnung
+                        if liste.iter().any(|f| f.slot as u32 == id - KNOPF_FENSTER)
+                            && let Some(f) = sys::fenster_liste().into_iter().find(|f| f.slot as u32 == id - KNOPF_FENSTER)
+                        {
+                            sys::minimieren(if f.aktiv && !f.minimiert { 0 } else { 2 }, f.slot as u32);
                         }
                     }
                     _ => {}
@@ -1015,6 +1026,8 @@ pub fn waechter() {
             kern::Ende::SpeicherVoll => kern::sprache::t("program memory full", "Speicher des Programms voll").to_string(),
             _ => continue,
         };
+        // im Log (Extremtest-Auswertung zählt diese Zeilen)
+        sys::debug_text(&format!("ABSTURZ: Programm {name}: {grund}"));
         if name != "@meldung" {
             absturz_melden(name, &grund);
         }

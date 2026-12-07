@@ -3025,7 +3025,145 @@ Nutzers.
   parallel Firmware gebaut wurde (feste Wartezeit 150 ms); ohne Last
   6 × 79/79 grün (06.12.). Auf ein Ereignis warten statt auf eine Zeit.
 
+### X. Extremtest und WLAN-Update Guition (Nutzer 06.12.)
+
+- [ ] **X1 Extremtest-Generator** (`esp32/desktop/tests/extrem.rs`): Seed
+  20261206 (xorshift64*), zehn abwechselnde Szenarien (Programme,
+  Browser, Tastatur, Musik im Hintergrund, App-Store Doom, Doom/Quake,
+  Dateien/PDF/Bild, WLAN aus/an beim Laden, wenig Speicher, Startmenü/
+  Home), jedes mit Foto-Prüfpunkten und erwarteten Log-Zeilen
+  (`extrem_erwartung.txt`); läuft auch am PC (Teil von `alle_tests.sh`).
+  Auswertung `esp32/werkzeuge/board/extrem_auswertung.py` (Abstürze,
+  ungeplante Neustarts, hängende Bilder, Szenario-Ergebnisse, RAM-Verlauf
+  aus den 30-s-Zeilen „SPEICHER“). Ablauf `extrem_lauf.ps1`.
+- [ ] **X2 2 h Extremtest Guition, 0 Abstürze** – Befunde und Behebung:
+  - Taskleiste: Eintrag blieb aktiv nach Schliessen (shell.rs) – PC-Lauf
+    rot, nach Fix grün.
+  - Guition-SD-Karte nach ~27–30 Software-Neustarts weg (sdmmc 0x107):
+    `esp_restart` setzt den SDMMC-Host des P4 nicht zurück. Fix:
+    Neustart als System-Reset (`hw::neustart_als_system_reset`) plus
+    Wiederherstellung in `speicher::sd_einbinden`. Nachweis
+    Neustart-Schleife: vorher Ausfall bei Zyklus 30 bzw. 27, danach
+    150/150 eingehängt (alle `rst:0x3 SW_SYS_RESET`).
+  - Leerer Autopilot liess den Desktop abstürzen (`lib.rs`, `then_some`
+    wertete `v[0]` sofort aus) – Bootschleife; Regressionstest
+    `leerer_ablauf_stuerzt_nicht_ab` rot ohne, grün mit Fix.
+  - 2-h-Lauf 1 (Seed 20261206) nur 30 von 186 Szenarien: nach jedem Spiel
+    wartete der Autopilot die ganze bisherige Laufzeit nochmals ab
+    (`autopilot_ab`: `uhr − punkt` mit `saturating_sub` = 0, weil die Uhr
+    nach dem Neustart bei 0 beginnt); Bildschirm schlief ein, Tipps gingen
+    daneben (Quake statt Programm). Fix: Vorlauf der Autopilot-Uhr; Test
+    `nach_dem_spiel_sofort_weiter` rot ohne, grün mit Fix.
+  - Gleiche Zeit, umgekehrte Reihenfolge der Autopilot-Befehle (Review):
+    Test `autopilot_reihenfolge` rot ohne, grün mit Fix.
+  - Guition-/daten voll (alle 181 Cluster belegt, nur ~10 in Dateien:
+    verlorene Ketten aus dem Probelauf, als die WAD noch ohne Platzprüfung
+    kopiert wurde) → Einstellungen nicht speicherbar, Ersteinrichtung nach
+    jedem Neustart, `/sys/logo.png` abgeschnitten → libimg_demo (KolibriOS,
+    prüft NULL nicht) stürzte 2× ab. Fix: Partition neu formatiert,
+    halb geschriebene Systemdateien werden entfernt (`sys_dateien_ablegen`).
+  - Auswertung: abgeschnittene Neustart-Ankündigung („– Neustar“) als
+    ungeplanter Neustart gezählt (8 → 0), Foto-Pause als Hänger gezählt,
+    zweite Ordnerliste gegen die erste verglichen (Review) – behoben.
+  - SD-System-Reset nur mit bestätigtem NVS-Merker (Review, sonst
+    Reset-Schleife bei vollem NVS).
+  - Lauf 2: Wiederaufsetzen nach dem Spiel nahm den ersten Punkt nach der
+    Abfahrt – startete das Spiel 0,4 s nach dem `!weiter`, fielen sieben
+    Szenarien weg. Fix: nächstgelegener Punkt (bis 10 s); Test
+    `abfahrt_knapp_nach_dem_punkt` rot ohne, grün mit Fix. Merker
+    `ap_weiter` trägt die ELF-Kennung des Abbilds (Review: alter Merker
+    nach Abbruch).
+  - Lauf 2: Browser stürzte 2× ab (`Heap::free(0x20)`, `strcmp(NULL)`),
+    beide nach „HTML nach 512 KB abgeschnitten“ und NSERROR_DOM: NetSurf
+    gab in `browser_window__handle_error` den Inhalt frei und benutzte
+    danach dessen Adresse; scheiterte die Fehlerseite selbst, lud es sie
+    109-mal neu. Fix (Kopie in netsurf/build.rs): eigene Referenz auf die
+    Adresse, keine Fehlerseite für die Fehlerseite.
+  - Lauf 2: im Speicher-Szenario bekam das Startmenü kein Fenster mehr
+    (13× „@menu: Speicher voll“), der Nutzer konnte nichts mehr öffnen.
+    Fix: gewöhnliche Programme lassen den Diensten 768 KB System-Heap frei
+    (`grafik::VORBEHALT_DIENSTE`); Test `dienst_vorbehalt` rot ohne, grün
+    mit Fix. Ein grosses Programm wird bei knappem Speicher sauber
+    abgelehnt (Meldung) – das wertet die Auswertung im Speicher-Szenario
+    als richtig, Abstürze von Diensten bleiben Fehler.
+  - Lauf 3 (bis Szenario 158): der Vorbehalt wurde vom grössten freien
+    Block abgezogen. Nach den Speicher-Szenarien war der PSRAM zerstückelt
+    (2,7 MB frei, grösster Block 1,3 MB) – Dateimanager, Notizen, PDF,
+    Browser bekamen auch ohne offene Programme kein Fenster (12× „program
+    memory full“ ausserhalb der Speicher-Szenarien); in Szenario 158 trafen
+    die Tipps deshalb den Desktop und starteten Würfelwelt (Ablauf stand).
+    Fix: Vorbehalt am gesamten freien Heap (`grafik::fenster_grenze`,
+    Plattform `system_frei_gesamt`); die Meldung nennt Bedarf, grössten
+    Block und Gesamt. Test `heap_zerstueckelt` rot ohne, grün mit Fix.
+    Extremtest-Build: unerwartetes Startziel (Würfelwelt/Pudding) wird als
+    Fehler gemeldet und verlassen, die Auswertung zählt ungeplante Spiele.
+  - Lauf 3, Musik-Szenarien 17 und 124: nach „alle schliessen“ blieben
+    Dateimanager und Musik offen. Mit dem Seed nachgestellt (Mini-Ablauf
+    Szenario 17 ×3, 2 von 3 falsch) und gemessen (`ns_ende` im Log): der
+    Browser verliess seine Schleife nach dem Kreuz sofort (0–64 ms), sicherte
+    dann aber Verlauf, Lesezeichen und Cookies (bis 4,7 s, Seite lud noch) –
+    so lange stand sein Fenster und fing den nächsten Tipp ab, der dem
+    Dateimanager galt. Fix: Kern-Funktion `sys::fenster_entfernen` (Fenster
+    sofort weg, Faden läuft weiter), der Browser ruft sie beim Kreuz. Test
+    `kern/tests/fenster_entfernen.rs` rot ohne, grün mit Fix.
+  - Lauf 4, Szenario 56 (Speicher): „@menu: program memory full“ – Menü
+    brauchte 298 KB, grösster Block 544 KB, gesamt 1347 KB; verlangt waren
+    Puffer plus Reserve (256 KB) am Stück. Fix: Dienste brauchen nur den
+    Puffer am Stück, die Reserve zählt am gesamten Heap
+    (`grafik::fenster_grenze`). Test `heap_zerstueckelt` (Startmenü bei
+    grösstem Block 400 KB) rot ohne, grün mit Fix.
+  - Testaufbau: Testnetz-Verbindung wird bis zur ersten Verbindung
+    wiederholt (einmal Grund 201 → Board ohne Netz); Extrem-Build blendet
+    Doom zu Beginn eines Laufs wieder ein (abgebrochener Lauf liess es
+    ausgeblendet); Zuschlag der Mitschnittzeit 600 → 1500 s.
+  - Lauf 5 (06./07.12., Seed 20261206, alle 186 Szenarien, 2 h 27 min):
+    Guru/Panic/Stapelüberlauf/Watchdog 0, ungeplante Neustarts 0, hängende
+    Bilder 0, 337/343 Prüfpunkte, 207/207 Logmuster; RAM intern 184 → min
+    175 → Ende 208 KB, PSRAM 2883 → min 886 → Ende 3195 KB. Aber
+    **3× Programmabsturz Browser** (Szenarien 70, 107, 170: `strcmp(NULL)`
+    bzw. `lwc__calculate_hash(NULL)`, immer nach Wikipedia „RISC-V“, auf
+    512 KB gekürzt, DOM-Fehler 22); die 6 falschen Prüfpunkte sind Folgen.
+    Ursache am PC (i686, Board-Heap 10,5 MB) gefunden: doppelte Freigabe in
+    libcss – `css__get_parent_bloom` gab dem Elternknoten einen geliehenen
+    Bloom, den der Fehlerpfad (`CSS_NOMEM` aus `presentational_hint`)
+    freigab; danach Zyklus im Heap-Treap. Fix in `netsurf/build.rs`
+    (`css_auswahl_kopie`: Eltern besitzt den Bloom, Fehlerpfad löst ihn vor
+    dem Freigeben). Dazu im Kern: Belegt-Bit im Blockkopf, doppelte oder
+    fremde Freigaben werden abgelehnt und als „Speicherfehler:“ geloggt
+    (`heap::abgelehnte_freigaben`); Absturzmeldung mit Rücksprungadresse
+    und Code-Adressen vom Stapel. Tests
+    `css_auswahl_fehlerpfad_ohne_doppelte_freigabe` (rot ohne, grün mit
+    Fix) und `doppelte_freigabe_abgelehnt`; RISC-V-Seite am PC mit
+    Board-Heap: 0 abgelehnte Freigaben.
+  - **Offen (weiter am 12.12.):** Board-Kurztest Szenario 70 ×6 mit dem
+    libcss-Fix (07.12.): 0 Speicherfehler, aber weiterhin 3× Absturz
+    Browser `strcmp(NULL)` bei 0x4ff1a790, Rücksprung 0x481fccb2 =
+    `fbtk_text.c:589`, Stapel `browser_window.c:4219` ← `:3612` ←
+    `fetch.c:741` ← … `html.c:763` ← `css_inhalt.c:266` (Text einer
+    Leiste/eines Feldes wird mit NULL verglichen). Also ein zweiter,
+    eigener Fehler; libcss-Fix bleibt (am PC nachgewiesen). Danach 2-h-Lauf 6
+    mit Seed 20261206.
+- [ ] **X3 WLAN-Update Guition** wie Waveshare: nur `guition-esp32os.bin`,
+  SHA-256, Rollback; fremdes Board abgelehnt (Projektkennung
+  esp32os-waveshare/-guition, Fehler 0x10A), Release-Paket mit beiden
+  Dateien. Tests über lokale Testquelle (`update_testquelle.py`,
+  `update_lauf.ps1`): Erfolg, Prüfsumme falsch, Abbruch mitten im Download.
+- [ ] **X4 Gegenprüfung Waveshare:** alle Tests, 30 min Extremtest.
+
 ## Abweichungen
+
+- **Guition-Partitionen (06.12.):** zwei OS-Plätze (je 5,8 MB) für das
+  WLAN-Update; die Datenpartition hat 768 KB statt der besprochenen
+  0,9 MB, weil die Plätze sonst zu klein für das Abbild wären. Doom-WAD
+  liegt deshalb nur auf der SD-Karte (wird nicht mehr nach /daten
+  kopiert, wenn der Platz fehlt). Umstellung braucht einmal USB-Flash, die
+  Guition-Einstellungen gehen dabei verloren. Der Web-Flasher kennt noch
+  die alten Guition-Adressen – Anpassung erst mit dem nächsten Release
+  (dein OK).
+- **2-h-Extremtest-Ablauf (06.12.):** Der Ablauf (143 KB) passt nicht ins
+  Abbild (auch gepackt 26 KB zu gross für den Platz). Er wird vor dem Lauf
+  per WLAN auf die SD-Karte geschickt (`ESP32OS_AUTOPILOT_SD`) und beim
+  Start gelesen; kurze Abläufe bleiben im Abbild.
 
 - **1.0.7 Wikipedia (29.11.):** Der Abbruch „Verbindung abgebrochen“ trat
   im Kurztest nicht mehr auf; die Ursache des einmaligen Abbruchs im

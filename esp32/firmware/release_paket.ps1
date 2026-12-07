@@ -11,7 +11,9 @@
 #      otadata-leer.bin (8 KB 0xFF: Start aus Platz A nach dem Aufspielen),
 #    - esp32os.bin.sha256 (für Updates über WLAN, U1) und SHA256SUMS,
 #    - manifest.json für den Web-Flasher (docs/flasher/, Offsets wie
-#      partitions.csv).
+#      partitions.csv),
+#    - dieselben Dateien für das Guition mit „guition-“ davor (eigene
+#      guition-SHA256SUMS, guition-esp32os.bin.sha256, guition-manifest.json).
 #    Der Web-Flasher (GitHub Pages) holt die Dateien aus dem Release
 #    (.github/workflows/flasher.yml), sie liegen nicht im Repo. Nach dem
 #    Veröffentlichen: gh workflow run flasher.yml --ref main
@@ -73,6 +75,18 @@ $manifest = [ordered]@{
     builds = @([ordered]@{ chipFamily = 'ESP32-P4'; parts = $teile })
 }
 [IO.File]::WriteAllText((Join-Path $ziel 'manifest.json'), ($manifest | ConvertTo-Json -Depth 5))
+
+# Guition JC4880P443C_I_W im selben Paket (Auftrag 6.12.): alle Namen mit
+# „guition-“, eigene guition-SHA256SUMS und guition-esp32os.bin.sha256 – der
+# Updater jedes Boards nimmt nur seine eigenen Dateien
+# (werkzeuge/guition_release.py prüft die Abbilder wie oben)
+& powershell -NoProfile -File (Join-Path $PSScriptRoot 'bauen_flashen.ps1') -Board guition -Release -NurBauen
+if ($LASTEXITCODE -ne 0) { throw 'Release-Bau Guition fehlgeschlagen' }
+$gboot = Get-ChildItem C:\eo_guition\riscv32imafc-esp-espidf\release\build\esp-idf-sys -Filter bootloader.bin -Recurse |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $gboot) { throw 'bootloader.bin (Guition) nicht gefunden' }
+& python -I (Join-Path $PSScriptRoot 'werkzeuge\guition_release.py') $Version C:\eo_guition $gboot.FullName $ziel
+if ($LASTEXITCODE -ne 0) { throw 'Guition-Dateien fehlgeschlagen' }
 Get-ChildItem $ziel | Format-Table Name, Length -AutoSize | Out-String | Write-Host
 
 Write-Host "Release-Paket fertig: $ziel (nichts veröffentlicht)"

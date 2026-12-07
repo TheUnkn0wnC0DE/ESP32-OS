@@ -7,6 +7,7 @@ use core::ffi::c_char;
 unsafe extern "C" {
     fn esp32os_sd_einbinden(ort: *const c_char, mit_ldo: i32) -> i32;
     fn esp32os_sd_mb() -> u32;
+    fn esp32os_sd_versorgung_aus(ms: i32);
 }
 
 /// Grösse der eingehängten SD-Karte in MB (0 = keine).
@@ -26,6 +27,11 @@ fn speicherplatz(host: &std::path::Path) -> Option<(u64, u64)> {
     (unsafe { esp32os_fat_info(ort.as_ptr(), &mut g, &mut f) } == 0).then_some((g, f))
 }
 
+/// Freier Platz eines Host-Pfads in KB (`None`: nicht eingebunden).
+pub fn frei_kb(host: &str) -> Option<u64> {
+    speicherplatz(std::path::Path::new(host)).map(|(_, f)| f / 1024)
+}
+
 /// Nur die SD-Karte unter `/sdcard` einbinden (auch für Doom/Quake ohne
 /// Kern). 0 = ok, sonst ESP-Fehlercode. Mehrfacher Aufruf schadet nicht.
 pub fn sd_einbinden() -> i32 {
@@ -43,7 +49,78 @@ pub fn sd_einbinden() -> i32 {
         // SAFETY: wie oben.
         r = unsafe { esp32os_sd_einbinden(c"/sdcard".as_ptr(), 0) };
     }
+    // Merker „beim letzten Start war eine Karte da“: nur dann retten (ohne
+    // Karte kein Zusatz-Neustart und keine Wartezeit bei jedem Start)
+    {
+        use konsole::start::Speicher;
+        let nvs = crate::store::Nvs::open().ok();
+        let da = nvs.as_ref().is_some_and(|n| n.lesen(SD_DA).is_some());
+        if r != 0 && da {
+            r = sd_wiederherstellen(r);
+        }
+        if let Some(n) = &nvs {
+            if r == 0 && n.lesen(SD_SYSTEM_RESET).is_some() {
+                n.loeschen(SD_SYSTEM_RESET);
+                log::warn!("SD-Karte nach dem System-Reset wieder eingehängt");
+            }
+            if r == 0 && !da {
+                n.schreiben(SD_DA, &[1]);
+            } else if r != 0 && da {
+                n.loeschen(SD_DA);
+            }
+        }
+    }
     ERGEBNIS.store(r, Ordering::Relaxed);
+    r
+}
+
+/// NVS-Merker: beim letzten Start war eine SD-Karte eingehängt.
+const SD_DA: &str = "sd_da";
+/// NVS-Merker: einmal per System-Reset versucht, die SD-Karte zu retten.
+const SD_SYSTEM_RESET: &str = "sd_sysreset";
+
+/// Guition (Extremtest 6.12.): Nach einem Software-Neustart
+/// (`esp_restart`, Wechsel in/aus Doom und Quake) antwortete die Karte
+/// gelegentlich nicht mehr (sdmmc 0x106/0x107), bei jedem weiteren
+/// Software-Neustart wieder nicht – erst ein Chip-Reset half. `esp_restart`
+/// setzt auf dem P4 nur die CPUs und einzelne Module zurück, nicht den
+/// SD-Host. Wiederherstellung: Versorgung (LDO 4) kurz aus, neu einhängen;
+/// sonst einmal ein System-Reset (merkt sich das im NVS, keine Schleife).
+fn sd_wiederherstellen(fehler: i32) -> i32 {
+    use konsole::start::Speicher;
+    // SAFETY: Versorgung aus/ein, danach wie oben.
+    let r = unsafe {
+        esp32os_sd_versorgung_aus(300);
+        esp32os_sd_einbinden(c"/sdcard".as_ptr(), 1)
+    };
+    log::warn!("SD-Karte: Versorgung 300 ms aus, neu eingehängt: 0x{r:x}");
+    let nvs = crate::store::Nvs::open().ok();
+    if r == 0 {
+        if let Some(n) = &nvs {
+            n.loeschen(SD_SYSTEM_RESET);
+        }
+        return 0;
+    }
+    // SAFETY: reine Abfrage.
+    let grund = unsafe { esp_idf_svc::sys::esp_reset_reason() };
+    let schon = nvs.as_ref().is_some_and(|n| n.lesen(SD_SYSTEM_RESET).is_some());
+    if grund == esp_idf_svc::sys::esp_reset_reason_t_ESP_RST_SW && !schon {
+        // nur mit bestätigtem Merker: liesse er sich nicht schreiben (NVS
+        // voll), folgte sonst ein System-Reset auf den anderen
+        let gemerkt = nvs.as_ref().is_some_and(|n| {
+            n.schreiben(SD_SYSTEM_RESET, &[1]);
+            n.lesen(SD_SYSTEM_RESET).is_some()
+        });
+        if gemerkt {
+            log::warn!("SD-Karte nach Software-Neustart weg (0x{fehler:x}) – System-Reset");
+            // SAFETY: Neustart des ganzen Systems (setzt auch den SD-Host zurück).
+            unsafe { esp_idf_svc::sys::esp_rom_software_reset_system() };
+        }
+        log::error!("SD-Karte weg (0x{fehler:x}), Merker für den System-Reset nicht speicherbar – kein Reset");
+    }
+    if let Some(n) = &nvs {
+        n.loeschen(SD_SYSTEM_RESET);
+    }
     r
 }
 
@@ -71,8 +148,16 @@ fn sys_dateien_ablegen() {
         let _ = std::fs::remove_file(&p);
         match std::fs::write(&p, d) {
             Ok(()) if std::fs::read(&p).is_ok_and(|i| i == *d) => log::info!("/sys/{n} angelegt ({} Byte)", d.len()),
-            Ok(()) => log::warn!("/sys/{n} geschrieben, aber beim Nachlesen falsch"),
-            Err(e) => log::warn!("/sys/{n} nicht angelegt: {e}"),
+            // Extremtest 6.12.: ein halb geschriebenes Logo (Partition voll)
+            // liess die Bild-Demo abstürzen – lieber gar keine Datei
+            Ok(()) => {
+                let _ = std::fs::remove_file(&p);
+                log::warn!("/sys/{n} geschrieben, aber beim Nachlesen falsch – entfernt");
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&p);
+                log::warn!("/sys/{n} nicht angelegt: {e} – Rest entfernt");
+            }
         }
     }
 }
@@ -237,6 +322,76 @@ pub fn pdf_testdaten() {
         // englisches Dokument für die Pressefotos (`werkzeuge/test_pdf_en.py`)
         ("quickstart.pdf", include_bytes!("../../desktop/tests/pdf/quickstart.pdf")),
     ]);
+}
+
+/// Extremtest-Build (`ESP32OS_EXTREM`): Testdateien nach
+/// `ESP32-OS/Extremtest` legen und die Reste früherer Läufe entfernen – nur
+/// Ordner `extrem<Zahl>` im Testordner selbst und Papierkorb-Einträge, deren
+/// Herkunft im Testordner liegt (samt ihrer Zeile in `.herkunft`). Alles
+/// andere auf der Karte bleibt unberührt.
+#[cfg(esp32os_extrem)]
+pub fn extrem_testdaten() {
+    const TEST: &str = "/sdcard/ESP32-OS/Extremtest";
+    const KORB: &str = "/sdcard/ESP32-OS/Papierkorb";
+    const HERKUNFT_TEST: &str = "/sd0/1/ESP32-OS/Extremtest/";
+    fn testname(n: &str) -> bool {
+        n.strip_prefix("extrem").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+    }
+    fn baum_loeschen(p: &str) -> std::io::Result<()> {
+        if std::fs::metadata(p)?.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }
+    }
+    // Testdateien schickt extrem_lauf.ps1 per WLAN in den Testordner
+    // Bild_Test (im Abbild war auf dem Guition kein Platz mehr); hier in den
+    // Ordner des Extremtests verschieben
+    const GESENDET: &str = "/sdcard/ESP32-OS/Bild_Test";
+    let _ = std::fs::create_dir_all(TEST);
+    for n in ["quickstart.pdf", "foto.jpg", "Testmelodie.mid", "daring_heart.ogg"] {
+        let (von, nach) = (format!("{GESENDET}/{n}"), format!("{TEST}/{n}"));
+        if std::fs::metadata(&von).is_ok() {
+            let _ = std::fs::remove_file(&nach);
+            log::warn!("Extremtest: {n} aus Bild_Test: {:?}", std::fs::rename(&von, &nach).map_err(|e| e.to_string()));
+        } else if std::fs::metadata(&nach).is_err() {
+            log::error!("Extremtest: {n} fehlt (extrem_lauf.ps1 schickt die Testdateien)");
+        }
+    }
+    // Doom-WAD für das Guition (dort nur auf der SD-Karte): einmal per
+    // werkzeuge/datei_senden.py in den Testordner Bild_Test geschickt, hier an
+    // ihren Platz ESP32-OS/doom/ verschoben – nur wenn dort noch keine liegt
+    // und die Datei eine WAD ist
+    const WAD_GESENDET: &str = "/sdcard/ESP32-OS/Bild_Test/DOOM1.WAD";
+    const WAD_ZIEL: &str = "/sdcard/ESP32-OS/doom/DOOM1.WAD";
+    if std::fs::metadata(WAD_ZIEL).is_err() {
+        let kopf = std::fs::File::open(WAD_GESENDET).and_then(|mut f| {
+            let mut k = [0u8; 4];
+            std::io::Read::read_exact(&mut f, &mut k).map(|()| k)
+        });
+        if kopf.is_ok_and(|k| &k == b"IWAD") {
+            let _ = std::fs::create_dir_all("/sdcard/ESP32-OS/doom");
+            log::warn!("Extremtest: DOOM1.WAD nach ESP32-OS/doom: {:?}", std::fs::rename(WAD_GESENDET, WAD_ZIEL).map_err(|e| e.to_string()));
+        }
+    }
+    if let Ok(d) = std::fs::read_dir(TEST) {
+        for e in d.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if testname(&n) {
+                log::warn!("Extremtest: Rest {n}: {:?}", baum_loeschen(&format!("{TEST}/{n}")).map_err(|e| e.to_string()));
+            }
+        }
+    }
+    let hp = format!("{KORB}/.herkunft");
+    let Ok(text) = std::fs::read_to_string(&hp) else { return };
+    let (weg, bleibt): (Vec<&str>, Vec<&str>) = text.lines().partition(|z| {
+        z.split_once('\t').is_some_and(|(n, p)| p.starts_with(HERKUNFT_TEST) && !n.contains('/') && !n.starts_with('.'))
+    });
+    if weg.is_empty() {
+        return;
+    }
+    for z in &weg {
+        let n = z.split_once('\t').map_or("", |(n, _)| n);
+        log::warn!("Extremtest: Papierkorb {n}: {:?}", baum_loeschen(&format!("{KORB}/{n}")).map_err(|e| e.to_string()));
+    }
+    let neu: String = bleibt.iter().map(|z| format!("{z}\n")).collect();
+    log::warn!("Extremtest: .herkunft {} -> {} Zeilen: {:?}", weg.len() + bleibt.len(), bleibt.len(), std::fs::write(&hp, neu).map_err(|e| e.to_string()));
 }
 
 pub fn sd_testreste_loeschen() {

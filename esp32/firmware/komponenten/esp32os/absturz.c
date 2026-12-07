@@ -15,6 +15,7 @@
 #include "riscv/rv_utils.h"
 #include "soc/soc_caps.h"
 #include "esp_cpu.h"
+#include "esp_rom_sys.h"
 
 #define MERKER 0x4F534352u /* "OSCR" */
 
@@ -104,7 +105,7 @@ void __wrap_esp_panic_handler(panic_info_t* info)
  * Panik, Neustart, Meldung. Grenzen (PLAN, Abweichungen): kein Schutz des
  * Speichers – was das Programm vorher überschrieben hat, bleibt kaputt. */
 extern void __real_xt_unhandled_exception(void* frame);
-bool esp32os_programm_fehler_abfangen(uint32_t ursache, uint32_t pc, uint32_t adresse);
+bool esp32os_programm_fehler_abfangen(uint32_t ursache, uint32_t pc, uint32_t adresse, uint32_t ra);
 void esp32os_programm_fehler_ende(void);
 
 /* Fehler im Handler selbst (z. B. kaputte Faden-Daten): nicht noch einmal
@@ -132,6 +133,45 @@ static bool IRAM_ATTR unterbrechungen_frei(const RvExcFrame* f, int kern)
     return true;
 }
 
+/* Absturzsuche (Extremtest 07.12.: Browser-Abstürze in strcmp und
+ * lwc__calculate_hash ohne Hinweis auf den Aufrufer): Befehlsadresse,
+ * Rücksprung und alle Codeadressen auf dem Stapel des Programms ins Log.
+ * Am PC zeigt addr2line damit die Aufrufkette (Wörter ohne Code sind
+ * zufällige Werte und fallen dort als „??“ heraus). Nur ROM-Ausgabe, kein
+ * Speicher, keine Sperren – läuft im Ausnahme-Handler. */
+extern int _text_start, _text_end, _iram_text_start, _iram_text_end;
+#define STAPEL_WOERTER 192
+#define STAPEL_ADRESSEN 32
+
+static bool IRAM_ATTR ist_code(uint32_t w)
+{
+    return (w & 1u) == 0
+        && ((w >= (uint32_t)(uintptr_t)&_text_start && w < (uint32_t)(uintptr_t)&_text_end)
+            || (w >= (uint32_t)(uintptr_t)&_iram_text_start && w < (uint32_t)(uintptr_t)&_iram_text_end));
+}
+
+static void IRAM_ATTR rueckverfolgung(const RvExcFrame* f)
+{
+    const uint32_t* s = (const uint32_t*)(uintptr_t)f->sp;
+    /* FreeRTOS kennt den Anfang (unteres Ende) des Stapels, nicht seine
+     * Grösse: gelesen werden höchstens STAPEL_WOERTER über dem Stapelzeiger
+     * (darüber liegt belegter Speicher, Lesen ist harmlos) */
+    const uint32_t* ende = s + STAPEL_WOERTER;
+    const uint8_t* anfang = pxTaskGetStackStart(NULL);
+    int n = 0;
+    if ((uintptr_t)s < (uintptr_t)anfang) {
+        ende = s; /* Stapelzeiger ausserhalb des Stapels: nichts lesen */
+    }
+    esp_rom_printf("Programmfehler: pc %08x ra %08x sp %08x Stapel:", (unsigned)f->mepc, (unsigned)f->ra, (unsigned)f->sp);
+    for (const uint32_t* w = s; w < ende && n < STAPEL_ADRESSEN; w++) {
+        if (ist_code(*w)) {
+            esp_rom_printf(" %08x", (unsigned)*w);
+            n++;
+        }
+    }
+    esp_rom_printf("\n");
+}
+
 void IRAM_ATTR __wrap_xt_unhandled_exception(void* frame)
 {
     RvExcFrame* f = (RvExcFrame*)frame;
@@ -142,9 +182,10 @@ void IRAM_ATTR __wrap_xt_unhandled_exception(void* frame)
     if (art && !im_handler[kern] && !g_panic_abort && spi_flash_cache_enabled() && !xPortInterruptedFromISRContext()
         && unterbrechungen_frei(f, kern)) {
         im_handler[kern] = true;
-        bool abgefangen = esp32os_programm_fehler_abfangen(c, f->mepc, f->mtval);
+        bool abgefangen = esp32os_programm_fehler_abfangen(c, f->mepc, f->mtval, f->ra);
         im_handler[kern] = false;
         if (abgefangen) {
+            rueckverfolgung(f);
             f->mepc = (uint32_t)(uintptr_t)esp32os_programm_fehler_ende;
             return;
         }

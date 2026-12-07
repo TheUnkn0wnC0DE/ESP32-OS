@@ -78,6 +78,10 @@ def main():
         sums.append(f"{hashlib.sha256(data).hexdigest()}  guition-{name}\n")
     # LF on every system: sha256sum -c on Linux (web flasher) rejects CR
     (out / "guition-SHA256SUMS").write_text("".join(sums), newline="\n")
+    # update over Wi-Fi (like esp32os.bin.sha256 of the Waveshare): the
+    # Guition updater only takes guition-esp32os.bin with this checksum
+    app = next(z for z in sums if z.endswith("  guition-esp32os.bin\n"))
+    (out / "guition-esp32os.bin.sha256").write_text(app, newline="\n")
     manifest = {
         "name": "ESP32-OS (Guition JC4880P443C_I_W)",
         "version": version,

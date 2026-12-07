@@ -106,8 +106,9 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
     if (5..=15).contains(&stil) {
         return;
     }
-    let system_frei = prozess::system_frei();
-    let mut kein_speicher = false;
+    // gewöhnliche Programme lassen den Diensten (Menü, Meldung) Platz
+    let system_frei = crate::grafik::fenster_grenze(prozess::eigener_ist_dienst(), prozess::system_frei(), prozess::system_frei_gesamt());
+    let mut kein_speicher = None;
     mit_faden(|w, s| {
         let (sw, sh) = (w.w, w.h);
         let skin = w.skin.clone();
@@ -143,7 +144,7 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
             let fw = fw.max(1);
             let fh = fh.max(1);
             let Some(buf) = Puffer::versuche(fw as usize, fh as usize, edx & 0xFF_FFFF, system_frei) else {
-                kein_speicher = true;
+                kein_speicher = Some(fw as usize * fh as usize * 2);
                 return;
             };
             let fz = w.slots[s].as_mut().unwrap_or_else(|| unreachable!());
@@ -195,10 +196,15 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
         }
         w.markiere_fenster(s);
     });
-    if kein_speicher {
+    if let Some(n) = kein_speicher {
         // kein Fenster ohne Puffer: Programm endet mit „Speicher voll“ (bei
         // der nächsten Systemfunktion), das System läuft weiter
-        debug_text("Fenster: zu wenig Systemspeicher – Programm wird beendet");
+        debug_text(&format!(
+            "Fenster: zu wenig Systemspeicher ({} KB gebraucht, grösster Block {} KB, gesamt {} KB) – Programm wird beendet",
+            n / 1024,
+            prozess::system_frei() / 1024,
+            prozess::system_frei_gesamt() / 1024
+        ));
         prozess::speicher_voll_melden();
     }
 }
@@ -625,6 +631,21 @@ pub fn taste() -> u32 {
 /// Funktion 17: Knopf holen (1 = Puffer leer).
 pub fn knopf_id() -> u32 {
     mit_faden(|w, s| w.slots[s].as_mut().and_then(|f| f.gedrueckte_knoepfe.pop_front()).unwrap_or(1)).unwrap_or(1)
+}
+
+/// Eigenes Fenster sofort entfernen, der Faden läuft weiter
+/// (ESP32-OS-Erweiterung, siehe [`fenster::Welt::fenster_entfernen`]): ein
+/// Programm, das nach dem Schliessen noch Daten sichert, verschwindet gleich
+/// vom Schirm. Zeichnet es danach wieder (Funktion 0), erscheint es neu.
+pub fn fenster_entfernen() {
+    if mit_faden(|w, s| {
+        let tid = w.slots[s].as_ref().map_or(0, |f| f.tid);
+        w.fenster_entfernen(tid);
+    })
+    .is_some()
+    {
+        fenster::wecken();
+    }
 }
 
 /// Zoom-Geste abholen (ESP32-OS-Erweiterung): (Faktor in Tausendstel seit
@@ -1184,11 +1205,29 @@ pub unsafe fn speicher_frei(p: *mut u8) -> bool {
     match prozess::eigener_heap() {
         // SAFETY: Vertrag des Aufrufers.
         Some(h) if h.enthaelt(p) => {
-            unsafe { h.free(p) };
-            true
+            let ok = unsafe { h.free(p) };
+            if !ok {
+                freigabe_abgelehnt(p);
+            }
+            ok
         }
         _ => false,
     }
+}
+
+/// Der Heap des Programms hat eine Freigabe abgelehnt (doppelt oder kein
+/// belegter Block): Fehler des Programms, ins Systemlog (der Extremtest
+/// wertet „Speicherfehler“ als Fehler); am PC mit Aufrufstapel. Das
+/// Programm läuft weiter, sein Heap ist unverändert.
+pub fn freigabe_abgelehnt(p: *mut u8) {
+    // nur die PID (ohne Sperre der Prozessliste: der Aufruf kann aus
+    // `dealloc` kommen, während der Faden sie hält)
+    let pid = prozess::eigene_pid().unwrap_or(0);
+    let text = kern_abschnitt(|| format!("Speicherfehler: Freigabe von 0x{:08x} abgelehnt (doppelt oder kein belegter Block) – Programm pid {pid}", p as usize));
+    debug_text(&text);
+    #[cfg(not(target_os = "espidf"))]
+    kern_abschnitt(|| eprintln!("{text}
+{}", std::backtrace::Backtrace::force_capture()));
 }
 
 /// Funktion 68.20: Block vergrössern/verkleinern.

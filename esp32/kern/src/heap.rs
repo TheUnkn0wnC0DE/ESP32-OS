@@ -25,8 +25,17 @@
 //! dadurch folgenlos.
 //!
 //! Blockaufbau (alle Grenzen auf `GRAN` ausgerichtet):
-//! `[b] = Blockgröße`, Nutzzeiger `p = align_up(b + GRAN, align)`,
-//! `[p - W] = b`. Freie Blöcke tragen `[b] = Größe`, `[b + W] = nächster`.
+//! `[b] = Blockgröße | BELEGT`, Nutzzeiger `p = align_up(b + GRAN, align)`,
+//! `[p - W] = b`. Freie Blöcke tragen `[b] = Größe` (ohne `BELEGT`),
+//! `[b + W] = nächster`.
+//!
+//! Doppelte Freigabe (Extremtest 07.12.): Das Kennzeichen `BELEGT` im Kopf
+//! fehlt einem schon freien Block – `free` lehnt ihn ab, statt ihn ein
+//! zweites Mal einzufügen. Vorher hing ein grosser Block dann zweimal im
+//! Treap, der Baum bekam einen Kreis und die nächste Suche lief endlos
+//! rekursiv bis zum Stapelüberlauf (Browser am PC mit dem Heap des Boards,
+//! am Board Abstürze an zufälligen Stellen). Erkannt wird jede Freigabe,
+//! deren Block seit der ersten Freigabe nicht neu belegt wurde.
 
 use core::cell::UnsafeCell;
 use core::ptr;
@@ -62,6 +71,18 @@ struct Knoten {
 }
 
 const _: () = assert!(core::mem::size_of::<Knoten>() <= MIN_BLOCK);
+
+/// Kennzeichen „belegt“ im Kopfwort eines Blocks (Blockgrössen sind
+/// Vielfache von `GRAN`, Bit 0 ist sonst immer 0).
+const BELEGT: usize = 1;
+
+/// Abgelehnte Freigaben aller Heaps (doppelt oder kein belegter Block).
+static ABGELEHNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Anzahl abgelehnter Freigaben seit dem Start (Prüfung in Tests).
+pub fn abgelehnte_freigaben() -> usize {
+    ABGELEHNT.load(Ordering::Relaxed)
+}
 
 fn prio(k: *mut Knoten) -> u32 {
     ((k as usize as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32
@@ -366,7 +387,7 @@ impl Heap {
                 if !blk.is_null() {
                     *liste = (*blk).next;
                     let b = blk as usize;
-                    *(b as *mut usize) = s;
+                    *(b as *mut usize) = s | BELEGT;
                     *((b + GRAN - W) as *mut usize) = b;
                     let neu = self.belegt.fetch_add(s, Ordering::Relaxed) + s;
                     self.spitze.fetch_max(neu, Ordering::Relaxed);
@@ -432,7 +453,7 @@ impl Heap {
                 } else {
                     s
                 };
-                *(b as *mut usize) = nutz;
+                *(b as *mut usize) = nutz | BELEGT;
                 *((p - W) as *mut usize) = b;
                 let neu = self.belegt.fetch_add(nutz, Ordering::Relaxed) + nutz;
                 self.spitze.fetch_max(neu, Ordering::Relaxed);
@@ -503,21 +524,47 @@ impl Heap {
         gab
     }
 
-    /// Gibt einen von `alloc` gelieferten Zeiger zurück.
+    /// Kopf des belegten Blocks hinter `p`: (Blockanfang, Grösse), oder
+    /// None, wenn `p` auf keinen belegten Block dieses Heaps zeigt (schon
+    /// freigegeben, fremder oder verschobener Zeiger).
     ///
     /// # Safety
-    /// `p` stammt aus `alloc` dieses Heaps und wurde noch nicht freigegeben.
-    pub unsafe fn free(&self, p: *mut u8) {
-        // SAFETY: Kopf laut Vertrag gültig.
-        let (b, s) = unsafe {
-            let b = *((p as usize - W) as *const usize);
-            (b, *(b as *const usize))
+    /// `p` liegt in der Arena (die gelesenen Wörter sind lesbar).
+    unsafe fn kopf(&self, p: usize) -> Option<(usize, usize)> {
+        if p < self.arena_start + GRAN || p > self.arena_ende || p % GRAN != 0 {
+            return None;
+        }
+        // SAFETY: p - W liegt in der Arena (geprüft).
+        let b = unsafe { *((p - W) as *const usize) };
+        if b < self.arena_start || b % GRAN != 0 || b + GRAN > p {
+            return None;
+        }
+        // SAFETY: b liegt in der Arena (geprüft).
+        let k = unsafe { *(b as *const usize) };
+        let s = k & !BELEGT;
+        (k & BELEGT != 0 && s >= MIN_BLOCK && b + s > p && b + s <= self.arena_ende).then_some((b, s))
+    }
+
+    /// Gibt einen von `alloc` gelieferten Zeiger zurück. false = abgelehnt:
+    /// `p` zeigt auf keinen belegten Block (doppelte Freigabe, fremder
+    /// Zeiger) – der Heap bleibt unverändert.
+    ///
+    /// # Safety
+    /// `p` liegt in der Arena dieses Heaps.
+    pub unsafe fn free(&self, p: *mut u8) -> bool {
+        // SAFETY: laut Vertrag in der Arena.
+        let Some((b, s)) = (unsafe { self.kopf(p as usize) }) else {
+            ABGELEHNT.fetch_add(1, Ordering::Relaxed);
+            return false;
         };
         if !self.sperren() {
-            return;
+            return true;
         }
         // SAFETY: Freilisten nur unter Sperre.
         unsafe {
+            // frei: ohne Kennzeichen (auch wenn der Block gleich mit seinem
+            // Vorgänger verschmilzt und sein Kopf nicht mehr geschrieben wird)
+            *(b as *mut usize) = s;
             self.belegt.fetch_sub(s, Ordering::Relaxed);
             if s <= KLEIN_MAX {
                 let neu = b as *mut Frei;
@@ -531,6 +578,7 @@ impl Heap {
             }
         }
         self.entsperren();
+        true
     }
 
     /// Nutzbare Grösse des Blocks hinter `p` (Funktion 68.20).
@@ -541,7 +589,7 @@ impl Heap {
         // SAFETY: Kopf laut Vertrag gültig.
         unsafe {
             let b = *((p as usize - W) as *const usize);
-            b + *(b as *const usize) - p as usize
+            b + (*(b as *const usize) & !BELEGT) - p as usize
         }
     }
 
@@ -695,6 +743,38 @@ mod tests {
         assert!(h.alloc(g + 64, 16).is_null(), "etwas Grösseres nicht");
         let frei = h.groesse() - h.belegt();
         assert!(frei > g + 100 * 1024, "insgesamt viel mehr frei ({frei}) als am Stück ({g})");
+    }
+
+    /// Extremtest 07.12.: Eine zweite Freigabe desselben Blocks (Fehler im
+    /// Programm, libcss im Fehlerpfad) wird abgelehnt; der Heap bleibt
+    /// heil. Vorher hing ein grosser Block zweimal im Treap, die nächste
+    /// Suche lief im Kreis bis zum Stapelüberlauf.
+    #[test]
+    fn doppelte_freigabe_abgelehnt() {
+        let (_v, h) = bereich(256 * 1024);
+        let h = unsafe { &*h };
+        // grosser Block mitten zwischen belegten (Nachbarn verschmelzen nicht)
+        let a = h.alloc(4000, 16);
+        let gross = h.alloc(8000, 16);
+        let b = h.alloc(4000, 16);
+        assert!(unsafe { h.free(gross) });
+        assert!(!unsafe { h.free(gross) }, "zweite Freigabe des grossen Blocks abgelehnt");
+        // grosser Block, der mit seinem freien Vorgänger verschmilzt
+        assert!(unsafe { h.free(a) });
+        assert!(!unsafe { h.free(a) }, "zweite Freigabe nach dem Verschmelzen abgelehnt");
+        // kleiner Block (Freiliste)
+        let klein = h.alloc(40, 8);
+        assert!(unsafe { h.free(klein) });
+        assert!(!unsafe { h.free(klein) }, "zweite Freigabe des kleinen Blocks abgelehnt");
+        // Zeiger in die Mitte eines belegten Blocks
+        assert!(!unsafe { h.free(b.wrapping_add(64)) }, "Zeiger ohne Blockkopf abgelehnt");
+        assert!(unsafe { h.free(b) });
+        // Heap heil: alles frei, ein Block, der ganze Platz wieder am Stück
+        assert_eq!(h.belegt(), 0);
+        assert_eq!(h.freie_bloecke(), 1);
+        let alles = h.alloc(h.groesster_freier_block(), 16);
+        assert!(!alles.is_null());
+        assert!(unsafe { h.free(alles) });
     }
 
     #[test]

@@ -52,9 +52,43 @@ impl Puffer {
 /// Puffer anfordert.
 pub const RESERVE: usize = 256 * 1024;
 
+/// Zusätzlich frei bleibender System-Heap, wenn ein gewöhnliches Programm
+/// (nicht „@…“) einen Fensterpuffer anfordert: Platz für Startmenü,
+/// Meldungen und Tastatur. Extremtest 6.12. (Guition, viele Programme
+/// offen, dann ein grosses): die Programme nahmen den System-Heap bis auf
+/// [`RESERVE`], danach bekam das Startmenü kein Fenster mehr („@menu:
+/// Speicher voll“, 13-mal in 2 h) – der Nutzer konnte nichts mehr starten.
+/// Gemessen am gesamten freien System-Heap, nicht am grössten Block:
+/// Extremtest 7.12., nach den Speicher-Szenarien war der PSRAM zerstückelt
+/// (2,7 MB frei, grösster Block 1,3 MB) – vom grössten Block abgezogen
+/// blieb für den Dateimanager kein Fenster, der Nutzer konnte auch in Ruhe
+/// nichts mehr öffnen.
+pub const VORBEHALT_DIENSTE: usize = 768 * 1024;
+
+/// Obergrenze für einen Fensterpuffer samt [`RESERVE`] (Wert für
+/// [`Puffer::versuche`], der `Puffer + RESERVE ≤ Grenze` verlangt):
+/// - Dienste (Startmenü, Meldung): der Puffer passt in den grössten freien
+///   Block, und vom gesamten freien Heap bleibt danach [`RESERVE`].
+///   Extremtest 7.12., Lauf 4: zerstückelter Heap (grösster Block 544 KB,
+///   gesamt 1347 KB), das Menü (298 KB) verlangte Puffer plus Reserve am
+///   Stück und bekam kein Fenster.
+/// - gewöhnliche Programme: Puffer plus [`RESERVE`] am Stück, und vom
+///   gesamten freien Heap bleibt danach [`VORBEHALT_DIENSTE`] (plus Reserve).
+pub fn fenster_grenze(dienst: bool, groesster_block: usize, gesamt: usize) -> usize {
+    if dienst {
+        groesster_block.saturating_add(RESERVE).min(gesamt)
+    } else {
+        groesster_block.min(gesamt.saturating_sub(VORBEHALT_DIENSTE))
+    }
+}
+
 /// PC-Tests: grösster freier Block des System-Heaps vortäuschen
 /// (Plattform `PC`, `system_frei`); Standard unbegrenzt.
 pub static TEST_SYSTEM_FREI: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// PC-Tests: gesamten freien System-Heap vortäuschen (zerstückelt: grösser
+/// als [`TEST_SYSTEM_FREI`]); Standard: gleich [`TEST_SYSTEM_FREI`].
+pub static TEST_SYSTEM_GESAMT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(usize::MAX);
 
 /// Zeichenbereich in Pufferkoordinaten (Ende exklusiv).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

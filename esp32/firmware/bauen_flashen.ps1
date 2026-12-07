@@ -1,4 +1,4 @@
-# Baut die Firmware für das Waveshare ESP32-P4-WIFI6-Touch-LCD-5 und flasht sie.
+﻿# Baut die Firmware für das Waveshare ESP32-P4-WIFI6-Touch-LCD-5 und flasht sie.
 #
 # Drei Programme (eigene App-Partitionen, siehe partitions.csv, seit B0):
 # „esp32os“ (ESP32-OS mit Konsole, Pudding-Panik, Würfelwelt; OTA-Platz
@@ -153,7 +153,6 @@ $groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }
 $tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } else { 'partitions.csv' }
 if ($Board -eq 'guition') {
     $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'sdkconfig.defaults;sdkconfig.defaults.rev1_3;sdkconfig.defaults.guition'
-    if ($Daten) { throw '-Daten gibt es nur beim Waveshare (Partition daten)' }
 } else {
     Remove-Item Env:ESP_IDF_SDKCONFIG_DEFAULTS -ErrorAction SilentlyContinue
 }
@@ -178,8 +177,8 @@ if ($Wlan) {
 # Programm → Cargo-Merkmal und Adresse der App-Partition.
 $programme = @(
     @{ Name = 'esp32os';  Merkmal = '';      Adresse = '0x20000' },
-    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = $(if ($Board -eq 'guition') { '0x610000' } else { '0xC00000' }) },
-    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = $(if ($Board -eq 'guition') { '0x810000' } else { '0xE00000' }) }
+    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = $(if ($Board -eq 'guition') { '0xBC0000' } else { '0xC00000' }) },
+    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = $(if ($Board -eq 'guition') { '0xD80000' } else { '0xE00000' }) }
 )
 if ($Board -eq 'guition') {
     foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
@@ -242,7 +241,7 @@ try {
     }
     if ($Daten) {
         # Partition „daten“ (FAT mit Verschleißausgleich, siehe partitions.csv)
-        espflash write-bin --port $Port --baud 921600 --non-interactive 0x1000000 $Daten
+        espflash write-bin --port $Port --baud 921600 --non-interactive $(if ($Board -eq 'guition') { '0xF40000' } else { '0x1000000' }) $Daten
         if ($LASTEXITCODE -ne 0) { throw 'Daten-Abbild aufspielen fehlgeschlagen' }
     }
     if ($Monitor -gt 0) {

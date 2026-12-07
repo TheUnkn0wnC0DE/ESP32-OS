@@ -261,6 +261,7 @@ pub static BOARD: Plattform = Plattform {
     bereich_frei: frei,
     panik_beendet_task: true,
     system_frei,
+    system_frei_gesamt,
     intern_frei,
 };
 
@@ -272,8 +273,8 @@ fn intern_frei() -> usize {
 /// D5: vom Ausnahme-Handler (absturz.c) gefragt – darf der Fehler nur das
 /// Programm beenden? Im Handler: nur Atomics (siehe kern::hw_fehler_abfangen).
 #[unsafe(no_mangle)]
-pub extern "C" fn esp32os_programm_fehler_abfangen(ursache: u32, pc: u32, adresse: u32) -> bool {
-    kern::hw_fehler_abfangen(ursache, pc, adresse)
+pub extern "C" fn esp32os_programm_fehler_abfangen(ursache: u32, pc: u32, adresse: u32, ra: u32) -> bool {
+    kern::hw_fehler_abfangen(ursache, pc, adresse, ra)
 }
 
 /// D5: Ziel der Umleitung – läuft wieder im Faden des Programms.
@@ -287,6 +288,11 @@ pub extern "C" fn esp32os_programm_fehler_ende() -> ! {
 fn system_frei() -> usize {
     // SAFETY: reine Abfrage der Heap-Verwaltung.
     unsafe { sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) }
+}
+
+fn system_frei_gesamt() -> usize {
+    // SAFETY: reine Abfrage der Heap-Verwaltung.
+    unsafe { sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) }
 }
 
 /// Selbsttest K1 am Board (Build mit `KERN_SELBSTTEST=1`): startet Programme,

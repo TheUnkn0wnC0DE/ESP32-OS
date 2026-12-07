@@ -419,3 +419,28 @@ bool ns_lesezeichen_hat(const char *adresse)
 	nsurl_unref(u);
 	return r;
 }
+
+
+/* Beenden messen (Extremtest 7.12.: Schliessen beim Laden dauerte
+ * Sekunden): `was` NULL = Schliessen-Knopf gedrückt (Zeit merken), sonst ein
+ * Schritt des Beendens mit der Zeit seit dem Knopf (Board-Log „ns_ende“) */
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#include "esp_timer.h"
+#endif
+void ns_ende_schritt(const char *was);
+void ns_ende_schritt(const char *was)
+{
+#ifdef ESP_PLATFORM
+	static int64_t seit;
+	int64_t jetzt = esp_timer_get_time();
+	if (was == NULL) {
+		seit = jetzt;
+		ESP_LOGI("ns_ende", "Schliessen gedrückt");
+	} else {
+		ESP_LOGI("ns_ende", "%s nach %lld ms", was, (long long)((jetzt - seit) / 1000));
+	}
+#else
+	(void)was;
+#endif
+}

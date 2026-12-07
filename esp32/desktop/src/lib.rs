@@ -140,6 +140,15 @@ pub struct Desktop {
     ap_wdh: Option<Wiederholung>,
     /// Die Firmware rückt den Autopiloten selbst vor (`fremde_eingabe`).
     ap_extern: bool,
+    /// Extremtest (06.12.): Befehle `ms:!befehl text` (ms absteigend), siehe
+    /// [`Desktop::autopilot`].
+    ap_befehle: Vec<(u64, String)>,
+    /// Wiederaufsetzpunkte `ms:!weiter` (aufsteigend): nach Doom/Quake
+    /// (Neustart in ein anderes Abbild) geht es am ersten Punkt nach der
+    /// Abfahrt weiter ([`Desktop::autopilot_ab`]).
+    ap_weiter: Vec<u64>,
+    /// Netz für `!wlan an` (gemerkt bei `!wlan aus`).
+    ap_netz: Option<String>,
     /// Berührung dient nur dem Aufwecken (Firmware, Bildschirmschoner).
     gesperrt: bool,
     gesten: gesten::Gesten,
@@ -151,6 +160,9 @@ pub struct Desktop {
     /// Zuletzt an den Synth geschickte Lautstärke.
     lautstaerke: Option<u8>,
     start_us: u64,
+    /// Vorlauf der Autopilot-Uhr nach einem Spiel (Wiederaufsetzpunkt): die
+    /// Uhr des Boards beginnt nach dem Neustart bei 0, der Ablauf nicht.
+    ap_vorlauf_us: u64,
     schirm: Schirm,
     aktuell: Option<usize>,
     unveraendert: bool,
@@ -172,6 +184,9 @@ impl Desktop {
             ap_finger: [None, None],
             ap_wdh: None,
             ap_extern: false,
+            ap_befehle: Vec::new(),
+            ap_weiter: Vec::new(),
+            ap_netz: None,
             gesperrt: false,
             gesten: gesten::Gesten::default(),
             waechter_ms: 0,
@@ -179,6 +194,7 @@ impl Desktop {
             ntp_gesehen: None,
             lautstaerke: None,
             start_us: uhr(),
+            ap_vorlauf_us: 0,
             schirm: Schirm::default(),
             aktuell: None,
             unveraendert: false,
@@ -205,7 +221,7 @@ impl Desktop {
             (frei, if frei * 4 >= 32 * 18 { w.fenster_liste().into_iter().map(|f| f.titel).collect::<Vec<_>>() } else { Vec::new() })
         });
         let anteil = frei * 100 / (32 * 18);
-        let ms = ((self.uhr)() - self.start_us) / 1000;
+        let ms = self.autopilot_ms();
         if anteil >= 25 && !self.leeres_bild {
             self.leeres_bild = true;
             kern::sys::debug_text(&format!("Bildwächter: leeres Bild ({anteil} % ohne Fenster) bei {ms} ms, Fenster {fenster:?}"));
@@ -219,7 +235,7 @@ impl Desktop {
     /// (Foto, Flash-Schreiben), sieht die Gestenerkennung trotzdem jeden
     /// Zustand – sonst fielen Druck und Loslassen in ein Bild.
     fn ap_vorruecken(&mut self) {
-        let ms = ((self.uhr)() - self.start_us) / 1000;
+        let ms = self.autopilot_ms();
         // Block durch: nächste Runde (oder fertig)
         if let Some(w) = &mut self.ap_wdh
             && w.naechster >= w.block.len()
@@ -253,13 +269,35 @@ impl Desktop {
     /// Eintrag und geht durch die Gestenerkennung wie echte Berührungen.
     /// "a:b:n:7": die Einträge von a bis vor b n-mal hintereinander (spätere
     /// Einträge rücken um (n-1)·(b-a) nach hinten); "ms:0:0:9" räumt auf.
+    ///
+    /// Extremtest (06.12.): `ms:!befehl text` – `!pruef n` (Prüfpunkt:
+    /// offene Programme ins Log), `!foto n` (Bildschirmfoto Nummer n),
+    /// `!start programm parameter`, `!wlan aus|an`, `!log text`, `!ls ordner`,
+    /// `!weiter`
+    /// (Wiederaufsetzpunkt nach einem Spiel).
     pub fn autopilot(&mut self, skript: &str) {
         konfig::AUTOPILOT_AKTIV.store(true, Relaxed);
+        self.ap_befehle = skript
+            .split(',')
+            .filter_map(|t| {
+                let (ms, rest) = t.trim().split_once(':')?;
+                let befehl = rest.strip_prefix('!')?;
+                Some((ms.parse().ok()?, befehl.to_string()))
+            })
+            .collect::<Vec<_>>();
+        // abgearbeitet wird vom Ende (pop): absteigend nach Zeit, bei gleicher
+        // Zeit in der Reihenfolge des Ablaufs (erst umdrehen, dann stabil
+        // sortieren) – sonst lief z. B. „!start“ vor dem „!log szenario“
+        self.ap_befehle.reverse();
+        self.ap_befehle.sort_by_key(|b| core::cmp::Reverse(b.0));
+        self.ap_weiter = self.ap_befehle.iter().filter(|b| b.1 == "weiter").map(|b| b.0).collect();
+        self.ap_weiter.sort_unstable();
+        konfig::AUTOPILOT_SPIELE.store(!self.ap_weiter.is_empty(), Relaxed);
         self.ap_aufraeumen = skript
             .split(',')
             .filter_map(|t| {
                 let v: Vec<i64> = t.split(':').filter_map(|z| z.trim().parse().ok()).collect();
-                (v.len() == 4 && v[3] == 9).then_some(v[0] as u64)
+                (v.len() == 4 && v[3] == 9).then(|| v[0] as u64)
             })
             .collect();
         self.ap_aufraeumen.sort_unstable();
@@ -303,11 +341,129 @@ impl Desktop {
     }
 }
 
+impl Desktop {
+    /// Nach einem Spiel (Neustart) weitermachen: am Wiederaufsetzpunkt zu
+    /// `abfahrt_ms` (Autopilot-Zeit beim Wechsel ins Spiel). Alles davor
+    /// entfällt; die Uhr springt auf den Punkt.
+    ///
+    /// `!weiter` steht kurz nach dem Tipp, der das Spiel startet; der
+    /// Wechsel kommt je nach Lauf etwas vor oder nach dem Punkt (Extremtest
+    /// 6.12.: 0,4 s danach – „erster Punkt ab der Abfahrt“ übersprang so
+    /// sieben Szenarien bis zum nächsten Spiel). Darum der nächstgelegene
+    /// Punkt bis 10 s Abstand, sonst der erste danach.
+    pub fn autopilot_ab(&mut self, abfahrt_ms: u64) {
+        let nah = self.ap_weiter.iter().copied().min_by_key(|&t| t.abs_diff(abfahrt_ms)).filter(|&t| t.abs_diff(abfahrt_ms) <= 10_000);
+        let Some(punkt) = nah.or_else(|| self.ap_weiter.iter().copied().find(|&t| t >= abfahrt_ms)) else {
+            kern::sys::debug_text(&format!("Autopilot: kein Wiederaufsetzpunkt nach {abfahrt_ms} ms – Ende"));
+            self.autopilot.clear();
+            self.ap_aufraeumen.clear();
+            self.ap_befehle.clear();
+            return;
+        };
+        self.start_us = (self.uhr)();
+        self.ap_vorlauf_us = punkt * 1000;
+        self.autopilot.retain(|e| e.0 >= punkt);
+        self.ap_aufraeumen.retain(|&t| t >= punkt);
+        self.ap_befehle.retain(|b| b.0 > punkt);
+        self.ap_finger = [None, None];
+        kern::sys::debug_text(&format!("Autopilot: weiter ab {punkt} ms (Abfahrt ins Spiel bei {abfahrt_ms} ms)"));
+    }
+
+    /// Autopilot-Zeit (ms) – die Firmware merkt sie sich beim Wechsel ins Spiel.
+    pub fn autopilot_ms(&self) -> u64 {
+        ((self.uhr)() - self.start_us + self.ap_vorlauf_us) / 1000
+    }
+
+    fn befehl(&mut self, ms: u64, b: &str) {
+        let (name, arg) = b.split_once(' ').unwrap_or((b, ""));
+        match name {
+            "pruef" => {
+                // offene Programme (ohne Dienste, mit Menü und Meldung) und ob
+                // die Tastatur zu sehen ist – die Auswertung vergleicht mit
+                // dem Ablauf am PC
+                // Offen heisst: mit Fenster (was der Nutzer sieht). Ein
+                // Programm, das nach dem Schliessen ohne Fenster noch Daten
+                // sichert (Browser: Verlauf, Cookies), steht unter
+                // „hintergrund“ – die Auswertung verlangt dort am Ende nichts
+                let liste = kern::liste();
+                let fenster = kern::sys::fenster_liste();
+                let gezaehlt = |p: &&kern::ProzessInfo| !p.name.starts_with('@') || p.name == "@menu" || p.name == "@meldung";
+                let mit_fenster = |pid: u32| fenster.iter().any(|f| f.pid == pid);
+                let mut programme: Vec<&str> = liste.iter().filter(gezaehlt).filter(|p| mit_fenster(p.pid)).map(|p| p.name).collect();
+                programme.sort_unstable();
+                let mut hintergrund: Vec<&str> = liste.iter().filter(gezaehlt).filter(|p| !mit_fenster(p.pid)).map(|p| p.name).collect();
+                hintergrund.sort_unstable();
+                let tastatur: Vec<u32> = liste.iter().filter(|p| p.name == "@tastatur").map(|p| p.pid).collect();
+                let sichtbar = fenster.iter().any(|f| tastatur.contains(&f.pid) && !f.minimiert);
+                kern::sys::debug_text(&format!(
+                    "PRUEFPUNKT {arg} bei {ms} ms: programme {programme:?} tastatur {} hintergrund {hintergrund:?}",
+                    u8::from(sichtbar)
+                ));
+            }
+            "foto" => konfig::FOTO_WUNSCH.store(arg.parse::<u32>().map_or(0, |n| n + 1), Relaxed),
+            "start" => {
+                let (prog, param) = arg.split_once(' ').unwrap_or((arg, ""));
+                let r = kern::datei::starten(&format!("/sys/{prog}"), param);
+                kern::sys::debug_text(&format!("Autopilot: Start {prog} {param}: {r}"));
+            }
+            "wlan" if arg == "aus" => {
+                self.ap_netz = kern::wlan::verbunden_mit();
+                kern::wlan::trennen();
+                kern::sys::debug_text(&format!("Autopilot: WLAN aus (war {})", self.ap_netz.is_some()));
+            }
+            "wlan" => {
+                let netz = self.ap_netz.clone().or_else(|| kern::wlan::bekannte().into_iter().next());
+                let r = netz.map(|n| {
+                    let pw = kern::wlan::passwort_von(&n).or_else(|| kern::wlan::test_passwort(&n)).unwrap_or_default();
+                    kern::wlan::verbinden(&n, &pw, false)
+                });
+                kern::sys::debug_text(&format!("Autopilot: WLAN an: {r:?}"));
+            }
+            "log" => kern::sys::debug_text(&format!("EXTREM: {arg}")),
+            // Inhalt eines Ordners (Ergebnis der Datei-Szenarien)
+            "ls" => {
+                let namen: Vec<String> = dateimanager::lesen(arg).map(|v| v.into_iter().map(|e| e.name).collect()).unwrap_or_default();
+                kern::sys::debug_text(&format!("LISTE {arg}: {namen:?}"));
+            }
+            // Knopf `id` im obersten Fenster des Programms `name` antippen –
+            // die Lage wird erst jetzt bestimmt (wie ein Finger, der den
+            // Knopf dort trifft, wo er gerade ist): Update-Tests am Board
+            "knopf" => {
+                let (prog, id) = arg.split_once(' ').unwrap_or((arg, ""));
+                let id: u32 = id.trim().parse().unwrap_or(u32::MAX);
+                let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == prog).map(|p| p.pid).collect();
+                let fenster = kern::sys::fenster_liste();
+                let lage = kern::fenster::mit_welt(|w| {
+                    let slot = w.stapel.iter().rev().find(|s| fenster.iter().any(|f| f.slot == **s && pids.contains(&f.pid)))?;
+                    let f = w.slots.get(*slot)?.as_ref()?.fenster.as_ref()?;
+                    let k = f.knoepfe.iter().find(|k| !k.system && k.id == id)?;
+                    Some((f.x + k.x + k.w / 2, f.y + k.y + k.h / 2))
+                });
+                kern::sys::debug_text(&format!("Autopilot: Knopf {prog} {id}: {lage:?}"));
+                if let Some(p) = lage {
+                    // `autopilot` ist absteigend sortiert (der nächste Schritt hinten)
+                    for (t, f) in [(ms + 1, [Some(p), None]), (ms + 150, [None, None])] {
+                        let i = self.autopilot.iter().position(|e| e.0 < t).unwrap_or(self.autopilot.len());
+                        self.autopilot.insert(i, (t, f));
+                    }
+                }
+            }
+            "weiter" => {}
+            _ => kern::sys::debug_text(&format!("Autopilot: unbekannter Befehl {b}")),
+        }
+    }
+}
+
 impl Spiel for Desktop {
     fn update(&mut self, input: &Input, _dt: f32) -> Wechsel {
-        let ms = ((self.uhr)() - self.start_us) / 1000;
+        let ms = self.autopilot_ms();
         if !self.ap_extern {
             self.ap_vorruecken();
+        }
+        konfig::AUTOPILOT_MS.store(ms as u32, Relaxed);
+        while self.ap_befehle.last().is_some_and(|b| b.0 <= ms) {
+            let (t, b) = self.ap_befehle.pop().unwrap_or_default();
+            self.befehl(t, &b);
         }
         if self.ap_aufraeumen.last().is_some_and(|&t| ms >= t) {
             self.ap_aufraeumen.pop();
@@ -360,7 +516,7 @@ impl Spiel for Desktop {
                 return;
             }
             self.fenster_gesehen = true;
-            let ms = ((self.uhr)() - self.start_us) / 1000;
+            let ms = self.autopilot_ms();
             kern::sys::debug_text(&format!("Bildwächter: erstes Bild mit Fenster bei {ms} ms (vorher nichts gezeigt)"));
         }
         self.unveraendert = neu.is_none() && self.aktuell.is_some();

@@ -1,0 +1,767 @@
+# Extremtest Seed 20261206, 186 Szenarien, Ende nach 7316404 ms
+szenario 1 dateien 38 s
+szenario 2 dateien 38 s
+szenario 3 musik 28 s
+szenario 4 browser 53 s
+szenario 5 hektik 12 s
+szenario 6 appstore 87 s
+szenario 7 appstore 87 s
+szenario 8 quake 28 s
+szenario 9 tastatur 23 s
+szenario 10 speicher 49 s
+szenario 11 hektik 8 s
+szenario 12 speicher 51 s
+szenario 13 browser 54 s
+szenario 14 wlan 44 s
+szenario 15 doom 28 s
+szenario 16 wlan 46 s
+szenario 17 musik 28 s
+szenario 18 doom 28 s
+szenario 19 tastatur 24 s
+szenario 20 programme 31 s
+szenario 21 quake 28 s
+szenario 22 programme 35 s
+szenario 23 quake 28 s
+szenario 24 dateien 39 s
+szenario 25 appstore 87 s
+szenario 26 programme 18 s
+szenario 27 quake 28 s
+szenario 28 programme 33 s
+szenario 29 doom 28 s
+szenario 30 hektik 8 s
+szenario 31 doom 28 s
+szenario 32 dateien 39 s
+szenario 33 programme 19 s
+szenario 34 tastatur 25 s
+szenario 35 hektik 9 s
+szenario 36 appstore 87 s
+szenario 37 musik 28 s
+szenario 38 hektik 11 s
+szenario 39 doom 28 s
+szenario 40 appstore 87 s
+szenario 41 appstore 87 s
+szenario 42 programme 31 s
+szenario 43 appstore 87 s
+szenario 44 musik 28 s
+szenario 45 speicher 49 s
+szenario 46 hektik 14 s
+szenario 47 dateien 39 s
+szenario 48 appstore 87 s
+szenario 49 appstore 87 s
+szenario 50 speicher 53 s
+szenario 51 programme 24 s
+szenario 52 musik 28 s
+szenario 53 speicher 58 s
+szenario 54 programme 25 s
+szenario 55 appstore 87 s
+szenario 56 speicher 53 s
+szenario 57 wlan 44 s
+szenario 58 quake 28 s
+szenario 59 programme 33 s
+szenario 60 musik 28 s
+szenario 61 doom 28 s
+szenario 62 musik 28 s
+szenario 63 tastatur 22 s
+szenario 64 wlan 43 s
+szenario 65 wlan 46 s
+szenario 66 wlan 46 s
+szenario 67 quake 28 s
+szenario 68 tastatur 22 s
+szenario 69 doom 28 s
+szenario 70 browser 56 s
+szenario 71 wlan 43 s
+szenario 72 appstore 87 s
+szenario 73 hektik 11 s
+szenario 74 wlan 44 s
+szenario 75 doom 28 s
+szenario 76 musik 28 s
+szenario 77 programme 19 s
+szenario 78 programme 25 s
+szenario 79 hektik 8 s
+szenario 80 speicher 57 s
+szenario 81 hektik 8 s
+szenario 82 musik 28 s
+szenario 83 speicher 49 s
+szenario 84 dateien 39 s
+szenario 85 browser 56 s
+szenario 86 hektik 11 s
+szenario 87 wlan 43 s
+szenario 88 tastatur 26 s
+szenario 89 programme 25 s
+szenario 90 browser 56 s
+szenario 91 quake 28 s
+szenario 92 hektik 12 s
+szenario 93 hektik 13 s
+szenario 94 quake 28 s
+szenario 95 tastatur 21 s
+szenario 96 programme 27 s
+szenario 97 dateien 39 s
+szenario 98 doom 28 s
+szenario 99 quake 28 s
+szenario 100 dateien 39 s
+szenario 101 wlan 44 s
+szenario 102 programme 18 s
+szenario 103 doom 28 s
+szenario 104 hektik 9 s
+szenario 105 quake 28 s
+szenario 106 browser 54 s
+szenario 107 wlan 45 s
+szenario 108 doom 28 s
+szenario 109 hektik 13 s
+szenario 110 musik 28 s
+szenario 111 doom 28 s
+szenario 112 tastatur 24 s
+szenario 113 appstore 87 s
+szenario 114 programme 21 s
+szenario 115 speicher 55 s
+szenario 116 quake 28 s
+szenario 117 dateien 39 s
+szenario 118 appstore 87 s
+szenario 119 musik 28 s
+szenario 120 programme 29 s
+szenario 121 doom 28 s
+szenario 122 wlan 45 s
+szenario 123 quake 28 s
+szenario 124 musik 28 s
+szenario 125 hektik 13 s
+szenario 126 appstore 87 s
+szenario 127 appstore 87 s
+szenario 128 doom 28 s
+szenario 129 tastatur 22 s
+szenario 130 hektik 13 s
+szenario 131 hektik 12 s
+szenario 132 hektik 16 s
+szenario 133 quake 28 s
+szenario 134 tastatur 27 s
+szenario 135 quake 28 s
+szenario 136 tastatur 21 s
+szenario 137 hektik 14 s
+szenario 138 musik 28 s
+szenario 139 musik 28 s
+szenario 140 wlan 43 s
+szenario 141 appstore 87 s
+szenario 142 speicher 58 s
+szenario 143 programme 24 s
+szenario 144 quake 28 s
+szenario 145 dateien 39 s
+szenario 146 tastatur 23 s
+szenario 147 doom 28 s
+szenario 148 musik 28 s
+szenario 149 speicher 51 s
+szenario 150 speicher 62 s
+szenario 151 dateien 39 s
+szenario 152 browser 52 s
+szenario 153 browser 53 s
+szenario 154 doom 28 s
+szenario 155 speicher 49 s
+szenario 156 speicher 57 s
+szenario 157 dateien 39 s
+szenario 158 tastatur 21 s
+szenario 159 appstore 87 s
+szenario 160 speicher 57 s
+szenario 161 tastatur 20 s
+szenario 162 dateien 39 s
+szenario 163 programme 32 s
+szenario 164 wlan 46 s
+szenario 165 tastatur 22 s
+szenario 166 quake 28 s
+szenario 167 speicher 48 s
+szenario 168 appstore 87 s
+szenario 169 wlan 46 s
+szenario 170 wlan 45 s
+szenario 171 tastatur 22 s
+szenario 172 browser 57 s
+szenario 173 browser 55 s
+szenario 174 doom 28 s
+szenario 175 quake 28 s
+szenario 176 dateien 39 s
+szenario 177 musik 28 s
+szenario 178 dateien 39 s
+szenario 179 musik 28 s
+szenario 180 tastatur 21 s
+szenario 181 musik 28 s
+szenario 182 programme 16 s
+szenario 183 browser 52 s
+szenario 184 quake 28 s
+szenario 185 hektik 13 s
+szenario 186 programme 30 s
+pruef 1|dateimanager|0|0
+pruef 2|dateimanager,pdfbetrachter|0|0
+pruef 3|bildbetrachter,dateimanager|0|0
+pruef 4|dateimanager|0|0
+pruef 5|dateimanager|0|0
+pruef 6|dateimanager,pdfbetrachter|0|0
+pruef 7|bildbetrachter,dateimanager|0|0
+pruef 8|dateimanager|0|0
+pruef 9|browser,dateimanager,musik|0|0
+pruef 10||0|0
+pruef 11|browser|0|0
+pruef 12||0|0
+pruef 13||0|0
+pruef 14|appstore|0|0
+pruef 15||0|0
+pruef 16|appstore|0|0
+pruef 17||0|0
+pruef 18||0|0
+pruef 19|notizen|1|0
+pruef 20||0|0
+pruef 21|basic_gui,info,matrix,passwordgen,rechner|0|0
+pruef 22|basic_gui,browser,info,matrix,passwordgen,rechner|0|1
+pruef 23||0|0
+pruef 24||0|0
+pruef 25|basic_gui,kalender,libimg_demo,matrix,passwordgen|0|0
+pruef 26|basic_gui,browser,kalender,libimg_demo,matrix,passwordgen|0|1
+pruef 27||0|0
+pruef 28|browser|0|0
+pruef 29||0|0
+pruef 30|browser|0|0
+pruef 31|browser|0|0
+pruef 32||0|0
+pruef 33|browser|0|0
+pruef 34|browser|0|0
+pruef 35|browser,dateimanager,musik|0|0
+pruef 36||0|0
+pruef 37||0|0
+pruef 38|notizen|1|0
+pruef 39||0|0
+pruef 40|info,kalender,passwordgen,uhr|0|0
+pruef 41||0|0
+pruef 42|basic_gui,libimg_demo,passwordgen,uhr|0|0
+pruef 43||0|0
+pruef 44|dateimanager|0|0
+pruef 45|dateimanager,pdfbetrachter|0|0
+pruef 46|bildbetrachter,dateimanager|0|0
+pruef 47|dateimanager|0|0
+pruef 48|appstore|0|0
+pruef 49||0|0
+pruef 50|kalender,uhr|0|0
+pruef 51||0|0
+pruef 52|kalender,libimg_demo,matrix,rechner|0|0
+pruef 53||0|0
+pruef 54||0|0
+pruef 55||0|0
+pruef 56|dateimanager|0|0
+pruef 57|dateimanager,pdfbetrachter|0|0
+pruef 58|bildbetrachter,dateimanager|0|0
+pruef 59|dateimanager|0|0
+pruef 60|matrix,uhr|0|0
+pruef 61|notizen|1|0
+pruef 62||0|0
+pruef 63||0|0
+pruef 64|appstore|0|0
+pruef 65||0|0
+pruef 66|browser,dateimanager,musik|0|0
+pruef 67||0|0
+pruef 68||0|0
+pruef 69||0|0
+pruef 70|appstore|0|0
+pruef 71||0|0
+pruef 72|appstore|0|0
+pruef 73||0|0
+pruef 74|info,kalender,libimg_demo,passwordgen|0|0
+pruef 75|appstore|0|0
+pruef 76||0|0
+pruef 77|browser,dateimanager,musik|0|0
+pruef 78||0|0
+pruef 79|libimg_demo,matrix,passwordgen,rechner,uhr|0|0
+pruef 80|browser,libimg_demo,matrix,passwordgen,rechner,uhr|0|1
+pruef 81||0|0
+pruef 82||0|0
+pruef 83|dateimanager|0|0
+pruef 84|dateimanager,pdfbetrachter|0|0
+pruef 85|bildbetrachter,dateimanager|0|0
+pruef 86|dateimanager|0|0
+pruef 87|appstore|0|0
+pruef 88||0|0
+pruef 89|appstore|0|0
+pruef 90||0|0
+pruef 91|basic_gui,info,kalender,matrix,passwordgen,uhr|0|0
+pruef 92|basic_gui,browser,info,kalender,matrix,passwordgen,uhr|0|1
+pruef 93||0|0
+pruef 94|info,rechner,uhr|0|0
+pruef 95|browser,dateimanager,musik|0|0
+pruef 96||0|0
+pruef 97|basic_gui,info,kalender,libimg_demo,matrix,passwordgen,rechner|0|0
+pruef 98|basic_gui,browser,info,kalender,libimg_demo,matrix,passwordgen,rechner|0|1
+pruef 99||0|0
+pruef 100|basic_gui,passwordgen,rechner|0|0
+pruef 101|appstore|0|0
+pruef 102||0|0
+pruef 103|basic_gui,info,kalender,libimg_demo,passwordgen,uhr|0|0
+pruef 104|basic_gui,browser,info,kalender,libimg_demo,passwordgen,uhr|0|1
+pruef 105||0|0
+pruef 106|browser|0|0
+pruef 107|browser|0|0
+pruef 108||0|0
+pruef 109|basic_gui,kalender,passwordgen,rechner|0|0
+pruef 110|browser,dateimanager,musik|0|0
+pruef 111||0|0
+pruef 112||0|0
+pruef 113|browser,dateimanager,musik|0|0
+pruef 114||0|0
+pruef 115|notizen|1|0
+pruef 116||0|0
+pruef 117|browser|0|0
+pruef 118|browser|0|0
+pruef 119|browser|0|0
+pruef 120|browser|0|0
+pruef 121|browser|0|0
+pruef 122|browser|0|0
+pruef 123||0|0
+pruef 124|notizen|1|0
+pruef 125||0|0
+pruef 126||0|0
+pruef 127|browser|0|0
+pruef 128||0|0
+pruef 129|browser|0|0
+pruef 130|browser|0|0
+pruef 131|appstore|0|0
+pruef 132||0|0
+pruef 133||0|0
+pruef 134|browser|0|0
+pruef 135|browser|0|0
+pruef 136||0|0
+pruef 137|browser,dateimanager,musik|0|0
+pruef 138||0|0
+pruef 139|rechner,uhr|0|0
+pruef 140|kalender,libimg_demo,passwordgen|0|0
+pruef 141||0|0
+pruef 142|basic_gui,info,kalender,libimg_demo,matrix,rechner,uhr|0|0
+pruef 143|basic_gui,browser,info,kalender,libimg_demo,matrix,rechner,uhr|0|1
+pruef 144||0|0
+pruef 145||0|0
+pruef 146|browser,dateimanager,musik|0|0
+pruef 147||0|0
+pruef 148|basic_gui,matrix,passwordgen,rechner,uhr|0|0
+pruef 149|basic_gui,browser,matrix,passwordgen,rechner,uhr|0|1
+pruef 150||0|0
+pruef 151|dateimanager|0|0
+pruef 152|dateimanager,pdfbetrachter|0|0
+pruef 153|bildbetrachter,dateimanager|0|0
+pruef 154|dateimanager|0|0
+pruef 155|browser|0|0
+pruef 156||0|0
+pruef 157||0|0
+pruef 158|browser|0|0
+pruef 159|browser|0|0
+pruef 160|notizen|1|0
+pruef 161||0|0
+pruef 162|basic_gui,info,kalender|0|0
+pruef 163|browser|0|0
+pruef 164||0|0
+pruef 165||0|0
+pruef 166||0|0
+pruef 167||0|0
+pruef 168||0|0
+pruef 169|notizen|1|0
+pruef 170||0|0
+pruef 171|info,libimg_demo,passwordgen|0|0
+pruef 172|dateimanager|0|0
+pruef 173|dateimanager,pdfbetrachter|0|0
+pruef 174|bildbetrachter,dateimanager|0|0
+pruef 175|dateimanager|0|0
+pruef 176||0|0
+pruef 177||0|0
+pruef 178|dateimanager|0|0
+pruef 179|dateimanager,pdfbetrachter|0|0
+pruef 180|bildbetrachter,dateimanager|0|0
+pruef 181|dateimanager|0|0
+pruef 182|browser|0|0
+pruef 183|browser|0|0
+pruef 184|info,rechner|0|0
+pruef 185||0|0
+pruef 186||0|0
+pruef 187||0|0
+pruef 188|browser|0|0
+pruef 189||0|0
+pruef 190|browser|0|0
+pruef 191|browser|0|0
+pruef 192||0|0
+pruef 193||0|0
+pruef 194|browser,dateimanager,musik|0|0
+pruef 195||0|0
+pruef 196||0|0
+pruef 197|notizen|1|0
+pruef 198||0|0
+pruef 199|appstore|0|0
+pruef 200||0|0
+pruef 201|basic_gui,libimg_demo|0|0
+pruef 202|basic_gui,info,libimg_demo,matrix,passwordgen,rechner|0|0
+pruef 203|basic_gui,browser,info,libimg_demo,matrix,passwordgen,rechner|0|1
+pruef 204||0|0
+pruef 205||0|0
+pruef 206|dateimanager|0|0
+pruef 207|dateimanager,pdfbetrachter|0|0
+pruef 208|bildbetrachter,dateimanager|0|0
+pruef 209|dateimanager|0|0
+pruef 210|appstore|0|0
+pruef 211||0|0
+pruef 212|browser,dateimanager,musik|0|0
+pruef 213||0|0
+pruef 214|info,libimg_demo,rechner,uhr|0|0
+pruef 215||0|0
+pruef 216|browser|0|0
+pruef 217|browser|0|0
+pruef 218||0|0
+pruef 219|browser,dateimanager,musik|0|0
+pruef 220||0|0
+pruef 221||0|0
+pruef 222|appstore|0|0
+pruef 223||0|0
+pruef 224|appstore|0|0
+pruef 225||0|0
+pruef 226||0|0
+pruef 227|notizen|1|0
+pruef 228||0|0
+pruef 229||0|0
+pruef 230||0|0
+pruef 231||0|0
+pruef 232||0|0
+pruef 233|notizen|1|0
+pruef 234||0|0
+pruef 235||0|0
+pruef 236|notizen|1|0
+pruef 237||0|0
+pruef 238||0|0
+pruef 239|browser,dateimanager,musik|0|0
+pruef 240||0|0
+pruef 241|browser,dateimanager,musik|0|0
+pruef 242||0|0
+pruef 243|browser|0|0
+pruef 244|browser|0|0
+pruef 245|appstore|0|0
+pruef 246||0|0
+pruef 247|basic_gui,info,libimg_demo,matrix,passwordgen,rechner,uhr|0|0
+pruef 248|basic_gui,browser,info,libimg_demo,matrix,passwordgen,rechner,uhr|0|1
+pruef 249||0|0
+pruef 250|info,rechner,uhr|0|0
+pruef 251||0|0
+pruef 252|dateimanager|0|0
+pruef 253|dateimanager,pdfbetrachter|0|0
+pruef 254|bildbetrachter,dateimanager|0|0
+pruef 255|dateimanager|0|0
+pruef 256|notizen|1|0
+pruef 257||0|0
+pruef 258||0|0
+pruef 259|browser,dateimanager,musik|0|0
+pruef 260||0|0
+pruef 261|basic_gui,libimg_demo,matrix,passwordgen,uhr|0|0
+pruef 262|basic_gui,browser,libimg_demo,matrix,passwordgen,uhr|0|1
+pruef 263||0|0
+pruef 264|basic_gui,info,kalender,libimg_demo,matrix,passwordgen,rechner,uhr|0|0
+pruef 265|basic_gui,browser,info,kalender,libimg_demo,matrix,passwordgen,rechner,uhr|0|1
+pruef 266||0|0
+pruef 267|dateimanager|0|0
+pruef 268|dateimanager,pdfbetrachter|0|0
+pruef 269|bildbetrachter,dateimanager|0|0
+pruef 270|dateimanager|0|0
+pruef 271|browser|0|0
+pruef 272||0|0
+pruef 273|browser|0|0
+pruef 274||0|0
+pruef 275||0|0
+pruef 276|info,libimg_demo,matrix,passwordgen,rechner|0|0
+pruef 277|browser,info,libimg_demo,matrix,passwordgen,rechner|0|1
+pruef 278||0|0
+pruef 279|basic_gui,info,kalender,libimg_demo,matrix,rechner,uhr|0|0
+pruef 280|basic_gui,browser,info,kalender,libimg_demo,matrix,rechner,uhr|0|1
+pruef 281||0|0
+pruef 282|dateimanager|0|0
+pruef 283|dateimanager,pdfbetrachter|0|0
+pruef 284|bildbetrachter,dateimanager|0|0
+pruef 285|dateimanager|0|0
+pruef 286|notizen|1|0
+pruef 287||0|0
+pruef 288|appstore|0|0
+pruef 289||0|0
+pruef 290|basic_gui,info,kalender,matrix,passwordgen,rechner,uhr|0|0
+pruef 291|basic_gui,browser,info,kalender,matrix,passwordgen,rechner,uhr|0|1
+pruef 292||0|0
+pruef 293|notizen|1|0
+pruef 294||0|0
+pruef 295|dateimanager|0|0
+pruef 296|dateimanager,pdfbetrachter|0|0
+pruef 297|bildbetrachter,dateimanager|0|0
+pruef 298|dateimanager|0|0
+pruef 299|basic_gui,info,kalender,libimg_demo|0|0
+pruef 300|browser|0|0
+pruef 301|browser|0|0
+pruef 302|notizen|1|0
+pruef 303||0|0
+pruef 304||0|0
+pruef 305|basic_gui,info,passwordgen,rechner,uhr|0|0
+pruef 306|basic_gui,browser,info,passwordgen,rechner,uhr|0|1
+pruef 307||0|0
+pruef 308|appstore|0|0
+pruef 309||0|0
+pruef 310|browser|0|0
+pruef 311|browser|0|0
+pruef 312|browser|0|0
+pruef 313|browser|0|0
+pruef 314|notizen|1|0
+pruef 315||0|0
+pruef 316|browser|0|0
+pruef 317||0|0
+pruef 318|browser|0|0
+pruef 319||0|0
+pruef 320||0|0
+pruef 321||0|0
+pruef 322|dateimanager|0|0
+pruef 323|dateimanager,pdfbetrachter|0|0
+pruef 324|bildbetrachter,dateimanager|0|0
+pruef 325|dateimanager|0|0
+pruef 326|browser,dateimanager,musik|0|0
+pruef 327||0|0
+pruef 328|dateimanager|0|0
+pruef 329|dateimanager,pdfbetrachter|0|0
+pruef 330|bildbetrachter,dateimanager|0|0
+pruef 331|dateimanager|0|0
+pruef 332|browser,dateimanager,musik|0|0
+pruef 333||0|0
+pruef 334|notizen|1|0
+pruef 335||0|0
+pruef 336|browser,dateimanager,musik|0|0
+pruef 337||0|0
+pruef 338|kalender,uhr|0|0
+pruef 339|browser|0|0
+pruef 340||0|0
+pruef 341||0|0
+pruef 342||0|0
+pruef 343|basic_gui,info,passwordgen,rechner|0|0
+log 3|Musik: spielt Testmelodie\.mid
+log 6|APP-STORE: doomapp entfernt
+log 6|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 7|APP-STORE: doomapp entfernt
+log 7|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 8|Quake gestartet in
+log 8|Wechsel Quake -> Konsole
+log 8|Autopilot: weiter ab
+log 14|Autopilot: WLAN aus \(war true\)
+log 14|Autopilot: WLAN an: Some\(Ok
+log 14|WLAN: verbunden
+log 15|Doom gestartet in
+log 15|Wechsel Doom -> Konsole
+log 15|Autopilot: weiter ab
+log 16|Autopilot: WLAN aus \(war true\)
+log 16|Autopilot: WLAN an: Some\(Ok
+log 16|WLAN: verbunden
+log 17|Musik: spielt Testmelodie\.mid
+log 18|Doom gestartet in
+log 18|Wechsel Doom -> Konsole
+log 18|Autopilot: weiter ab
+log 21|Quake gestartet in
+log 21|Wechsel Quake -> Konsole
+log 21|Autopilot: weiter ab
+log 23|Quake gestartet in
+log 23|Wechsel Quake -> Konsole
+log 23|Autopilot: weiter ab
+log 25|APP-STORE: doomapp entfernt
+log 25|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 27|Quake gestartet in
+log 27|Wechsel Quake -> Konsole
+log 27|Autopilot: weiter ab
+log 29|Doom gestartet in
+log 29|Wechsel Doom -> Konsole
+log 29|Autopilot: weiter ab
+log 31|Doom gestartet in
+log 31|Wechsel Doom -> Konsole
+log 31|Autopilot: weiter ab
+log 36|APP-STORE: doomapp entfernt
+log 36|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 37|Musik: spielt Testmelodie\.mid
+log 39|Doom gestartet in
+log 39|Wechsel Doom -> Konsole
+log 39|Autopilot: weiter ab
+log 40|APP-STORE: doomapp entfernt
+log 40|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 41|APP-STORE: doomapp entfernt
+log 41|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 43|APP-STORE: doomapp entfernt
+log 43|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 44|Musik: spielt daring_heart\.ogg
+log 48|APP-STORE: doomapp entfernt
+log 48|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 49|APP-STORE: doomapp entfernt
+log 49|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 52|Musik: spielt Testmelodie\.mid
+log 55|APP-STORE: doomapp entfernt
+log 55|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 57|Autopilot: WLAN aus \(war true\)
+log 57|Autopilot: WLAN an: Some\(Ok
+log 57|WLAN: verbunden
+log 58|Quake gestartet in
+log 58|Wechsel Quake -> Konsole
+log 58|Autopilot: weiter ab
+log 60|Musik: spielt Testmelodie\.mid
+log 61|Doom gestartet in
+log 61|Wechsel Doom -> Konsole
+log 61|Autopilot: weiter ab
+log 62|Musik: spielt Testmelodie\.mid
+log 64|Autopilot: WLAN aus \(war true\)
+log 64|Autopilot: WLAN an: Some\(Ok
+log 64|WLAN: verbunden
+log 65|Autopilot: WLAN aus \(war true\)
+log 65|Autopilot: WLAN an: Some\(Ok
+log 65|WLAN: verbunden
+log 66|Autopilot: WLAN aus \(war true\)
+log 66|Autopilot: WLAN an: Some\(Ok
+log 66|WLAN: verbunden
+log 67|Quake gestartet in
+log 67|Wechsel Quake -> Konsole
+log 67|Autopilot: weiter ab
+log 69|Doom gestartet in
+log 69|Wechsel Doom -> Konsole
+log 69|Autopilot: weiter ab
+log 71|Autopilot: WLAN aus \(war true\)
+log 71|Autopilot: WLAN an: Some\(Ok
+log 71|WLAN: verbunden
+log 72|APP-STORE: doomapp entfernt
+log 72|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 74|Autopilot: WLAN aus \(war true\)
+log 74|Autopilot: WLAN an: Some\(Ok
+log 74|WLAN: verbunden
+log 75|Doom gestartet in
+log 75|Wechsel Doom -> Konsole
+log 75|Autopilot: weiter ab
+log 76|Musik: spielt daring_heart\.ogg
+log 82|Musik: spielt daring_heart\.ogg
+log 87|Autopilot: WLAN aus \(war true\)
+log 87|Autopilot: WLAN an: Some\(Ok
+log 87|WLAN: verbunden
+log 91|Quake gestartet in
+log 91|Wechsel Quake -> Konsole
+log 91|Autopilot: weiter ab
+log 94|Quake gestartet in
+log 94|Wechsel Quake -> Konsole
+log 94|Autopilot: weiter ab
+log 98|Doom gestartet in
+log 98|Wechsel Doom -> Konsole
+log 98|Autopilot: weiter ab
+log 99|Quake gestartet in
+log 99|Wechsel Quake -> Konsole
+log 99|Autopilot: weiter ab
+log 101|Autopilot: WLAN aus \(war true\)
+log 101|Autopilot: WLAN an: Some\(Ok
+log 101|WLAN: verbunden
+log 103|Doom gestartet in
+log 103|Wechsel Doom -> Konsole
+log 103|Autopilot: weiter ab
+log 105|Quake gestartet in
+log 105|Wechsel Quake -> Konsole
+log 105|Autopilot: weiter ab
+log 107|Autopilot: WLAN aus \(war true\)
+log 107|Autopilot: WLAN an: Some\(Ok
+log 107|WLAN: verbunden
+log 108|Doom gestartet in
+log 108|Wechsel Doom -> Konsole
+log 108|Autopilot: weiter ab
+log 110|Musik: spielt daring_heart\.ogg
+log 111|Doom gestartet in
+log 111|Wechsel Doom -> Konsole
+log 111|Autopilot: weiter ab
+log 113|APP-STORE: doomapp entfernt
+log 113|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 116|Quake gestartet in
+log 116|Wechsel Quake -> Konsole
+log 116|Autopilot: weiter ab
+log 118|APP-STORE: doomapp entfernt
+log 118|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 119|Musik: spielt Testmelodie\.mid
+log 121|Doom gestartet in
+log 121|Wechsel Doom -> Konsole
+log 121|Autopilot: weiter ab
+log 122|Autopilot: WLAN aus \(war true\)
+log 122|Autopilot: WLAN an: Some\(Ok
+log 122|WLAN: verbunden
+log 123|Quake gestartet in
+log 123|Wechsel Quake -> Konsole
+log 123|Autopilot: weiter ab
+log 124|Musik: spielt daring_heart\.ogg
+log 126|APP-STORE: doomapp entfernt
+log 126|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 127|APP-STORE: doomapp entfernt
+log 127|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 128|Doom gestartet in
+log 128|Wechsel Doom -> Konsole
+log 128|Autopilot: weiter ab
+log 133|Quake gestartet in
+log 133|Wechsel Quake -> Konsole
+log 133|Autopilot: weiter ab
+log 135|Quake gestartet in
+log 135|Wechsel Quake -> Konsole
+log 135|Autopilot: weiter ab
+log 138|Musik: spielt daring_heart\.ogg
+log 139|Musik: spielt Testmelodie\.mid
+log 140|Autopilot: WLAN aus \(war true\)
+log 140|Autopilot: WLAN an: Some\(Ok
+log 140|WLAN: verbunden
+log 141|APP-STORE: doomapp entfernt
+log 141|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 144|Quake gestartet in
+log 144|Wechsel Quake -> Konsole
+log 144|Autopilot: weiter ab
+log 147|Doom gestartet in
+log 147|Wechsel Doom -> Konsole
+log 147|Autopilot: weiter ab
+log 148|Musik: spielt daring_heart\.ogg
+log 154|Doom gestartet in
+log 154|Wechsel Doom -> Konsole
+log 154|Autopilot: weiter ab
+log 159|APP-STORE: doomapp entfernt
+log 159|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 164|Autopilot: WLAN aus \(war true\)
+log 164|Autopilot: WLAN an: Some\(Ok
+log 164|WLAN: verbunden
+log 166|Quake gestartet in
+log 166|Wechsel Quake -> Konsole
+log 166|Autopilot: weiter ab
+log 168|APP-STORE: doomapp entfernt
+log 168|APP-STORE: (guition-)?doomapp\.bin installiert und geprüft
+log 169|Autopilot: WLAN aus \(war true\)
+log 169|Autopilot: WLAN an: Some\(Ok
+log 169|WLAN: verbunden
+log 170|Autopilot: WLAN aus \(war true\)
+log 170|Autopilot: WLAN an: Some\(Ok
+log 170|WLAN: verbunden
+log 174|Doom gestartet in
+log 174|Wechsel Doom -> Konsole
+log 174|Autopilot: weiter ab
+log 175|Quake gestartet in
+log 175|Wechsel Quake -> Konsole
+log 175|Autopilot: weiter ab
+log 177|Musik: spielt Testmelodie\.mid
+log 179|Musik: spielt daring_heart\.ogg
+log 181|Musik: spielt Testmelodie\.mid
+log 184|Quake gestartet in
+log 184|Wechsel Quake -> Konsole
+log 184|Autopilot: weiter ab
+liste 1|/sd0/1/ESP32-OS/Extremtest|extrem1,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 1|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 2|/sd0/1/ESP32-OS/Extremtest|extrem2,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 2|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 24|/sd0/1/ESP32-OS/Extremtest|extrem24,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 24|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 32|/sd0/1/ESP32-OS/Extremtest|extrem32,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 32|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 47|/sd0/1/ESP32-OS/Extremtest|extrem47,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 47|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 84|/sd0/1/ESP32-OS/Extremtest|extrem84,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 84|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 97|/sd0/1/ESP32-OS/Extremtest|extrem97,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 97|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 100|/sd0/1/ESP32-OS/Extremtest|extrem100,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 100|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 117|/sd0/1/ESP32-OS/Extremtest|extrem117,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 117|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 145|/sd0/1/ESP32-OS/Extremtest|extrem145,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 145|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 151|/sd0/1/ESP32-OS/Extremtest|extrem151,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 151|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 157|/sd0/1/ESP32-OS/Extremtest|extrem157,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 157|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 162|/sd0/1/ESP32-OS/Extremtest|extrem162,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 162|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 176|/sd0/1/ESP32-OS/Extremtest|extrem176,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 176|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 178|/sd0/1/ESP32-OS/Extremtest|extrem178,daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid
+liste 178|/sd0/1/ESP32-OS/Extremtest|daring_heart.ogg,foto.jpg,quickstart.pdf,Testmelodie.mid

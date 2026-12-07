@@ -36,6 +36,14 @@ pub static RUHE_JETZT: AtomicBool = AtomicBool::new(false);
 /// auf ein Desktop-Symbol fällt, würde den Messlauf in ein Spiel umleiten
 /// (Dauertest M4: Pudding-Panik).
 pub static AUTOPILOT_AKTIV: AtomicBool = AtomicBool::new(false);
+/// Extremtest: Autopilot-Zeit in ms (die Firmware merkt sie sich beim
+/// Wechsel in ein Spiel, danach geht es dort weiter).
+pub static AUTOPILOT_MS: AtomicU32 = AtomicU32::new(0);
+/// Extremtest: Bildschirmfoto gewünscht (`!foto n` → n + 1; 0 = keins).
+pub static FOTO_WUNSCH: AtomicU32 = AtomicU32::new(0);
+/// Extremtest: Spielstarts unter Autopilot erlaubt (der Ablauf hat
+/// Wiederaufsetzpunkte für die Rückkehr aus Doom/Quake).
+pub static AUTOPILOT_SPIELE: AtomicBool = AtomicBool::new(false);
 
 /// Auswahl „Bildschirm aus nach“ (Sekunden, 0 = nie).
 pub const AUS_WAHL: [u32; 6] = [30, 60, 120, 300, 600, 0];

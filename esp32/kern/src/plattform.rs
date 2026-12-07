@@ -52,6 +52,10 @@ pub struct Plattform {
     /// Belegungen für Programme (Fensterpuffer) prüfen damit vorher, statt
     /// bei vollem Speicher die ganze Firmware abzubrechen.
     pub system_frei: fn() -> usize,
+    /// Gesamter freier System-Heap in Bytes (Board: PSRAM, alle Blöcke
+    /// zusammen). Der Vorbehalt für die Dienste richtet sich danach, nicht
+    /// nach dem grössten Block (der ist bei zerstückeltem Heap klein).
+    pub system_frei_gesamt: fn() -> usize,
     /// Freier interner RAM in Bytes (Board: den brauchen WLAN, lwIP und TLS).
     /// M3: neue Netzverbindungen nur mit Reserve.
     pub intern_frei: fn() -> usize,
@@ -146,6 +150,15 @@ mod pc {
         crate::grafik::TEST_SYSTEM_FREI.load(core::sync::atomic::Ordering::Relaxed)
     }
 
+    /// PC: wie [`system_frei`], ausser ein Test setzt den gesamten freien
+    /// Heap eigens ([`crate::grafik::TEST_SYSTEM_GESAMT`], zerstückelt).
+    fn system_frei_gesamt() -> usize {
+        match crate::grafik::TEST_SYSTEM_GESAMT.load(core::sync::atomic::Ordering::Relaxed) {
+            usize::MAX => system_frei(),
+            g => g,
+        }
+    }
+
     /// PC: unbegrenzt, ausser ein Test setzt eine Grenze
     /// ([`crate::netz::TEST_INTERN_FREI`]).
     fn intern_frei() -> usize {
@@ -176,6 +189,7 @@ mod pc {
         task_weg: weg,
         task_freigeben: freigeben,
         system_frei,
+        system_frei_gesamt,
         intern_frei,
         // Std-Threads lassen sich nicht von aussen anhalten
         task_anhalten: None,

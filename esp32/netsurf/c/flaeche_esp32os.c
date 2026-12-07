@@ -34,6 +34,8 @@ int netsurf_fb_main(int argc, char **argv);
 
 static int fx, fy, fw, fh;	/* Fenster (aussen) */
 static bool zu;			/* Schliessen gedrückt */
+void ns_ende_schritt(const char *was);
+void ns_fenster_entfernen(void);
 static uint32_t knoepfe;	/* letzter Stand der Maustasten */
 static int mx = -1, my = -1;	/* letzte Mausposition im Arbeitsbereich */
 /* Warteschlange: ein Kern-Ereignis kann mehrere nsfb-Ereignisse ergeben */
@@ -574,8 +576,12 @@ static bool e_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 		break;
 	}
 	case KSYS_EVENT_BUTTON:
-		if (_ksys_get_button() == 1)
+		if (_ksys_get_button() == 1 && !zu) {
 			zu = true; /* Schliessen-Knopf */
+			ns_ende_schritt(NULL);
+			/* Fenster gleich weg: das Sichern danach dauert (bis 4,7 s) */
+			ns_fenster_entfernen();
+		}
 		break;
 	case KSYS_EVENT_MOUSE:
 		maus();

@@ -74,6 +74,10 @@ pub struct Faden {
     pub hw_fehler: AtomicU32,
     pub hw_pc: AtomicU32,
     pub hw_adresse: AtomicU32,
+    /// Rücksprungadresse (Register ra) beim Fehler: bei einem Fehler in
+    /// einer Blattfunktion wie `strcmp` die aufrufende Stelle (Extremtest
+    /// 07.12.: Browser-Absturz in `strcmp` ohne Hinweis auf den Aufrufer).
+    pub hw_ra: AtomicU32,
 }
 
 /// Setzt `ende_flag` in allen laufenden Fäden des Prozesses. Nur unter der
@@ -169,6 +173,11 @@ pub(crate) fn system_frei() -> usize {
     KERN.get().map_or(usize::MAX, |k| (k.pl.system_frei)())
 }
 
+/// Gesamter freier System-Heap (alle Blöcke).
+pub(crate) fn system_frei_gesamt() -> usize {
+    KERN.get().map_or(usize::MAX, |k| (k.pl.system_frei_gesamt)())
+}
+
 /// M3: Puffer aus dem System-Heap für eine Anforderung eines Programms –
 /// nur, wenn danach noch [`crate::grafik::RESERVE`] frei bleibt, und ohne
 /// Abbruch bei fehlendem Speicher (None).
@@ -197,7 +206,7 @@ pub(crate) fn speicher_voll_melden() {
 /// keinen Kern-Code ausführt, nicht geschützt ist und noch keinen Fehler
 /// hatte. Merkt Ursache und Adressen. Läuft im Ausnahme-Handler: nur
 /// Atomics, kein Speicher, keine Sperren.
-pub fn hw_fehler_abfangen(ursache: u32, pc: u32, adresse: u32) -> bool {
+pub fn hw_fehler_abfangen(ursache: u32, pc: u32, adresse: u32, ra: u32) -> bool {
     let fd = faden();
     if fd.is_null() {
         return false;
@@ -218,6 +227,7 @@ pub fn hw_fehler_abfangen(ursache: u32, pc: u32, adresse: u32) -> bool {
     }
     f.hw_pc.store(pc, Relaxed);
     f.hw_adresse.store(adresse, Relaxed);
+    f.hw_ra.store(ra, Relaxed);
     true
 }
 
@@ -227,7 +237,7 @@ pub fn hw_fehler_abfangen(ursache: u32, pc: u32, adresse: u32) -> bool {
 pub fn hw_fehler_beenden() -> ! {
     let fd = faden();
     // SAFETY: eigener Faden.
-    let (u, pc, a) = unsafe { ((*fd).hw_fehler.load(Relaxed).saturating_sub(1), (*fd).hw_pc.load(Relaxed), (*fd).hw_adresse.load(Relaxed)) };
+    let (u, pc, a, ra) = unsafe { ((*fd).hw_fehler.load(Relaxed).saturating_sub(1), (*fd).hw_pc.load(Relaxed), (*fd).hw_adresse.load(Relaxed), (*fd).hw_ra.load(Relaxed)) };
     let art = match u {
         0 => "Instruction address misaligned",
         1 => "Instruction access fault",
@@ -239,7 +249,7 @@ pub fn hw_fehler_beenden() -> ! {
         _ => "CPU exception",
     };
     // Text im System-Heap: er landet im Protokoll und überlebt den Bereich
-    let msg = kern_abschnitt(|| format!("{art} bei 0x{pc:08x} (Adresse 0x{a:08x})"));
+    let msg = kern_abschnitt(|| format!("{art} bei 0x{pc:08x} (Adresse 0x{a:08x}, Rücksprung 0x{ra:08x})"));
     // SAFETY: eigener Faden.
     unsafe { *(*fd).panik.borrow_mut() = Some(kern_abschnitt(|| msg.clone())) };
     beende_selbst(Ende::Absturz(msg))
@@ -563,6 +573,7 @@ fn starte_faden_fuer(pid: u32, tid: Option<u32>, name: &str, stapel_kb: usize, s
         hw_fehler: AtomicU32::new(0),
         hw_pc: AtomicU32::new(0),
         hw_adresse: AtomicU32::new(0),
+        hw_ra: AtomicU32::new(0),
     })) as usize;
     if let Some(p) = sperre(&k.prozesse).iter_mut().find(|p| p.pid == pid) {
         // Programm soll schon enden: neuer Faden bekommt das Flag gleich mit
@@ -900,6 +911,13 @@ pub fn eigene_pid() -> Option<u32> {
     let fd = faden();
     // SAFETY: eigener Faden.
     (!fd.is_null()).then(|| unsafe { (*fd).pid })
+}
+
+/// Ist das laufende Programm ein Systemdienst („@…“: Menü, Meldung,
+/// Tastatur, Taskleiste)? Kern/System zählt dazu.
+pub(crate) fn eigener_ist_dienst() -> bool {
+    let Some(pid) = eigene_pid() else { return true };
+    kern_abschnitt(|| sperre(&kern().prozesse).iter().find(|p| p.pid == pid).is_none_or(|p| p.name.starts_with('@')))
 }
 
 /// Startparameter des laufenden Programms.

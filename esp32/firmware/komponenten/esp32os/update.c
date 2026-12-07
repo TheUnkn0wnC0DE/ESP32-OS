@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "esp_crt_bundle.h"
+#include "esp_app_desc.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -104,6 +105,15 @@ typedef struct {
 static QueueHandle_t ota_schlange;
 static SemaphoreHandle_t ota_fertig;
 
+static int gleiches_board(const esp_partition_t *p) {
+    esp_app_desc_t neu;
+    if (esp_ota_get_partition_description(p, &neu) != ESP_OK) return 0;
+    const esp_app_desc_t *ich = esp_app_get_description();
+    if (strncmp(neu.version, ich->version, sizeof neu.version) == 0) return 1;
+    ESP_LOGW(TAG, "Abbild für ein anderes Board: „%.32s“, dieses Board „%.32s“", neu.version, ich->version);
+    return 0;
+}
+
 static void ota_schreiber(void *arg) {
     (void)arg;
     for (;;) {
@@ -116,6 +126,11 @@ static void ota_schreiber(void *arg) {
         case OTA_SCHREIBEN: a->ergebnis = esp_ota_write(a->ota, a->daten, a->n); break;
         case OTA_ENDE:
             a->ergebnis = esp_ota_end(a->ota);
+            // Board-Kennung (06.12.): die Projektversion jedes Abbilds ist
+            // „esp32os-waveshare“ bzw. „esp32os-guition“ (sdkconfig.defaults*)
+            // – ein Abbild eines anderen Boards wird nie installiert, auch
+            // wenn Name und Prüfsumme stimmen
+            if (a->ergebnis == ESP_OK && !gleiches_board(a->p)) a->ergebnis = ESP_ERR_INVALID_VERSION;
             // D3: Spiele-Abbilder (App-Store) werden nur geschrieben, nicht
             // zum Startplatz
             if (a->ergebnis == ESP_OK && a->startplatz) a->ergebnis = esp_ota_set_boot_partition(a->p);

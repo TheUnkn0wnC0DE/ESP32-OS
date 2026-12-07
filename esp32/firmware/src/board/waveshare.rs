@@ -57,6 +57,9 @@ use esp_idf_svc::sys::{self, EspError, esp};
 
 /// Release repository for updates over Wi-Fi.
 pub const UPDATE_REPO: Option<&str> = Some("TheUnkn0wnC0DE/ESP32-OS");
+/// Prefix of this board's release files: none (`esp32os.bin`, `doomapp.bin`,
+/// `SHA256SUMS`); never takes the `guition-` files.
+pub const DATEI_PRAEFIX: &str = "";
 /// Screen colour at startup, until the first frame arrives.
 pub const BOOT_COLOR: u32 = 0x0E1A2B; // = desktop::shell::START_GRUND (Q2.2, geprüft in main.rs)
 

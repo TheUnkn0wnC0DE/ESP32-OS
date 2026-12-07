@@ -4,3 +4,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=n
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 # Log, screenshots and flashing over the P4's USB port
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Board-Kennung im Abbild (06.12.): update.c installiert nur Abbilder mit
+# derselben Kennung (nie die Datei eines anderen Boards)
+CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
+CONFIG_APP_PROJECT_VER="esp32os-guition"

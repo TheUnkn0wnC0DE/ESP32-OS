@@ -67,22 +67,47 @@ def empfangen(s, w, h, baud, gedreht, nr):
     print(f"BILD {nr} gespeichert: {pfad}")
 
 
-with serial.Serial(port, 115200, timeout=0.2) as s:
-    if "--reset" in sys.argv:
-        s.dtr = False
-        s.rts = True
-        time.sleep(0.1)
-        s.rts = False
-    end = time.time() + secs
-    buf = b""
-    while time.time() < end:
+def oeffnen(bis):
+    """Port öffnen; nach einem Neustart des Boards (Spielwechsel) meldet sich
+    die USB-Schnittstelle neu an – so lange erneut versuchen."""
+    while True:
+        try:
+            return serial.Serial(port, 115200, timeout=0.2)
+        except (serial.SerialException, OSError):
+            if time.time() > bis:
+                return None
+            time.sleep(0.5)
+
+
+end = time.time() + secs
+s = oeffnen(end)
+if s is not None and "--reset" in sys.argv:
+    s.dtr = False
+    s.rts = True
+    time.sleep(0.1)
+    s.rts = False
+buf = b""
+while s is not None and time.time() < end:
+    try:
         buf += s.read(4096)
         *lines, buf = buf.split(b"\n")
         for line in lines:
             t = line.decode("utf-8", errors="replace").rstrip("\r")
-            print(t)
+            print(t, flush=True)
             if ": BILD " in t and "gesendet" not in t:
                 teile = t.split(": BILD ")[1].split()
                 nr, w, h, baud, gedreht = int(teile[0]), int(teile[1]), int(teile[2]), int(teile[3]), teile[4] == "1"
                 empfangen(s, w, h, baud, gedreht, nr)
                 buf = b""
+    except (serial.SerialException, OSError) as e:
+        print(f"SERIELL GETRENNT {time.strftime('%H:%M:%S')}: {e}", flush=True)
+        try:
+            s.close()
+        except Exception:
+            pass
+        buf = b""
+        s = oeffnen(end)
+        if s is not None:
+            print(f"SERIELL WIEDER VERBUNDEN {time.strftime('%H:%M:%S')}", flush=True)
+if s is not None:
+    s.close()

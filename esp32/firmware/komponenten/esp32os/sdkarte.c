@@ -5,6 +5,8 @@
 #include "sdmmc_cmd.h"
 #include "driver/sdmmc_host.h"
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static sdmmc_card_t* karte;
 static sd_pwr_ctrl_handle_t versorgung;
@@ -31,6 +33,24 @@ int esp32os_sd_einbinden(const char* ort, int mit_ldo)
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 4;
     return esp_vfs_fat_sdmmc_mount(ort, &host, &slot, &cfg, &karte);
+}
+
+/* SD-Versorgung über LDO-Kanal 4 für `ms` Millisekunden ausschalten
+ * (Wiederherstellung nach gescheitertem Einhängen, Extremtest 6.12.): Der
+ * Kanal wird freigegeben – ohne weiteren Nutzer schaltet ESP-IDF ihn ab –
+ * und beim nächsten esp32os_sd_einbinden(…, 1) neu belegt. */
+void esp32os_sd_versorgung_aus(int ms)
+{
+    if (!versorgung) {
+        sd_pwr_ctrl_ldo_config_t ldo = { .ldo_chan_id = 4 };
+        if (sd_pwr_ctrl_new_on_chip_ldo(&ldo, &versorgung) != ESP_OK) {
+            versorgung = NULL;
+            return;
+        }
+    }
+    sd_pwr_ctrl_del_on_chip_ldo(versorgung);
+    versorgung = NULL;
+    vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
 /* Kartengrösse in MB (0 = keine Karte). */

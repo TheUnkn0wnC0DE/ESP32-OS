@@ -51,6 +51,14 @@ fn main() {
         assert!(std::path::Path::new(&p).exists(), "Autopilot-Datei {p} fehlt");
         println!("cargo:rerun-if-changed={p}");
         println!("cargo:rustc-env=ESP32OS_AUTOPILOT_PFAD={p}");
+        // gepackt (rohes Deflate) nach OUT_DIR: der 2-h-Extremtest hat
+        // über 100 KB Text, der Guition-Platz nur rund 100 KB Reserve
+        let roh = std::fs::read(&p).expect("Autopilot-Datei lesen");
+        let gepackt = miniz_oxide::deflate::compress_to_vec(&roh, 10);
+        let aus = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("autopilot.deflate");
+        std::fs::write(&aus, &gepackt).expect("autopilot.deflate schreiben");
+        println!("cargo:rustc-env=ESP32OS_AUTOPILOT_LAENGE={}", roh.len());
+        println!("cargo:warning=Autopilot {} Byte, gepackt {} Byte", roh.len(), gepackt.len());
         println!("cargo:rustc-cfg=esp32os_autopilot_datei");
     }
     // Entwicklungs-Build mit Test-PDFs für den PDF-Betrachter (Z1-Nachweis)
@@ -58,5 +66,18 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ESP32OS_PDF_TEST");
     if std::env::var_os("ESP32OS_PDF_TEST").is_some() {
         println!("cargo:rustc-cfg=esp32os_pdf_test");
+    }
+    // Extremtest-Build: Testdateien nach ESP32-OS/Extremtest der SD-Karte
+    println!("cargo:rustc-check-cfg=cfg(esp32os_extrem)");
+    println!("cargo:rerun-if-env-changed=ESP32OS_EXTREM");
+    if std::env::var_os("ESP32OS_EXTREM").is_some() {
+        println!("cargo:rustc-cfg=esp32os_extrem");
+    }
+    // Autopilot von der SD-Karte (Pfad am Board), siehe main.rs
+    println!("cargo:rustc-check-cfg=cfg(esp32os_autopilot_sd)");
+    println!("cargo:rerun-if-env-changed=ESP32OS_AUTOPILOT_SD");
+    if let Ok(p) = std::env::var("ESP32OS_AUTOPILOT_SD") {
+        println!("cargo:rustc-env=ESP32OS_AUTOPILOT_SD_PFAD={p}");
+        println!("cargo:rustc-cfg=esp32os_autopilot_sd");
     }
 }

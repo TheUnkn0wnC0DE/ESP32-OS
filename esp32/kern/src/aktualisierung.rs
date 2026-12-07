@@ -104,13 +104,22 @@ fn json_texte<'a>(json: &'a str, schluessel: &str) -> Vec<&'a str> {
 /// Antwort von `releases/latest` → Freigabe (Tag, `esp32os.bin`,
 /// `esp32os.bin.sha256`). Nur HTTPS-Adressen werden angenommen.
 pub fn freigabe_aus_json(json: &str) -> Result<Freigabe, String> {
+    freigabe_fuer_board(json, "", false)
+}
+
+/// Wie [`freigabe_aus_json`] für ein Board: Dateien mit dem Präfix des
+/// Boards (`""` Waveshare, `"guition-"` Guition: `guition-esp32os.bin` und
+/// `guition-esp32os.bin.sha256`) – nie die eines anderen Boards, weil der
+/// Name genau nach dem letzten `/` verglichen wird. `http_erlaubt` nur für
+/// die lokale Testquelle der Entwicklungs-Builds.
+pub fn freigabe_fuer_board(json: &str, praefix: &str, http_erlaubt: bool) -> Result<Freigabe, String> {
     let version = json_texte(json, "tag_name").first().ok_or("Release ohne Tag")?.to_string();
-    let urls = json_texte(json, "browser_download_url");
-    let finde = |endung: &str| urls.iter().find(|u| u.starts_with("https://") && u.ends_with(endung)).map(|u| u.to_string());
+    let bild = format!("{praefix}esp32os.bin");
+    let pruef = format!("{bild}.sha256");
     Ok(Freigabe {
         version,
-        bild_url: finde("/esp32os.bin").ok_or("Release ohne esp32os.bin")?,
-        pruef_url: finde("/esp32os.bin.sha256").ok_or("Release ohne esp32os.bin.sha256")?,
+        bild_url: datei_url_fuer(json, &bild, http_erlaubt).ok_or_else(|| format!("Release ohne {bild}"))?,
+        pruef_url: datei_url_fuer(json, &pruef, http_erlaubt).ok_or_else(|| format!("Release ohne {pruef}"))?,
     })
 }
 
@@ -155,8 +164,16 @@ pub fn abbild_entfernen(platz: &str) -> Result<(), String> {
 /// URL der Release-Datei mit genau diesem Namen (nur HTTPS; `…/doomapp.bin`,
 /// nie `…/guition-doomapp.bin`).
 pub fn datei_url(json: &str, datei: &str) -> Option<String> {
+    datei_url_fuer(json, datei, false)
+}
+
+/// Wie [`datei_url`]; `http_erlaubt` nur für die lokale Testquelle.
+pub fn datei_url_fuer(json: &str, datei: &str, http_erlaubt: bool) -> Option<String> {
     let endung = format!("/{datei}");
-    json_texte(json, "browser_download_url").into_iter().find(|u| u.starts_with("https://") && u.ends_with(&endung)).map(|u| u.to_string())
+    json_texte(json, "browser_download_url")
+        .into_iter()
+        .find(|u| (u.starts_with("https://") || (http_erlaubt && u.starts_with("http://"))) && u.ends_with(&endung))
+        .map(|u| u.to_string())
 }
 
 /// Prüfsumme einer Datei aus `SHA256SUMS` (Zeilen „hex  name“ oder
@@ -289,6 +306,26 @@ mod board_asset_tests {
                 names.iter().map(|n| asset(n)).collect::<Vec<_>>().join(",")
             )
         };
+        // Guition: nur die eigenen Dateien, nie die des Waveshare
+        let waveshare_only = ["esp32os.bin", "esp32os.bin.sha256"];
+        assert!(freigabe_fuer_board(&json(&waveshare_only), "guition-", false).is_err());
+        let g = freigabe_fuer_board(&json(&["esp32os.bin", "esp32os.bin.sha256", "guition-esp32os.bin", "guition-esp32os.bin.sha256"]), "guition-", false).expect("Guition files");
+        assert_eq!(
+            (g.bild_url.as_str(), g.pruef_url.as_str()),
+            ("https://x/guition-esp32os.bin", "https://x/guition-esp32os.bin.sha256")
+        );
+        // App-Store: Abbilder und Prüfsummenliste je Board
+        let alle = json(&["doomapp.bin", "guition-doomapp.bin", "SHA256SUMS", "guition-SHA256SUMS"]);
+        assert_eq!(datei_url(&alle, "guition-doomapp.bin").as_deref(), Some("https://x/guition-doomapp.bin"));
+        assert_eq!(datei_url(&alle, "doomapp.bin").as_deref(), Some("https://x/doomapp.bin"));
+        assert_eq!(datei_url(&alle, "guition-SHA256SUMS").as_deref(), Some("https://x/guition-SHA256SUMS"));
+        assert_eq!(datei_url(&json(&["doomapp.bin"]), "guition-doomapp.bin"), None);
+        assert_eq!(datei_url(&json(&["guition-doomapp.bin"]), "doomapp.bin"), None);
+        // lokale Testquelle: HTTP nur, wenn ausdrücklich erlaubt
+        let lokal = "{\"tag_name\": \"v9\", \"assets\": [{\"browser_download_url\": \"http://192.168.1.2:8765/guition-esp32os.bin\"}, {\"browser_download_url\": \"http://192.168.1.2:8765/guition-esp32os.bin.sha256\"}]}";
+        assert!(freigabe_fuer_board(lokal, "guition-", false).is_err());
+        assert!(freigabe_fuer_board(lokal, "guition-", true).is_ok());
+        assert!(freigabe_fuer_board(lokal, "", true).is_err());
         let guition_only = ["guition-esp32os.bin", "guition-esp32os.bin.sha256"];
         assert!(freigabe_aus_json(&json(&guition_only)).is_err());
         let both = ["guition-esp32os.bin", "guition-esp32os.bin.sha256", "esp32os.bin", "esp32os.bin.sha256"];

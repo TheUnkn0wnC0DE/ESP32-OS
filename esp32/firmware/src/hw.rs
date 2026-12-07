@@ -328,3 +328,24 @@ pub const CACHE_MSYNC_UNALIGNED: i32 = 1 << 1;
 pub const CACHE_MSYNC_DIR_C2M: i32 = 1 << 2;
 /// Richtung Speicher → Cache (veraltete Zeilen verwerfen).
 pub const CACHE_MSYNC_DIR_M2C: i32 = 1 << 3;
+
+/// Neustarts als System-Reset (Guition-Extremtest 6.12.): `esp_restart`
+/// setzt auf dem ESP32-P4 nur die CPUs und einzelne Module zurück, nicht den
+/// SD-Host. Nach rund 30 solchen Neustarts (Wechsel in/aus Doom und Quake)
+/// antwortete die SD-Karte nicht mehr, bis zu einem Chip- oder System-Reset
+/// (Neustart-Dauertest: 1 Ausfall in 30, mit System-Reset geheilt). Dieser
+/// Shutdown-Handler wird als erster eingetragen und läuft daher als letzter
+/// (ESP-IDF ruft sie in umgekehrter Reihenfolge): WLAN und die anderen
+/// Handler sind dann schon beendet, statt des CPU-Resets folgt ein
+/// System-Reset (Grund bleibt `ESP_RST_SW`).
+pub fn neustart_als_system_reset() {
+    unsafe extern "C" fn system_reset() {
+        // SAFETY: ROM-Funktion, kehrt nicht zurück.
+        unsafe { sys::esp_rom_software_reset_system() };
+    }
+    // SAFETY: Funktionszeiger lebt für immer.
+    let r = unsafe { sys::esp_register_shutdown_handler(Some(system_reset)) };
+    if r != 0 {
+        log::error!("Shutdown-Handler (System-Reset): Fehler {r}");
+    }
+}

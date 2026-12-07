@@ -304,9 +304,9 @@ pub fn im_hintergrund_starten() {
             }
         });
         kern::wlan::treiber_setzen(Box::new(C6));
-        // Updates und App-Store von GitHub (U1, D3), nur mit einem Repository
-        // (update.rs; beim Guition ohne Updater)
-        if crate::update::REPO.is_some() {
+        // Updates und App-Store von GitHub (U1, D3), je Board nur dessen
+        // Dateien (update.rs); Entwicklung: lokale Testquelle
+        if crate::update::verfuegbar() {
             kern::aktualisierung::quelle_setzen(Box::new(crate::update::GitHub));
             kern::aktualisierung::abbilder_setzen(Box::new(crate::update::GitHubAbbilder));
         }
@@ -326,9 +326,16 @@ pub fn im_hintergrund_starten() {
         }
         log::info!("WLAN: {} bekannte Netze", kern::wlan::bekannte().len());
         let mut t_verbinden = None;
+        // Testnetz (nur Entwicklungs-Builds): bis zur ersten Verbindung alle
+        // 15 s erneut versuchen – das automatische Wiederverbinden kennt nur
+        // gemerkte Netze, ein einmal gescheiterter Versuch (Extremtest 6.12.:
+        // Grund 201, Zugangspunkt kurz nicht gefunden) liess das Board sonst
+        // ohne Netz
+        let mut testnetz_nochmal_ms: Option<u64> = None;
         if let (Some(s), Some(p)) = (option_env!("ESP32OS_WLAN_SSID"), option_env!("ESP32OS_WLAN_PASSWORT")) {
             kern::wlan::test_netz_setzen(s, p);
             if kern::wlan::bekannte().is_empty() {
+                testnetz_nochmal_ms = Some(15_000);
                 log::info!("WLAN: verbinde mit dem Testnetz aus wlan.local (nicht gemerkt)");
                 t_verbinden = Some(crate::hw::now_us());
                 if let Err(e) = kern::wlan::verbinden(s, p, false) {
@@ -351,6 +358,7 @@ pub fn im_hintergrund_starten() {
             for e in kern::wlan::wache(jetzt_ms) {
                 match e {
                     kern::wlan::Ereignis::Verbunden { ip, rssi, kanal, he } => {
+                        testnetz_nochmal_ms = None;
                         // Entwicklung (W9): Programm starten, sobald das Netz steht
                         if let Some(prog) = option_env!("ESP32OS_START_NACH_WLAN").filter(|_| !nach_wlan_gestartet) {
                             nach_wlan_gestartet = true;
@@ -437,6 +445,17 @@ pub fn im_hintergrund_starten() {
                     sek / 60 % 60,
                     sek % 60
                 );
+            }
+            if let (Some(t), Some(s), Some(p)) = (testnetz_nochmal_ms, option_env!("ESP32OS_WLAN_SSID"), option_env!("ESP32OS_WLAN_PASSWORT")) {
+                let z = kern::wlan::zustand();
+                if jetzt_ms >= t && z.bereit && !z.verbunden && !z.verbindet {
+                    testnetz_nochmal_ms = Some(jetzt_ms + 15_000);
+                    log::info!("WLAN: Testnetz noch nicht verbunden (Grund {}) – neuer Versuch", z.grund);
+                    t_verbinden = Some(crate::hw::now_us());
+                    if let Err(e) = kern::wlan::verbinden(s, p, false) {
+                        log::error!("WLAN: Verbinden abgelehnt, Code 0x{e:x}");
+                    }
+                }
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }

@@ -85,3 +85,8 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 # danach Absturz). Bei WLAN-Datenraten kostet Software-AES kaum etwas.
 CONFIG_MBEDTLS_HARDWARE_AES=n
 CONFIG_MBEDTLS_HARDWARE_SHA=n
+
+# Board-Kennung im Abbild (06.12.): update.c installiert nur Abbilder mit
+# derselben Kennung (nie die Datei eines anderen Boards)
+CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
+CONFIG_APP_PROJECT_VER="esp32os-waveshare"

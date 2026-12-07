@@ -44,16 +44,81 @@ static ALLOC: kern::KernAlloc = kern::KernAlloc;
 /// Autopilot (eingespielte Berührungen, Entwicklung): aus der Datei
 /// `ESP32OS_AUTOPILOT_DATEI` (lange Abläufe – eine Umgebungsvariable darf
 /// unter Windows höchstens 32767 Zeichen haben) oder `ESP32OS_AUTOPILOT`.
+/// Der Ablauf selbst liegt gepackt im Abbild ([`autopilot_datei`]); hier nur
+/// „Autopilot läuft“ (keine echten Berührungen). Doom/Quake-Abbilder
+/// enthalten ihn nicht – den Ablauf spielt ESP32-OS.
 #[cfg(esp32os_autopilot_datei)]
-const AUTOPILOT: Option<&str> = Some(include_str!(env!("ESP32OS_AUTOPILOT_PFAD")));
-#[cfg(not(esp32os_autopilot_datei))]
+const AUTOPILOT: Option<&str> = Some("");
+
+/// Autopilot aus `ESP32OS_AUTOPILOT_DATEI`, beim Bauen gepackt (build.rs).
+#[cfg(all(esp32os_autopilot_datei, not(any(feature = "doom", feature = "quake"))))]
+fn autopilot_datei() -> String {
+    let gepackt = include_bytes!(concat!(env!("OUT_DIR"), "/autopilot.deflate"));
+    let laenge: usize = env!("ESP32OS_AUTOPILOT_LAENGE").parse().unwrap_or(0);
+    match kolibri::dekoder::inflate(gepackt, laenge) {
+        Ok(v) if v.len() == laenge => String::from_utf8_lossy(&v).into_owned(),
+        r => {
+            log::error!("Autopilot: Entpacken fehlgeschlagen ({:?} statt {laenge} Byte)", r.map(|v| v.len()));
+            String::new()
+        }
+    }
+}
+/// Autopilot von der SD-Karte (`ESP32OS_AUTOPILOT_SD=<Pfad am Board>`,
+/// Extremtest 6.12.): Auf dem Guition passt der 2-h-Ablauf auch gepackt
+/// nicht mehr ins Abbild – `extrem_lauf.ps1` schickt ihn per WLAN in den
+/// Testordner, gelesen wird er beim Start des Desktops.
+#[cfg(all(esp32os_autopilot_sd, not(esp32os_autopilot_datei)))]
+const AUTOPILOT: Option<&str> = Some("");
+#[cfg(all(esp32os_autopilot_sd, not(esp32os_autopilot_datei), not(any(feature = "doom", feature = "quake"))))]
+fn autopilot_datei() -> String {
+    let pfad = env!("ESP32OS_AUTOPILOT_SD_PFAD");
+    match std::fs::read_to_string(pfad) {
+        Ok(t) => {
+            log::warn!("Autopilot: {pfad} ({} Byte)", t.len());
+            t
+        }
+        Err(e) => {
+            log::error!("Autopilot: {pfad}: {e} – kein Ablauf");
+            String::new()
+        }
+    }
+}
+#[cfg(not(any(esp32os_autopilot_datei, esp32os_autopilot_sd)))]
 const AUTOPILOT: Option<&str> = option_env!("ESP32OS_AUTOPILOT");
 
+/// NVS-Schlüssel: Autopilot-Zeit beim Wechsel in ein Spiel (Extremtest).
+const AP_WEITER: &str = "ap_weiter";
+
+/// Wert für [`AP_WEITER`]: Autopilot-Zeit (4 Byte) und die ersten 8 Byte
+/// der ELF-Prüfsumme dieses Abbilds – ein Merker aus einem abgebrochenen
+/// Lauf mit einem anderen Abbild gilt so nicht (Review 6.12.).
+fn ap_weiter_wert() -> Vec<u8> {
+    let mut v = desktop::konfig::AUTOPILOT_MS.load(Ordering::Relaxed).to_le_bytes().to_vec();
+    v.extend_from_slice(&abbild_kennung());
+    v
+}
+
+/// Autopilot-Zeit aus [`AP_WEITER`], nur wenn vom selben Abbild geschrieben.
+fn ap_weiter_lesen(b: &[u8]) -> Option<u32> {
+    let (ms, kennung) = b.split_at_checked(4)?;
+    (kennung == abbild_kennung()).then(|| u32::from_le_bytes(ms.try_into().unwrap_or_default()))
+}
+
+fn abbild_kennung() -> [u8; 8] {
+    // SAFETY: Beschreibung des laufenden Abbilds (statisch, nie null).
+    let d = unsafe { &*esp_idf_svc::sys::esp_app_get_description() };
+    let mut k = [0u8; 8];
+    k.copy_from_slice(&d.app_elf_sha256[..8]);
+    k
+}
 const MESSLAUF: bool = option_env!("KONSOLE_AUTOPILOT").is_some() || option_env!("KONSOLE_RUNDGANG").is_some();
 
 fn main() {
     esp_idf_svc::sys::link_patches();
     hw::log_einrichten();
+    // Neustarts als System-Reset (SD-Host, Extremtest 6.12.) – als erster
+    // Shutdown-Handler eingetragen, läuft er als letzter
+    hw::neustart_als_system_reset();
     // Flash-Sperre vor allem anderen (Befund 22.11., flash_sperre.c)
     pudding_fw::flash_sperre::einrichten();
     // Entwicklungs-Build: Belastungstest Flash schreiben + abgebildet lesen
@@ -88,6 +153,8 @@ fn main() {
     static LOOP_FRAMES: AtomicU32 = AtomicU32::new(0);
     hw::spawn_pinned(c"wachhund", 0, 10, 4096, || {
         let mut last = u32::MAX;
+        #[cfg(esp32os_extrem)]
+        let mut takt = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1000));
             let f = LOOP_FRAMES.load(Ordering::Relaxed);
@@ -100,6 +167,26 @@ fn main() {
                 );
             }
             last = f;
+            // Extremtest: Speicherverlauf alle 30 s (Auswertung: RAM-Kurve)
+            #[cfg(esp32os_extrem)]
+            {
+                use esp_idf_svc::sys;
+                let s = hw::now_us() / 1_000_000;
+                takt += 1;
+                if takt % 30 == 0 {
+                    // SAFETY: reine Abfragen.
+                    let (i, mi, gi, p, mp) = unsafe {
+                        (
+                            sys::heap_caps_get_free_size(sys::MALLOC_CAP_INTERNAL) / 1024,
+                            sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_INTERNAL) / 1024,
+                            sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_INTERNAL) / 1024,
+                            sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM) / 1024,
+                            sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_SPIRAM) / 1024,
+                        )
+                    };
+                    log::warn!("SPEICHER {s} s Bild {f}: intern {i} KB (min {mi}, Block {gi}), PSRAM {p} KB (min {mp})");
+                }
+            }
         }
     });
 
@@ -111,6 +198,20 @@ fn main() {
     // --- Startziel und Spielstand -------------------------------------------
     let nvs = store::Nvs::open().inspect_err(|e| log::error!("NVS: {e}")).ok().map(std::sync::Arc::new);
     let ziel = nvs.as_deref().map(|n| start::startziel(n)).unwrap_or(SpielId::Konsole);
+    // Extremtest: der Ablauf spielt nur Doom und Quake (Wiederaufsetzpunkt).
+    // Traf ein Tippen ein anderes Spiel, käme das Board ohne Autopilot nie
+    // zurück – Fehler melden (die Auswertung zählt ihn) und in den Desktop.
+    #[cfg(esp32os_extrem)]
+    let ziel = match ziel {
+        SpielId::Wuerfelwelt | SpielId::Pudding => {
+            log::error!("Extremtest: unerwartetes Startziel {ziel:?} – zurück in den Desktop");
+            if let Some(n) = nvs.as_deref() {
+                n.loeschen(start::START_SCHLUESSEL);
+            }
+            SpielId::Konsole
+        }
+        z => z,
+    };
     // Entwicklung: `KONSOLE_START=doom` (bzw. pudding, wuerfelwelt) beim Bauen
     // startet ohne Startziel direkt dieses Spiel (Test ohne Antippen).
     let ziel = match (ziel, option_env!("KONSOLE_START")) {
@@ -177,6 +278,26 @@ fn main() {
         }
         // Dateisystem (K6): interne FAT-Partition = /sys und /rd/1, microSD = /sd0/1.
         pudding_fw::speicher::einhaengen();
+        // Entwicklungs-Build (Extremtest 6.12., SD weg nach Neustarts):
+        // `ESP32OS_SD_NEUSTART=n` – n-mal 10 s nach dem Start neu starten
+        // (wie beim Wechsel in ein Spiel) und jedes Mal das SD-Ergebnis zeigen
+        if let Some(n) = option_env!("ESP32OS_SD_NEUSTART").and_then(|v| v.parse::<u32>().ok()) {
+            const ZAEHLER: &str = "sd_nt";
+            let k = nvs.as_deref().and_then(|v| v.lesen(ZAEHLER)).and_then(|b| <[u8; 4]>::try_from(&b[..]).ok()).map_or(0, u32::from_le_bytes);
+            log::warn!("SD-NEUSTART {k}/{n}: SD {}", pudding_fw::speicher::sd_einbinden());
+            if k < n {
+                if let Some(v) = nvs.as_deref() {
+                    v.schreiben(ZAEHLER, &(k + 1).to_le_bytes());
+                }
+                let _ = hw::spawn_pinned(c"sd_nt", 0, 5, 4096, || {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    // SAFETY: Testneustart.
+                    unsafe { esp_idf_svc::sys::esp_restart() };
+                });
+            } else if let Some(v) = nvs.as_deref() {
+                v.loeschen(ZAEHLER);
+            }
+        }
         // Anzeige-/Eingabeschleife über den Programmen (Priorität 3)
         // SAFETY: setzt die Priorität des laufenden Tasks.
         unsafe { esp_idf_svc::sys::vTaskPrioritySet(core::ptr::null_mut(), 5) };
@@ -206,6 +327,9 @@ fn main() {
         // Test-Build (Z1): Test-PDFs für den PDF-Betrachter auf die SD-Karte
         #[cfg(esp32os_pdf_test)]
         pudding_fw::speicher::pdf_testdaten();
+        // Extremtest-Build: Testordner auf der SD-Karte, Reste früherer Läufe
+        #[cfg(esp32os_extrem)]
+        pudding_fw::speicher::extrem_testdaten();
         // Entwicklungs-Build M8: System-Heap 20 s nach dem Start bis auf
         // einen Rest füllen (Dauertest mit fast leerem System-Heap)
         if let Some(rest) = option_env!("ESP32OS_SYSTEM_RESTKB").and_then(|v| v.parse::<usize>().ok()) {
@@ -237,6 +361,17 @@ fn main() {
         }
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
+        // Extremtest: zu Beginn eines Laufs (nicht beim Wiederaufsetzen nach
+        // einem Spiel) ist Doom installiert wie im Ablauf am PC – ein
+        // abgebrochener Lauf liess es sonst ausgeblendet zurück (6.12.:
+        // jedes App-Store-Szenario wurde zu „installieren, entfernen“ und
+        // der Tipp auf Doom traf die Würfelwelt). Andere ausgeblendete
+        // Programme bleiben, wie sie sind.
+        #[cfg(esp32os_extrem)]
+        if nvs.as_deref().is_some_and(|n| n.lesen(AP_WEITER).is_none()) && !desktop::appstore::sichtbar("@spiel_doom") {
+            let ok = desktop::konfig::ausgeblendet_speichern(&desktop::appstore::setzen("@spiel_doom", true));
+            log::warn!("Extremtest: Doom zu Beginn wieder eingeblendet (gespeichert: {ok})");
+        }
         // Entwicklung: `ESP32OS_HELLIGKEIT_SETZEN=8` setzt die gespeicherte
         // Helligkeit einmal (Wiederherstellen nach einem Testlauf, der sie
         // verstellt hat; Release-Bauten lehnen ESP32OS_* ab)
@@ -302,6 +437,11 @@ fn main() {
             spiel: |id| {
                 if let Ok(n) = store::Nvs::open() {
                     n.schreiben(start::START_SCHLUESSEL, &[id]);
+                    // Extremtest: Autopilot-Zeit merken, nach der Rückkehr
+                    // aus dem Spiel geht es am Wiederaufsetzpunkt weiter
+                    if AUTOPILOT.is_some() {
+                        n.schreiben(AP_WEITER, &ap_weiter_wert());
+                    }
                 }
                 log::info!("Spiel {:?} (Neustart ins Spiel)", SpielId::aus_u8(id));
                 // SAFETY: Neustart, das Startziel steht im NVS.
@@ -474,7 +614,20 @@ fn main() {
             // Uhr ohne die Fotopausen (Autopilot-Schritte bleiben im Takt)
             let mut d = desktop::Desktop::neu(|| hw::now_us() as u64 - pudding_fw::foto::pause_us());
             if let Some(a) = AUTOPILOT {
+                #[cfg(all(any(esp32os_autopilot_datei, esp32os_autopilot_sd), not(any(feature = "doom", feature = "quake"))))]
+                let a = &autopilot_datei();
                 d.autopilot(a);
+                // Extremtest: zurück aus Doom/Quake – am Wiederaufsetzpunkt
+                // nach der Abfahrt weiter (sonst begänne der Ablauf von vorn)
+                if let Some(n) = nvs.as_deref()
+                    && let Some(b) = n.lesen(AP_WEITER)
+                {
+                    n.loeschen(AP_WEITER);
+                    match ap_weiter_lesen(&b) {
+                        Some(ms) => d.autopilot_ab(u64::from(ms)),
+                        None => log::warn!("Autopilot: Wiederaufsetzpunkt von einem anderen Abbild – Ablauf von vorn"),
+                    }
+                }
             }
             (SpielId::Konsole, Box::new(d) as Box<dyn Spiel>)
         }
@@ -752,6 +905,13 @@ fn main() {
         let sichern_us = hw::now_us() - t_sichern;
         if let Wechsel::Starte(nach) = wechsel {
             log::info!("Wechsel {aktuell:?} -> {nach:?} (Neustart)");
+            // Extremtest: Autopilot-Zeit merken, nach der Rückkehr geht es dort weiter
+            if AUTOPILOT.is_some()
+                && aktuell == SpielId::Konsole
+                && let Some(n) = nvs.as_deref()
+            {
+                n.schreiben(AP_WEITER, &ap_weiter_wert());
+            }
             rahmen.beenden();
             if let Some(bytes) = rahmen.speichern()
                 && !MESSLAUF
@@ -813,6 +973,10 @@ fn main() {
                 pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, rahmen.gedreht());
                 foto_nr += 1;
             }
+            // Extremtest: Foto auf Wunsch des Autopiloten (`!foto n`)
+            if !pending && let Some(n) = desktop::konfig::FOTO_WUNSCH.swap(0, Ordering::Relaxed).checked_sub(1) {
+                pudding_fw::foto::senden(disp.gezeigt(), n, rahmen.gedreht());
+            }
             if pending {
                 stats = pipeline.join();
                 pipeline.finish();
@@ -845,6 +1009,9 @@ fn main() {
             if foto_nr < foto_zeiten.len() && foto_uhr() - foto_start >= foto_zeiten[foto_nr] {
                 pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, rahmen.gedreht());
                 foto_nr += 1;
+            }
+            if let Some(n) = desktop::konfig::FOTO_WUNSCH.swap(0, Ordering::Relaxed).checked_sub(1) {
+                pudding_fw::foto::senden(disp.gezeigt(), n, rahmen.gedreht());
             }
         }
 
