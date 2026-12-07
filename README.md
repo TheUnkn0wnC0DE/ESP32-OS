@@ -161,8 +161,12 @@ ESP32-OS is licensed under the GNU General Public License v2.0 ([`LICENSE`](LICE
 
 ## Press
 
-- [XDA Developers](https://www.xda-developers.com/someone-used-claude-code-to-make-a-kolibrios-compatible-os-that-runs-off-an-esp32-p4/), 25 November 2026
+- Featured in [Waveshare's official ESP32-P4-WIFI6-Touch-LCD-5 docs](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-5/Resources-And-Documents) (Community Showcase)
 - [Adafruit Blog](https://blog.adafruit.com/2026/11/30/esp32-os-a-little-desktop-os-for-the-esp32-p4-with-a-browser-doom-and-quake/), 30 November 2026
+- [GadgetReactor](https://www.gadgetreactor.com/2026/11/esp32-p4-desktop-os/), 30 November 2026
+- [XDA Developers](https://www.xda-developers.com/someone-used-claude-code-to-make-a-kolibrios-compatible-os-that-runs-off-an-esp32-p4/), 25 November 2026
+
+Project pages: [Hackster.io](https://www.hackster.io/theunkn0wnc0de/esp32-os-a-desktop-os-for-the-esp32-p4-touch-board-9f79d9), [Hackaday.io](https://hackaday.io/project/207491)
 
 ## Support ESP32-OS
 
