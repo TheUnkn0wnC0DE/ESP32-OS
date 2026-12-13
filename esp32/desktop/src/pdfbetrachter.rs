@@ -19,10 +19,13 @@ const K_WEITER: u32 = 3;
 const K_GROSS: u32 = 4;
 const K_KLEIN: u32 = 5;
 const HG: u32 = 0x50545C;
-/// Grösste Datei (bleibt ganz im Speicher) und grösste gezeichnete Seite
-/// (Bildpunkte, 4 Byte je Punkt). Heap 8 MB: Datei 4 MB, Seite in
-/// Seitenbreite (A4) 1,8 MB, der Rest für Bilder und Objektströme.
-const MAX_DATEI: u64 = 4 << 20;
+/// Grösste Datei, die ganz im Speicher bleibt (grössere werden blockweise
+/// aus der Datei gelesen, Y4), und grösste gezeichnete Seite (Bildpunkte,
+/// 4 Byte je Punkt). Heap 8 MB: Datei 4 MB, Seite in Seitenbreite (A4)
+/// 1,8 MB, der Rest für Bilder und Objektströme.
+const MAX_GANZ: u64 = 4 << 20;
+/// Grösste Datei überhaupt (Versätze im PDF bleiben unter 2 GB)
+const MAX_DATEI: u64 = 2 << 30;
 const MAX_SEITE_PX: f64 = 1_200_000.0;
 /// Frei zu haltender Speicher für die Bilder einer Seite.
 const RESERVE_BILDER: f64 = 1_500_000.0;
@@ -237,6 +240,22 @@ fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(2);
 }
 
+/// Y4: Datei blockweise lesen (über MAX_GANZ)
+struct DateiQuelle {
+    pfad: String,
+    groesse: usize,
+}
+
+impl pdf::Quelle for DateiQuelle {
+    fn laenge(&self) -> usize {
+        self.groesse
+    }
+    fn lesen(&self, pos: usize, buf: &mut [u8]) -> usize {
+        let (c, n) = datei::lesen(&self.pfad, pos as u64, buf);
+        if c == datei::OK || c == datei::EOF { (n as usize).min(buf.len()) } else { 0 }
+    }
+}
+
 /// PDF-Datei lesen und öffnen.
 pub fn laden(pfad: &str) -> Result<Pdf, String> {
     let mut info = [0u8; 40];
@@ -245,7 +264,12 @@ pub fn laden(pfad: &str) -> Result<Pdf, String> {
     }
     let groesse = u64::from_le_bytes(info[32..40].try_into().unwrap_or([0; 8]));
     if groesse > MAX_DATEI {
-        return Err(t("File too large (max. 4 MB)", "Datei zu gross (max. 4 MB)").to_string());
+        return Err(t("File too large (max. 2 GB)", "Datei zu gross (max. 2 GB)").to_string());
+    }
+    if groesse > MAX_GANZ || !pdf::speicher_reicht(groesse * 2) {
+        sys::debug_text(&format!("PDF: {} KB, blockweise gelesen
+", groesse / 1024));
+        return Pdf::oeffnen_quelle(Box::new(DateiQuelle { pfad: pfad.to_string(), groesse: groesse as usize })).map_err(|f| format!("PDF: {f}"));
     }
     let mut d = vec![0u8; groesse as usize];
     let (c, n) = datei::lesen(pfad, 0, &mut d);

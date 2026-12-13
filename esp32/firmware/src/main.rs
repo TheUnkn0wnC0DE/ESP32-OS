@@ -86,6 +86,12 @@ fn autopilot_datei() -> String {
 #[cfg(not(any(esp32os_autopilot_datei, esp32os_autopilot_sd)))]
 const AUTOPILOT: Option<&str> = option_env!("ESP32OS_AUTOPILOT");
 
+/// NVS-Schlüssel (Y10): Bildschirm um 180° gedreht (1) – der Desktop
+/// speichert die Einstellung in seiner ini-Datei, die Firmware führt sie
+/// hier nach, damit sie auch in den Spielen gilt (Doom/Quake haben eigene
+/// Abbilder ohne die Einstellungen des Desktops).
+const DREHEN: &str = "gedreht";
+
 /// NVS-Schlüssel: Autopilot-Zeit beim Wechsel in ein Spiel (Extremtest).
 const AP_WEITER: &str = "ap_weiter";
 
@@ -662,6 +668,9 @@ fn main() {
         }
     };
     let mut rahmen = Rahmen::new(spiel);
+    // Y10: gespeicherte Drehung (vom Desktop zuletzt eingestellt)
+    let mut panel_tipp: Option<((u16, u16), i64)> = None;
+    let mut dreh_gespeichert = nvs.as_deref().and_then(|n| n.lesen(DREHEN)).is_some_and(|b| b.first() == Some(&1));
     // Entwicklung: `KONSOLE_RUNDGANG=1` beim Bauen – jedes Spiel nach 6 s auf
     // dem normalen Weg verlassen (Konsole → Pudding → Doom → Würfelwelt →
     // Konsole), um den Spielwechsel ohne Antippen zu prüfen.
@@ -751,7 +760,22 @@ fn main() {
         LOOP_STAGE.store(1, Ordering::Relaxed);
 
         // 1) Eingaben (Touch in das Raster des Spiels umrechnen).
-        let flip = rahmen.gedreht();
+        // Y10: Desktop – seine Einstellung, bei Änderung ins NVS; Spiele –
+        // gespeicherte Drehung, eine eigene Drehung des Spiels (Pudding)
+        // dreht zusätzlich
+        let flip = if aktuell == SpielId::Konsole {
+            let g = rahmen.gedreht();
+            if g != dreh_gespeichert {
+                if let Some(n) = nvs.as_deref() {
+                    n.schreiben(DREHEN, &[u8::from(g)]);
+                }
+                log::info!("Bildschirm gedreht: {}", if g { "180°" } else { "nein" });
+                dreh_gespeichert = g;
+            }
+            g
+        } else {
+            rahmen.gedreht() != dreh_gespeichert
+        };
         let raster = rahmen.touch_raster();
         let mut input = Input::buttons(pudding_fw::read_buttons());
         if let Some(t) = &touch {
@@ -786,6 +810,23 @@ fn main() {
                         *slot = Some(panel_to_raster(p, LCD_W as u16, LCD_H as u16, flip, raster));
                         i += 1;
                     }
+                }
+            }
+        }
+        // Y10, Autopilot `!panel x y`: 0,3 s Berührung in Panel-Koordinaten,
+        // umgerechnet wie die des Touch-Chips (mit der aktuellen Drehung)
+        if AUTOPILOT.is_some() {
+            let w = desktop::konfig::PANEL_TIPP.swap(0, Ordering::Relaxed);
+            if w & 1 << 31 != 0 {
+                let p = ((w >> 16 & 0x7FFF) as u16, (w & 0xFFFF) as u16);
+                log::info!("Autopilot: Panel-Tipp ({}, {}) → Raster {:?} (gedreht {flip})", p.0, p.1, panel_to_raster(p, LCD_W as u16, LCD_H as u16, flip, raster));
+                panel_tipp = Some((p, start));
+            }
+            if let Some((p, seit)) = panel_tipp {
+                if start - seit < 300_000 {
+                    input.touch[0] = Some(panel_to_raster(p, LCD_W as u16, LCD_H as u16, flip, raster));
+                } else {
+                    panel_tipp = None;
                 }
             }
         }
@@ -955,7 +996,7 @@ fn main() {
 
         // 3) Nächstes Bild vorbereiten (Zeichenliste, Sortieren, Dreiecke,
         //    HUD) – Kern 1 zeichnet währenddessen schon das vorige.
-        let (smooth, flip) = (rahmen.glatt(), rahmen.gedreht());
+        let smooth = rahmen.glatt();
         let (w, h) = rahmen.render_size();
         let t_prep = hw::now_us();
         LOOP_STAGE.store(4, Ordering::Relaxed);
@@ -977,12 +1018,12 @@ fn main() {
         // Desktop ohne Änderung: nichts zeichnen, das letzte Bild bleibt stehen.
         if rahmen.unveraendert() {
             if foto_nr < foto_zeiten.len() && foto_uhr() - foto_start >= foto_zeiten[foto_nr] && !pending {
-                pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, rahmen.gedreht());
+                pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, flip);
                 foto_nr += 1;
             }
             // Extremtest: Foto auf Wunsch des Autopiloten (`!foto n`)
             if !pending && let Some(n) = desktop::konfig::FOTO_WUNSCH.swap(0, Ordering::Relaxed).checked_sub(1) {
-                pudding_fw::foto::senden(disp.gezeigt(), n, rahmen.gedreht());
+                pudding_fw::foto::senden(disp.gezeigt(), n, flip);
             }
             if pending {
                 stats = pipeline.join();
@@ -1014,11 +1055,11 @@ fn main() {
             v_bild = ((dt / pacer.period()).round() as u32).saturating_sub(rahmen.bildrate_teiler());
             verpasst += v_bild;
             if foto_nr < foto_zeiten.len() && foto_uhr() - foto_start >= foto_zeiten[foto_nr] {
-                pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, rahmen.gedreht());
+                pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, flip);
                 foto_nr += 1;
             }
             if let Some(n) = desktop::konfig::FOTO_WUNSCH.swap(0, Ordering::Relaxed).checked_sub(1) {
-                pudding_fw::foto::senden(disp.gezeigt(), n, rahmen.gedreht());
+                pudding_fw::foto::senden(disp.gezeigt(), n, flip);
             }
         }
 

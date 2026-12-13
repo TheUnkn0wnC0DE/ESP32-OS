@@ -83,7 +83,7 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 - No battery gauge and no camera support yet (planned for 1.1).
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether they may be distributed in this form is being clarified; the source code is not affected.
 - Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
-- Guition: no updates over Wi-Fi and a single firmware slot, so there is no previous version to roll back to; about 5.9 MB of internal storage. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
+- Guition: release 1.0.9 has no updates over Wi-Fi and a single firmware slot. The source code already has two slots, updates over Wi-Fi that load only `guition-esp32os.bin`, SHA-256 check and rollback (tested with a local test server: successful update, wrong checksum, aborted download, Waveshare image refused). This arrives with the next release and needs one flash over USB, because the partition layout changes; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
 
 Full list with reasons: `docs/development/PLAN.md`, section "Abweichungen" (German).
 

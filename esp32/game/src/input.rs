@@ -112,4 +112,28 @@ mod tests {
         assert_eq!(panel_to_raster((479, 0), 480, 800, false, (640, 360)), (639, 359));
         assert_eq!(panel_to_raster((240, 399), 480, 800, false, (640, 360)), (320, 180));
     }
+
+    /// Y10 (Bildschirm um 180° gedreht, beide Boards): Ein Tipp trifft im
+    /// gedrehten Bild genau das Feld, das ungedreht am gegenüberliegenden
+    /// Panelpunkt läge – auf dem ganzen Panel, auch in den Balken des
+    /// Guition (480×800, ×1,25 mit Rändern).
+    #[test]
+    fn gedreht_trifft_gegenueberliegenden_punkt() {
+        for (pw, ph) in [(720u16, 1280u16), (480, 800)] {
+            for px in (0..pw).step_by(7) {
+                for py in (0..ph).step_by(11) {
+                    let gegen = (pw - 1 - px, ph - 1 - py);
+                    assert_eq!(
+                        panel_to_raster((px, py), pw, ph, true, (640, 360)),
+                        panel_to_raster(gegen, pw, ph, false, (640, 360)),
+                        "Panel {pw}×{ph}, Punkt ({px}, {py})"
+                    );
+                }
+            }
+            // Ecken: oben links im gedrehten Panel = unten rechts im Raster
+            // gespiegelt, d. h. Raster (0, 359) bzw. (639, 0)
+            assert_eq!(panel_to_raster((0, 0), pw, ph, true, (640, 360)), (0, 359));
+            assert_eq!(panel_to_raster((pw - 1, ph - 1), pw, ph, true, (640, 360)), (639, 0));
+        }
+    }
 }

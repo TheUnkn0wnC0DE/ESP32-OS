@@ -27,12 +27,20 @@
  *    (ebenso hsl).
  * 5. Logische Eigenschaften (links nach rechts) auf die physischen:
  *    margin-inline-start → margin-left, inline-size → width …
+ * 6. (Y3) `border-radius` und `box-shadow` in Eigenschaften, die libcss
+ *    rechnet und NetSurf nicht liest (Mehrspalten/Seitenumbruch, siehe
+ *    c/ecken.c; vom Autor gesetzte Werte dieser Eigenschaften entfallen),
+ *    `display: grid` als umbrechende Flexbox mit Spaltenbreiten aus
+ *    `grid-template-columns` (Regeln für die Kinder `Selektor > *`).
+ *    Übergänge (`transition`) kennt NetSurf nicht: ein neuer Zustand
+ *    (Klasse, :hover) gilt sofort – das ist der Endzustand.
  *
  * Stylesheets kommen in Teilstücken: verarbeitet wird bis zur letzten
  * vollständigen Regel (`}` ausserhalb von Kommentar und Zeichenkette), der
  * Rest wartet auf das nächste Stück (Puffer je Stylesheet, `schluessel`).
  */
 #include <ctype.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -700,11 +708,456 @@ static bool beginnt(const char *s, size_t i, size_t n, const char *w)
 	return n - i >= m && strncasecmp(s + i, w, m) == 0 && (i == 0 || !namenszeichen(s[i - 1]));
 }
 
-/* Zweiter Durchgang: calc(), rgb()/hsl(), logische Eigenschaften */
-static void umschreiben(struct puffer *aus, const char *s, size_t n)
+/* ------------------------------------------- Y3: Ecken, Schatten, Grid */
+
+static unsigned y3_radius, y3_schatten, y3_grid, y3_verworfen;
+
+/* Ende eines Werts ab `i`: Stelle von ';' oder '}' ausserhalb von Klammern */
+static size_t wert_ende(const char *s, size_t n, size_t i)
+{
+	size_t tiefe = 0;
+	while (i < n) {
+		size_t j = ueberspringen(s, n, i);
+		if (j != i) {
+			i = j;
+			continue;
+		}
+		if (s[i] == '(')
+			tiefe++;
+		else if (s[i] == ')' && tiefe > 0)
+			tiefe--;
+		else if (tiefe == 0 && (s[i] == ';' || s[i] == '}'))
+			return i;
+		i++;
+	}
+	return n;
+}
+
+/* Wörter eines Werts (Leerzeichen bzw. `trenner` ausserhalb von Klammern) */
+#define WOERTER 16
+struct woerter {
+	const char *w[WOERTER];
+	size_t l[WOERTER];
+	size_t n;
+};
+
+static void zerlegen(const char *s, size_t n, char trenner, struct woerter *w)
 {
 	size_t i = 0;
+	w->n = 0;
+	while (i < n && w->n < WOERTER) {
+		size_t a, tiefe = 0;
+		while (i < n && (isspace((unsigned char)s[i]) || s[i] == trenner))
+			i++;
+		if (i >= n)
+			break;
+		a = i;
+		while (i < n) {
+			if (s[i] == '(')
+				tiefe++;
+			else if (s[i] == ')' && tiefe > 0)
+				tiefe--;
+			else if (tiefe == 0 && (s[i] == trenner || (trenner == ' ' && isspace((unsigned char)s[i]))))
+				break;
+			i++;
+		}
+		while (i > a && isspace((unsigned char)s[i - 1]) && trenner != ' ')
+			i--;
+		w->w[w->n] = s + a;
+		w->l[w->n] = i - a;
+		w->n++;
+		while (i < n && s[i] != trenner && !(trenner == ' ' && isspace((unsigned char)s[i])))
+			i++;
+	}
+}
+
+/* Zahl mit Einheit (`4px`, `-2.5em`, `50%`, `0`); false = keine Länge */
+static bool laenge(const char *s, size_t n, double *zahl, char *einheit, size_t platz)
+{
+	char z[32];
+	char *ende;
+	size_t m = n < sizeof z - 1 ? n : sizeof z - 1, e;
+	if (n == 0 || !(isdigit((unsigned char)s[0]) || s[0] == '-' || s[0] == '+' || s[0] == '.'))
+		return false;
+	memcpy(z, s, m);
+	z[m] = 0;
+	*zahl = strtod(z, &ende);
+	if (ende == z)
+		return false;
+	e = (size_t)(ende - z);
+	if (m - e >= platz)
+		return false;
+	memcpy(einheit, z + e, m - e);
+	einheit[m - e] = 0;
+	return einheit[0] == 0 || einheit[0] == '%' || isalpha((unsigned char)einheit[0]);
+}
+
+/* kommt `w` in s[0..n) vor? (memmem gibt es nicht überall) */
+static bool enthaelt(const char *s, size_t n, const char *w)
+{
+	size_t m = strlen(w), i;
+	for (i = 0; i + m <= n; i++)
+		if (strncasecmp(s + i, w, m) == 0)
+			return true;
+	return false;
+}
+
+static bool gleich_wort(const char *s, size_t n, const char *w)
+{
+	return strlen(w) == n && strncasecmp(s, w, n) == 0;
+}
+
+/* eine Deklaration „name:wert[ !important]“ ausgeben (ohne ';' am Ende –
+ * der folgt aus dem Text bzw. trennt die nächste) */
+static void dekl(struct puffer *aus, bool *erste, const char *name, const char *w, size_t wn, bool wichtig)
+{
+	if (!*erste)
+		p_zeichen(aus, ';');
+	*erste = false;
+	p_text(aus, name, strlen(name));
+	p_zeichen(aus, ':');
+	p_text(aus, w, wn);
+	if (wichtig)
+		p_text(aus, " !important", 11);
+}
+
+static void dekl_s(struct puffer *aus, bool *erste, const char *name, const char *w, bool wichtig)
+{
+	dekl(aus, erste, name, w, strlen(w), wichtig);
+}
+
+/* `border-radius` (Kurzform, bis zum '/'): grösster Radius, welche Ecken */
+static void radius(struct puffer *aus, const char *s, size_t n, bool wichtig)
+{
+	struct woerter w;
+	double z[4] = { 0, 0, 0, 0 }, beste = 0;
+	char e[8], beste_e[8] = "px";
+	const char *quelle = NULL;
+	size_t quelle_l = 0, k, m = n;
+	bool ecke[4], erste = true, prozent = false;
+	const char *schraeg = memchr(s, '/', n);
+	if (schraeg != NULL)
+		m = (size_t)(schraeg - s);
+	zerlegen(s, m, ' ', &w);
+	y3_radius++;
+	for (k = 0; k < w.n && k < 4; k++) {
+		if (!laenge(w.w[k], w.l[k], &z[k], e, sizeof e) || z[k] < 0) {
+			z[k] = 0;
+			continue;
+		}
+		if (z[k] > beste) {
+			beste = z[k];
+			memcpy(beste_e, e, sizeof e);
+			quelle = w.w[k];
+			quelle_l = w.l[k];
+			prozent = e[0] == '%';
+		}
+	}
+	/* oben links, oben rechts, unten rechts, unten links */
+	if (w.n == 1)
+		z[1] = z[2] = z[3] = z[0];
+	else if (w.n == 2) {
+		z[2] = z[0];
+		z[3] = z[1];
+	} else if (w.n == 3)
+		z[3] = z[1];
+	for (k = 0; k < 4; k++)
+		ecke[k] = z[k] > 0;
+	if (quelle == NULL) {
+		dekl_s(aus, &erste, "column-width", "auto", wichtig);
+		dekl_s(aus, &erste, "column-count", "auto", wichtig);
+		return;
+	}
+	if (prozent) {
+		char t[16];
+		long p = lround(beste);
+		snprintf(t, sizeof t, "%ld", p < 1 ? 1 : p > 100 ? 100 : p);
+		dekl_s(aus, &erste, "column-width", "auto", wichtig);
+		dekl_s(aus, &erste, "column-count", t, wichtig);
+	} else {
+		dekl(aus, &erste, "column-width", quelle, quelle_l, wichtig);
+		dekl_s(aus, &erste, "column-count", "auto", wichtig);
+	}
+	(void)beste_e;
+	dekl_s(aus, &erste, "page-break-before",
+	       ecke[0] && ecke[1] ? "auto" : ecke[0] ? "left" : ecke[1] ? "right" : "avoid", wichtig);
+	dekl_s(aus, &erste, "page-break-after",
+	       ecke[3] && ecke[2] ? "auto" : ecke[3] ? "left" : ecke[2] ? "right" : "avoid", wichtig);
+}
+
+/* Langform einer Ecke: 0 nimmt die Ecke weg (die andere oben bzw. unten
+ * bleibt), sonst gilt der Radius */
+static void radius_ecke(struct puffer *aus, const char *name, size_t nn, const char *s, size_t n, bool wichtig)
+{
+	struct woerter w;
+	double z = 0;
+	char e[8];
+	bool erste = true, oben = nn > 10 && strncasecmp(name, "border-top", 10) == 0;
+	bool links = enthaelt(name, nn, "left");
+	zerlegen(s, n, ' ', &w);
+	y3_radius++;
+	if (w.n == 0 || !laenge(w.w[0], w.l[0], &z, e, sizeof e))
+		return;
+	if (z <= 0) {
+		dekl_s(aus, &erste, oben ? "page-break-before" : "page-break-after", links ? "right" : "left", wichtig);
+		return;
+	}
+	if (e[0] == '%') {
+		char t[16];
+		long p = lround(z);
+		snprintf(t, sizeof t, "%ld", p < 1 ? 1 : p > 100 ? 100 : p);
+		dekl_s(aus, &erste, "column-count", t, wichtig);
+	} else {
+		dekl(aus, &erste, "column-width", w.w[0], w.l[0], wichtig);
+	}
+}
+
+/* `box-shadow`: der erste äussere Schatten */
+static void schatten(struct puffer *aus, const char *s, size_t n, bool wichtig)
+{
+	struct woerter liste, w;
+	size_t k, j;
+	bool erste = true;
+	zerlegen(s, n, ',', &liste);
+	y3_schatten++;
+	for (k = 0; k < liste.n; k++) {
+		double z[4] = { 0, 0, 0, 0 };
+		const char *l[4] = { NULL, NULL, NULL, NULL };
+		size_t ll[4] = { 0, 0, 0, 0 }, nz = 0;
+		const char *farbe = NULL;
+		size_t farbe_l = 0;
+		bool innen = false;
+		char e[8], t[24];
+		zerlegen(liste.w[k], liste.l[k], ' ', &w);
+		for (j = 0; j < w.n; j++) {
+			if (gleich_wort(w.w[j], w.l[j], "inset"))
+				innen = true;
+			else if (nz < 4 && laenge(w.w[j], w.l[j], &z[nz], e, sizeof e)) {
+				l[nz] = w.w[j];
+				ll[nz] = w.l[j];
+				nz++;
+			} else {
+				farbe = w.w[j];
+				farbe_l = w.l[j];
+			}
+		}
+		if (innen || nz < 2)
+			continue;
+		/* Vorzeichen in der Art des Spaltenstrichs (c/ecken.c) */
+		dekl_s(aus, &erste, "column-rule-style",
+		       z[0] < 0 && z[1] < 0 ? "double" : z[1] < 0 ? "solid" : z[0] < 0 ? "dashed" : "dotted", wichtig);
+		dekl(aus, &erste, "column-gap", l[0] + (l[0][0] == '-' || l[0][0] == '+'), ll[0] - (l[0][0] == '-' || l[0][0] == '+'), wichtig);
+		dekl(aus, &erste, "column-rule-width", l[1] + (l[1][0] == '-' || l[1][0] == '+'), ll[1] - (l[1][0] == '-' || l[1][0] == '+'), wichtig);
+		/* Unschärfe in Punkten + 1 (orphans muss positiv sein); em/rem
+		 * mit 16 px */
+		{
+			double u = nz > 2 ? z[2] : 0;
+			if (nz > 2 && laenge(l[2], ll[2], &u, e, sizeof e) && (strcasecmp(e, "em") == 0 || strcasecmp(e, "rem") == 0))
+				u *= 16;
+			/* höchstens 200 px (sonst Millionen Zeichenaufrufe je Box) */
+			snprintf(t, sizeof t, "%ld", (u > 0 ? lround(u < 200 ? u : 200) : 0) + 1);
+			dekl_s(aus, &erste, "orphans", t, wichtig);
+		}
+		if (farbe != NULL) {
+			/* rgb()/hsl() in Leerzeichen-Schreibweise wie in Punkt 4 */
+			struct puffer f = { 0 };
+			size_t nn = farbe_l > 4 && farbe[3] == '(' ? 3 : farbe_l > 5 && farbe[4] == '(' ? 4 : 0;
+			if (nn == 0 || farbe[farbe_l - 1] != ')' ||
+			    !(strncasecmp(farbe, "rgb", 3) == 0 || strncasecmp(farbe, "hsl", 3) == 0) ||
+			    !farbe_umschreiben(farbe, nn, farbe + nn + 1, farbe_l - nn - 2, &f)) {
+				f.n = 0;
+				p_text(&f, farbe, farbe_l);
+			}
+			if (!f.fehler && f.d != NULL)
+				dekl(aus, &erste, "column-rule-color", f.d, f.n, wichtig);
+			free(f.d);
+		} else {
+			dekl_s(aus, &erste, "column-rule-color", "currentColor", wichtig);
+		}
+		return;
+	}
+	dekl_s(aus, &erste, "column-rule-style", "none", wichtig);
+}
+
+/* `grid-template-columns`: Breiten der Spalten in Prozent; Regeln für die
+ * Kinder jedes Selektors nach `kinder`. Die Breite steht in `width` –
+ * flex-basis in Prozent rechnet NetSurf wie `auto` (PC-Test 13.12.). */
+#define SPALTEN_MAX 12
+static void spalten(struct puffer *kinder, const char *sel, size_t sn, const char *s, size_t n, bool wichtig)
+{
+	struct woerter w, teile;
+	double anteil[SPALTEN_MAX], summe = 0;
+	size_t k, spalten_n = 0, j;
+	char basis[40] = "";
+	bool gleich = true;
+	zerlegen(s, n, ' ', &w);
+	for (k = 0; k < w.n && spalten_n < SPALTEN_MAX; k++) {
+		const char *t = w.w[k];
+		size_t tl = w.l[k];
+		double z;
+		char e[8];
+		if (tl > 7 && strncasecmp(t, "repeat(", 7) == 0) {
+			/* repeat(N, Spur) bzw. repeat(auto-fill|auto-fit, minmax(L, 1fr)) */
+			struct woerter innen;
+			const char *komma = memchr(t, ',', tl);
+			/* nach dem Komma muss mindestens das Zeichen vor dem Wortende
+			 * (')') folgen, sonst liefen die Längen unter 0 */
+			if (komma == NULL || komma + 1 > t + tl - 1)
+				continue;
+			zerlegen(t + 7, (size_t)(komma - t - 7), ' ', &innen);
+			if (innen.n == 1 && (gleich_wort(innen.w[0], innen.l[0], "auto-fill") ||
+					     gleich_wort(innen.w[0], innen.l[0], "auto-fit"))) {
+				/* so viele Spalten, wie mit der Mindestbreite passen */
+				const char *mm = komma + 1;
+				size_t ml = (size_t)(t + tl - 1 - mm), a;
+				while (ml > 0 && isspace((unsigned char)*mm)) {
+					mm++;
+					ml--;
+				}
+				if (ml > 7 && strncasecmp(mm, "minmax(", 7) == 0) {
+					mm += 7;
+					ml -= 7;
+				}
+				for (a = 0; a < ml && mm[a] != ',' && mm[a] != ')' && !isspace((unsigned char)mm[a]); a++)
+					;
+				if (a > 0 && a < sizeof basis - 1) {
+					memcpy(basis, mm, a);
+					basis[a] = 0;
+				}
+				spalten_n = 0;
+				break;
+			} else {
+				long anzahl = innen.n == 1 ? strtol(innen.w[0], NULL, 10) : 0;
+				struct woerter spur;
+				zerlegen(komma + 1, (size_t)(t + tl - 1 - komma - 1), ' ', &spur);
+				for (; anzahl > 0 && spalten_n < SPALTEN_MAX; anzahl--)
+					for (j = 0; j < spur.n && spalten_n < SPALTEN_MAX; j++) {
+						double f = 1;
+						if (laenge(spur.w[j], spur.l[j], &z, e, sizeof e) && strcasecmp(e, "fr") == 0 && z > 0)
+							f = z;
+						anteil[spalten_n++] = f;
+					}
+			}
+			continue;
+		}
+		/* fr zählt als Anteil, alles andere (Längen, auto, minmax) als 1fr */
+		anteil[spalten_n] = laenge(t, tl, &z, e, sizeof e) && strcasecmp(e, "fr") == 0 && z > 0 ? z : 1;
+		spalten_n++;
+	}
+	if (sn == 0)
+		return;
+	y3_grid++;
+	for (k = 0; k < spalten_n; k++) {
+		summe += anteil[k];
+		if (anteil[k] != anteil[0])
+			gleich = false;
+	}
+	zerlegen(sel, sn, ',', &teile);
+	for (j = 0; j < teile.n; j++) {
+		char r[160];
+		if (basis[0] != 0) {
+			p_text(kinder, teile.w[j], teile.l[j]);
+			snprintf(r, sizeof r, ">*{flex:1 1 %s%s;min-width:0}", basis, wichtig ? " !important" : "");
+			p_text(kinder, r, strlen(r));
+			continue;
+		}
+		if (spalten_n == 0)
+			continue;
+		for (k = 0; k < (gleich ? 1 : spalten_n); k++) {
+			double pz = 100.0 * anteil[k] / summe;
+			p_text(kinder, teile.w[j], teile.l[j]);
+			if (gleich)
+				snprintf(r, sizeof r, ">*{flex:0 0 auto;width:%.4g%%;box-sizing:border-box}", pz);
+			else
+				snprintf(r, sizeof r, ">*:nth-child(%un+%u){flex:0 0 auto;width:%.4g%%;box-sizing:border-box}",
+					 (unsigned)spalten_n, (unsigned)(k + 1), pz);
+			p_text(kinder, r, strlen(r));
+		}
+	}
+}
+
+/* vom Autor gesetzte Werte der Hilfseigenschaften (c/ecken.c) – NetSurf
+ * liest sie ohnehin nicht. `gap`/`grid-gap` kennt libcss nicht (kein Kanal
+ * betroffen): sie bleiben stehen und werden als CSS-Lücke gezählt. */
+static const char *const HILFE[] = {
+	"columns", "column-count", "column-width", "column-gap", "column-rule", "column-rule-color",
+	"column-rule-style", "column-rule-width", "column-fill", "column-span", "orphans", "widows",
+	"page-break-before", "page-break-after", "page-break-inside", "break-before", "break-after",
+	"break-inside",
+};
+
+struct y3 {
+	const char *sel; /* Selektor der offenen Regel (leer: style-Attribut) */
+	size_t sel_n;
+	struct puffer kinder; /* Regeln für Kinder, nach der '}' ausgeben */
+};
+
+/* Deklaration `name: wert` (Wert s[v0..v1)) umschreiben; false = nicht
+ * zuständig */
+static bool y3_deklaration(struct puffer *aus, struct y3 *y, const char *name, size_t nn, const char *s, size_t n)
+{
+	size_t k, m = n;
+	bool wichtig = false, erste = true;
+	/* !important abtrennen */
+	while (m > 0 && isspace((unsigned char)s[m - 1]))
+		m--;
+	if (m >= 10 && strncasecmp(s + m - 9, "important", 9) == 0) {
+		size_t b = m - 9;
+		while (b > 0 && isspace((unsigned char)s[b - 1]))
+			b--;
+		if (b > 0 && s[b - 1] == '!') {
+			wichtig = true;
+			m = b - 1;
+		}
+	}
+	for (k = 0; k < sizeof HILFE / sizeof HILFE[0]; k++)
+		if (gleich_wort(name, nn, HILFE[k])) {
+			y3_verworfen++;
+			return true;
+		}
+	if (gleich_wort(name, nn, "border-radius")) {
+		radius(aus, s, m, wichtig);
+		return true;
+	}
+	if (nn > 14 && nn < 30 && strncasecmp(name, "border-", 7) == 0 && strncasecmp(name + nn - 7, "-radius", 7) == 0 &&
+	    (enthaelt(name, nn, "top") || enthaelt(name, nn, "bottom"))) {
+		radius_ecke(aus, name, nn, s, m, wichtig);
+		return true;
+	}
+	if (gleich_wort(name, nn, "box-shadow")) {
+		schatten(aus, s, m, wichtig);
+		return true;
+	}
+	if (gleich_wort(name, nn, "display")) {
+		struct woerter w;
+		zerlegen(s, m, ' ', &w);
+		if (w.n == 1 && (gleich_wort(w.w[0], w.l[0], "grid") || gleich_wort(w.w[0], w.l[0], "inline-grid"))) {
+			dekl_s(aus, &erste, "display", w.l[0] == 4 ? "flex" : "inline-flex", wichtig);
+			dekl_s(aus, &erste, "flex-wrap", "wrap", wichtig);
+			dekl_s(aus, &erste, "align-items", "stretch", wichtig);
+			return true;
+		}
+		return false;
+	}
+	if (gleich_wort(name, nn, "grid-template-columns")) {
+		spalten(&y->kinder, y->sel, y->sel_n, s, m, wichtig);
+		return true;
+	}
+	if (gleich_wort(name, nn, "grid-template")) {
+		const char *schraeg = memchr(s, '/', m);
+		if (schraeg != NULL)
+			spalten(&y->kinder, y->sel, y->sel_n, schraeg + 1, (size_t)(s + m - schraeg - 1), wichtig);
+		return true;
+	}
+	return false;
+}
+
+/* Zweiter Durchgang: calc(), rgb()/hsl(), logische Eigenschaften, Y3 */
+static void umschreiben(struct puffer *aus, const char *s, size_t n)
+{
+	size_t i = 0, sel_a = 0;
 	bool name_erwartet = true; /* nach '{' oder ';' */
+	struct y3 y = { NULL, 0, { 0 } };
 	while (i < n) {
 		size_t j = ueberspringen(s, n, i);
 		if (j != i) {
@@ -713,9 +1166,20 @@ static void umschreiben(struct puffer *aus, const char *s, size_t n)
 			continue;
 		}
 		if (name_erwartet && isalpha((unsigned char)s[i])) {
-			size_t a = i, k;
+			size_t a = i, k, d;
 			while (i < n && namenszeichen(s[i]))
 				i++;
+			/* Y3: border-radius, box-shadow, Grid, Hilfseigenschaften */
+			for (d = i; d < n && isspace((unsigned char)s[d]); d++)
+				;
+			if (d < n && s[d] == ':') {
+				size_t v1 = wert_ende(s, n, d + 1);
+				if (y3_deklaration(aus, &y, s + a, i - a, s + d + 1, v1 - d - 1)) {
+					i = v1;
+					name_erwartet = false;
+					continue;
+				}
+			}
 			for (k = 0; k < sizeof LOGISCH / sizeof LOGISCH[0]; k++) {
 				size_t m = strlen(LOGISCH[k][0]);
 				if (i - a == m && strncasecmp(s + a, LOGISCH[k][0], m) == 0) {
@@ -733,6 +1197,30 @@ static void umschreiben(struct puffer *aus, const char *s, size_t n)
 				p_text(aus, s + a, i - a);
 			name_erwartet = false;
 			continue;
+		}
+		if (s[i] == '{') {
+			/* Y3: Selektor der Regel (nicht bei @media usw.) */
+			size_t a = sel_a, e = i;
+			while (a < e && isspace((unsigned char)s[a]))
+				a++;
+			while (e > a && isspace((unsigned char)s[e - 1]))
+				e--;
+			y.sel = s + a;
+			y.sel_n = a < e && s[a] != '@' ? e - a : 0;
+			sel_a = i + 1;
+		} else if (s[i] == '}') {
+			sel_a = i + 1;
+			y.sel_n = 0;
+			if (y.kinder.n > 0) {
+				p_zeichen(aus, '}');
+				p_text(aus, y.kinder.d, y.kinder.n);
+				y.kinder.n = 0;
+				i++;
+				name_erwartet = true;
+				continue;
+			}
+		} else if (s[i] == ';') {
+			sel_a = i + 1;
 		}
 		if (s[i] == '{' || s[i] == ';')
 			name_erwartet = true;
@@ -760,6 +1248,12 @@ static void umschreiben(struct puffer *aus, const char *s, size_t n)
 		p_zeichen(aus, s[i]);
 		i++;
 	}
+	/* Kinderregeln ohne schliessende '}' im Stück: anhängen */
+	if (y.kinder.n > 0)
+		p_text(aus, y.kinder.d, y.kinder.n);
+	if (y.kinder.fehler)
+		aus->fehler = true;
+	free(y.kinder.d);
 }
 
 /* Ganzer Text: sammeln, var() ersetzen, umschreiben. Ergebnis mit malloc
@@ -932,6 +1426,16 @@ void ns_css_variablen_leeren(void)
 	}
 	vars_anzahl = 0;
 	vars_bytes = 0;
+}
+
+/* Y3: umgeschriebene border-radius, box-shadow, Grid-Spalten und
+ * verworfene Hilfseigenschaften (Tests, Protokoll) */
+void ns_css_y3_stand(unsigned *radius_n, unsigned *schatten_n, unsigned *grid_n, unsigned *verworfen_n)
+{
+	*radius_n = y3_radius;
+	*schatten_n = y3_schatten;
+	*grid_n = y3_grid;
+	*verworfen_n = y3_verworfen;
 }
 
 /* Zähler fürs Protokoll (Board: Zeile „ns_css“) und die Tests */

@@ -9,6 +9,62 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 13.12., Abend – Y2, Y3, Y4, Y7 erledigt
+
+- Y2 abgehakt: Neuladen ohne JS läuft aus der Ereignisschleife (Planer
+  brauchte nach dem Speicherfehler malloc → Guition-Hänger), Läufe
+  y2/gu2 und y2/ws8. Wikipedia bleibt gekürzt (Messwert 29,9 MB).
+- Y3 abgehakt: border-radius, box-shadow, Grid (als Flex mit Breiten),
+  transition springt; libdom-Klassenwechsel-Fehler behoben. Grenzen unter
+  Abweichungen.
+- Y4: eingebettete Schriften (TrueType/CFF/Type 1), CCITT G3/G4,
+  Dateien über 4 MB blockweise; PC-Tests grün, Test-PDF
+  `tests/pdf/schrift.pdf` (`werkzeuge/test_pdf_y4.py`, DejaVu frei).
+  JBIG2/JPEG 2000 nicht (Abweichung). Board Waveshare (Lauf y4/ws2):
+  beide Test-PDFs richtig (Autopilot `!ende` neu, Testdaten
+  `PDF_Test/schrift.pdf`, `gross.pdf` wird beim Start erzeugt).
+- Review (Sonnet): Befunde zu bösartigen PDFs/CSS behoben (Rekursion in
+  Schriften, Fenstergrössen beim Teil-Lesen, CCITT, CSS-Unterlauf,
+  Schatten-Grenzen), Y3-Abweichungen vervollständigt.
+- Y7 abgehakt als Messung + Entscheidung „nicht umsetzen“ (alle 16 PMP-
+  Einträge von ESP-IDF gesperrt, kein Benutzermodus für P4).
+- Abbilder zu gross für die OS-Plätze (Guition 24,6 KB, Waveshare mit
+  PDF-Testdaten 4,9 KB) → QuickJS auf beiden Boards mit -Os: Guition
+  96,1 %, Waveshare (mit PDF-Testdaten) 95,9 %.
+- Zwei PDFs des Nutzers aus Downloads wurden für eine Sichtprüfung nur
+  lokal geöffnet; Probe-Bilder gelöscht, ab jetzt nur eigene/öffentliche
+  Test-PDFs.
+- Beide Boards tragen wieder normale Firmware (Waveshare 94,1 %, Guition
+  96,2 % des OS-Platzes); C6 nicht angefasst.
+- Offen: Y10 Guition-Doom braucht die SD-Karte im Guition (Nutzer).
+  Y6/Y8/Y9 beim Nutzer; N1 vertraulich bis 23.12.; C2 (C6 flashen) und
+  R12 (Release) nur mit OK.
+
+## 13.12., Mittag – Y1, Y5 erledigt; Y10 fast; Y2 in Arbeit
+
+- Y1 abgehakt (beide Boards, Nachweise in PLAN.md): eigentliche Ursache
+  bei 20min.ch war die verlassene JS-Seite, die im Cache weiterlud
+  (`hlcache.c`-Kopie gibt sie frei, `script.c` bricht ihre Skript-Abrufe
+  ab), dazu Bildcache-Grenze, `loading="lazy"`, Bild-Reserve 2 MB und
+  verkleinertes Dekodieren grosser Bilder (Abweichung eingetragen).
+- Y5 abgehakt (README). Y10: Waveshare komplett inkl. Doom gedreht;
+  Guition alles ausser Doom (SD-Karte steckt im Waveshare) – offen,
+  Abweichung eingetragen. Drehung ist auf beiden Boards wieder aus.
+- Y2: HTML-Grenze jetzt nach freiem Heap (`c/abruf.c`: min. 512 KB,
+  Reserve 5,5 MB, max. 4 MB), Speicherfehler einer JS-Seite → ohne JS neu
+  laden (`ohne_js.c`, Hook in `browser_window.c`-Kopie). Board-Messung:
+  20min.ch jetzt ganz (835 KB); Wikipedia „RISC-V“ ohne JS bei 4 MB
+  Reserve 776 KB, dann beim Scrollen „Speicher voll“ → Reserve 5,5 MB.
+  Messwert: Wikipedia ohne JS braucht 29,9 MB Heap (PC i686), Board 10,5 MB.
+  Offen: ohne JS manchmal Fehler 20 bei ~324 KB statt gekürzter Anzeige
+  (Details in PLAN Y2). Nichts davon committet; alle_tests noch nicht
+  gelaufen. Proxy (Port 8899) läuft evtl. noch im Hintergrund.
+- Guition-OS-Partition 99,2 % voll (48 KB frei)! Waveshare 97,1 %.
+- Auf den Boards läuft Autopilot-Firmware – am Ende normale Firmware
+  flashen (beide), C6 nie.
+- Danach: alle_tests, Firmware beide Boards, Review-Subagent, Commit,
+  Push; dann Y3, Y4, Y7.
+
 ## 13.12. – X2–X4 fertig, gepusht; weiter mit Y
 
 - X1–X4 abgehakt (Nachweise in PLAN.md X). Guition: 2-h-Extremtest Lauf 6

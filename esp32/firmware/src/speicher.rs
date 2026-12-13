@@ -321,7 +321,45 @@ pub fn pdf_testdaten() {
         ("diagramm.pdf", include_bytes!("../../desktop/tests/pdf/diagramm.pdf")),
         // englisches Dokument für die Pressefotos (`werkzeuge/test_pdf_en.py`)
         ("quickstart.pdf", include_bytes!("../../desktop/tests/pdf/quickstart.pdf")),
+        // Y4: eingebettete TrueType-Schrift und CCITT-Faxbild (`werkzeuge/test_pdf_y4.py`)
+        ("schrift.pdf", include_bytes!("../../desktop/tests/pdf/schrift.pdf")),
     ]);
+    // Y4: Datei über 4 MB (blockweise gelesen): bericht.pdf mit einem
+    // inkrementellen Update aus 4 MB Kommentarzeilen und einem Querverweis,
+    // der auf den alten zeigt – hier erzeugt statt im Abbild
+    let bericht: &[u8] = include_bytes!("../../desktop/tests/pdf/bericht.pdf");
+    let zeile: &[u8] = b"%...............................................................
+";
+    let zeilen = (4 << 20) / zeile.len();
+    let Some(s) = bericht.windows(9).rposition(|w| w == b"startxref") else { return };
+    let alt = String::from_utf8_lossy(&bericht[s + 9..]).split_whitespace().next().unwrap_or("0").to_string();
+    let x = bericht.len() + zeilen * zeile.len();
+    let schwanz = format!("xref
+0 1
+0000000000 65535 f 
+trailer
+<< /Size 63 /Root 1 0 R /Prev {alt} >>
+startxref
+{x}
+%%EOF
+");
+    let p = "/sdcard/ESP32-OS/PDF_Test/gross.pdf";
+    let laenge = (x + schwanz.len()) as u64;
+    if std::fs::metadata(p).is_ok_and(|m| m.len() == laenge) {
+        log::warn!("PDF-Test: gross.pdf schon da");
+        return;
+    }
+    let schreiben = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::io::BufWriter::with_capacity(16 * 1024, std::fs::File::create(p)?);
+        f.write_all(bericht)?;
+        for _ in 0..zeilen {
+            f.write_all(zeile)?;
+        }
+        f.write_all(schwanz.as_bytes())?;
+        f.flush()
+    };
+    log::warn!("PDF-Test: gross.pdf ({laenge} Byte): {:?}", schreiben().map_err(|e| e.to_string()));
 }
 
 /// Extremtest-Build (`ESP32OS_EXTREM`): Testdateien nach

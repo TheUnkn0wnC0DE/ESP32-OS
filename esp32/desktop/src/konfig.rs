@@ -15,6 +15,9 @@ const SEKTION: &str = "system";
 
 /// Helligkeit 1..=10 (Anzeigeschleife liest sie über `Spiel::helligkeit`).
 pub static HELLIGKEIT: AtomicU8 = AtomicU8::new(8);
+/// Bildschirm um 180° gedreht (Y10; Anzeigeschleife liest es über
+/// `Spiel::gedreht`, Touch folgt dort).
+pub static GEDREHT: AtomicBool = AtomicBool::new(false);
 /// Lautstärke 0..=10 (Desktop schickt sie an den Synth).
 pub static LAUTSTAERKE: AtomicU8 = AtomicU8::new(6);
 /// Probeton nach dem Ändern der Lautstärke.
@@ -41,6 +44,10 @@ pub static AUTOPILOT_AKTIV: AtomicBool = AtomicBool::new(false);
 pub static AUTOPILOT_MS: AtomicU32 = AtomicU32::new(0);
 /// Extremtest: Bildschirmfoto gewünscht (`!foto n` → n + 1; 0 = keins).
 pub static FOTO_WUNSCH: AtomicU32 = AtomicU32::new(0);
+/// Y10, Autopilot `!panel x y`: Tipp in Panel-Koordinaten (Bit 31 = neu,
+/// x in Bit 16..30, y in Bit 0..15); die Firmware nimmt ihn ab und rechnet
+/// ihn wie eine echte Berührung mit der Drehung ins Raster um.
+pub static PANEL_TIPP: AtomicU32 = AtomicU32::new(0);
 /// Extremtest: Spielstarts unter Autopilot erlaubt (der Ablauf hat
 /// Wiederaufsetzpunkte für die Rückkehr aus Doom/Quake).
 pub static AUTOPILOT_SPIELE: AtomicBool = AtomicBool::new(false);
@@ -128,6 +135,7 @@ pub fn laden() {
     if let Some(h) = zahl("brightness") {
         HELLIGKEIT.store(h.clamp(1, 10) as u8, Ordering::Relaxed);
     }
+    GEDREHT.store(zahl("rotate_180").is_some_and(|d| d != 0), Ordering::Relaxed);
     if let Some(v) = zahl("volume") {
         LAUTSTAERKE.store(v.clamp(0, 10) as u8, Ordering::Relaxed);
     }
@@ -191,6 +199,12 @@ pub fn helligkeit_setzen(h: u8) -> bool {
     let h = h.clamp(1, 10);
     HELLIGKEIT.store(h, Ordering::Relaxed);
     speichern("brightness", &h.to_string())
+}
+
+/// Bildschirm um 180° drehen (Y10) und speichern; gilt ab dem nächsten Bild.
+pub fn gedreht_setzen(an: bool) -> bool {
+    GEDREHT.store(an, Ordering::Relaxed);
+    speichern("rotate_180", if an { "1" } else { "0" })
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {

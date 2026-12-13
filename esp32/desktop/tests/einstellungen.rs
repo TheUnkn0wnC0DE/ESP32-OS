@@ -98,8 +98,19 @@ fn einstellungen_per_touch_und_nach_neustart() {
     bis(|| konfig::HELLIGKEIT.load(Relaxed) == 10, "Helligkeit 10");
     f.tippen(MINUS.0, MINUS.1);
     bis(|| konfig::HELLIGKEIT.load(Relaxed) == 9, "Helligkeit 9");
-    foto("p3_anzeige");
     assert!(ini(&wurzel).contains("brightness=9"));
+    // Y10: Bildschirm um 180° drehen – an, gespeichert, wieder aus, wieder an
+    let drehen = (5 + 20 + 210, 48 + 186 + 24);
+    assert!(!konfig::GEDREHT.load(Relaxed));
+    f.tippen(drehen.0, drehen.1);
+    bis(|| konfig::GEDREHT.load(Relaxed), "gedreht");
+    assert!(ini(&wurzel).contains("rotate_180=1"));
+    f.tippen(drehen.0, drehen.1);
+    bis(|| !konfig::GEDREHT.load(Relaxed), "nicht gedreht");
+    assert!(ini(&wurzel).contains("rotate_180=0"));
+    f.tippen(drehen.0, drehen.1);
+    bis(|| konfig::GEDREHT.load(Relaxed), "wieder gedreht");
+    foto("p3_anzeige");
     f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Ton: Lautstärke 6 → 5, Probeton angefordert
@@ -205,11 +216,13 @@ fn einstellungen_per_touch_und_nach_neustart() {
 
     // „Neustart“: Werte zurücksetzen und aus der ini laden
     konfig::HELLIGKEIT.store(3, Relaxed);
+    konfig::GEDREHT.store(false, Relaxed);
     konfig::LAUTSTAERKE.store(10, Relaxed);
     kern::sprache::setzen(kern::sprache::Sprache::Englisch);
     desktop::tastatur::layout_setzen(desktop::tastatur::Layout::Ch);
     konfig::laden();
     assert_eq!(konfig::HELLIGKEIT.load(Relaxed), 9);
+    assert!(konfig::GEDREHT.load(Relaxed), "Drehung aus der ini");
     assert_eq!(konfig::LAUTSTAERKE.load(Relaxed), 5);
     assert_eq!(kern::sprache::aktuell(), kern::sprache::Sprache::Deutsch);
     assert_eq!(desktop::tastatur::layout(), desktop::tastatur::Layout::Us);

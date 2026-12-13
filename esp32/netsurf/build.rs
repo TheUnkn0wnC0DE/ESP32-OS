@@ -119,7 +119,7 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     for n in ["libwapcaplet", "libparserutils", "libhubbub", "libdom"] {
         for f in dir_sources(&bib(n)) {
             // B7: als Kopie (dom_textarea_kopie)
-            if f.ends_with("html/html_text_area_element.c") || f.ends_with("html/html_document.c") {
+            if f.ends_with("html/html_text_area_element.c") || f.ends_with("html/html_document.c") || f.ends_with("core/element.c") {
                 continue;
             }
             g.f(f);
@@ -128,6 +128,7 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     g.f(bib("libdom").join("bindings/hubbub/parser.c"));
     g.f(dom_textarea_kopie(q, &aus.join("dom")));
     g.f(dom_dokument_kopie(q, &aus.join("dom")));
+    g.f(dom_element_kopie(q, &aus.join("dom")));
     g.proben.push(c("probe.c"));
     v.push(g);
 
@@ -221,6 +222,11 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     g.d("NETSURF_BUILTIN_VERBOSE_FILTER", Some("\"(level:VERBOSE || cat:jserrors)\""));
     for (dir, dateien) in KERN {
         for f in dateien.split_whitespace() {
+            // Y1: hlcache.c räumt verlassene, noch ladende HTML-Seiten auf
+            if *dir == "content" && f == "hlcache.c" {
+                g.f(hlcache_kopie(q, aus));
+                continue;
+            }
             // Q3: script.c als geprüfte Kopie (ES-Module überspringen)
             if *dir == "content/handlers/html" && f == "script.c" {
                 g.f(script_kopie(q, aus));
@@ -237,6 +243,17 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
             }
             if *dir == "desktop" && f == "browser_window.c" {
                 g.f(browser_window_kopie(q, aus));
+                continue;
+            }
+            // Y1: Bildzwischenspeicher mit fester Obergrenze
+            if *dir == "content/handlers/image" && f == "image_cache.c" {
+                g.f(image_cache_kopie(q, aus));
+                continue;
+            }
+            // Y1: Bilder spät laden (loading="lazy") und nicht bei knappem
+            // Speicher (c/spaet.c)
+            if *dir == "content/handlers/html" && matches!(f, "box_special.c" | "redraw.c" | "object.c" | "dom_event.c") {
+                g.f(spaet_kopie(q, aus, f));
                 continue;
             }
             g.f(ns.join(dir).join(f));
@@ -260,8 +277,11 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
         // B8: Bitmaps liegen im Heap des Browsers – je Bild höchstens 1 MB
         // (256 K Bildpunkte), grössere werden verkleinert
         g.d("NS_BILD_MAX_BITMAP", Some("(256u*1024u)"));
+        // Y1: dekodierte Bilder zusammen höchstens 2 MB (vorher nur die
+        // Hintergrund-Aufräumung alle 10 s: 20min.ch füllte den Heap)
+        g.d("NS_BILD_CACHE", Some("(2u*1024u*1024u)"));
     }
-    g.f(c("iconv.c")).f(c("css_vorbereitung.c")).f(c("js_quickjs.c")).f(c("neu_layout.c")).f(c("eingabe.c")).f(c("ohne_js.c")).f(c("lesezeichen.c")).f(c("touch.c")).f(c("bild.c")).f(c("ablage.c"));
+    g.f(c("iconv.c")).f(c("css_vorbereitung.c")).f(c("js_quickjs.c")).f(c("neu_layout.c")).f(c("eingabe.c")).f(c("ohne_js.c")).f(c("lesezeichen.c")).f(c("touch.c")).f(c("bild.c")).f(c("ablage.c")).f(c("spaet.c")).f(c("ecken.c"));
     // html.c als geprüfte Kopie: Seiten auf der Liste „ohne JavaScript“
     // (c/ohne_js.c) laden ohne Skripte
     g.f(html_kopie(q, aus));
@@ -281,6 +301,12 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     a.pfade = g.pfade.clone();
     a.defines = g.defines.clone();
     a.d("WITH_CURL", None);
+    // Y2 (Messbuild am Board): HTML-Grenze vorgeben
+    println!("cargo:rerun-if-env-changed=ESP32OS_NS_HTML_MAX");
+    let html_max = std::env::var("ESP32OS_NS_HTML_MAX").ok().filter(|v| v.chars().all(|z| z.is_ascii_digit()) && !v.is_empty()).map(|v| format!("({v}u)"));
+    if let Some(v) = &html_max {
+        a.d("NS_HTML_MAX_STANDARD", Some(v.as_str()));
+    }
     a.f(ns.join("content/fetch.c")).f(c("abruf.c"));
     v.push(g);
     v.push(a);
@@ -1265,7 +1291,24 @@ fn browser_window_kopie(q: &Path, ziel: &Path) -> PathBuf {
         (
             // Q2.4: Fehler beim Laden in der Meldungsleiste (c/meldung.c)
             "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n",
-            "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n\n\t/* ESP32-OS (Q2.4): Meldungsleiste (c/meldung.c) */\n\t{\n\t\textern void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund);\n\t\tns_meldung_fehler(bw, code, event->data.errordata.errormsg);\n\t}\n",
+            "\t/* Unexpected OK? */\n\tassert(code != NSERROR_OK);\n\n\
+             \t/* ESP32-OS (Y2): Speicherfehler einer Seite mit JavaScript – ohne\n\
+             \t * JavaScript neu laden statt Fehlerseite (c/ohne_js.c) */\n\
+             \textern bool ns_ohne_js_bei_fehler(struct browser_window *bw, hlcache_handle *c, nserror code);\n\
+             \tbool ns_ohne_js_neu = ns_ohne_js_bei_fehler(bw, c, code);\n\n\
+             \t/* ESP32-OS (Q2.4): Meldungsleiste (c/meldung.c) */\n\
+             \tif (!ns_ohne_js_neu) {\n\
+             \t\textern void ns_meldung_fehler(struct browser_window *bw, nserror code, const char *grund);\n\
+             \t\tns_meldung_fehler(bw, code, event->data.errordata.errormsg);\n\
+             \t}\n",
+        ),
+        (
+            "\thlcache_handle_release(c);\n\n\tswitch (code) {\n",
+            "\thlcache_handle_release(c);\n\n\
+             \t/* ESP32-OS (Y2): Neuladen ohne JavaScript ist geplant */\n\
+             \tif (ns_ohne_js_neu)\n\
+             \t\treturn NSERROR_OK;\n\n\
+             \tswitch (code) {\n",
         ),
         (
             // Extremtest 6.12. (Board, zwei Abstürze nach „HTML abgeschnitten“
@@ -1356,6 +1399,64 @@ fn script_kopie(q: &Path, ziel: &Path) -> PathBuf {
 \
              	}
 ",
+        ),
+        (
+            "\t\t\tif (html->scripts[i].data.handle != NULL) {\n\
+             \t\t\t\thlcache_handle_release(html->scripts[i].data.handle);\n",
+            "\t\t\tif (html->scripts[i].data.handle != NULL) {\n\
+             \t\t\t\t/* ESP32-OS (Y1): ein noch ladendes Skript einer\n\
+             \t\t\t\t * verworfenen Seite nicht zu Ende laden (sonst\n\
+             \t\t\t\t * kämen z. B. bei 20min.ch 2,5 MB Skripte an,\n\
+             \t\t\t\t * während schon die nächste Seite lädt) */\n\
+             \t\t\t\tif (content_get_status(html->scripts[i].data.handle) == CONTENT_STATUS_LOADING)\n\
+             \t\t\t\t\thlcache_handle_abort(html->scripts[i].data.handle);\n\
+             \t\t\t\thlcache_handle_release(html->scripts[i].data.handle);\n",
+        )],
+    )
+}
+
+/// `content/hlcache.c` als geprüfte Kopie (Y1): Eine HTML-Seite, die
+/// niemand mehr nutzt (Stopp, „ohne JS neu laden“, neue Adresse), blieb im
+/// Cache, solange sie noch lud – mit DOM und allen Skript-Abrufen. Am Board
+/// lud so bei 20min.ch die verworfene Seite 2,5 MB Skripte weiter, während
+/// die neue schon lud: Speicherfehler. Solche Seiten werden jetzt wie beim
+/// Beenden abgebrochen und freigegeben (ihre laufenden Skript-Abrufe bricht
+/// die Kopie von script.c ab).
+fn hlcache_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    kopie_mit(
+        q,
+        ziel,
+        "content/hlcache.c",
+        "hlcache.c",
+        &[(
+            "\t\tif (content__get_status(entry->content) == CONTENT_STATUS_LOADING) {\n\
+             \t\t\tif (force_clean == false)\n\
+             \t\t\t\tcontinue;\n",
+            "\t\tif (content__get_status(entry->content) == CONTENT_STATUS_LOADING) {\n\
+             \t\t\t/* ESP32-OS (Y1): verlassene HTML-Seiten nicht zu Ende laden */\n\
+             \t\t\tif (force_clean == false &&\n\
+             \t\t\t    entry->content->handler->type() != CONTENT_HTML)\n\
+             \t\t\t\tcontinue;\n\
+             \t\t\tif (force_clean == false)\n\
+             \t\t\t\tns_hlcache_verlassen++;\n",
+        ),
+        (
+            "\t\tcontent_remove_user(handle->entry->content,\n\
+             \t\t\t\thlcache_content_callback, handle);\n",
+            "\t\tcontent_remove_user(handle->entry->content,\n\
+             \t\t\t\thlcache_content_callback, handle);\n\
+             \t\t/* ESP32-OS (Y1): verlassene, noch ladende HTML-Seite gleich\n\
+             \t\t * aufräumen, nicht erst beim nächsten Durchgang (20 s) */\n\
+             \t\tif (content_count_users(handle->entry->content) == 0 &&\n\
+             \t\t    content__get_status(handle->entry->content) == CONTENT_STATUS_LOADING &&\n\
+             \t\t    handle->entry->content->handler->type() == CONTENT_HTML)\n\
+             \t\t\tguit->misc->schedule(0, hlcache_clean, NULL);\n",
+        ),
+        (
+            "#include \"content/content_factory.h\"\n",
+            "#include \"content/content_factory.h\"\n\n\
+             /* ESP32-OS (Y1): freigegebene verlassene Seiten (Messprotokoll, Test) */\n\
+             unsigned ns_hlcache_verlassen;\n",
         )],
     )
 }
@@ -1649,6 +1750,31 @@ fn dom_dokument_kopie(q: &Path, ziel: &Path) -> PathBuf {
     )
 }
 
+/// libdom `core/element.c` als geprüfte Kopie (Y3): Ändert ein Skript ein
+/// schon vorhandenes `class`-Attribut (className = …, classList.remove),
+/// blieb die zwischengespeicherte Klassenliste die alte – libcss wählte
+/// beim Neu-Layout weiter nach den alten Klassen (PC-Test 13.12.: Klasse
+/// entfernt, Farbe blieb). Upstream baut die Liste nur beim Anlegen des
+/// Attributs.
+fn dom_element_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    kopie_mit(
+        q,
+        ziel,
+        "../libdom/src/core/element.c",
+        "dom_core_element.c",
+        &[(
+            "\t\terr = dom_attr_set_value(match->attr, value);\n\t\tif (err != DOM_NO_ERR)\n\t\t\treturn err;\n",
+            "\t\terr = dom_attr_set_value(match->attr, value);\n\t\tif (err != DOM_NO_ERR)\n\t\t\treturn err;\n\n\
+             \t\t/* ESP32-OS (Y3): Klassenliste dem neuen Wert anpassen */\n\
+             \t\tif (namespace == NULL && dom_string_isequal(name, doc->class_string)) {\n\
+             \t\t\terr = _dom_element_create_classes(element, dom_string_data(value));\n\
+             \t\t\tif (err != DOM_NO_ERR)\n\
+             \t\t\t\treturn err;\n\
+             \t\t}\n",
+        )],
+    )
+}
+
 fn dom_textarea_kopie(q: &Path, ziel: &Path) -> PathBuf {
     kopie_mit(
         q,
@@ -1708,6 +1834,302 @@ fn urldb_kopie(q: &Path, ziel: &Path) -> PathBuf {
 /// (`llcache_clean`) Gesamtgrösse, Grenze und den freigebbaren Teil
 /// (Objekte ohne Nutzer und ohne laufenden Abruf) festhalten – die Grenze
 /// gilt für diesen Teil; was eine Seite gerade nutzt, bleibt.
+/// `content/handlers/image/image_cache.c` als geprüfte Kopie (Y1): NetSurf
+/// verwirft dekodierte Bilder nur im Hintergrund (alle 10 s, zufällig die
+/// Hälfte, nur über der Grenze) und rechnet mit der Grösse des
+/// Originalbildes statt der (verkleinerten, c/bild.c) Bitmap. Bei
+/// Bilderseiten (20min.ch) füllten die Bitmaps so den Heap.
+/// Jetzt: vor jedem Dekodieren werden Bilder, die seit NS_BILD_SICHTBAR_MS
+/// nicht gezeichnet wurden (also ausserhalb der Sicht), verworfen, älteste
+/// zuerst, bis die Grenze minus Hysterese erreicht ist; scheitert das
+/// Dekodieren (Speicher), wird alles ausserhalb der Sicht verworfen und
+/// einmal neu versucht. Sichtbare Bilder bleiben immer. Wird ein
+/// verworfenes Bild wieder sichtbar, dekodiert es der Zeichenweg neu.
+fn image_cache_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    kopie_mit(
+        q,
+        ziel,
+        "content/handlers/image/image_cache.c",
+        "image_cache_esp32os.c",
+        &[
+            (
+                "#include \"image/image.h\"\n",
+                "#include \"image/image.h\"\n#include <nsutils/time.h>\n",
+            ),
+            (
+                "\tint conversion_count; /**< Number of times image has been converted */\n};\n",
+                "\tint conversion_count; /**< Number of times image has been converted */\n\
+                 \tuint64_t ns_zuletzt_ms; /**< ESP32-OS (Y1): zuletzt gezeichnet */\n\
+                 \tbool ns_kaputt; /**< ESP32-OS (Y1): Dekodieren scheitert auch mit Platz */\n};\n",
+            ),
+            (
+                "\tcentry->bitmap_age = image_cache->current_age;\n\tcentry->conversion_count++;\n",
+                "\t/* ESP32-OS (Y1): Grösse der tatsächlichen Bitmap (c/bild.c verkleinert\n\
+                 \t * grosse Bilder), nicht die des Originals */\n\
+                 \tif (centry->bitmap != NULL)\n\
+                 \t\tcentry->bitmap_size = guit->bitmap->get_rowstride(centry->bitmap) *\n\
+                 \t\t\t\t      (size_t)guit->bitmap->get_height(centry->bitmap);\n\
+                 \tcentry->bitmap_age = image_cache->current_age;\n\tcentry->conversion_count++;\n",
+            ),
+            (
+                "\tif (bitmap != NULL) {\n\t\tif (centry->bitmap != NULL) {\n\t\t\tguit->bitmap->destroy(centry->bitmap);\n\t\t} else {\n\t\t\timage_cache_stats_bitmap_add(centry);\n\t\t}\n\t\tcentry->bitmap = bitmap;\n\t} else {\n",
+                "\tif (bitmap != NULL) {\n\
+                 \t\t/* ESP32-OS (Y1): alte Bitmap samt Grösse abziehen, neue mit\n\
+                 \t\t * ihrer Grösse zählen */\n\
+                 \t\timage_cache__free_bitmap(centry);\n\
+                 \t\tcentry->bitmap = bitmap;\n\
+                 \t\timage_cache_stats_bitmap_add(centry);\n\
+                 \t} else {\n",
+            ),
+            (
+                "\timage_cache->params = *image_cache_parameters;\n",
+                "\timage_cache->params = *image_cache_parameters;\n\
+                 #ifdef NS_BILD_CACHE\n\
+                 \t/* ESP32-OS (Y1): eigene Grenze für dekodierte Bilder */\n\
+                 \timage_cache->params.limit = NS_BILD_CACHE;\n\
+                 \timage_cache->params.hysteresis = NS_BILD_CACHE / 5;\n\
+                 #endif\n\
+                 \t{\n\
+                 \t\t/* ESP32-OS (Y1, PC-Tests): Grenze per Umgebung */\n\
+                 \t\tconst char *grenze = getenv(\"NS_BILD_GRENZE\");\n\
+                 \t\tif (grenze != NULL && grenze[0] != '\\0') {\n\
+                 \t\t\timage_cache->params.limit = (size_t)atol(grenze);\n\
+                 \t\t\timage_cache->params.hysteresis = image_cache->params.limit / 5;\n\
+                 \t\t}\n\
+                 \t}\n",
+            ),
+            (
+                "/* exported interface documented in image_cache.h */\nstruct bitmap *image_cache_get_bitmap(const struct content *c)\n{\n",
+                "/* ESP32-OS (Y1): feste Obergrenze, siehe esp32/netsurf/build.rs\n\
+                 * (image_cache_kopie). Gezeichnet in den letzten NS_BILD_SICHTBAR_MS\n\
+                 * heisst sichtbar und wird nie verworfen. */\n\
+                 #define NS_BILD_SICHTBAR_MS 500u\n\
+                 static uint32_t ns_bild_verworfen, ns_bild_neu_versucht;\n\n\
+                 /* Bitmaps ausserhalb der Sicht verwerfen (älteste zuerst), bis höchstens\n\
+                 * `ziel` Byte belegt sind; Rückgabe: frei gewordene Byte */\n\
+                 static size_t ns_bild_platz(const struct image_cache_entry_s *ausser, size_t ziel)\n{\n\
+                 \tuint64_t jetzt;\n\
+                 \tsize_t frei = 0;\n\
+                 \tnsu_getmonotonic_ms(&jetzt);\n\
+                 \twhile (image_cache->total_bitmap_size > ziel) {\n\
+                 \t\tstruct image_cache_entry_s *e, *alt = NULL;\n\
+                 \t\tfor (e = image_cache->entries; e != NULL; e = e->next) {\n\
+                 \t\t\tif (e == ausser || e->bitmap == NULL || jetzt - e->ns_zuletzt_ms < NS_BILD_SICHTBAR_MS)\n\
+                 \t\t\t\tcontinue;\n\
+                 \t\t\tif (alt == NULL || e->ns_zuletzt_ms < alt->ns_zuletzt_ms)\n\
+                 \t\t\t\talt = e;\n\
+                 \t\t}\n\
+                 \t\tif (alt == NULL)\n\
+                 \t\t\tbreak;\n\
+                 \t\tfrei += alt->bitmap_size;\n\
+                 \t\timage_cache__free_bitmap(alt);\n\
+                 \t\tns_bild_verworfen++;\n\
+                 \t}\n\
+                 \treturn frei;\n}\n\n\
+                 /* Bild dekodieren, vorher Platz schaffen; scheitert es, alles ausserhalb\n\
+                 * der Sicht verwerfen und einmal neu versuchen */\n\
+                 static struct bitmap *ns_bild_wandeln(struct image_cache_entry_s *centry)\n{\n\
+                 \tstruct bitmap *b;\n\
+                 \tsize_t ziel = image_cache->params.limit - image_cache->params.hysteresis;\n\
+                 \tns_bild_platz(centry, ziel);\n\
+                 \tb = centry->convert(centry->content);\n\
+                 \tif (b == NULL && !centry->ns_kaputt) {\n\
+                 \t\tif (ns_bild_platz(centry, 0) > 0) {\n\
+                 \t\t\tns_bild_neu_versucht++;\n\
+                 \t\t\tb = centry->convert(centry->content);\n\
+                 \t\t}\n\
+                 \t\t/* scheitert es auch mit Platz, liegt es am Bild: nicht jedes Mal\n\
+                 \t\t * alle anderen Bilder verwerfen */\n\
+                 \t\tif (b == NULL)\n\
+                 \t\t\tcentry->ns_kaputt = true;\n\
+                 \t}\n\
+                 \tnsu_getmonotonic_ms(&centry->ns_zuletzt_ms);\n\
+                 \treturn b;\n}\n\n\
+                 /* Messwerte für das Board-Log (ns_takt) und die Tests: belegt, Grenze,\n\
+                 * Höchststand (Byte), Anzahl, höchste Anzahl, verworfen, Neuversuche.\n\
+                 * Nach dem Beenden (PC-Tests) die beim Beenden festgehaltenen Werte. */\n\
+                 static uint32_t ns_bild_ende[7];\n\
+                 void ns_bild_cache_stand(uint32_t *w)\n{\n\
+                 \tint i;\n\
+                 \tif (image_cache == NULL) {\n\
+                 \t\tfor (i = 0; i < 7; i++)\n\
+                 \t\t\tw[i] = ns_bild_ende[i];\n\
+                 \t\treturn;\n\
+                 \t}\n\
+                 \tw[0] = (uint32_t)image_cache->total_bitmap_size;\n\
+                 \tw[1] = (uint32_t)image_cache->params.limit;\n\
+                 \tw[2] = (uint32_t)image_cache->max_bitmap_size;\n\
+                 \tw[3] = (uint32_t)image_cache->bitmap_count;\n\
+                 \tw[4] = (uint32_t)image_cache->max_bitmap_count;\n\
+                 \tw[5] = ns_bild_verworfen;\n\
+                 \tw[6] = ns_bild_neu_versucht;\n}\n\n\
+                 /* exported interface documented in image_cache.h */\nstruct bitmap *image_cache_get_bitmap(const struct content *c)\n{\n",
+            ),
+            (
+                "\tif (centry == NULL) {\n\t\treturn NULL;\n\t}\n\n\tif (centry->bitmap == NULL) {\n\t\tif (centry->convert != NULL) {\n\t\t\tcentry->bitmap = centry->convert(centry->content);\n\t\t}\n",
+                "\tif (centry == NULL) {\n\t\treturn NULL;\n\t}\n\n\tif (centry->bitmap == NULL) {\n\t\tif (centry->convert != NULL) {\n\t\t\tcentry->bitmap = ns_bild_wandeln(centry); /* ESP32-OS (Y1) */\n\t\t}\n",
+            ),
+            (
+                "\tif (centry->bitmap == NULL) {\n\t\tif (centry->convert != NULL) {\n\t\t\tcentry->bitmap = centry->convert(centry->content);\n\t\t}\n\n\t\tif (centry->bitmap != NULL) {\n\t\t\timage_cache_stats_bitmap_add(centry);\n\t\t\timage_cache->miss_count++;\n\t\t\timage_cache->miss_size += centry->bitmap_size;\n\t\t} else {\n\t\t\timage_cache->fail_count++;\n\t\t\timage_cache->fail_size += centry->bitmap_size;\n\t\t\treturn false;\n",
+                "\tif (centry->bitmap == NULL) {\n\t\tif (centry->convert != NULL) {\n\t\t\tcentry->bitmap = ns_bild_wandeln(centry); /* ESP32-OS (Y1) */\n\t\t}\n\n\t\tif (centry->bitmap != NULL) {\n\t\t\timage_cache_stats_bitmap_add(centry);\n\t\t\timage_cache->miss_count++;\n\t\t\timage_cache->miss_size += centry->bitmap_size;\n\t\t} else {\n\t\t\timage_cache->fail_count++;\n\t\t\timage_cache->fail_size += centry->bitmap_size;\n\t\t\treturn false;\n",
+            ),
+            (
+                "\tfree(image_cache);\n",
+                "\t/* ESP32-OS (Y1): Messwerte für die Tests festhalten */\n\
+                 \tns_bild_cache_stand(ns_bild_ende);\n\
+                 \tfree(image_cache);\n\
+                 \timage_cache = NULL;\n",
+            ),
+            (
+                "\tcentry->redraw_age = image_cache->current_age;\n\n\treturn image_bitmap_plot",
+                "\tcentry->redraw_age = image_cache->current_age;\n\
+                 \tnsu_getmonotonic_ms(&centry->ns_zuletzt_ms); /* ESP32-OS (Y1): sichtbar */\n\n\treturn image_bitmap_plot",
+            ),
+        ],
+    )
+}
+
+/// Y1 (c/spaet.c): `box_special.c` merkt `<img loading="lazy">` statt es
+/// zu holen und lässt Bilder bei knappem Heap aus, `dom_event.c` holt
+/// solche Bilder nicht schon beim Einfügen ins DOM (vorab, ohne Box – das
+/// hielte die Datei ebenfalls fest), `redraw.c` holt beim
+/// Zeichnen gemerkte Bilder in Reichweite der Sicht, `object.c` vergisst
+/// das Gemerkte, wenn die Objekte einer Seite freigegeben werden.
+fn spaet_kopie(q: &Path, ziel: &Path, datei: &str) -> PathBuf {
+    let rel = format!("content/handlers/html/{datei}");
+    let name = format!("{}_esp32os.c", datei.trim_end_matches(".c"));
+    match datei {
+        "box_special.c" => kopie_mit(
+            q,
+            ziel,
+            &rel,
+            &name,
+            &[
+                (
+                    "#include \"html/form_internal.h\"\n",
+                    "#include \"html/form_internal.h\"\n\
+                     /* ESP32-OS (Y1): c/spaet.c */\n\
+                     bool ns_bild_speicher_knapp(void);\n\
+                     bool ns_spaet_attribut(dom_node *n);\n\
+                     bool ns_spaet_merken(html_content *c, struct box *box, nsurl *url, content_type typen);\n",
+                ),
+                (
+                    "\t/* start fetch */\n\tbox->flags |= IS_REPLACED;\n\tok = html_fetch_object(content, url, box, image_types, false);\n\tnsurl_unref(url);\n",
+                    "\t/* start fetch */\n\
+                     \t/* ESP32-OS (Y1): bei knappem Heap kein Bild (Alternativtext), die\n\
+                     \t * Seite lädt weiter; loading=\"lazy\" erst nahe der Sicht holen */\n\
+                     \tif (ns_bild_speicher_knapp()) {\n\
+                     \t\tnsurl_unref(url);\n\
+                     \t\treturn true;\n\
+                     \t}\n\
+                     \tbox->flags |= IS_REPLACED;\n\
+                     \tif (ns_spaet_attribut(n))\n\
+                     \t\tok = ns_spaet_merken(content, box, url, image_types);\n\
+                     \telse\n\
+                     \t\tok = html_fetch_object(content, url, box, image_types, false);\n\
+                     \tnsurl_unref(url);\n",
+                ),
+            ],
+        ),
+        "dom_event.c" => kopie_mit(
+            q,
+            ziel,
+            &rel,
+            &name,
+            &[
+                (
+                    "#include \"html/dom_event.h\"\n",
+                    "#include \"html/dom_event.h\"\n\
+                     /* ESP32-OS (Y1): c/spaet.c */\n\
+                     bool ns_bild_speicher_knapp(void);\n\
+                     bool ns_spaet_attribut(dom_node *n);\n",
+                ),
+                (
+                    "\t/* Speculatively fetch the image */\n",
+                    "\t/* ESP32-OS (Y1): nicht für loading=\"lazy\" (holt c/spaet.c nahe der\n\
+                     \t * Sicht) und nicht bei knappem Heap */\n\
+                     \tif (ns_spaet_attribut(node) || ns_bild_speicher_knapp()) {\n\
+                     \t\tnsurl_unref(url);\n\
+                     \t\treturn true;\n\
+                     \t}\n\n\
+                     \t/* Speculatively fetch the image */\n",
+                ),
+            ],
+        ),
+        "redraw.c" => kopie_mit(
+            q,
+            ziel,
+            &rel,
+            &name,
+            &[
+                (
+                    "#include \"html/layout.h\"\n",
+                    "#include \"html/layout.h\"\n\
+                     /* ESP32-OS (Y1): c/spaet.c */\n\
+                     void ns_spaet_pruefen(html_content *c, const struct content_redraw_data *data, const struct rect *clip);\n\
+                     /* ESP32-OS (Y3): c/ecken.c */\n\
+                     colour ns_ecken_schatten(const struct redraw_context *ctx, const struct box *box, const css_unit_ctx *u, float scale,\n\
+                     \t\t\t int x0, int y0, int x1, int y1, const struct rect *clip, const struct rect *r, colour hinter);\n\
+                     void ns_ecken_runden(const struct redraw_context *ctx, const struct box *box, const css_unit_ctx *u, float scale,\n\
+                     \t\t     int x0, int y0, int x1, int y1, int bo, int br, int bu, int bl, colour hinter);\n",
+                ),
+                (
+                    // Y3: Schatten vor dem Hintergrund
+                    "\t/* background colour and image for block level content and replaced\n\t * inlines */\n\n\tbg_box = html_redraw_find_bg_box(box);\n",
+                    "\t/* ESP32-OS (Y3): Schatten vor dem Hintergrund (c/ecken.c); die Farbe\n\
+                     \t * hinter der Box merken – die Ecken werden damit übermalt */\n\
+                     \tcolour ns_ecken_hinter = current_background_color;\n\
+                     \tif (box->style && box->type != BOX_TEXT && box->type != BOX_INLINE &&\n\
+                     \t    box->type != BOX_INLINE_END && box->type != BOX_BR)\n\
+                     \t\tns_ecken_hinter = ns_ecken_schatten(ctx, box, &html->unit_len_ctx, scale,\n\
+                     \t\t\tx - border_left, y - border_top, x + padding_width + border_right,\n\
+                     \t\t\ty + padding_height + border_bottom, clip, &r, current_background_color);\n\n\
+                     \t/* background colour and image for block level content and replaced\n\t * inlines */\n\n\tbg_box = html_redraw_find_bg_box(box);\n",
+                ),
+                (
+                    // Y3: Ecken nach dem Rahmen
+                    "\t\tif (!html_redraw_borders(box, x_parent, y_parent,\n\t\t\t\tpadding_width, padding_height, &r,\n\t\t\t\tscale, ctx))\n\t\t\treturn false;\n\t}\n",
+                    "\t\tif (!html_redraw_borders(box, x_parent, y_parent,\n\t\t\t\tpadding_width, padding_height, &r,\n\t\t\t\tscale, ctx))\n\t\t\treturn false;\n\t}\n\n\
+                     \t/* ESP32-OS (Y3): abgerundete Ecken (c/ecken.c) */\n\
+                     \tif (box->style && (box->type == BOX_BLOCK || box->type == BOX_INLINE_BLOCK ||\n\
+                     \t    box->type == BOX_TABLE_CELL || box->type == BOX_FLEX || box->type == BOX_INLINE_FLEX ||\n\
+                     \t    box->object || box->gadget))\n\
+                     \t\tns_ecken_runden(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,\n\
+                     \t\t\tx + padding_width + border_right, y + padding_height + border_bottom,\n\
+                     \t\t\tborder_top, border_right, border_bottom, border_left, ns_ecken_hinter);\n",
+                ),
+                (
+                    "\tbox = html->layout;\n\tassert(box);\n\n\t/* The select menu needs special treating",
+                    "\tbox = html->layout;\n\tassert(box);\n\n\
+                     \t/* ESP32-OS (Y1): späte Bilder nahe der Sicht holen */\n\
+                     \tns_spaet_pruefen(html, data, clip);\n\n\
+                     \t/* The select menu needs special treating",
+                ),
+            ],
+        ),
+        _ => kopie_mit(
+            q,
+            ziel,
+            &rel,
+            &name,
+            &[
+                (
+                    "#include \"html/object.h\"\n",
+                    "#include \"html/object.h\"\n\
+                     /* ESP32-OS (Y1): c/spaet.c */\n\
+                     void ns_spaet_vergessen(html_content *c);\n",
+                ),
+                (
+                    "nserror html_object_free_objects(html_content *html)\n{\n",
+                    "nserror html_object_free_objects(html_content *html)\n{\n\
+                     \t/* ESP32-OS (Y1): gemerkte späte Bilder der Seite vergessen */\n\
+                     \tns_spaet_vergessen(html);\n",
+                ),
+            ],
+        ),
+    }
+}
+
 fn llcache_kopie(q: &Path, ziel: &Path) -> PathBuf {
     let quelle = q.join("netsurf/content/llcache.c");
     println!("cargo:rerun-if-changed={}", quelle.display());

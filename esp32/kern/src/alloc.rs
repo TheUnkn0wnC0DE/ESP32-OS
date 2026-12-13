@@ -274,6 +274,15 @@ unsafe impl GlobalAlloc for KernAlloc {
             if !p.is_null() {
                 return p;
             }
+            // Y2: zuerst die Notreserve des Programms freigeben und es noch
+            // einmal versuchen – das Programm merkt es an
+            // `notreserve_benutzt` und kann selbst Speicher abgeben
+            if h.notreserve_freigeben() {
+                let p = h.alloc(l.size(), l.align());
+                if !p.is_null() {
+                    return p;
+                }
+            }
             // Programm-Heap voll: diese Belegung noch aus dem System bedienen,
             // das Programm wird bei der nächsten Systemfunktion beendet.
             // Für die Absturzmeldung (Extremtest X4): was scheiterte, bei

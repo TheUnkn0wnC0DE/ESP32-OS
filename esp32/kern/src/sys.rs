@@ -1184,6 +1184,20 @@ pub fn programm_speicher_groesster_block() -> Option<usize> {
     prozess::eigener_heap().map(|h| h.groesster_freier_block())
 }
 
+/// Y2: Notreserve von `groesse` Byte im Heap des eigenen Programms anlegen
+/// (bzw. nach einer Benutzung wieder anlegen); siehe
+/// [`crate::heap::Heap::notreserve_anlegen`]. false: kein eigener Heap oder
+/// kein Block dieser Grösse frei.
+pub fn notreserve_anlegen(groesse: usize) -> bool {
+    prozess::eigener_heap().is_some_and(|h| h.notreserve_anlegen(groesse))
+}
+
+/// Y2: wie oft die Notreserve des eigenen Programms schon gebraucht wurde
+/// (0 ohne eigenen Heap).
+pub fn notreserve_benutzt() -> usize {
+    prozess::eigener_heap().map_or(0, |h| h.notreserve_benutzt())
+}
+
 /// Funktion 68.12: Speicherblock im Heap des Programms.
 pub fn speicher_holen(groesse: usize) -> *mut u8 {
     pruefe_ende();

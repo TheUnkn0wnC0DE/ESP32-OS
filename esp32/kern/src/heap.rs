@@ -246,6 +246,11 @@ pub struct Heap {
     verworfen: AtomicBool,
     /// Faden (Kontext-Zeiger), der die Sperre zuletzt nahm (Diagnose).
     halter: AtomicUsize,
+    /// Y2: Notreserve des Programms (Block in dieser Arena, 0 = keine) –
+    /// siehe [`Heap::notreserve_anlegen`].
+    notreserve: AtomicUsize,
+    /// Y2: wie oft die Notreserve schon freigegeben wurde.
+    notreserve_benutzt: AtomicUsize,
 }
 
 // SAFETY: Zugriff auf `frei` und `klassen` nur unter `sperre`.
@@ -307,6 +312,8 @@ impl Heap {
                 sperre: AtomicBool::new(false),
                 verworfen: AtomicBool::new(false),
                 halter: AtomicUsize::new(0),
+                notreserve: AtomicUsize::new(0),
+                notreserve_benutzt: AtomicUsize::new(0),
             });
             h
         }
@@ -632,6 +639,50 @@ impl Heap {
         };
         self.entsperren();
         n
+    }
+
+    /// Y2 (Board 13.12., Browser bei Wikipedia „RISC-V“): ein Block von
+    /// `groesse` Byte am Stück, den das Programm als Notreserve hält. Scheitert
+    /// später eine Belegung (Heap voll oder zerstückelt – dort fehlten 128 KB
+    /// am Stück bei 2 MB frei), gibt der Allokator ihn frei und versucht es
+    /// noch einmal, statt das Programm zu beenden. true: Reserve vorhanden.
+    pub fn notreserve_anlegen(&self, groesse: usize) -> bool {
+        if self.notreserve.load(Ordering::Acquire) != 0 {
+            return true;
+        }
+        let p = self.alloc(groesse, GRAN);
+        if p.is_null() {
+            return false;
+        }
+        if self
+            .notreserve
+            .compare_exchange(0, p as usize, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            // ein anderer Faden war schneller
+            // SAFETY: eben aus diesem Heap belegt, sonst nirgends bekannt.
+            unsafe { self.free(p) };
+        }
+        true
+    }
+
+    /// Notreserve freigeben (aus dem Allokator, wenn eine Belegung
+    /// scheiterte); true, wenn eine da war.
+    pub fn notreserve_freigeben(&self) -> bool {
+        let p = self.notreserve.swap(0, Ordering::AcqRel);
+        if p == 0 {
+            return false;
+        }
+        // SAFETY: der Block stammt aus `notreserve_anlegen` dieses Heaps und
+        // ist nur hier bekannt (swap gibt ihn genau einmal heraus).
+        unsafe { self.free(p as *mut u8) };
+        self.notreserve_benutzt.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    /// Wie oft die Notreserve freigegeben wurde.
+    pub fn notreserve_benutzt(&self) -> usize {
+        self.notreserve_benutzt.load(Ordering::Relaxed)
     }
 
     /// Nutzbare Grösse des grössten freien Blocks (nach dem Zusammenführen

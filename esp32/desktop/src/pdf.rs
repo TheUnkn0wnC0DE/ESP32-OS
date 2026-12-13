@@ -11,14 +11,21 @@
 //!   mit Pfaden (gefüllt/gezogen), Farben (Grau, RGB, CMYK), Text,
 //!   Bildern und Formular-XObjects.
 //! - Text: Breiten aus der Schrift (`/Widths`, `/W`), Zeichen über
-//!   `/ToUnicode`, die Kodierung bzw. `/Differences`; gezeichnet mit der
-//!   Systemschrift, auf die Schriftgrösse geglättet skaliert (eingebettete
-//!   Schriften werden nicht gerastert – siehe PLAN, Abweichungen).
+//!   `/ToUnicode`, die Kodierung bzw. `/Differences`. Eingebettete
+//!   Schriften (TrueType, CFF, Type 1; `pdf_schrift.rs`) als Umrisse
+//!   geglättet gefüllt; ohne eingebettete Schrift mit der Systemschrift,
+//!   auf die Schriftgrösse geglättet skaliert.
 //!
 //! Beschnitt (`W`), Muster, Schattierungen und Transparenzgruppen werden
 //! nicht ausgewertet (Inhalt wird ohne sie gezeichnet).
 
+#[path = "pdf_ccitt.rs"]
+mod ccitt;
+#[path = "pdf_schrift.rs"]
+mod schrift;
+
 use kern::sprache::t;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -345,9 +352,103 @@ fn zahl(w: &[u8]) -> Option<f64> {
 
 // ------------------------------------------------------------ Datei
 
+/// Y4: Bytes einer PDF-Datei, die nicht ganz in den Speicher passt –
+/// blockweise gelesen (`pdfbetrachter.rs`: aus der Datei).
+pub trait Quelle {
+    fn laenge(&self) -> usize;
+    /// Ab `pos` in `buf` lesen; Anzahl gelesener Bytes
+    fn lesen(&self, pos: usize, buf: &mut [u8]) -> usize;
+}
+
+/// Blockgrösse und Anzahl Blöcke im Cache (Teil-Lesen)
+const BLOCK: usize = 16 * 1024;
+const BLOECKE: usize = 16;
+
+enum Daten {
+    Ganz(Vec<u8>),
+    Teile { q: Box<dyn Quelle>, laenge: usize, bloecke: RefCell<Vec<(usize, Rc<Vec<u8>>)>> },
+}
+
+impl Daten {
+    fn len(&self) -> usize {
+        match self {
+            Daten::Ganz(d) => d.len(),
+            Daten::Teile { laenge, .. } => *laenge,
+        }
+    }
+
+    fn block(&self, nr: usize) -> Rc<Vec<u8>> {
+        let Daten::Teile { q, laenge, bloecke } = self else { return Rc::new(Vec::new()) };
+        let mut b = bloecke.borrow_mut();
+        if let Some(i) = b.iter().position(|(n, _)| *n == nr) {
+            let e = b.remove(i);
+            let d = e.1.clone();
+            b.insert(0, e);
+            return d;
+        }
+        let pos = nr * BLOCK;
+        let mut v = vec![0u8; BLOCK.min(laenge.saturating_sub(pos))];
+        let n = q.lesen(pos, &mut v);
+        v.truncate(n);
+        let d = Rc::new(v);
+        b.insert(0, (nr, d.clone()));
+        b.truncate(BLOECKE);
+        d
+    }
+
+    /// Bytes `pos..pos+n` (am Dateiende kürzer)
+    fn fenster(&self, pos: usize, n: usize) -> Cow<'_, [u8]> {
+        let laenge = self.len();
+        let pos = pos.min(laenge);
+        let n = n.min(laenge - pos);
+        match self {
+            Daten::Ganz(d) => Cow::Borrowed(&d[pos..pos + n]),
+            Daten::Teile { q, .. } => {
+                if n > 4 * BLOCK {
+                    let mut v = vec![0u8; n];
+                    let k = q.lesen(pos, &mut v);
+                    v.truncate(k);
+                    return Cow::Owned(v);
+                }
+                let mut v = Vec::with_capacity(n);
+                let mut p = pos;
+                while p < pos + n {
+                    let b = self.block(p / BLOCK);
+                    let a = p % BLOCK;
+                    let e = (a + pos + n - p).min(b.len());
+                    if a >= e {
+                        break;
+                    }
+                    v.extend_from_slice(&b[a..e]);
+                    p += e - a;
+                }
+                Cow::Owned(v)
+            }
+        }
+    }
+
+    /// `muster` ab `pos` suchen (in Stücken), höchstens bis `bis`
+    fn suchen(&self, muster: &[u8], pos: usize, bis: usize) -> Option<usize> {
+        const STUECK: usize = 256 * 1024;
+        let bis = bis.min(self.len());
+        let mut p = pos;
+        while p < bis {
+            let w = self.fenster(p, (bis - p).min(STUECK + muster.len()));
+            if let Some(i) = w.windows(muster.len()).position(|x| x == muster) {
+                return Some(p + i);
+            }
+            if w.len() <= muster.len() {
+                return None;
+            }
+            p += w.len() - muster.len() + 1;
+        }
+        None
+    }
+}
+
 /// Geöffnete PDF-Datei.
 pub struct Pdf {
-    d: Vec<u8>,
+    d: Daten,
     /// Objektnummer → Ort: (false, Byte-Versatz) bzw. (true, Objektstrom, Index)
     xref: BTreeMap<u32, Ort>,
     trailer: BTreeMap<Vec<u8>, Obj>,
@@ -395,8 +496,21 @@ pub struct Seite {
 
 impl Pdf {
     pub fn oeffnen(d: Vec<u8>) -> Ergebnis<Pdf> {
-        if !d.starts_with(b"%PDF") && !d.windows(5).take(1024).any(|w| w == b"%PDF-") {
-            return Err(t("not a PDF file", "keine PDF-Datei").into());
+        Pdf::oeffnen_daten(Daten::Ganz(d))
+    }
+
+    /// Y4: Datei, die nicht ganz in den Speicher passt (blockweise lesen)
+    pub fn oeffnen_quelle(q: Box<dyn Quelle>) -> Ergebnis<Pdf> {
+        let laenge = q.laenge();
+        Pdf::oeffnen_daten(Daten::Teile { q, laenge, bloecke: RefCell::new(Vec::new()) })
+    }
+
+    fn oeffnen_daten(d: Daten) -> Ergebnis<Pdf> {
+        {
+            let kopf = d.fenster(0, 1100);
+            if !kopf.starts_with(b"%PDF") && !kopf.windows(5).take(1024).any(|w| w == b"%PDF-") {
+                return Err(t("not a PDF file", "keine PDF-Datei").into());
+            }
         }
         let mut p = Pdf { d, xref: BTreeMap::new(), trailer: BTreeMap::new(), seiten: Vec::new(), objektstroeme: RefCell::new(Vec::new()), aufloesungen: std::cell::Cell::new(0) };
         if p.xref_lesen().is_err() || p.trailer.get(b"Root".as_slice()).is_none() {
@@ -418,14 +532,19 @@ impl Pdf {
     }
 
     fn xref_lesen(&mut self) -> Ergebnis<()> {
-        let ende = self.d.len().saturating_sub(1100);
-        let s = self.d[ende..].windows(9).rposition(|w| w == b"startxref").ok_or("startxref fehlt")? + ende + 9;
-        let mut l = Leser::neu(&self.d, s);
-        let mut pos = l.objekt().and_then(|o| o.zahl()).ok_or("startxref")? as usize;
+        let laenge = self.d.len();
+        let ende = laenge.saturating_sub(1100);
+        let mut pos = {
+            let schwanz = self.d.fenster(ende, laenge - ende);
+            let s = schwanz.windows(9).rposition(|w| w == b"startxref").ok_or("startxref fehlt")? + 9;
+            let mut l = Leser::neu(&schwanz, s);
+            l.objekt().and_then(|o| o.zahl()).ok_or("startxref")? as usize
+        };
         let mut gesehen = Vec::new();
-        while pos > 0 && pos < self.d.len() && !gesehen.contains(&pos) {
+        while pos > 0 && pos < laenge && !gesehen.contains(&pos) {
             gesehen.push(pos);
-            let trailer = if self.d[pos..].starts_with(b"xref") { self.xref_tabelle(pos)? } else { self.xref_strom(pos)? };
+            let tabelle = self.d.fenster(pos, 4).starts_with(b"xref");
+            let trailer = if tabelle { self.xref_tabelle(pos)? } else { self.xref_strom(pos)? };
             for (k, v) in &trailer {
                 self.trailer.entry(k.clone()).or_insert_with(|| v.clone());
             }
@@ -438,26 +557,71 @@ impl Pdf {
         Ok(())
     }
 
+    /// Fenster ab `pos` lesen und `f` darauf anwenden; liefert `f` nichts
+    /// oder reicht das Gelesene bis ans Fensterende (abgeschnitten?), mit
+    /// grösserem Fenster erneut. `f` gibt (Ergebnis, verbrauchte Bytes).
+    /// Teil-Lesen: höchstens 1 MB und nur, wenn der Heap es hergibt (jedes
+    /// Fenster ist dort eine Kopie).
+    fn mit_fenster<T>(&self, pos: usize, f: impl Fn(&[u8]) -> Option<(T, usize)>) -> Option<T> {
+        let teile = matches!(self.d, Daten::Teile { .. });
+        for groesse in [4 * 1024, 64 * 1024, 1 << 20, 16 << 20] {
+            if teile && (groesse > 1 << 20 || !speicher_reicht(groesse as u64 * 2)) {
+                return None;
+            }
+            let w = self.d.fenster(pos, groesse);
+            let am_ende = w.len() < groesse;
+            match f(&w) {
+                Some((x, n)) if am_ende || n + 16 < w.len() => return Some(x),
+                None if am_ende => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
     fn xref_tabelle(&mut self, pos: usize) -> Ergebnis<BTreeMap<Vec<u8>, Obj>> {
-        let mut l = Leser::neu(&self.d, pos + 4);
+        let mut abs = pos + 4;
         loop {
-            match l.wort() {
-                Some(Wort::Obj(Obj::Zahl(erste))) => {
-                    let n = l.objekt().and_then(|o| o.zahl()).ok_or("xref")? as u32;
-                    for i in 0..n {
-                        let off = l.objekt().and_then(|o| o.zahl()).ok_or("xref")?;
-                        let _gen = l.objekt();
-                        let art = l.wort();
-                        let nr = erste as u32 + i;
-                        if art == Some(Wort::Op(b"n".to_vec())) && off > 0.0 {
-                            self.xref.entry(nr).or_insert(Ort::Datei(off as usize));
-                        }
+            // Kopf eines Abschnitts („erste n“) oder „trailer“
+            let (kopf, erste, n) = {
+                let w = self.d.fenster(abs, 256);
+                let mut l = Leser::neu(&w, 0);
+                match l.wort() {
+                    Some(Wort::Obj(Obj::Zahl(erste))) => {
+                        let n = l.objekt().and_then(|o| o.zahl()).ok_or("xref")?;
+                        (l.pos, erste as u32, Some(n.clamp(0.0, 10_000_000.0) as usize))
+                    }
+                    Some(Wort::Op(w)) if w == b"trailer" => (l.pos, 0, None),
+                    _ => return Err("xref-Tabelle".into()),
+                }
+            };
+            let Some(n) = n else {
+                return self.mit_fenster(abs + kopf, |w| {
+                    let mut l = Leser::neu(w, 0);
+                    let d = l.objekt()?.dict()?.clone();
+                    Some((d, l.pos))
+                })
+                .ok_or_else(|| "trailer".into());
+            };
+            // Einträge: je 20 Byte (mit Rand für abweichenden Leerraum), in
+            // Blöcken zu 4096 Einträgen (Teil-Lesen: nie die ganze Tabelle)
+            abs += kopf;
+            let mut i = 0;
+            while i < n {
+                let k = (n - i).min(4096);
+                let w = self.d.fenster(abs, k * 21 + 64).into_owned();
+                let mut l = Leser::neu(&w, 0);
+                for j in 0..k {
+                    let off = l.objekt().and_then(|o| o.zahl()).ok_or("xref")?;
+                    let _gen = l.objekt();
+                    let art = l.wort();
+                    let nr = erste.wrapping_add((i + j) as u32);
+                    if art == Some(Wort::Op(b"n".to_vec())) && off > 0.0 {
+                        self.xref.entry(nr).or_insert(Ort::Datei(off as usize));
                     }
                 }
-                Some(Wort::Op(w)) if w == b"trailer" => {
-                    return l.objekt().and_then(|o| o.dict().cloned()).ok_or_else(|| "trailer".into());
-                }
-                _ => return Err("xref-Tabelle".into()),
+                abs += l.pos;
+                i += k;
             }
         }
     }
@@ -501,44 +665,72 @@ impl Pdf {
     }
 
     /// Querverweis kaputt: alle „n g obj“ in der Datei sammeln, Trailer aus
-    /// dem letzten „trailer“ bzw. dem Katalog.
+    /// dem letzten „trailer“ bzw. dem Katalog. Stückweise (Teil-Lesen).
     fn xref_suchen(&mut self) {
-        let d = &self.d;
-        let mut i = 0;
+        const STUECK: usize = 1 << 20;
+        const RAND: usize = 256;
+        let laenge = self.d.len();
         let mut neu = BTreeMap::new();
         let mut katalog = None;
-        while let Some(o) = d[i..].windows(4).position(|w| w == b" obj").map(|o| o + i) {
-            i = o + 4;
-            // davor „nr gen“: Ziffern, Leerzeichen, Ziffern
-            let ziffern_zurueck = |mut j: usize| {
-                while j > 0 && d[j - 1].is_ascii_digit() {
-                    j -= 1;
+        let mut letzter_trailer = None;
+        let mut basis = 0;
+        loop {
+            let d = self.d.fenster(basis, STUECK);
+            let letztes = basis + d.len() >= laenge;
+            // gezählt wird ab RAND (davor: Ziffern des vorigen Stücks) bis
+            // RAND vor dem Ende (dahinter: Blick nach /Catalog)
+            // kurzes Stück mitten in der Datei (Lesefehler): Ende der Suche
+            if !letztes && d.len() < 2 * RAND {
+                break;
+            }
+            let von = if basis == 0 { 0 } else { RAND };
+            let bis = if letztes { d.len() } else { d.len() - RAND };
+            // Fundstellen, die vor `bis` beginnen (auch über `bis` hinaus
+            // reichend): das nächste Stück beginnt genau bei `bis`
+            let mut i = von;
+            while let Some(o) = d[i..(bis + 3).min(d.len()).max(i)].windows(4).position(|w| w == b" obj").map(|o| o + i) {
+                i = o + 4;
+                // davor „nr gen“: Ziffern, Leerzeichen, Ziffern
+                let ziffern_zurueck = |mut j: usize| {
+                    while j > 0 && d[j - 1].is_ascii_digit() {
+                        j -= 1;
+                    }
+                    j
+                };
+                let gen_anfang = ziffern_zurueck(o);
+                if gen_anfang == o || gen_anfang == 0 || !ist_leer(d[gen_anfang - 1]) {
+                    continue;
                 }
-                j
-            };
-            let gen_anfang = ziffern_zurueck(o);
-            if gen_anfang == o || gen_anfang == 0 || !ist_leer(d[gen_anfang - 1]) {
-                continue;
+                let start = ziffern_zurueck(gen_anfang - 1);
+                if start == gen_anfang - 1 {
+                    continue;
+                }
+                let Some(nr) = std::str::from_utf8(&d[start..gen_anfang - 1]).ok().and_then(|s| s.parse::<u32>().ok()) else { continue };
+                neu.insert(nr, Ort::Datei(basis + start));
+                if katalog.is_none() && d[o..(o + 200).min(d.len())].windows(8).any(|w| w == b"/Catalog") {
+                    katalog = Some(nr);
+                }
             }
-            let start = ziffern_zurueck(gen_anfang - 1);
-            if start == gen_anfang - 1 {
-                continue;
+            if let Some(t) = d[von..(bis + 6).min(d.len())].windows(7).rposition(|w| w == b"trailer") {
+                letzter_trailer = Some(basis + von + t);
             }
-            let Some(nr) = std::str::from_utf8(&d[start..gen_anfang - 1]).ok().and_then(|s| s.parse::<u32>().ok()) else { continue };
-            neu.insert(nr, Ort::Datei(start));
-            if katalog.is_none() && d[o..(o + 200).min(d.len())].windows(8).any(|w| w == b"/Catalog") {
-                katalog = Some(nr);
+            if letztes || d.is_empty() {
+                break;
             }
+            basis += bis - RAND;
         }
         for (k, v) in neu {
             self.xref.insert(k, v);
         }
-        if let Some(t) = d.windows(7).rposition(|w| w == b"trailer") {
-            let mut l = Leser::neu(d, t + 7);
-            if let Some(Obj::Dict(td)) = l.objekt() {
-                for (k, v) in td {
-                    self.trailer.entry(k).or_insert(v);
-                }
+        if let Some(t) = letzter_trailer
+            && let Some(td) = self.mit_fenster(t + 7, |w| {
+                let mut l = Leser::neu(w, 0);
+                let d = l.objekt()?.dict()?.clone();
+                Some((d, l.pos))
+            })
+        {
+            for (k, v) in td {
+                self.trailer.entry(k).or_insert(v);
             }
         }
         if self.trailer.get(b"Root".as_slice()).is_none()
@@ -550,37 +742,56 @@ impl Pdf {
 
     /// Objekt „n g obj … endobj“ ab `pos` (mit Strom).
     fn objekt_bei(&self, pos: usize) -> Option<(u32, Obj)> {
-        let mut l = Leser::neu(&self.d, pos);
-        let nr = l.objekt()?.zahl()? as u32;
-        let _gen = l.objekt()?;
-        if l.wort()? != Wort::Op(b"obj".to_vec()) {
-            return None;
-        }
-        let o = l.objekt()?;
-        if let Obj::Dict(dict) = &o
-            && l.wort() == Some(Wort::Op(b"stream".to_vec()))
-        {
-            let mut a = l.pos;
-            if self.d.get(a) == Some(&13) {
-                a += 1;
+        let (nr, o, strom_ab) = self.mit_fenster(pos, |w| {
+            let mut l = Leser::neu(w, 0);
+            let nr = l.objekt()?.zahl()? as u32;
+            let _gen = l.objekt()?;
+            if l.wort()? != Wort::Op(b"obj".to_vec()) {
+                return None;
             }
-            if self.d.get(a) == Some(&10) {
-                a += 1;
+            let o = l.objekt()?;
+            let mut strom = None;
+            if matches!(o, Obj::Dict(_)) {
+                let vorher = l.pos;
+                if l.wort() == Some(Wort::Op(b"stream".to_vec())) {
+                    strom = Some(l.pos);
+                } else {
+                    l.pos = vorher;
+                }
             }
-            let len = dict.get(b"Length".as_slice()).map(|v| self.aufloesen(v)).and_then(|v| v.zahl()).map(|z| z as usize);
-            let ende = match len {
-                Some(n) if a.checked_add(n).is_some_and(|e| e <= self.d.len()) && self.d[a + n..(a + n + 20).min(self.d.len())].windows(9).any(|w| w == b"endstream") => a + n,
-                _ => self.d[a..].windows(9).position(|w| w == b"endstream").map(|p| {
-                    let mut e = a + p;
-                    while e > a && matches!(self.d[e - 1], 10 | 13) {
-                        e -= 1;
-                    }
-                    e
-                })?,
-            };
-            return Some((nr, Obj::Strom(dict.clone(), self.d[a..ende].to_vec())));
+            let n = l.pos;
+            Some(((nr, o, strom), n))
+        })?;
+        let (Some(rel), Obj::Dict(dict)) = (strom_ab, &o) else { return Some((nr, o)) };
+        let laenge = self.d.len();
+        let mut a = pos + rel;
+        let zeilenende = self.d.fenster(a, 2).into_owned();
+        if zeilenende.first() == Some(&13) {
+            a += 1;
         }
-        Some((nr, o))
+        if self.d.fenster(a, 1).first() == Some(&10) {
+            a += 1;
+        }
+        let len = dict.get(b"Length".as_slice()).map(|v| self.aufloesen(v)).and_then(|v| v.zahl()).map(|z| z as usize);
+        let ende = match len {
+            Some(n) if a.checked_add(n).is_some_and(|e| e <= laenge) && self.d.fenster(a + n, 20).windows(9).any(|w| w == b"endstream") => a + n,
+            _ => {
+                let p = self.d.suchen(b"endstream", a, laenge)?;
+                let mut e = p;
+                while e > a && matches!(self.d.fenster(e - 1, 1).first(), Some(10 | 13)) {
+                    e -= 1;
+                }
+                e
+            }
+        };
+        // Teil-Lesen: Ströme, die nicht in den Speicher passen, bleiben leer
+        // (Bild → Ersatzfläche) statt das Programm zu beenden
+        let daten = if matches!(self.d, Daten::Teile { .. }) && !speicher_reicht((ende - a) as u64 * 2) {
+            Vec::new()
+        } else {
+            self.d.fenster(a, ende - a).into_owned()
+        };
+        Some((nr, Obj::Strom(dict.clone(), daten)))
     }
 
     /// Objekt `nr` holen (aus der Datei oder einem Objektstrom).
@@ -713,6 +924,20 @@ impl Pdf {
                 b"RunLengthDecode" | b"RL" => lauflaenge(&d, entpack_grenze()),
                 b"ASCIIHexDecode" | b"AHx" => ascii_hex(&d),
                 b"ASCII85Decode" | b"A85" => ascii85(&d),
+                // Y4: Fax-Bilder (Gruppe 3/4)
+                b"CCITTFaxDecode" | b"CCF" => {
+                    let p = parms.get(i).map(|p| self.aufloesen(p));
+                    let z = |k: &str, std: f64| p.as_ref().and_then(|p| p.get(k).map(|v| self.aufloesen(v))).and_then(|v| v.zahl()).unwrap_or(std);
+                    let w = |k: &str| matches!(p.as_ref().and_then(|p| p.get(k).map(|v| self.aufloesen(v))), Some(Obj::Bool(true)));
+                    let parameter = ccitt::Parameter {
+                        k: z("K", 0.0) as i32,
+                        spalten: z("Columns", 1728.0).max(1.0) as usize,
+                        zeilen: z("Rows", 0.0).max(0.0) as usize,
+                        byte_ausgerichtet: w("EncodedByteAlign"),
+                        schwarz_ist_1: w("BlackIs1"),
+                    };
+                    ccitt::dekodieren(&d, &parameter, entpack_grenze())
+                }
                 // Bilder: Rohdaten bleiben für den Bild-Dekoder
                 b"DCTDecode" | b"DCT" | b"JPXDecode" => return Ok(d),
                 n => return Err(format!("Filter {} nicht unterstützt", String::from_utf8_lossy(n))),
@@ -1124,6 +1349,18 @@ struct Schrift {
     standard_breite: f64,
     unicode: BTreeMap<u32, String>,
     kodierung: [char; 256],
+    /// Y4: eingebettetes Programm und was zur Glyphenwahl nötig ist
+    programm: Option<Rc<schrift::Programm>>,
+    /// Glyphnamen aus `/Differences`
+    namen: Vec<Option<Vec<u8>>>,
+    /// `/Encoding` im PDF angegeben (sonst gilt die der Schrift)
+    eigene_kodierung: bool,
+    /// FontDescriptor-Flag „symbolisch“
+    symbolisch: bool,
+    /// Type0: CID → Glyphe (`/CIDToGIDMap`), None = Identität
+    cid_gid: Option<Vec<u16>>,
+    /// Type0 mit Identity-H/V (Code = CID); andere CMaps: Systemschrift
+    identitaet: bool,
 }
 
 impl Schrift {
@@ -1139,6 +1376,12 @@ impl Schrift {
             standard_breite: if zwei_byte { 1000.0 } else { 0.0 },
             unicode: BTreeMap::new(),
             kodierung: kodierung_basis(b"StandardEncoding"),
+            programm: None,
+            namen: vec![None; 256],
+            eigene_kodierung: o.get("Encoding").is_some(),
+            symbolisch: false,
+            cid_gid: None,
+            identitaet: false,
         };
         // Type3: Breiten im Glyphenraum, umgerechnet mit /FontMatrix (sonst
         // wie alle Schriften Tausendstel der Schriftgrösse)
@@ -1188,10 +1431,13 @@ impl Schrift {
                     match v {
                         Obj::Zahl(z) => code = z as u32,
                         Obj::Name(n) => {
-                            if let Some(c) = glyphname(&n)
+                            if let Some(c) = glyphname(&n).or_else(|| schrift::name_zeichen(&n))
                                 && (code as usize) < 256
                             {
                                 s.kodierung[code as usize] = c;
+                            }
+                            if (code as usize) < 256 {
+                                s.namen[code as usize] = Some(n.clone());
                             }
                             code += 1;
                         }
@@ -1210,7 +1456,89 @@ impl Schrift {
         {
             s.unicode = cmap_lesen(&d);
         }
+        s.programm_laden(pdf, &o);
         s
+    }
+
+    /// Y4: eingebettete Schrift aus dem FontDescriptor (bei Type0 aus der
+    /// Nachfahrin)
+    fn programm_laden(&mut self, pdf: &Pdf, o: &Obj) {
+        let quelle = if self.zwei_byte {
+            let Some(nach) = pdf.feld_von(o.get("DescendantFonts")).first().map(|v| pdf.aufloesen(v)) else { return };
+            self.identitaet = matches!(o.get("Encoding").map(|v| pdf.aufloesen(v)), Some(Obj::Name(n)) if n == b"Identity-H" || n == b"Identity-V");
+            if let Some(m @ Obj::Strom(..)) = nach.get("CIDToGIDMap").map(|v| pdf.aufloesen(v))
+                && let Ok(d) = pdf.strom_daten(&m)
+            {
+                self.cid_gid = Some(d.chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect());
+            }
+            nach
+        } else {
+            o.clone()
+        };
+        let Some(fd) = quelle.get("FontDescriptor").map(|v| pdf.aufloesen(v)) else { return };
+        self.symbolisch = fd.get("Flags").and_then(|v| pdf.aufloesen(v).zahl()).is_some_and(|f| (f as u32) & 4 != 0);
+        let (strom, format) = if let Some(f) = fd.get("FontFile2") {
+            (f, schrift::Format::TrueType)
+        } else if let Some(f) = fd.get("FontFile3") {
+            (f, schrift::Format::Cff)
+        } else if let Some(f) = fd.get("FontFile") {
+            let f2 = pdf.aufloesen(f);
+            let l = |k: &str| f2.get(k).and_then(|v| pdf.aufloesen(v).zahl()).unwrap_or(0.0).max(0.0) as usize;
+            let (l1, l2) = (l("Length1"), l("Length2"));
+            (f, schrift::Format::Type1(l1, l2))
+        } else {
+            return;
+        };
+        let Ok(d) = pdf.strom_daten(&pdf.aufloesen(strom)) else { return };
+        self.programm = schrift::Programm::laden(format, d).map(Rc::new);
+    }
+
+    /// Y4: Glyphe eines Codes im eingebetteten Programm
+    fn glyphe(&self, c: u32) -> Option<u32> {
+        let p = self.programm.as_ref()?;
+        if self.zwei_byte {
+            if !self.identitaet {
+                return None;
+            }
+            if p.ist_cid() {
+                return p.nach_cid(c);
+            }
+            let g = match &self.cid_gid {
+                Some(m) => u32::from(*m.get(c as usize)?),
+                None => c,
+            };
+            return (g < p.anzahl().max(1)).then_some(g);
+        }
+        let code = c & 0xFF;
+        // 1. Name aus /Differences
+        if let Some(n) = &self.namen[code as usize]
+            && let Some(g) = p.nach_name(n)
+        {
+            return Some(g);
+        }
+        let zeichen = self.kodierung[code as usize];
+        if p.ist_truetype() {
+            // TrueType: Unicode-Tabelle (nicht symbolisch), sonst Symbol-/Mac-Tabelle
+            if !self.symbolisch
+                && zeichen != '\0'
+                && let Some(g) = p.nach_zeichen(zeichen)
+            {
+                return Some(g);
+            }
+            return p.nach_code(code).or_else(|| (zeichen != '\0').then(|| p.nach_zeichen(zeichen)).flatten());
+        }
+        // CFF/Type 1: ohne eigene Kodierung bzw. symbolisch die der Schrift
+        if (!self.eigene_kodierung || self.symbolisch)
+            && let Some(g) = p.nach_code(code)
+        {
+            return Some(g);
+        }
+        if zeichen != '\0'
+            && let Some(g) = p.nach_zeichen(zeichen)
+        {
+            return Some(g);
+        }
+        p.nach_code(code)
     }
 
     /// Codes eines Textes (1 oder 2 Byte).
@@ -1766,8 +2094,15 @@ impl Zeichner<'_> {
                 _ => Some(mit_deckkraft(gs.fuellfarbe, gs.deck_fuell)),
             };
             if let Some(farbe) = farbe {
-                for ch in zeichen.chars() {
-                    glyphe_zeichnen(self.l, (self.glyphe)(ch), &trm, breite / 1000.0, farbe);
+                // Y4: eingebettete Schrift als Umriss, sonst Systemschrift
+                let s = &self.schriften[si].1;
+                match s.glyphe(c).and_then(|g| s.programm.as_ref()?.umriss(g)) {
+                    Some(u) => umriss_zeichnen(self.l, &u, &trm, farbe),
+                    None => {
+                        for ch in zeichen.chars() {
+                            glyphe_zeichnen(self.l, (self.glyphe)(ch), &trm, breite / 1000.0, farbe);
+                        }
+                    }
                 }
             }
             let wort = if !self.schriften[si].1.zwei_byte && c == 32 { gs.wortabstand } else { 0.0 };
@@ -2150,6 +2485,91 @@ fn linie(l: &mut Leinwand, a: (f64, f64), b: (f64, f64), farbe: u32) {
     }
 }
 
+/// Y4: Umriss einer eingebetteten Glyphe (Textraum) mit `trm` abbilden und
+/// geglättet füllen.
+fn umriss_zeichnen(l: &mut Leinwand, u: &schrift::Umriss, trm: &M, farbe: u32) {
+    let [a, b, c, d, e, f] = trm.0.map(|v| v as f32);
+    let pfad: Vec<Vec<(f32, f32)>> = u.iter().map(|z| z.iter().map(|&(x, y)| (a * x + c * y + e, b * x + d * y + f)).collect()).collect();
+    fuellen_glatt(l, &pfad, farbe);
+}
+
+/// Füllen (Regel „nonzero“) mit Kantenglättung: 4 Teilzeilen je Bildpunkt,
+/// waagrecht anteilige Abdeckung.
+fn fuellen_glatt(l: &mut Leinwand, pfad: &[Vec<(f32, f32)>], farbe: u32) {
+    let mut kanten: Vec<(f32, f32, f32, f32, i32)> = Vec::new();
+    let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for t in pfad {
+        for p in t.windows(2) {
+            let (a, b) = (p[0], p[1]);
+            x0 = x0.min(a.0);
+            x1 = x1.max(a.0);
+            y0 = y0.min(a.1);
+            y1 = y1.max(a.1);
+            if a.1 != b.1 {
+                let (lo, hi, r) = if a.1 < b.1 { (a, b, 1) } else { (b, a, -1) };
+                kanten.push((lo.1, hi.1, lo.0, (hi.0 - lo.0) / (hi.1 - lo.1), r));
+            }
+        }
+    }
+    if kanten.is_empty() || x1 < 0.0 || y1 < 0.0 || x0 >= l.w as f32 || y0 >= l.h as f32 || x1 - x0 > 4000.0 || y1 - y0 > 4000.0 {
+        return;
+    }
+    let bx0 = x0.floor().max(0.0) as usize;
+    let bx1 = (x1.ceil().max(0.0) as usize + 1).min(l.w);
+    if bx0 >= bx1 {
+        return;
+    }
+    let mut abd = vec![0f32; bx1 - bx0];
+    let mut schnitte: Vec<(f32, i32)> = Vec::new();
+    let alpha = (farbe >> 24) as f32 / 255.0;
+    let (r, g, b) = (farbe >> 16 & 255, farbe >> 8 & 255, farbe & 255);
+    for y in y0.floor().max(0.0) as usize..(y1.ceil().max(0.0) as usize).min(l.h) {
+        abd.iter_mut().for_each(|v| *v = 0.0);
+        for s in 0..4 {
+            let yc = y as f32 + (s as f32 + 0.5) / 4.0;
+            schnitte.clear();
+            for &(lo, hi, xa, steigung, r) in &kanten {
+                if yc >= lo && yc < hi {
+                    schnitte.push((xa + (yc - lo) * steigung, r));
+                }
+            }
+            schnitte.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut wind = 0;
+            for i in 0..schnitte.len() {
+                wind += schnitte[i].1;
+                if wind == 0 {
+                    continue;
+                }
+                let Some(n) = schnitte.get(i + 1) else { break };
+                let xa = schnitte[i].0.max(bx0 as f32);
+                let xb = n.0.min(bx1 as f32);
+                if xa >= xb {
+                    continue;
+                }
+                let (ia, ib) = (xa as usize - bx0, (xb as usize).min(bx1 - 1) - bx0);
+                if ia == ib {
+                    abd[ia] += xb - xa;
+                } else {
+                    abd[ia] += (ia + bx0 + 1) as f32 - xa;
+                    for v in &mut abd[ia + 1..ib] {
+                        *v += 1.0;
+                    }
+                    abd[ib] += xb - (ib + bx0) as f32;
+                }
+            }
+        }
+        let zeile = &mut l.px[y * l.w + bx0..y * l.w + bx1];
+        for (d, &v) in zeile.iter_mut().zip(&abd) {
+            let a = ((v / 4.0).min(1.0) * alpha * 255.0) as u32;
+            if a == 0 {
+                continue;
+            }
+            let m = |q: u32, z: u32| (q * a + z * (255 - a)) / 255;
+            *d = 0xFF00_0000 | m(r, *d >> 16 & 255) << 16 | m(g, *d >> 8 & 255) << 8 | m(b, *d & 255);
+        }
+    }
+}
+
 /// Glyphe in die Zelle (0,0)…(Breite,1) des Textraums `trm` zeichnen:
 /// geglättet (Abdeckung je Bildpunkt aus 4×4 Proben der 8×16-Bitmap).
 fn glyphe_zeichnen(l: &mut Leinwand, g: [u8; 16], trm: &M, breite: f64, farbe: u32) {
@@ -2199,7 +2619,7 @@ fn glyphe_zeichnen(l: &mut Leinwand, g: [u8; 16], trm: &M, breite: f64, farbe: u
 /// Bild-XObject oder eingebettetes Bild als RGBA: DCT über den Dekoder,
 /// sonst Rohdaten im Farbraum (mit /Decode); Masken: ImageMask in der
 /// Füllfarbe `fuell`, /Mask als Farbschlüssel oder Maskenbild, /SMask als
-/// Deckkraft (mit /Matte). None: Filter fehlt (CCITT, JBIG2, JPEG 2000),
+/// Deckkraft (mit /Matte). None: Filter fehlt (JBIG2, JPEG 2000),
 /// Daten kaputt oder zu wenig Speicher – dann zeichnet der Aufrufer
 /// `bild_ersatz`.
 fn bild_dekodieren(pdf: &Pdf, x: &Obj, fuell: u32) -> Option<kolibri::dekoder::Rgba> {
@@ -2262,7 +2682,7 @@ fn bild_roh(pdf: &Pdf, x: &Obj, fuell: u32, als_maske: bool) -> Option<kolibri::
     }
     let filter = pdf.feld_von(x.get("Filter"));
     let hat = |namen: &[&[u8]]| filter.iter().any(|f| f.name().is_some_and(|n| namen.contains(&n)));
-    if hat(&[b"JPXDecode", b"JBIG2Decode", b"CCITTFaxDecode", b"CCF"]) {
+    if hat(&[b"JPXDecode", b"JBIG2Decode"]) {
         return None;
     }
     let ist_dct = hat(&[b"DCTDecode", b"DCT"]);
@@ -2478,6 +2898,260 @@ mod tests {
         [0xFF; 16]
     }
 
+    // ------------------------------------------------ Y4: eingebettete Schriften
+
+    fn leer(_: char) -> [u8; 16] {
+        [0; 16]
+    }
+
+    /// Seite 100×100: „A“ in /F1 (Grösse 100) am Ursprung; Schrift als
+    /// Objekt 5, Beschreibung 6, Programm 7. Gibt die Leinwand zurück.
+    fn schrift_seite(schrift: &str, beschreibung: &str, programm: Vec<u8>) -> Leinwand {
+        let o = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
+            strom("", b"BT /F1 100 Tf 0 0 Td <41> Tj ET"),
+            schrift.as_bytes().to_vec(),
+            beschreibung.as_bytes().to_vec(),
+            programm,
+        ];
+        let p = Pdf::oeffnen(pdf_bauen(&o, false)).expect("PDF");
+        seite_zeichnen(&p, 0, 1.0, &leer).expect("Seite").0
+    }
+
+    /// Quadrat der Glyphe (100,0)–(600,700) in Tausendstel: Seite
+    /// x 10–60, y 0–70 (Bild: Zeilen 30–100). Innen schwarz, aussen weiss.
+    fn quadrat_pruefen(l: &Leinwand, was: &str) {
+        let f = |x: usize, y: usize| l.px[y * l.w + x] & 0xFF_FFFF;
+        assert_eq!(f(35, 65), 0, "{was}: innen");
+        assert_eq!(f(12, 35), 0, "{was}: innen links oben");
+        assert_eq!(f(58, 97), 0, "{was}: innen rechts unten");
+        assert_eq!(f(5, 65), 0xFF_FFFF, "{was}: links daneben");
+        assert_eq!(f(70, 65), 0xFF_FFFF, "{was}: rechts daneben");
+        assert_eq!(f(35, 25), 0xFF_FFFF, "{was}: darüber");
+        // Kante geglättet: Übergang zwischen Schwarz und Weiss
+        let kante: Vec<u32> = (8..13).map(|x| f(x, 65) & 0xFF).collect();
+        assert!(kante.windows(2).all(|w| w[0] >= w[1]), "{was}: Kante {kante:?}");
+    }
+
+    fn be16(v: &mut Vec<u8>, x: u16) {
+        v.extend_from_slice(&x.to_be_bytes());
+    }
+
+    /// TrueType mit .notdef und Glyphe 1 (Quadrat), cmap (3,1): „A“ → 1
+    fn truetype_quadrat(zusammengesetzt: bool) -> Vec<u8> {
+        let mut g1 = Vec::new();
+        for v in [1i16, 100, 0, 600, 700, 3, 0] {
+            be16(&mut g1, v as u16);
+        }
+        g1.extend_from_slice(&[1, 1, 1, 1]);
+        for v in [100i16, 500, 0, -500, 0, 0, 700, 0] {
+            be16(&mut g1, v as u16);
+        }
+        let mut glyf = g1.clone();
+        let mut loca = vec![0u16, 0, (g1.len() / 2) as u16];
+        if zusammengesetzt {
+            // Glyphe 2 = Glyphe 1, um (0,0) versetzt; cmap zeigt dann auf 2
+            let mut g2 = Vec::new();
+            for v in [-1i16, 100, 0, 600, 700] {
+                be16(&mut g2, v as u16);
+            }
+            be16(&mut g2, 0x0001 | 0x0002); // Wörter, Versatz
+            be16(&mut g2, 1);
+            be16(&mut g2, 0);
+            be16(&mut g2, 0);
+            glyf.extend_from_slice(&g2);
+            loca.push((glyf.len() / 2) as u16);
+        }
+        let n = loca.len() - 1;
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        let mut maxp = vec![0, 0, 0x50, 0];
+        be16(&mut maxp, n as u16);
+        let mut lo = Vec::new();
+        for v in &loca {
+            be16(&mut lo, *v);
+        }
+        let ziel = if zusammengesetzt { 2u16 } else { 1 };
+        let mut sub = Vec::new();
+        for v in [4u16, 32, 0, 4, 4, 1, 0, 0x41, 0xFFFF, 0, 0x41, 0xFFFF, ziel.wrapping_sub(0x41), 1, 0, 0] {
+            be16(&mut sub, v);
+        }
+        let mut cmap = Vec::new();
+        for v in [0u16, 1, 3, 1, 0, 12] {
+            be16(&mut cmap, v);
+        }
+        cmap.extend_from_slice(&sub);
+        let tabellen: [(&[u8; 4], Vec<u8>); 5] = [(b"cmap", cmap), (b"glyf", glyf), (b"head", head), (b"loca", lo), (b"maxp", maxp)];
+        let mut d = vec![0, 1, 0, 0];
+        be16(&mut d, 5);
+        d.extend_from_slice(&[0; 6]);
+        let mut versatz = 12 + 16 * tabellen.len();
+        let mut daten = Vec::new();
+        for (tag, inhalt) in &tabellen {
+            d.extend_from_slice(*tag);
+            d.extend_from_slice(&[0; 4]);
+            d.extend_from_slice(&(versatz as u32).to_be_bytes());
+            d.extend_from_slice(&(inhalt.len() as u32).to_be_bytes());
+            let mut i = inhalt.clone();
+            while i.len() % 4 != 0 {
+                i.push(0);
+            }
+            versatz += i.len();
+            daten.extend_from_slice(&i);
+        }
+        d.extend_from_slice(&daten);
+        d
+    }
+
+    /// Zahlen eines Charstrings (Type 1 und 2 gleich kodiert)
+    fn cs_zahl(v: &mut Vec<u8>, z: i32) {
+        match z {
+            -107..=107 => v.push((z + 139) as u8),
+            108..=1131 => {
+                let w = z - 108;
+                v.extend_from_slice(&[(247 + w / 256) as u8, (w % 256) as u8]);
+            }
+            -1131..=-108 => {
+                let w = -z - 108;
+                v.extend_from_slice(&[(251 + w / 256) as u8, (w % 256) as u8]);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn cs(teile: &[&[i32]]) -> Vec<u8> {
+        // Teile: Zahlen…, zuletzt der Operator (negativ = 12 x)
+        let mut v = Vec::new();
+        for t in teile {
+            let (op, zahlen) = t.split_last().unwrap();
+            for &z in zahlen {
+                cs_zahl(&mut v, z);
+            }
+            if *op < 0 {
+                v.extend_from_slice(&[12, (-op) as u8]);
+            } else {
+                v.push(*op as u8);
+            }
+        }
+        v
+    }
+
+    /// CFF (Type1C): .notdef und „A“ (SID 34) als Quadrat; Standardkodierung
+    fn cff_quadrat() -> Vec<u8> {
+        let a = cs(&[&[100, 0, 21], &[500, 0, 5], &[0, 700, 5], &[-500, 0, 5], &[14]]);
+        let notdef = cs(&[&[14]]);
+        let zahl5 = |v: &mut Vec<u8>, z: u32| {
+            v.push(29);
+            v.extend_from_slice(&z.to_be_bytes());
+        };
+        // Kopf, Namen-INDEX
+        let mut d = vec![1, 0, 4, 1, 0, 1, 1, 1, 2, b'Q'];
+        let top_laenge = 5 + 1 + 5 + 1 + 1 + 5 + 1;
+        let top_index = 2 + 1 + 2 + top_laenge;
+        let charset = d.len() + top_index + 2 + 2;
+        let charstrings = charset + 3;
+        let cs_index = 2 + 1 + 3 + notdef.len() + a.len();
+        let private = charstrings + cs_index;
+        let mut top = Vec::new();
+        zahl5(&mut top, charset as u32);
+        top.push(15);
+        zahl5(&mut top, charstrings as u32);
+        top.push(17);
+        top.push(139);
+        zahl5(&mut top, private as u32);
+        top.push(18);
+        assert_eq!(top.len(), top_laenge);
+        d.extend_from_slice(&[0, 1, 1, 1, 1 + top_laenge as u8]);
+        d.extend_from_slice(&top);
+        d.extend_from_slice(&[0, 0, 0, 0]); // Strings, globale Unterprogramme
+        d.extend_from_slice(&[0, 0, 34]); // charset Format 0: Glyphe 1 = „A“
+        d.extend_from_slice(&[0, 2, 1, 1, 1 + notdef.len() as u8, (1 + notdef.len() + a.len()) as u8]);
+        d.extend_from_slice(&notdef);
+        d.extend_from_slice(&a);
+        assert_eq!(d.len(), private);
+        d
+    }
+
+    fn type1_verschluesseln(d: &[u8], mut r: u16) -> Vec<u8> {
+        let mut v = vec![0u8; 4];
+        v.extend_from_slice(d);
+        v.iter()
+            .map(|&p| {
+                let c = p ^ (r >> 8) as u8;
+                r = u16::from(c).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+                c
+            })
+            .collect()
+    }
+
+    /// Type 1: Klartext und verschlüsselter Teil; „A“ als Quadrat, das
+    /// über ein Unterprogramm geschlossen wird
+    fn type1_quadrat() -> (Vec<u8>, usize, usize) {
+        let klar = b"%!PS-AdobeFont-1.0: Q 001\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding StandardEncoding def\ncurrentfile eexec\n".to_vec();
+        let sub = type1_verschluesseln(&cs(&[&[-500, 6], &[9], &[11]]), 4330);
+        let a = type1_verschluesseln(&cs(&[&[100, 700, 13], &[0, 0, 21], &[500, 6], &[700, 7], &[0, 10], &[14]]), 4330);
+        let nd = type1_verschluesseln(&cs(&[&[0, 250, 13], &[14]]), 4330);
+        let mut p = b"dup /Private 8 dict dup begin /RD{string currentfile exch readstring pop}executeonly def /lenIV 4 def\n/Subrs 1 array\n".to_vec();
+        p.extend_from_slice(format!("dup 0 {} RD ", sub.len()).as_bytes());
+        p.extend_from_slice(&sub);
+        p.extend_from_slice(b" NP\nND\n2 index /CharStrings 2 dict dup begin\n");
+        p.extend_from_slice(format!("/.notdef {} RD ", nd.len()).as_bytes());
+        p.extend_from_slice(&nd);
+        p.extend_from_slice(format!(" ND\n/A {} RD ", a.len()).as_bytes());
+        p.extend_from_slice(&a);
+        p.extend_from_slice(b" ND\nend\nend\n");
+        let geheim = type1_verschluesseln(&p, 55665);
+        let (l1, l2) = (klar.len(), geheim.len());
+        let mut d = klar;
+        d.extend_from_slice(&geheim);
+        (d, l1, l2)
+    }
+
+    #[test]
+    fn eingebettete_schriften_als_umriss() {
+        let tt_schrift = "<< /Type /Font /Subtype /TrueType /BaseFont /Q /FirstChar 65 /LastChar 65 /Widths [700] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>";
+        for zus in [false, true] {
+            let l = schrift_seite(tt_schrift, "<< /Type /FontDescriptor /Flags 32 /FontFile2 7 0 R >>", strom("", &truetype_quadrat(zus)));
+            quadrat_pruefen(&l, if zus { "TrueType zusammengesetzt" } else { "TrueType" });
+        }
+        // CFF ohne /Encoding im PDF: Standardkodierung der Schrift
+        let l = schrift_seite(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Q /FirstChar 65 /LastChar 65 /Widths [700] /FontDescriptor 6 0 R >>",
+            "<< /Type /FontDescriptor /Flags 32 /FontFile3 7 0 R >>",
+            strom("/Subtype /Type1C", &cff_quadrat()),
+        );
+        quadrat_pruefen(&l, "CFF");
+        // Type 1 mit /Differences (Code 0x41 → /A)
+        let (t1, l1, l2) = type1_quadrat();
+        let l = schrift_seite(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Q /FirstChar 65 /LastChar 65 /Widths [700] /Encoding << /Differences [65 /A] >> /FontDescriptor 6 0 R >>",
+            "<< /Type /FontDescriptor /Flags 32 /FontFile 7 0 R >>",
+            strom(&format!("/Length1 {l1} /Length2 {l2} /Length3 0"), &t1),
+        );
+        quadrat_pruefen(&l, "Type 1");
+        // Type0 mit Identity-H und CIDFontType2 (CID 0x41 = Glyphe über CIDToGIDMap)
+        let mut karte = vec![0u8; 0x42 * 2];
+        karte[0x41 * 2 + 1] = 1;
+        let o = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
+            strom("", b"BT /F1 100 Tf 0 0 Td <0041> Tj ET"),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /Q /Encoding /Identity-H /DescendantFonts [8 0 R] >>".to_vec(),
+            b"<< /Type /FontDescriptor /Flags 4 /FontFile2 7 0 R >>".to_vec(),
+            strom("", &truetype_quadrat(false)),
+            b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Q /DW 700 /CIDToGIDMap 9 0 R /FontDescriptor 6 0 R >>".to_vec(),
+            strom("", &karte),
+        ];
+        let p = Pdf::oeffnen(pdf_bauen(&o, false)).expect("PDF");
+        quadrat_pruefen(&seite_zeichnen(&p, 0, 1.0, &leer).expect("Seite").0, "Type0/CIDFontType2");
+        // ohne eingebettete Schrift: Systemschrift (hier leer) – nichts gezeichnet
+        let l = schrift_seite("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", "<< >>", strom("", b""));
+        assert!(l.px.iter().all(|&p| p & 0xFF_FFFF == 0xFF_FFFF), "Systemschrift");
+    }
+
     fn einfach(xref_falsch: bool) -> Vec<u8> {
         let inhalt = b"1 0 0 rg 100 100 200 150 re f\nBT /F1 24 Tf 72 700 Td (Hallo Welt) Tj ET";
         pdf_bauen(
@@ -2609,7 +3283,7 @@ mod tests {
         let p = seite_mit(b"0 0 1 rg 0 0 20 10 re f q 20 0 0 10 0 0 cm /Im Do Q", res, &[bild("/ColorSpace /DeviceGray /BitsPerComponent 8 /Mask [0 50]", &[10, 200])]);
         assert_eq!(farbe_bei(&p, &LINKS_RECHTS), [0x00_00FF, 0xC8_C8C8]);
         // nicht unterstützter Filter: graue Ersatzfläche statt nichts
-        let p = seite_mit(b"q 20 0 0 10 0 0 cm /Im Do Q", res, &[bild("/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode", &[0])]);
+        let p = seite_mit(b"q 20 0 0 10 0 0 cm /Im Do Q", res, &[bild("/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", &[0])]);
         assert_eq!(farbe_bei(&p, &[(10, 2)]), [0xE4_E4E4]);
     }
 
@@ -2743,6 +3417,126 @@ mod tests {
         let normal = farbe_bei(&seite_mit(b"q 20 0 0 10 0 0 cm /Im Do Q", res, &[bild("")]), &[(10, 5)])[0];
         let negativ = farbe_bei(&seite_mit(b"q 20 0 0 10 0 0 cm /Im Do Q", res, &[bild("/Decode [1 0 1 0 1 0]")]), &[(10, 5)])[0];
         assert_eq!(negativ, !normal & 0xFF_FFFF, "Decode [1 0] kehrt um");
+    }
+
+    /// Y4: echtes PDF (matplotlib, `werkzeuge/test_pdf_y4.py`): Text in
+    /// eingebetteter DejaVu Sans (Type0/CIDFontType2, TrueType-Teilmenge)
+    /// und ein CCITT-G4-Faxbild aus einem inkrementellen Update. Die
+    /// Glyphen kommen aus der Schrift (die Ersatz-Glyphenquelle `voll`
+    /// zeichnete volle Kästchen); das Faxbild hat Rahmen und Schrift.
+    #[test]
+    fn schrift_pdf_dejavu_und_fax() {
+        let p = Pdf::oeffnen(include_bytes!("../tests/pdf/schrift.pdf").to_vec()).expect("schrift.pdf");
+        let (l, texte) = seite_zeichnen(&p, 0, 1.0, &voll).expect("Seite");
+        if std::env::var_os("PDF_BILD").is_some() {
+            crate::bild_schreiben(std::path::Path::new("../target/y4_schrift.png"), &spatz::image::encode_png(l.w, l.h, &l.px));
+        }
+        // matplotlib setzt mit Unterschneidung in Stücken
+        let ganz: String = texte.iter().map(|s| s.text.as_str()).collect();
+        assert!(ganz.contains("Grüsse aus Köln, Bäcker, Übermut – äöü ÄÖÜ ß."), "Text mit Umlauten: {ganz}");
+        let zaehlen = |x0: usize, y0: usize, x1: usize, y1: usize, f: &dyn Fn(u32, u32, u32) -> bool| {
+            let mut n = 0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let c = l.px[y * l.w + x];
+                    n += usize::from(f(c >> 16 & 255, c >> 8 & 255, c & 255));
+                }
+            }
+            n as f64 / ((x1 - x0) * (y1 - y0)) as f64
+        };
+        // Überschrift (blau, 24 pt) über y = 0,92 der Seite: Glyphen, keine Kästchen
+        let titel = zaehlen(48, 40, 420, 70, &|r, _, b| b > 100 && r < 100);
+        assert!(titel > 0.08 && titel < 0.5, "Überschrift aus Umrissen: Anteil {titel}");
+        // Kantenglättung: Zwischentöne an den Glyphenrändern
+        assert!(zaehlen(48, 40, 420, 70, &|r, g, b| b > 150 && r > 60 && r < 200 && g > 60) > 0.0, "geglättete Ränder");
+        // Faxbild 360×48 pt bei (58, 380): schwarzer Rahmen und Schrift
+        let fax = zaehlen(58, 842 - 428, 418, 842 - 380, &|r, g, b| r < 60 && g < 60 && b < 60);
+        assert!(fax > 0.1 && fax < 0.7, "Faxbild: Anteil schwarz {fax}");
+        assert!(zaehlen(60, 842 - 428 + 1, 416, 842 - 428 + 2, &|r, g, b| r < 90 && g < 90 && b < 90) > 0.9, "unterer Rahmen");
+    }
+
+    /// Y4: PDF über 4 MB aus einem kleinen: inkrementelles Update mit 4 MB
+    /// Kommentarzeilen und einem Querverweis, der auf den alten zeigt
+    pub(crate) fn gross_mit_update(d: &[u8]) -> Vec<u8> {
+        let s = d.windows(9).rposition(|w| w == b"startxref").expect("startxref") + 9;
+        let alt: String = String::from_utf8_lossy(&d[s..]).split_whitespace().next().expect("Versatz").to_string();
+        let mut v = d.to_vec();
+        for _ in 0..(4 << 20) / 64 {
+            v.extend_from_slice(b"%...............................................................
+");
+        }
+        let x = v.len();
+        v.extend_from_slice(format!("xref
+0 1
+0000000000 65535 f 
+trailer
+<< /Size 63 /Root 1 0 R /Prev {alt} >>
+startxref
+{x}
+%%EOF
+").as_bytes());
+        v
+    }
+
+    /// Y4: Teil-Lesen liefert dieselben Seiten wie die ganze Datei – auch mit
+    /// kaputtem Querverweis (Suche in Stücken) und Objekten hinter einem
+    /// 3-MB-Strom; gelesen wird nur ein Teil der Datei.
+    #[test]
+    fn teil_lesen_wie_ganz() {
+        struct Probe(Vec<u8>, std::rc::Rc<std::cell::Cell<usize>>);
+        impl Quelle for Probe {
+            fn laenge(&self) -> usize {
+                self.0.len()
+            }
+            fn lesen(&self, pos: usize, buf: &mut [u8]) -> usize {
+                let n = buf.len().min(self.0.len().saturating_sub(pos));
+                buf[..n].copy_from_slice(&self.0[pos..pos + n]);
+                self.1.set(self.1.get() + n);
+                n
+            }
+        }
+        let gross = |falsch: bool| {
+            let inhalt = b"1 0 0 rg 100 100 200 150 re f
+BT /F1 24 Tf 72 700 Td (Hallo Welt) Tj ET";
+            let fuell: Vec<u8> = (0..3_000_000u32).map(|i| b'a' + (i % 23) as u8).collect();
+            pdf_bauen(
+                &[
+                    b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+                    strom("", &fuell),
+                    b"<< /Type /Page /Parent 4 0 R /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>".to_vec(),
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>".to_vec(),
+                    strom("", inhalt),
+                    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+                ],
+                falsch,
+            )
+            .into_iter()
+            .collect::<Vec<u8>>()
+        };
+        // Bericht (Querverweis-Strom) mit inkrementellem Update: 4 MB
+        // Kommentar, leerer Querverweis mit /Prev (wie der Betrachter-Test)
+        let bericht = gross_mit_update(include_bytes!("../tests/pdf/bericht.pdf"));
+        let mut faelle = vec![einfach(false), einfach(true), gross(false), gross(true), bericht];
+        // Katalog zeigt auf Seiten 4 statt 2 (gross)
+        for f in faelle.iter_mut().skip(2).take(2) {
+            let i = f.windows(12).position(|w| w == b"/Pages 2 0 R").expect("Katalog");
+            f[i + 7] = b'4';
+        }
+        for (i, d) in faelle.into_iter().enumerate() {
+            let ganz = Pdf::oeffnen(d.clone()).expect("ganz");
+            let gelesen = std::rc::Rc::new(std::cell::Cell::new(0));
+            let laenge = d.len();
+            let teil = Pdf::oeffnen_quelle(Box::new(Probe(d, gelesen.clone()))).expect("Teile");
+            assert_eq!(teil.seiten.len(), ganz.seiten.len(), "Fall {i}");
+            let (a, ta) = seite_zeichnen(&ganz, 0, 0.5, &voll).expect("Seite ganz");
+            let (b, tb) = seite_zeichnen(&teil, 0, 0.5, &voll).expect("Seite Teile");
+            assert!(a.px == b.px, "Fall {i}: gleiches Bild");
+            assert_eq!(ta.len(), tb.len(), "Fall {i}: Text");
+            // mit gültigem Querverweis wird der grosse Strom nie gelesen
+            if i == 2 {
+                assert!(gelesen.get() < laenge / 4, "nur Teile gelesen: {} von {laenge}", gelesen.get());
+            }
+        }
     }
 
     #[test]

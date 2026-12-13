@@ -47,6 +47,25 @@ fn gierig() {
     }
 }
 
+/// Y2: Notreserve – der Heap läuft voll, die Reserve fängt die Belegung
+/// auf, das Programm merkt es, gibt Speicher ab und legt sie neu an.
+static RESERVE_OK: AtomicBool = AtomicBool::new(false);
+
+fn sparsam() {
+    assert!(kern::sys::notreserve_anlegen(64 * 1024));
+    assert_eq!(kern::sys::notreserve_benutzt(), 0);
+    let mut v: Vec<Vec<u8>> = Vec::with_capacity(64);
+    while kern::sys::notreserve_benutzt() == 0 {
+        v.push(vec![1u8; 16 * 1024]);
+        kern::pruefe_ende();
+    }
+    let letzte_ok = v.last().is_some_and(|b| b.iter().all(|&x| x == 1));
+    v.clear();
+    let wieder = kern::sys::notreserve_anlegen(64 * 1024);
+    RESERVE_OK.store(letzte_ok && wieder && kern::sys::notreserve_benutzt() == 1, Ordering::SeqCst);
+    kern::beende_selbst(Ende::Normal);
+}
+
 fn selbst_ende() {
     kern::beende_selbst(Ende::Normal);
 }
@@ -97,6 +116,7 @@ static PROGRAMME: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "absturz", heap_kb: 64, stapel_kb: 64, start: absturz },
     ProgrammEintrag { name: "endlos", heap_kb: 64, stapel_kb: 64, start: endlos },
     ProgrammEintrag { name: "gierig", heap_kb: 256, stapel_kb: 64, start: gierig },
+    ProgrammEintrag { name: "sparsam", heap_kb: 256, stapel_kb: 64, start: sparsam },
     ProgrammEintrag { name: "selbst", heap_kb: 64, stapel_kb: 64, start: selbst_ende },
     ProgrammEintrag { name: "faden", heap_kb: 256, stapel_kb: 64, start: mit_faden },
     ProgrammEintrag { name: "@dienst", heap_kb: 64, stapel_kb: 64, start: selbst_ende },
@@ -190,6 +210,16 @@ fn speicher_voll_beendet_nur_programm() {
     let _g = init();
     let pid = kern::starte_name("gierig").unwrap();
     assert_eq!(warte_ende(pid), Ende::SpeicherVoll);
+    nichts_mehr_offen();
+}
+
+#[test]
+fn notreserve_faengt_vollen_heap_auf() {
+    let _g = init();
+    RESERVE_OK.store(false, Ordering::SeqCst);
+    let pid = kern::starte_name("sparsam").unwrap();
+    assert_eq!(warte_ende(pid), Ende::Normal);
+    assert!(RESERVE_OK.load(Ordering::SeqCst), "Reserve benutzt und neu angelegt");
     nichts_mehr_offen();
 }
 

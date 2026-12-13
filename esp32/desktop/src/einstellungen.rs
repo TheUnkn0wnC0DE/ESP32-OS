@@ -25,6 +25,8 @@ pub const UEBERNEHMEN: u32 = 50;
 /// Datum/Uhrzeit: Internetzeit ein/aus.
 pub const NTP: u32 = 51;
 pub const TOUCHPAD: u32 = 60;
+/// Anzeige: Bildschirm um 180° drehen (Y10).
+pub const DREHEN: u32 = 62;
 pub const LAYOUT: u32 = 61;
 /// Hintergrund: Verlauf 70 + i, Bild 79.
 pub const VERLAUF: u32 = 70;
@@ -213,6 +215,11 @@ fn zeichnen(z: &Zustand) {
         Seite::Anzeige => {
             text(20, 70, t("Brightness", "Helligkeit"), 0x202020);
             regler(konfig::HELLIGKEIT.load(Relaxed), 1, 10, 96);
+            // Y10: ganzes Bild samt Touch um 180° drehen (z. B. Board steht
+            // auf dem Kopf im Gehäuse); gilt sofort, auch in Doom und Quake
+            let an = konfig::GEDREHT.load(Relaxed);
+            let a = if an { t("Rotate screen 180 degrees: on", "Bildschirm um 180 Grad drehen: an") } else { t("Rotate screen 180 degrees: off", "Bildschirm um 180 Grad drehen: aus") };
+            knopf(DREHEN, 20, 186, 420, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
         }
         Seite::Ton => {
             text(20, 70, t("Volume (a test tone plays on change)", "Lautstärke (Probeton beim Ändern)"), 0x202020);
@@ -469,6 +476,7 @@ pub fn programm() {
                         z.meldung = gespeichert(ok);
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
+                    DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
                     TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
                     LAYOUT => {
                         let neu = match crate::tastatur::layout() {

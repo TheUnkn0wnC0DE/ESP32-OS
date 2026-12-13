@@ -378,8 +378,13 @@ unsigned ns_css_luecken_stand(void);
 unsigned ns_css_luecken_text(char *aus, size_t max, unsigned anzahl);
 void ns_css_vorbereitung_stand(unsigned *variablen, unsigned *ersetzt, unsigned *unbekannt, unsigned *calc,
 			       unsigned *farben, unsigned *logisch);
+void ns_css_y3_stand(unsigned *radius_n, unsigned *schatten_n, unsigned *grid_n, unsigned *verworfen_n);
 static unsigned css_stand_gemeldet;
 void ns_llcache_stand(uint32_t *groesse, uint32_t *grenze, uint32_t *frei);
+void ns_bild_cache_stand(uint32_t *werte);
+void ns_spaet_stand(uint32_t *gemerkt, uint32_t *geholt, uint32_t *ausgelassen);
+extern unsigned ns_hlcache_verlassen; /* hlcache.c-Kopie (Y1) */
+extern unsigned ns_abruf_aktiv(void);   /* c/abruf.c (Y2) */
 
 /* B5: Bilder je Wischbewegung – vom ersten Scrollschritt bis zum letzten
  * Bild danach; eine Bewegung endet 300 ms nach dem letzten Scrollschritt */
@@ -507,6 +512,18 @@ static void takt(int64_t warten_us)
 			 takt_bilder, (unsigned)(takt_bilder * 1000 / dauer_ms), (unsigned)(takt_bilder * 10000 / dauer_ms % 10),
 			 takt_scroll, (unsigned)belegt, (unsigned)spitze, (unsigned)(cache / 1024), (unsigned)(frei / 1024),
 			 (unsigned)(grenze / 1024));
+		{
+			/* Y1: dekodierte Bilder (image_cache-Kopie, Grenze NS_BILD_CACHE) */
+			uint32_t w[7], sg, sh, sa;
+			ns_bild_cache_stand(w);
+			ns_spaet_stand(&sg, &sh, &sa);
+			ESP_LOGI("ns_takt",
+				 "Bilder %u KB in %u Bitmaps (Grenze %u KB, Spitze %u KB), verworfen %u, Neuversuche %u; "
+				 "spät %u gemerkt, %u geholt; %u ausgelassen (Speicher knapp); %u verlassene Seiten freigegeben; %u Abrufe laufen",
+				 (unsigned)(w[0] / 1024), (unsigned)w[3], (unsigned)(w[1] / 1024), (unsigned)(w[2] / 1024),
+				 (unsigned)w[5], (unsigned)w[6], (unsigned)sg, (unsigned)sh, (unsigned)sa,
+				 ns_hlcache_verlassen, ns_abruf_aktiv());
+		}
 		if (ns_css_luecken_stand() != css_stand_gemeldet) {
 			static char css_text[640];
 			unsigned arten = ns_css_luecken_text(css_text, sizeof css_text, 25);
@@ -517,6 +534,12 @@ static void takt(int64_t warten_us)
 				ns_css_vorbereitung_stand(&v, &e, &u, &c, &f, &l);
 				ESP_LOGI("ns_css", "Vorbereitet: %u Variablen, var() %u ersetzt / %u unbekannt, calc() %u, Farben %u, logisch %u",
 					 v, e, u, c, f, l);
+			}
+			{
+				unsigned r, s, g, w;
+				ns_css_y3_stand(&r, &s, &g, &w);
+				ESP_LOGI("ns_css", "Y3: border-radius %u, box-shadow %u, Grid-Spalten %u, Hilfseigenschaften verworfen %u",
+					 r, s, g, w);
 			}
 		}
 		takt_start = jetzt;
@@ -530,11 +553,18 @@ static void takt(int64_t warten_us)
 
 static void ausgeben(void);
 
+void ns_notreserve_takt(void); /* c/spaet.c (Y2) */
+void ns_ohne_js_takt(void);    /* c/ohne_js.c (Y2) */
+
 static bool e_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
 	uint32_t ev;
 	/* Gezeichnetes aus dem letzten Durchlauf an den Kern */
 	ausgeben();
+	/* Y2: Notreserve prüfen bzw. wieder anlegen; Neuladen ohne JavaScript
+	 * (ohne Scheduler, siehe c/ohne_js.c) */
+	ns_notreserve_takt();
+	ns_ohne_js_takt();
 	if (holen(event))
 		return true;
 	if (zu) {

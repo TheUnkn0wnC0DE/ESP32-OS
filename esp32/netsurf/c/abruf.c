@@ -56,24 +56,146 @@ struct abruf {
 	size_t menge;  /* Bytes des Körpers bisher */
 };
 
-/* B10: HTML-Dokumente werden nach so vielen Bytes abgeschnitten (am Board
- * 512 KB): der Box-Baum einer Seite braucht ein Vielfaches ihres HTML; mit
- * 780 KB (tagesschau.de) lief der 10-MB-Heap des Browsers voll und der
- * Browser stürzte ab. Abgeschnitten wird der Rest der Seite, der Anfang
- * erscheint. Am PC ohne Grenze, für Tests per Umgebung NS_HTML_MAX. */
+/* B10: HTML-Dokumente werden abgeschnitten, bevor sie den Heap sprengen:
+ * der Box-Baum einer Seite braucht ein Vielfaches ihres HTML; mit 780 KB
+ * (tagesschau.de) lief der 10-MB-Heap des Browsers voll und der Browser
+ * stürzte ab. Abgeschnitten wird der Rest der Seite, der Anfang erscheint.
+ * Bis Y2 fest nach 512 KB, jetzt nach freiem Heap (unten); am Board
+ * höchstens NS_HTML_MAX_STANDARD, am PC ohne Grenze, für Tests per
+ * Umgebung NS_HTML_MAX. */
+#ifndef NS_HTML_MAX_STANDARD
 #ifdef ESP_PLATFORM
-#define NS_HTML_MAX_STANDARD (512u * 1024u)
+#define NS_HTML_MAX_STANDARD (4u * 1024u * 1024u)
 #else
 #define NS_HTML_MAX_STANDARD 0u
 #endif
+#endif
+
+/* Y2: Statt fester 512 KB entscheidet der freie Heap des Browsers: NetSurf
+ * parst das HTML schon beim Empfang, der Heap zeigt also, was DOM und
+ * Seite bisher brauchen. Mindestens NS_HTML_MIN kommt immer an; darüber
+ * wird abgeschnitten, sobald weniger als NS_HTML_RESERVE frei ist (Platz
+ * für CSS, Layout und Bilder danach), höchstens NS_HTML_MAX_STANDARD. Am
+ * PC (64 Bit) ist der freie Heap unbegrenzt – dort greift das nie. Tests:
+ * NS_HTML_MIN_TEST / NS_HTML_RESERVE_TEST; NS_HTML_MAX setzt wie bisher
+ * eine feste Grenze (dann ohne Heap-Regel). */
+#ifndef NS_HTML_MIN
+#define NS_HTML_MIN (512u * 1024u)
+#endif
+/* Reserve aus Board-Messungen (13.12., Waveshare): nach dem HTML kommen
+ * für CSS und Layout noch rund 2,5 MB dazu, danach braucht Scrollen Platz
+ * (Wikipedia „RISC-V“ ohne JavaScript: 776 KB HTML angenommen bei 4 MB
+ * Reserve, nach dem Layout 1,6 MB frei, beim ersten Scrollen Heap voll –
+ * am Board beendet der Kern das Programm dann) */
+#ifndef NS_HTML_RESERVE
+#define NS_HTML_RESERVE (5632u * 1024u)
+#endif
+
+size_t ns_programm_frei(void); /* netsurf/src/lib.rs */
 
 static unsigned gekuerzt;
 
+static size_t umgebung(const char *name, size_t standard)
+{
+	const char *e = getenv(name);
+	return e != NULL && e[0] != '\0' ? (size_t)strtoul(e, NULL, 10) : standard;
+}
+
 static size_t html_max(void)
 {
-	const char *e = getenv("NS_HTML_MAX");
-	return e != NULL && e[0] != '\0' ? (size_t)strtoul(e, NULL, 10) : NS_HTML_MAX_STANDARD;
+	return umgebung("NS_HTML_MAX", NS_HTML_MAX_STANDARD);
 }
+
+/* Heap-Regel aktiv (keine feste Grenze per NS_HTML_MAX gesetzt)? */
+static bool html_nach_heap(void)
+{
+	const char *e = getenv("NS_HTML_MAX");
+	return e == NULL || e[0] == '\0';
+}
+
+/* Y2 (Board 13.12., Wikipedia „RISC-V“ ohne JavaScript, Läufe ws5–ws7):
+ * auch ohne JavaScript scheiterte die Seite am Speicher (Fehler 20 im
+ * Box-Aufbau), zuerst bei 324 KB, mit der Heap-Regel ab dem ersten Byte
+ * noch bei 280 KB – Seite und Layout entstehen erst nach dem Empfang, beim
+ * Empfang ist noch viel frei. Am PC (i686) braucht dieselbe Seite bis
+ * 280 KB HTML 11,2 MB Heap, das Board hat 10,5 MB. Darum: nach jedem
+ * Speicherfehler (c/ohne_js.c) halbiert sich die feste HTML-Grenze dieser
+ * Adresse (zuerst die Hälfte des Empfangenen), bis die Seite passt; unter
+ * NS_HTML_KUERZEN_MIN gibt es die Fehlerseite. */
+#ifndef NS_HTML_KUERZEN_MIN
+#define NS_HTML_KUERZEN_MIN (64u * 1024u)
+#endif
+static nsurl *streng_url;
+static size_t streng_grenze;
+/* zuletzt empfangenes HTML (Adresse, Menge) */
+static nsurl *letzte_url;
+static size_t letzte_menge;
+
+bool ns_abruf_kuerzen(nsurl *u);
+size_t ns_abruf_grenze(nsurl *u);
+
+static void merken(nsurl **ziel, nsurl *u)
+{
+	if (*ziel != NULL)
+		nsurl_unref(*ziel);
+	*ziel = u != NULL ? nsurl_ref(u) : NULL;
+}
+
+static bool gleich(nsurl *a, nsurl *b)
+{
+	return a != NULL && b != NULL && nsurl_compare(a, b, NSURL_COMPLETE);
+}
+
+/* feste Grenze für `u` aus einem früheren Speicherfehler (0 = keine) */
+size_t ns_abruf_grenze(nsurl *u)
+{
+	return gleich(streng_url, u) ? streng_grenze : 0;
+}
+
+/* nach einem Speicherfehler: Grenze für `u` halbieren; false = schon zu
+ * klein, nicht weiter kürzen */
+bool ns_abruf_kuerzen(nsurl *u)
+{
+	size_t basis = ns_abruf_grenze(u);
+	if (basis == 0)
+		basis = gleich(letzte_url, u) ? letzte_menge : 0;
+	if (basis / 2 < NS_HTML_KUERZEN_MIN)
+		return false;
+	merken(&streng_url, u);
+	streng_grenze = basis / 2;
+	return true;
+}
+
+/* für Tests: feste Grenze `grenze` für die Adresse `url` (NULL löscht) */
+void ns_abruf_grenze_text(const char *url, size_t grenze);
+
+void ns_abruf_grenze_text(const char *url, size_t grenze)
+{
+	nsurl *u = NULL;
+	if (url != NULL && nsurl_create(url, &u) != NSERROR_OK)
+		u = NULL;
+	merken(&streng_url, u);
+	streng_grenze = grenze;
+	if (u != NULL)
+		nsurl_unref(u);
+}
+
+bool ns_notreserve_da(void); /* c/spaet.c */
+
+/* Darf das HTML über `menge` Bytes hinaus wachsen? */
+static bool html_heap_knapp(size_t menge)
+{
+	if (!html_nach_heap())
+		return false;
+	/* Notreserve aufgebraucht: kein weiteres HTML (c/spaet.c) */
+	if (!ns_notreserve_da())
+		return true;
+	return menge > umgebung("NS_HTML_MIN_TEST", NS_HTML_MIN) &&
+	       ns_programm_frei() < umgebung("NS_HTML_RESERVE_TEST", NS_HTML_RESERVE);
+}
+
+/* Y2: laufende Abrufe (Takt-Protokoll am Board) */
+unsigned ns_abruf_aktiv(void);
 
 /* für Tests: Anzahl abgeschnittener HTML-Dokumente */
 unsigned ns_abruf_gekuerzt(void)
@@ -218,6 +340,15 @@ fehler:
 	return NULL;
 }
 
+unsigned ns_abruf_aktiv(void)
+{
+	unsigned n = 0;
+	const struct abruf *a;
+	for (a = alle; a != NULL; a = a->next)
+		n++;
+	return n;
+}
+
 static bool abruf_start(void *p)
 {
 	struct abruf *a = p;
@@ -235,6 +366,10 @@ static void abruf_abbrechen(void *p)
 	struct abruf *a = p;
 	/* aufräumen im Abfragen (die Liste darf sich im Rückruf nicht ändern) */
 	a->abgebrochen = true;
+#ifdef ESP_PLATFORM
+	if (a->html)
+		ESP_LOGI("ns_abruf", "HTML abgebrochen nach %u KB: %s", (unsigned)(a->menge / 1024), nsurl_access(a->url));
+#endif
 }
 
 static void abruf_freigeben(void *p)
@@ -345,11 +480,31 @@ static bool verarbeiten(struct abruf *a)
 			break;
 		case NS_T_DATEN: {
 			size_t grenze = a->html ? html_max() : 0;
+			/* Y2: feste Grenze nach einem Speicherfehler dieser Adresse */
+			if (a->html && ns_abruf_grenze(a->url) != 0 &&
+			    (grenze == 0 || ns_abruf_grenze(a->url) < grenze))
+				grenze = ns_abruf_grenze(a->url);
 			size_t n = e.n;
 			bool zu_gross = grenze != 0 && a->menge + n > grenze;
 			if (zu_gross)
 				n = grenze > a->menge ? grenze - a->menge : 0;
+			/* Y2: Heap knapp – dieses Stück noch, dann Schluss */
+			if (!zu_gross && a->html && html_heap_knapp(a->menge)) {
+				zu_gross = true;
+				grenze = a->menge + n;
+			}
+#ifdef ESP_PLATFORM
+			/* Y2: Messkurve HTML-Menge gegen freien Heap (je 128 KB) */
+			if (a->html && (a->menge >> 17) != ((a->menge + n) >> 17))
+				ESP_LOGI("ns_abruf", "HTML %u KB, Heap frei %u KB", (unsigned)((a->menge + n) / 1024),
+					 (unsigned)(ns_programm_frei() / 1024));
+#endif
 			a->menge += n;
+			if (a->html) {
+				if (!gleich(letzte_url, a->url))
+					merken(&letzte_url, a->url);
+				letzte_menge = a->menge;
+			}
 			/* Q2.4: geladene Menge für „Lädt …“ */
 			ns_meldung_bytes(n);
 			if (n > 0) {
@@ -375,6 +530,11 @@ static bool verarbeiten(struct abruf *a)
 			break;
 		}
 		case NS_T_FERTIG:
+#ifdef ESP_PLATFORM
+			/* Y2: wie viel HTML ganz angekommen ist */
+			if (a->html)
+				ESP_LOGI("ns_abruf", "HTML ganz: %u KB: %s", (unsigned)(a->menge / 1024), nsurl_access(a->url));
+#endif
 			m.type = FETCH_FINISHED;
 			melden(a, &m);
 			return true;

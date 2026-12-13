@@ -168,18 +168,33 @@ fn pdf_per_touch() {
     assert!(sys::fenster_liste().iter().any(|f| f.titel.contains("kaputt.pdf")), "Fenster bleibt offen");
     foto("z1_pdf_kaputt");
 
-    // Datei über 4 MB: Meldung statt Speicher voll
+    // Datei über 4 MB (Y4): blockweise gelesen, Seite 1 wie oben
     let tmp = std::env::temp_dir().join("esp32os_z1_test");
     std::fs::create_dir_all(&tmp).unwrap();
-    let mut gross = std::fs::read(pdf.join("bericht.pdf")).unwrap();
-    gross.extend(std::iter::repeat_n(b'%', 4 << 20));
+    // inkrementelles Update: 4 MB Kommentar, Querverweis mit /Prev
+    let bericht = std::fs::read(pdf.join("bericht.pdf")).unwrap();
+    let s = bericht.windows(9).rposition(|w| w == b"startxref").unwrap() + 9;
+    let alt = String::from_utf8_lossy(&bericht[s..]).split_whitespace().next().unwrap().to_string();
+    let mut gross = bericht.clone();
+    for _ in 0..(4 << 20) / 64 {
+        gross.extend_from_slice(b"%...............................................................
+");
+    }
+    let x = gross.len();
+    gross.extend_from_slice(format!("xref
+0 1
+0000000000 65535 f 
+trailer
+<< /Size 63 /Root 1 0 R /Prev {alt} >>
+startxref
+{x}
+%%EOF
+").as_bytes());
     std::fs::write(tmp.join("gross.pdf"), &gross).unwrap();
     kern::datei::einhaengen("/rd/1", &tmp);
     assert!(kern::datei::starten("/sys/pdfbetrachter", "/rd/1/gross.pdf") > 0);
-    bis(|| titel("gross").ends_with("gross.pdf"), "zu grosse Datei", "gross");
-    std::thread::sleep(Duration::from_millis(300));
-    let g = foto("z1_pdf_zu_gross");
-    // Meldungstext (hell) mitten im grauen Bereich
-    assert!(anteil(&g, (100, 170, 470, 200), |r, g, b| r > 200 && g > 200 && b > 200) > 0.02, "Meldung sichtbar");
+    bis(|| titel("gross").contains("gross.pdf (1/3, 100%)"), "Datei über 4 MB", "gross");
+    let g = foto("z1_pdf_gross");
+    assert!(anteil(&g, (bx(70.0), by(230.0), bx(250.0), by(270.0)), |r, g, b| r > 200 && g < 60 && b < 60) > 0.95, "rote Fläche (gross)");
     std::fs::remove_dir_all(&tmp).ok();
 }

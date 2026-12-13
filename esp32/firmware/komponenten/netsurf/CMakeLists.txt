@@ -43,3 +43,12 @@ endif()
 target_compile_options(${COMPONENT_LIB} PRIVATE
     -O2 -w -fno-common -msmall-data-limit=0
     -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration)
+
+# QuickJS (740 KB Code) auf Grösse übersetzt: mit Y3/Y4 (~63 KB) passten
+# die Abbilder nicht mehr in die OS-Plätze (Guition 5,8 MB, Waveshare
+# 5,9 MB); -Os spart ~260 KB. Spätere Option gewinnt bei GCC.
+foreach(q ${NS_QUELLEN})
+    if(q MATCHES "quickjs-amalgam\.c$")
+        set_source_files_properties("${q}" PROPERTIES COMPILE_OPTIONS "-Os")
+    endif()
+endforeach()

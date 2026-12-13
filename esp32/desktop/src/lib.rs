@@ -401,6 +401,13 @@ impl Desktop {
                 ));
             }
             "foto" => konfig::FOTO_WUNSCH.store(arg.parse::<u32>().map_or(0, |n| n + 1), Relaxed),
+            // Y10: Tipp in Panel-Koordinaten (wie vom Touch-Chip) – die
+            // Firmware rechnet ihn mit der aktuellen Drehung ins Raster um
+            "panel" => {
+                if let Some((x, y)) = arg.split_once(' ').and_then(|(x, y)| Some((x.trim().parse::<u32>().ok()?, y.trim().parse::<u32>().ok()?))) {
+                    konfig::PANEL_TIPP.store(1 << 31 | (x & 0x7FFF) << 16 | (y & 0xFFFF), Relaxed);
+                }
+            }
             "start" => {
                 let (prog, param) = arg.split_once(' ').unwrap_or((arg, ""));
                 let r = kern::datei::starten(&format!("/sys/{prog}"), param);
@@ -418,6 +425,13 @@ impl Desktop {
                     kern::wlan::verbinden(&n, &pw, false)
                 });
                 kern::sys::debug_text(&format!("Autopilot: WLAN an: {r:?}"));
+            }
+            // Programm von aussen beenden (wie der Taskmanager): Y4-Lauf
+            // schliesst den PDF-Betrachter vor den Browser-Seiten
+            "ende" => {
+                let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == arg).map(|p| p.pid).collect();
+                let r: Vec<bool> = pids.iter().map(|&p| kern::beende(p)).collect();
+                kern::sys::debug_text(&format!("Autopilot: Ende {arg}: {r:?}"));
             }
             "log" => kern::sys::debug_text(&format!("EXTREM: {arg}")),
             // Inhalt eines Ordners (Ergebnis der Datei-Szenarien)
@@ -611,6 +625,11 @@ impl Spiel for Desktop {
         false
     }
 
+    /// Y10: Einstellungen → Anzeige → „Bildschirm um 180° drehen“.
+    fn gedreht(&self) -> bool {
+        konfig::GEDREHT.load(Relaxed)
+    }
+
     fn unveraendert(&self) -> bool {
         self.unveraendert
     }
@@ -690,7 +709,7 @@ const SHELL: [kern::ProgrammEintrag; 24] = [
     kern::ProgrammEintrag { name: "musik", heap_kb: 2048, stapel_kb: 256, start: musik::programm },
     // Testprogramm (A6), nicht im Menü
     eintrag!("endlostest", taskmanager::endlostest, 64),
-    // PDF-Betrachter: Datei (bis 4 MB) und gezeichnete Seite (bis 1,2 MP, je nach freiem Speicher)
+    // PDF-Betrachter: Datei (bis 4 MB ganz, grössere blockweise) und gezeichnete Seite (bis 1,2 MP, je nach freiem Speicher)
     eintrag!("pdfbetrachter", pdfbetrachter::programm, 8192),
     // Benachrichtigung wie KolibriOS notify3 (für C-Programme, Z3)
     eintrag!("@notify", notify::programm, 64),

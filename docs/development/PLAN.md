@@ -3014,8 +3014,11 @@ Nutzers.
 - [x] **Fehler 05.12.** Guition-Hänger im Browser (PPA) und „no connection“
   bei 20min.ch (eigentlich Speicher voll) behoben, Build-Lücke bei
   esp32/netsurf/c geschlossen. Nachweis `docs/nachweise/fix_1205/`.
-- [ ] **Browser-Speicher bei grossen Nachrichtenseiten** (20min.ch: Bilder
+- [x] **Browser-Speicher bei grossen Nachrichtenseiten** (20min.ch: Bilder
   füllen die 10,5 MB) – Bildspeicher begrenzen statt die Seite abzubrechen.
+  Erledigt mit Y1 (13.12.): Bildcache-Grenze, `loading="lazy"`,
+  Bild-Reserve 2 MB, verkleinertes Dekodieren, verlassene Seiten werden
+  freigegeben; Nachweis siehe Y1 (20min.ch lädt auf beiden Boards).
 
 - [x] **Release 1.0.9** (06.12., OK des Nutzers): Guition-Hänger und
   Speichermeldung; beide Pakete, Datenschutz-Check, Starttest beider Boards
@@ -3266,35 +3269,160 @@ Quelle: „Known issues“ in `docs/release/v1.0.8.md` und `v1.0.9.md`. Jeder
 Punkt gilt für Waveshare und Guition; Nachweis je Board (Test, Bildschirmfoto
 oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
 
-- [ ] **Y1 Browser: Speicherbudget für Bilder** – grosse Bilderseiten
+- [x] **Y1 Browser: Speicherbudget für Bilder** – grosse Bilderseiten
   (20min.ch) enden mit „zu wenig Speicher“. Plan: Obergrenze für dekodierte
   Bilder (NetSurf-Bildcache mit Grenze und Hysterese), Bilder ausserhalb der
   Sicht verwerfen und bei Bedarf neu dekodieren, übergrosse Bilder beim
   Dekodieren verkleinern. Nachweis: 20min.ch lädt am Board vollständig,
   Bildschirmfoto, PSRAM-Verlauf.
-- [ ] **Y2 Browser: HTML über 512 KB und JS-Speicher** – Grenze anheben, so
+  Umgesetzt (13.12.): (1) Bildcache-Kopie (`image_cache_esp32os.c`):
+  Grenze 2 MB, Hysterese, LRU nach letztem Zeichnen, Neuversuch nach
+  Verwerfen, echte Bitmapgrösse; (2) `<img loading="lazy">` erst nahe der
+  Sicht holen (`c/spaet.c`, auch der Vorab-Abruf beim Einfügen ins DOM);
+  (3) Bilder bei weniger als 2 MB freiem Heap auslassen statt den Browser
+  zu sprengen; (4) **verlassene, noch ladende Seiten freigeben**
+  (`hlcache.c`-Kopie, laufende Skript-Abrufe abbrechen, `script.c`) – die
+  eigentliche Ursache bei 20min.ch; (5) Bilder, die in voller Grösse nicht
+  passen, beim Dekodieren verkleinern (`kolibri::dekoder::verkleinert`,
+  JPEG in der IDCT) statt sie wegzulassen.
+  Nachweis PC: `bilder_grenze_verwirft_unsichtbare` (Spitze 1 Bitmap,
+  6 verworfen), `bilder_spaet_laden` (a 1, b 0, c 2),
+  `bilder_knapp_keine_bilder` (i686: keine Abrufe, Seite da),
+  `ohne_js_rueckfall_zeit` (1 verlassene Seite freigegeben),
+  `bild_verkleinert_dekodiert_bei_knappem_speicher` (Abweichung ≤ 1,04).
+  Nachweis Board (Autopilot, 20min.ch, 270 s mit 50× Wischen hin und
+  zurück): Waveshare – keine Fehlermeldung, Titelbild da (vorher rosa
+  Platzhalter bzw. Fehler 2 nach 77 s), Heap 6,0 → 1,7 (nach Freigabe der
+  verlassenen Seite) → 8,5 → 9,3 MB, Spitze 9,6 MB, PSRAM frei konstant
+  2,85 MB (grösster Block 2,6 MB), 1 verlassene Seite freigegeben, Bilder
+  1009 KB in 8 Bitmaps. Guition – gleich: keine Fehlermeldung, Titelbild
+  da, Heap-Spitze 9,6 MB, 1 verlassene Seite freigegeben. Bei knappem
+  Heap ausgelassene Bilder (je Board 18) bleiben leer; die Seite bleibt
+  bedienbar. Siehe Abweichungen.
+- [x] **Y2 Browser: HTML über 512 KB und JS-Speicher** – Grenze anheben, so
   weit der mit Y1 frei gewordene Speicher reicht; Seiten mit zu wenig
   JS-Speicher erneut prüfen. Nachweis: Wikipedia „RISC-V“ ohne Abschneiden
   (oder Messwert, warum nicht), PC-Test.
-- [ ] **Y3 Browser-CSS: abgerundete Ecken, Schatten, Übergänge, Grid** –
+  *Zwischenstand 13.12. (noch nicht abgehakt):* HTML-Grenze nach freiem
+  Heap (`c/abruf.c`: ab 512 KB nur bei mehr als 5,5 MB frei, höchstens
+  4 MB), Speicherfehler einer JS-Seite → ohne JS neu laden
+  (`ohne_js.c`, Hook in der `browser_window.c`-Kopie). PC-Tests
+  `html_grenze_nach_heap_knapp/_genug` (i686) grün. Board Waveshare:
+  20min.ch mit 4 MB Reserve ganz (835 KB), Wikipedia mit JS → Fehler 22 →
+  ohne JS neu geladen (Läufe y2/ws2–ws5). **Messwert, warum Wikipedia
+  „RISC-V“ nicht ganz geht:** am PC (i686, Heap wie am Board) braucht die
+  Seite ohne JS 29,9 MB Heap-Spitze (`NS_JS=0 seite_ueber_proxy`), am Board
+  hat der Browser 10,5 MB. Offen: am Board scheitert die Seite ohne JS
+  manchmal bei ~324 KB mit Fehler 20 (Box-Aufbau, Speicher) statt gekürzt
+  angezeigt zu werden (Lauf ws5; ws4 zeigte sie gekürzt an) – soll gekürzt
+  angezeigt werden; Diagnose-Logs („HTML ganz/abgebrochen“, „Abrufe
+  laufen“) in `abruf.c`/`flaeche_esp32os.c` bleiben bis dahin drin;
+  Guition-Lauf fehlt.
+  Nachweis (13.12.): der Fehler-20-Fall ist behoben – nach einem
+  Speicherfehler scheiterte das Neuladen ohne JS, weil der NetSurf-Planer
+  dafür Speicher brauchte (malloc schlug fehl, Guition hing bei „Loading
+  738 KB“); jetzt läuft das Neuladen aus der Ereignisschleife
+  (`ns_ohne_js_takt`, `c/ohne_js.c`, aufgerufen in `e_input`/`probe_input`).
+  PC: `html_grenze_*` und 4 `ohne_js_*`-Tests grün. Board Guition (Lauf
+  y2/gu2): Wikipedia „RISC-V“ mit JS → Speicherfehler → nach 2 s ohne JS neu
+  geladen, HTML nach 520 KB (Reserve) bzw. 260 KB abgeschnitten und
+  angezeigt; 20min.ch ohne-JS-Rückfall, angezeigt; kein Absturz, kein
+  Hänger. Waveshare (Lauf y2/ws8): gleich (520/260 KB, 20min.ch 528 KB).
+  Messwert, warum Wikipedia nicht ganz geht: ohne JS 29,9 MB Heap-Spitze
+  (PC i686), am Board hat der Browser 10,5 MB. Siehe Abweichungen.
+
+- [x] **Y3 Browser-CSS: abgerundete Ecken, Schatten, Übergänge, Grid** –
   `border-radius` und `box-shadow` in libcss und im Zeichnen, Übergänge
   springen sauber auf den Endzustand, `display: grid` mindestens als
   einfache Spalten-/Zeilenanordnung. Nachweis: Testseiten am PC
   (Erwartungsbilder) und am Board.
-- [ ] **Y4 PDF-Betrachter** – eingebettete Schriften (TrueType/Type 1/CFF)
+  Nachweis (13.12.): libcss kennt die Eigenschaften nicht; die
+  CSS-Vorbereitung (`c/css_vorbereitung.c`) schreibt `border-radius`
+  (auch Einzelecken) und `box-shadow` in Eigenschaften um, die NetSurf nie
+  liest (column-*, page-break-*, orphans), `c/ecken.c` zeichnet daraus
+  Schatten (vor dem Hintergrund) und runde Ecken (nach dem Rahmen, Ecken in
+  der Hintergrundfarbe des Elternteils); `display: grid` wird Flex mit
+  Umbruch, `grid-template-columns` (fr, feste Längen, `repeat(N)`,
+  `repeat(auto-fill, minmax())`) wird zu Breiten-Regeln der Kinder;
+  `transition` hat keine Wirkung, Werte springen auf den Endzustand.
+  Dazu libdom-Fehler behoben: Klassenwechsel per JS (`className`) wurde nie
+  angewandt (Klassen-Cache nur beim Anlegen des Attributs; Kopie von
+  `core/element.c` in `build.rs`). PC: `y3_css_umgeschrieben` (CSS-Text),
+  `y3_ecken_schatten_grid` (Seite 320×240: Ecken, Schatten, Grid-Spalten,
+  Übergang per Inline-Stil, Klassenwechsel per Timer; Erwartungsbild
+  `tests/erwartet/y3_css.png`). Board Guition (Lauf y2/gu2): Zähler im
+  Protokoll, z. B. 20min.ch „border-radius 137, box-shadow 22, Grid-Spalten
+  24“, MDN mit runder Suchleiste (Foto y1_5). Board Waveshare (Lauf
+  y4/ws2, Firmware nach dem Review): Zähler bei Wikipedia „border-radius
+  30, box-shadow 38, Grid-Spalten 12“, 20min.ch „133, 22, 24“, MDN „12, 0,
+  15“; kein Absturz. Grenzen siehe Abweichungen.
+- [x] **Y4 PDF-Betrachter** – eingebettete Schriften (TrueType/Type 1/CFF)
   statt Systemschrift, Grenze 4 MB anheben (Datei nicht ganz in den
   Speicher), CCITT-Fax-Bilder; JBIG2 und JPEG 2000 je nach Aufwand.
   Nachweis: Test-PDFs am PC und am Board.
-- [ ] **Y5 Guition: WLAN-Update und Rollback** – wird mit X3 erledigt; danach
+  Umgesetzt (13.12.): `desktop/src/pdf_schrift.rs` liest TrueType
+  (glyf/loca, cmap 0/4/6/12, zusammengesetzte Glyphen), CFF (Type-2-
+  Charstrings, CID mit FDSelect/FDArray) und Type 1 (eexec, Flex, seac);
+  `pdf.rs` zeichnet die Umrisse geglättet (4 Teil-Zeilen, Abdeckung
+  waagrecht), Ersatz ist weiter die Systemschrift.
+  `desktop/src/pdf_ccitt.rs`: CCITT Gruppe 3 (1D, 2D) und 4, EOL/EOFB,
+  BlackIs1. Dateien über 4 MB (bzw. wenn der Heap nicht reicht) liest der
+  Betrachter blockweise aus der Datei (`pdf::Quelle`, 16 Blöcke à 16 KB,
+  Querverweis-Suche in Stücken); Grenze jetzt 2 GB.
+  Nachweis PC: `eingebettete_schriften_als_umriss` (TrueType, TrueType
+  zusammengesetzt, CFF, Type 1 mit Differences, Type0/CIDFontType2,
+  Ersatz), `schrift_pdf_dejavu_und_fax` (echtes PDF aus matplotlib mit
+  DejaVu Sans eingebettet, `werkzeuge/test_pdf_y4.py`: Umlaute, geglättete
+  Überschrift, Faxbild), `ccitt::gruppe_3_und_4` (bitgenau gegen
+  libtiff-Ausgabe, 2600×40) und `grenze_und_schwarz_ist_1`,
+  `teil_lesen_wie_ganz` (gleiches Bild wie ganz gelesen, auch mit kaputtem
+  Querverweis; bei 3-MB-Strom werden < 1/4 der Bytes gelesen),
+  `pdfbetrachter` (Datei über 4 MB öffnet, Erwartungsbild
+  `z1_pdf_gross.png`). JBIG2/JPEG 2000: siehe Abweichungen.
+  Review (Sonnet) behoben: Komponenten-Budget für zusammengesetzte
+  TrueType-Glyphen, kein verschachteltes seac (CFF/Type 1), `/Length2`-
+  Überlauf, CCITT-Zeilen ohne Fortschritt begrenzt (Test
+  `laeufe_der_laenge_null_begrenzt`), Teil-Lesen ohne Fenster über 1 MB
+  bzw. über dem freien Heap, Querverweis-Tabelle in Blöcken, Stückgrenzen
+  der Objektsuche.
+  Nachweis Board Waveshare (Lauf y4/ws2, Entwicklungs-Build mit
+  PDF-Testdaten, Autopilot): `schrift.pdf` geöffnet in 39 ms, Seite in
+  182 ms, 250 Textstücke, Foto y1_6: DejaVu Sans eingebettet, Umlaute,
+  kursiv/fett. `gross.pdf` (4122 KB, beim Start auf der SD erzeugt):
+  „blockweise gelesen“, 3 Seiten, geöffnet in 70 ms, Seite 1 in 199 ms,
+  Foto y1_7. Das Faxbild liegt unterhalb des sichtbaren Bereichs (nicht im
+  Foto; Dekoder am PC bitgenau geprüft, gleicher Code).
+- [x] **Y5 Guition: WLAN-Update und Rollback** – wird mit X3 erledigt; danach
   den Eintrag in den Known issues streichen.
+  Nachweis (13.12.): X3 erledigt (zwei OS-Plätze, WLAN-Update mit SHA-256
+  und Rollback, mit lokalem Prüfserver getestet). README „Known
+  limitations“: Eintrag „keine Updates über WLAN“ ersetzt durch „1.0.9 noch
+  ohne, im Quellcode vorhanden, kommt mit dem nächsten Release (einmal per
+  USB flashen)“. Die Release-Texte 1.0.8/1.0.9 bleiben als Stand jener
+  Versionen; im nächsten Release-Text entfällt der Punkt (Release nur mit
+  OK des Nutzers).
 - [ ] **Y6 WLAN-Passwörter unverschlüsselt im Flash** – echte Abhilfe
   (Flash- oder NVS-Verschlüsselung) brennt eFuses, nicht umkehrbar: nur mit
   ausdrücklichem OK des Nutzers. Nutzer 12.12.: „Nein, nichts brennen“ –
   keine eFuses; Punkt bleibt mit dieser Begründung offen, Hinweis bleibt im
   Release-Text.
-- [ ] **Y7 Gemeinsamer Adressraum** – Programme mit PMP-Bereichen des P4
+- [x] **Y7 Gemeinsamer Adressraum** – Programme mit PMP-Bereichen des P4
   voneinander und vom Kern abgrenzen (grosser Eingriff in die Kernschicht);
   zuerst Machbarkeit und Kosten messen, dann entscheiden.
+  Nachweis (13.12., Messung): ESP-IDF 5.5.5 setzt in
+  `esp_hw_support/port/esp32p4/cpu_region_protect.c` alle 16 PMP-Einträge
+  (0–15) und sperrt jeden mit dem L-Bit (`NONE/R/RW/RX/RWX = PMP_L | …`);
+  gesperrte Einträge bleiben bis zum Reset fest, nicht gesperrte gelten im
+  Maschinenmodus nicht. Alle Programme laufen als Fäden im Maschinenmodus
+  und rufen den Kern direkt auf (gezählt: 1497 Aufrufe `kern::`/`sys::` in
+  `desktop`, 164 in `kolibri`, 49 in `netsurf/src`). ESP-TEE, der einzige
+  Weg von ESP-IDF zu Programmen im Benutzermodus, unterstützt nur
+  ESP32-C6/H2/C5 (`esp_tee/CMakeLists.txt`), nicht den P4. Kosten einer
+  Abgrenzung: Speicherschutz von ESP-IDF ersetzen, FreeRTOS-Port für Fäden
+  im Benutzermodus (Kontextwechsel mit PMP je Faden), Aufrufschicht über
+  `ecall` für ~1700 Aufrufstellen samt Daten, die heute als Rust-Objekte
+  über die Grenze gehen. **Entscheidung: nicht umgesetzt** – siehe
+  Abweichungen.
 - [ ] **Y8 Hardwaregrenzen** – kein Akku-Messchip (nur optional über einen
   Spannungsteiler, vorhanden), keine Kamera (kein Modul am Board, Z2), C6
   behält die Werksfirmware (C6 nie flashen). Ohne neue Hardware bzw. ohne OK
@@ -3306,10 +3434,91 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `panel_to_raster(…, flip, …)`); fehlt: Einstellung, Speichern, Guition-Weg
   (`drehen_skaliert`), Touch-Test. Nachweis je Board: Bildschirmfoto gedreht,
   Touch per Autopilot trifft nach dem Drehen das richtige Feld.
+  Umgesetzt (13.12.): Schalter „Bildschirm um 180 Grad drehen“ unter
+  Einstellungen → Anzeige (`einstellungen.rs`, gespeichert als
+  `rotate_180`), Desktop meldet die Drehung an die Firmware
+  (`Spiel::gedreht`), die sie in NVS `gedreht` für Doom/Quake ablegt;
+  Bildschirmfotos tragen die Drehung im Kopf. Autopilot-Befehl
+  `!panel x y` tippt an einer Panel-Stelle (wie ein Finger, durch
+  `panel_to_raster` mit Drehung).
+  Nachweis PC: `einstellungen` (an/aus/an, nach Neustart geladen,
+  Erwartungsbild `p3_anzeige.png`), `gedreht_trifft_gegenueberliegenden_punkt`
+  (beide Panels, Ecken).
+  Nachweis Waveshare (Autopilot): Drehung aus → an (Foto-Kopf „gedreht 1“),
+  Panel-Tipp (569, 82) → Raster (41, 75) = Zurück-Taste (Foto 2:
+  Einstellungsübersicht), Panel-Tipp (491, 120) → Raster (60, 114) = Kachel
+  „Display“ (Foto 3), Doom gestartet und gedreht (Foto-Kopf 1), Home zurück
+  in den Desktop, Drehung nach dem Neustart noch an, per Panel-Tipps
+  (491, 120) und (203, 470) → (235, 258) wieder aus (Foto-Kopf 0).
+  Nachweis Guition: dieselbe Folge mit den Panel-Stellen des 480×800-Panels
+  ((370, 51) → (40, 75), (321, 75) → (60, 114), (141, 294) → (235, 258)),
+  Fotos 1–4 richtig; Doom zeigte „Spieldaten fehlen“ (die SD-Karte steckt
+  im Waveshare) – siehe Abweichungen.
 - [ ] **Y9 Lizenz der Binärabbilder** (GPL-2.0 mit Apache-2.0) – Rechtsfrage,
   keine Code-Aufgabe; Entscheidung beim Nutzer. Bleibt im Release-Text.
 
 ## Abweichungen
+
+- **Y2 (13.12.): Wikipedia „RISC-V“ nicht ganz.** Gemessen braucht die
+  Seite auch ohne JS 29,9 MB Heap (PC i686), der Browser hat am Board
+  10,5 MB. Sie wird nach einem Speicherfehler ohne JS neu geladen und
+  gekürzt angezeigt (520 KB bzw. 260 KB HTML). 20min.ch kommt mit 5,5 MB
+  Reserve ebenfalls gekürzt (520–528 KB statt 835 KB), dafür ohne
+  „Speicher voll“ beim Scrollen.
+- **Y3 (13.12.): Grenzen der CSS-Nachbildung.** `gap`/`grid-gap` wirken
+  nicht (Spalten ohne Abstand); Übergänge (`transition`) springen ohne
+  Animation auf den Endzustand; von mehreren Schatten gilt nur der erste
+  äussere, `inset` wird ignoriert; je Box ein Radius für alle runden Ecken
+  (Einzelecken ein/aus; verschiedene Radien → der grösste, elliptische
+  Radien → kreisrund); runde Ecken nur bei blockartigen Boxen (Block,
+  Inline-Block, Tabellenzelle, Flex), nicht bei Inline-Text; Inhalte werden
+  nicht an den Bogen geschnitten, und liegt hinter der Box ein Bild, zeigen
+  die Ecken die Hintergrundfarbe des Elternteils. Schatten: `spread`
+  entfällt, Unschärfe gestuft (höchstens 6 Stufen, höchstens 200 px),
+  Schatten nur unter Boxen mit eigenem Hintergrund. Vom Autor gesetzte
+  Werte von `columns`/`column-*`, `orphans`/`widows`, `page-break-*` und
+  `break-*` werden verworfen (die Eigenschaften dienen als Kanal; NetSurf
+  wertet sie ohnehin nicht aus). Grund: libcss hat für Radius und Schatten
+  keine Speicherplätze; mehr Kanäle über ungenutzte Eigenschaften gibt es
+  nicht.
+- **Y4 (13.12.): JBIG2 und JPEG 2000 nicht umgesetzt.** Beide Decoder sind
+  gross (JBIG2 mit Symbolwörterbüchern und arithmetischem Kodierer, JPEG
+  2000 mit Wavelets und EBCOT), und der Guition-OS-Platz war schon vor Y4
+  zu 99,4 % voll. Solche Bilder bleiben wie bisher eine graue
+  Ersatzfläche mit Hinweis; der Rest der Seite wird gezeichnet.
+- **QuickJS auf Grösse übersetzt (13.12., beide Boards).** Mit Y3/Y4 war
+  das Guition-Abbild 24,6 KB zu gross für seinen OS-Platz (6.119.456 statt
+  höchstens 6.094.848 Byte), das Waveshare-Abbild mit PDF-Testdaten 4,9 KB
+  (6.230.864 statt 6.225.920). QuickJS (740 KB Code) wird jetzt mit `-Os`
+  statt `-O2` übersetzt (`komponenten/netsurf/CMakeLists.txt`), spart
+  ~260 KB: Guition 5.860.128 Byte = 96,1 % des Platzes. JavaScript kann
+  etwas langsamer sein.
+
+- **Y7 (13.12.): keine Speicher-Abgrenzung der Programme.** Gemessen (siehe
+  Y7): kein PMP-Eintrag frei (ESP-IDF belegt und sperrt alle 16), kein
+  Benutzermodus für den P4 in ESP-IDF, ~1700 direkte Kernaufrufe. Eine
+  Abgrenzung hiesse, Speicherschutz und FreeRTOS-Port von ESP-IDF zu
+  ersetzen – ein eigenes Projekt mit hohem Risiko für beide Boards. Der
+  Hinweis „gemeinsamer Adressraum“ bleibt im Release-Text.
+
+- **Y10 (13.12.): Doom/Quake gedreht am Guition noch ohne Nachweis.** Die
+  SD-Karte mit WAD und PAK steckt im Waveshare; am Guition kam nur der
+  Hinweis „Spieldaten fehlen“. Der Spielweg ist für beide Boards derselbe
+  Code (Firmware liest NVS `gedreht`), am Waveshare ist Doom gedreht
+  nachgewiesen. Y10 bleibt offen, bis die Karte im Guition steckt und der
+  Doom-Teil dort gelaufen ist.
+
+- **Y1 (13.12., beide Boards): Ursache war nicht der Bildcache.** Gemessen
+  am Board belegten die dekodierten Bilder bei 20min.ch nur 9 KB. Der
+  Speicher ging an (a) die verworfene erste Seite (mit JavaScript), die
+  nach „ohne JavaScript neu laden“ im Cache weiterlud und 2,5 MB Skripte
+  holte (NetSurf räumt ladende Inhalte nicht auf), und (b) das 800×640-
+  Titelbild, das in voller Grösse dekodiert 2 MB am Stück brauchte. Beides
+  ist behoben (siehe Y1); die geplante Bildcache-Grenze ist trotzdem
+  umgesetzt. Bilder, für die auch verkleinert zu wenig Heap frei ist
+  (Reserve 2 MB), werden ausgelassen und bleiben leer, statt die Seite mit
+  „zu wenig Speicher“ abzubrechen – bei 20min.ch 18 Bilder. Das HTML wird
+  weiter nach 512 KB abgeschnitten (Y2).
 
 - **Doom-WAD von der SD-Karte statt Kopie nach /daten (13.12., beide
   Boards):** Beim Waveshare-Gegentest (X4) dauerte das einmalige Kopieren

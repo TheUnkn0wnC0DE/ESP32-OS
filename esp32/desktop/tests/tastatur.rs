@@ -56,8 +56,21 @@ fn fnv(px: &[u32]) -> u64 {
 }
 
 fn bild(name: &str) {
-    std::thread::sleep(Duration::from_millis(250));
-    let (w, h, px) = sys::foto();
+    // warten, bis der Bildschirm ruht (zwei gleiche Fotos im Abstand von
+    // 100 ms) statt einer festen Zeit – unter Last (paralleler
+    // Firmware-Bau) kam das Neuzeichnen sonst zu spät
+    std::thread::sleep(Duration::from_millis(100));
+    let t = Instant::now();
+    let (mut w, mut h, mut px) = sys::foto();
+    while t.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(100));
+        let (w2, h2, px2) = sys::foto();
+        let gleich = px2 == px;
+        (w, h, px) = (w2, h2, px2);
+        if gleich {
+            break;
+        }
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     std::fs::create_dir_all(&dir).unwrap();
     let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 60 && i / w >= h - 40 { 0 } else { p }).collect();
@@ -140,7 +153,11 @@ fn bildschirmtastatur_tippt_umlaute_und_sonderzeichen() {
     for c in "Grüezi äöü @#".chars() {
         taste(&mut f, c);
     }
-    std::thread::sleep(Duration::from_millis(300));
+    // auf den Text warten statt fester Zeit (unter Last zu knapp)
+    let t = Instant::now();
+    while *TEXT.lock().unwrap() != "Grüezi äöü @#" && t.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let ist = TEXT.lock().unwrap().clone();
     if ist != "Grüezi äöü @#" {
         bild("d8_fehler");

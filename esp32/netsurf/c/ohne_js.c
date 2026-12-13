@@ -26,8 +26,8 @@
  *   die angezeigte Seite ohne JavaScript neu (dann auch mit <noscript>),
  *   „Mit JS“ wieder mit.
  *
- * Neu geladen wird über den Planer (nie aus JavaScript oder einem
- * Rückruf des Ladens heraus).
+ * Neu geladen wird aus der Ereignisschleife (ns_ohne_js_takt), nie aus
+ * JavaScript oder einem Rückruf des Ladens heraus.
  */
 #include <stdbool.h>
 #include <stdlib.h>
@@ -37,6 +37,7 @@
 #include "utils/log.h"
 #include "utils/nsoption.h"
 #include "utils/nsurl.h"
+#include <nsutils/time.h>
 #include "netsurf/browser_window.h"
 #include "netsurf/content.h"
 #include "netsurf/misc.h"
@@ -71,9 +72,15 @@ static nsurl *seiten[MAX_SEITEN];
 static unsigned n_seiten, aelteste;
 static unsigned rueckfaelle;
 
-/* geplantes Neuladen (eines zur Zeit) und geplante Prüfung */
+/* geplantes Neuladen (eines zur Zeit) und geplante Prüfung. Anhalten und
+ * Neuladen treibt ns_ohne_js_takt aus der Ereignisschleife – nicht der
+ * Scheduler von NetSurf: dessen Eintrag braucht malloc, und gerade nach
+ * einem Speicherfehler schlug das fehl (Board Guition 13.12.: Seite blieb
+ * bei „Laden 738 KB“ stehen, das Neuladen kam nie) */
 static struct browser_window *lade_bw;
 static nsurl *lade_url;
+static enum { LADE_NICHTS, LADE_ANHALTEN, LADE_WARTEN } lade_phase;
+static uint64_t lade_ab_ms;
 static struct browser_window *pruef_bw;
 static int pruef_ms;
 
@@ -117,30 +124,49 @@ static void entfernen(nsurl *u)
 		aelteste = 0;
 }
 
-static void laden(void *p)
+static void laden(void)
 {
 	struct browser_window *bw = lade_bw;
 	nsurl *u = lade_url;
-	(void)p;
+	lade_phase = LADE_NICHTS;
 	lade_bw = NULL;
 	lade_url = NULL;
 	if (bw == NULL || u == NULL)
 		return;
-	browser_window_navigate(bw, u, NULL, (enum browser_window_nav_flags)0, NULL, NULL, NULL);
+	{
+		nserror r = browser_window_navigate(bw, u, NULL, (enum browser_window_nav_flags)0, NULL, NULL, NULL);
+		MELDEN("neu laden (%d): %s", (int)r, nsurl_access(u));
+	}
 	nsurl_unref(u);
 }
 
-static void anhalten(void *p)
+static uint64_t jetzt_ms(void)
 {
-	struct browser_window *bw = lade_bw;
-	(void)p;
-	if (bw == NULL)
+	uint64_t ms = 0;
+	nsu_getmonotonic_ms(&ms);
+	return ms;
+}
+
+/* Aus der Ereignisschleife (flaeche_esp32os.c e_input, jeder Durchlauf) */
+void ns_ohne_js_takt(void)
+{
+	if (lade_phase == LADE_NICHTS)
 		return;
-	/* den alten Ladevorgang ganz anhalten: seine Abrufe (z. B. grosse
-	 * Skriptpakete) und sein JavaScript geben Speicher frei, bevor die
-	 * Seite neu geladen wird */
-	browser_window_stop(bw);
-	guit->misc->schedule(NEULADEN_NACH_MS, laden, NULL);
+	if (lade_bw == NULL || lade_url == NULL) {
+		lade_phase = LADE_NICHTS;
+		return;
+	}
+	if (lade_phase == LADE_ANHALTEN) {
+		/* den alten Ladevorgang ganz anhalten: seine Abrufe (z. B.
+		 * grosse Skriptpakete) und sein JavaScript geben Speicher frei,
+		 * bevor die Seite neu geladen wird */
+		lade_phase = LADE_WARTEN;
+		lade_ab_ms = jetzt_ms() + NEULADEN_NACH_MS;
+		browser_window_stop(lade_bw);
+		return;
+	}
+	if (jetzt_ms() >= lade_ab_ms)
+		laden();
 }
 
 static void neu_laden(struct browser_window *bw, nsurl *u)
@@ -149,8 +175,7 @@ static void neu_laden(struct browser_window *bw, nsurl *u)
 		nsurl_unref(lade_url);
 	lade_bw = bw;
 	lade_url = nsurl_ref(u);
-	guit->misc->schedule(-1, laden, NULL);
-	guit->misc->schedule(0, anhalten, NULL);
+	lade_phase = LADE_ANHALTEN;
 }
 
 /* Interne Seiten (Fehlerseiten about:…, resource:) nie ohne JS neu laden */
@@ -278,6 +303,56 @@ void ns_ohne_js_anfordern(struct browser_window *bw, html_content *htmlc)
 	neu_laden(bw, u);
 }
 
+/* Y2 (Board 13.12., Wikipedia „RISC-V“, 1,09 MB HTML): eine Seite mit
+ * JavaScript scheitert am Speicher – das JavaScript belegte den Heap, das
+ * HTML wurde nach 520 KB abgeschnitten und dann schlug ein DOM-Aufruf fehl
+ * (bei vollem Heap kommen NOMEM, DOM-, CSS- und Box-Fehler vor). Ohne
+ * JavaScript bleibt der Heap für HTML und Layout. Aus der Kopie von
+ * browser_window.c (Fehler eines Inhalts); nur im Hauptfenster und nur
+ * für HTML. Stufe 1 (JavaScript an): ohne JavaScript neu laden, die
+ * Adresse kommt auf die Liste. Stufe 2 (schon ohne JavaScript): mit
+ * halbierter HTML-Grenze neu laden, so oft es nötig ist (bis 64 KB).
+ * true: Neuladen ist geplant, keine Fehlerseite. */
+bool ns_abruf_kuerzen(nsurl *u);      /* c/abruf.c */
+size_t ns_abruf_grenze(nsurl *u);
+
+bool ns_ohne_js_bei_fehler(struct browser_window *bw, struct hlcache_handle *c, nserror code)
+{
+	html_content *htmlc;
+	nsurl *u;
+	if (bw == NULL || c == NULL || bw->parent != NULL)
+		return false;
+	if (code != NSERROR_NOMEM && code != NSERROR_DOM && code != NSERROR_CSS && code != NSERROR_BOX_CONVERT)
+		return false;
+	if (content_get_type(c) != CONTENT_HTML)
+		return false;
+	u = hlcache_handle_get_url(c);
+	if (u == NULL || intern(u))
+		return false;
+	htmlc = (html_content *)hlcache_handle_get_content(c);
+	/* Stufe 2: auch ohne JavaScript zu gross – mit halbierter HTML-Grenze
+	 * neu laden (c/abruf.c), bis die Seite passt; scheitert es noch unter
+	 * NS_HTML_KUERZEN_MIN, kommt die Fehlerseite */
+	if (htmlc == NULL || !htmlc->enable_scripting) {
+		if (!ns_abruf_kuerzen(u))
+			return false;
+		MELDEN("Speicherfehler %d ohne JavaScript – gekürzt auf %u KB neu laden: %s", (int)code,
+		       (unsigned)(ns_abruf_grenze(u) / 1024), nsurl_access(u));
+		/* den Hinweis „Seite zu gross“ setzt c/abruf.c beim Kürzen */
+		neu_laden(bw, u);
+		return true;
+	}
+	if (!nsoption_bool(enable_javascript) || ns_ohne_js(u))
+		return false;
+	rueckfaelle++;
+	MELDEN("Speicherfehler %d mit JavaScript – ohne JavaScript neu laden: %s", (int)code, nsurl_access(u));
+	aufnehmen(u);
+	/* Q2.4: Hinweis „JavaScript-Speicher voll“ nach dem Neuladen */
+	ns_meldung_merken(NS_MELDUNG_OHNE_JS_SPEICHER);
+	neu_laden(bw, u);
+	return true;
+}
+
 /* gui.c-Kopie, gui_window_destroy (B8-Review): ein Tab wird geschlossen –
  * geplante Prüfung und geplantes Neuladen dürfen sein Fenster nicht mehr
  * anfassen */
@@ -290,8 +365,7 @@ void ns_ohne_js_fenster_weg(struct browser_window *bw)
 		pruef_bw = NULL;
 	}
 	if (lade_bw == bw) {
-		guit->misc->schedule(-1, laden, NULL);
-		guit->misc->schedule(-1, anhalten, NULL);
+		lade_phase = LADE_NICHTS;
 		lade_bw = NULL;
 		if (lade_url != NULL) {
 			nsurl_unref(lade_url);

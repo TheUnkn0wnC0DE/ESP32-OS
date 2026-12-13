@@ -133,9 +133,21 @@ fn gedrueckte_taste_kleiner_und_dunkler() {
         // die vom Kern als geändert gemerkten Bereiche mitlesen
         schmutz();
         g.schritt(t, [Some((x, y)), None]);
-        std::thread::sleep(Duration::from_millis(150));
-        let beim_druecken = schmutz();
+        // auf das Neuzeichnen der Taste warten (Ereignis statt fester Zeit:
+        // unter Last, z. B. beim parallelen Firmware-Bau, reichten 150 ms
+        // nicht), danach Nachzügler mitlesen
+        let mut beim_druecken = Vec::new();
+        for _ in 0..150 {
+            std::thread::sleep(Duration::from_millis(20));
+            let s = schmutz();
+            let da = s.iter().any(|r| r.y1 > oben && r.y0 < oben + HOEHE);
+            beim_druecken.extend(s);
+            if da {
+                break;
+            }
+        }
         let gedrueckt = foto();
+        beim_druecken.extend(schmutz());
         // geändert: nur die Fläche dieser Taste (eine Zelle, ≤ 64×46)
         let mut b = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         for (i, (a, n)) in vorher.iter().zip(&gedrueckt).enumerate() {
@@ -177,9 +189,19 @@ fn gedrueckte_taste_kleiner_und_dunkler() {
         std::thread::sleep(Duration::from_millis(30));
         g.schritt(t, [None, None]);
         t += 1000;
-        std::thread::sleep(Duration::from_millis(150));
-        let beim_loslassen = schmutz();
+        // wie beim Drücken: auf das Neuzeichnen warten statt fester Zeit
+        let mut beim_loslassen = Vec::new();
+        for _ in 0..150 {
+            std::thread::sleep(Duration::from_millis(20));
+            let s = schmutz();
+            let da = s.iter().any(|r| r.y1 > oben && r.y0 < oben + HOEHE);
+            beim_loslassen.extend(s);
+            if da {
+                break;
+            }
+        }
         let nachher = foto();
+        beim_loslassen.extend(schmutz());
         if name != "shift" {
             nur_taste(&beim_loslassen, "loslassen");
             let tastatur = (oben * 640) as usize..(oben + HOEHE) as usize * 640;

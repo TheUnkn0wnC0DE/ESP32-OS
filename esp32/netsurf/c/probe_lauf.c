@@ -265,6 +265,8 @@ static int probe_finalise(nsfb_t *nsfb)
 	return 0;
 }
 
+void ns_ohne_js_takt(void); /* c/ohne_js.c (Y2) */
+
 static bool probe_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
 	(void)nsfb;
@@ -274,6 +276,7 @@ static bool probe_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 		return true;
 	}
 	schritte_ausloesen();
+	ns_ohne_js_takt(); /* wie e_input am Board */
 	if (erstes != letztes) {
 		*event = ereignisse[erstes];
 		erstes = (erstes + 1) % MAX_EREIGNISSE;

@@ -214,6 +214,29 @@ pub extern "C" fn ns_programm_frei() -> usize {
     usize::MAX
 }
 
+/// Y2 (c/spaet.c): Notreserve des Browsers im Kern anlegen (Board und
+/// i686-Tests: im Heap des Programms; 64 Bit ohne Programm-Heap: nichts zu
+/// tun, gilt als vorhanden).
+#[unsafe(no_mangle)]
+pub extern "C" fn ns_notreserve_anlegen(groesse: usize) -> bool {
+    #[cfg(target_pointer_width = "32")]
+    return kern::sys::notreserve_anlegen(groesse) || kern::sys::programm_speicher_frei().is_none();
+    #[cfg(not(target_pointer_width = "32"))]
+    {
+        let _ = groesse;
+        true
+    }
+}
+
+/// Y2 (c/spaet.c): wie oft der Kern die Notreserve schon freigab.
+#[unsafe(no_mangle)]
+pub extern "C" fn ns_notreserve_benutzt() -> u32 {
+    #[cfg(target_pointer_width = "32")]
+    return kern::sys::notreserve_benutzt() as u32;
+    #[cfg(not(target_pointer_width = "32"))]
+    0
+}
+
 /// Board, Messung (c/flaeche_esp32os.c, Zeile „ns_takt“): belegter Heap
 /// des Browsers und Höchststand in KB.
 #[cfg(target_os = "espidf")]
@@ -351,6 +374,21 @@ fn bild_passt(_pixel: u64) -> bool {
     true
 }
 
+/// Y1: Speicher, den ein verkleinertes Dekodieren (siehe [`dekodieren_in`])
+/// höchstens brauchen darf – am Board, was frei und am Stück frei ist,
+/// abzüglich der Reserven wie in [`bild_passt`]; am PC unbegrenzt.
+#[cfg(target_pointer_width = "32")]
+fn bild_budget() -> u64 {
+    let gesamt = kern::sys::programm_speicher_frei().map_or(u64::MAX, |f| (f as u64).saturating_sub(512 * 1024) / 2);
+    let am_stueck = kern::sys::programm_speicher_groesster_block().map_or(u64::MAX, |g| (g as u64).saturating_sub(64 * 1024));
+    gesamt.min(am_stueck)
+}
+
+#[cfg(not(target_pointer_width = "32"))]
+fn bild_budget() -> u64 {
+    u64::MAX
+}
+
 /// B8 (c/bild.c): Bild dekodieren und in die Bitmap schreiben (nicht
 /// vormultipliziertes RGBA, Byte-Lage `r`/`g`/`b`/`a` je Bildpunkt), um
 /// `teiler` verkleinert (Mittelwert je Block). Rückgabe 1 = deckend,
@@ -379,27 +417,81 @@ pub unsafe extern "C" fn ns_bild_dekodieren(
     }
     // SAFETY: laut Aufrufer.
     let d = unsafe { core::slice::from_raw_parts(daten, laenge) };
-    let Some((w, h)) = kolibri::dekoder::masse(d) else { return -1 };
-    if !bild_passt(u64::from(w) * u64::from(h)) {
-        return -3;
-    }
-    let bild = match kolibri::dekoder::dekodieren(d) {
-        Ok((_, mut v)) if !v.is_empty() => v.swap_remove(0),
-        _ => return -1,
-    };
-    let t = teiler.max(1);
-    if bild.w.div_ceil(t) != breite || bild.h.div_ceil(t) != hoehe || bild.px.len() < (bild.w * bild.h) as usize {
-        return -2;
-    }
     // SAFETY: laut Aufrufer.
     let aus = unsafe { core::slice::from_raw_parts_mut(ziel, zeile * hoehe as usize) };
+    let Some((w, h)) = kolibri::dekoder::masse(d) else { return -1 };
+    let voll = bild_passt(u64::from(w) * u64::from(h));
+    dekodieren_in(d, aus, (breite, hoehe), zeile, teiler, [r, g, b, a], voll, bild_budget())
+}
+
+/// Kern von [`ns_bild_dekodieren`]. `voll`: das Bild passt in voller Grösse
+/// in den Speicher (schneller Weg, am Board JPEG über die JPEG-Einheit).
+/// Sonst (Y1, z. B. ein 800×640-Titelbild bei 20min.ch auf fast vollem
+/// Heap) wird es stückweise gelesen und schon beim Dekodieren verkleinert
+/// (JPEG in der IDCT um 1/2–1/8, PNG zeilenweise), so dass höchstens
+/// `budget` Byte gebraucht werden, und dann auf die Bitmap gemittelt.
+#[allow(clippy::too_many_arguments)]
+fn dekodieren_in(d: &[u8], aus: &mut [u8], (breite, hoehe): (u32, u32), zeile: usize, teiler: u32, lage: [u8; 4], voll: bool, budget: u64) -> i32 {
+    let bild = if voll {
+        match kolibri::dekoder::dekodieren(d) {
+            Ok((_, mut v)) if !v.is_empty() => v.swap_remove(0),
+            _ => return -1,
+        }
+    } else {
+        let lesen = |ab: u64, puffer: &mut [u8]| -> usize {
+            let ab = (ab as usize).min(d.len());
+            let n = puffer.len().min(d.len() - ab);
+            puffer[..n].copy_from_slice(&d[ab..ab + n]);
+            n
+        };
+        match kolibri::dekoder::verkleinert(lesen, u64::MAX, budget) {
+            Ok(v) => v.bild,
+            Err(kolibri::dekoder::Fehler::ZuGross) => return -3,
+            Err(_) => return -1,
+        }
+    };
+    let t = teiler.max(1);
+    if bild.px.len() < (bild.w * bild.h) as usize || bild.w == 0 || bild.h == 0 {
+        return -2;
+    }
+    if voll && (bild.w.div_ceil(t) != breite || bild.h.div_ceil(t) != hoehe) {
+        return -2;
+    }
+    // verkleinert dekodiert: nach EXIF gedreht (Seiten vertauscht) passt
+    // nicht auf die Bitmap der ungedrehten Masse
+    if !voll && (bild.w > bild.h) != (breite > hoehe) && bild.w != bild.h && breite != hoehe {
+        return -2;
+    }
+    // weniger als halb so gross wie die Bitmap: vergrössert gezeichnet nur
+    // noch ein grobes Mosaik (Board, 20min.ch bei 1/8) – dann lieber wie
+    // bei Speichermangel leer lassen
+    if !voll && (bild.w * 2 < breite || bild.h * 2 < hoehe) {
+        return -3;
+    }
+    // Quellbereich je Bitmap-Punkt: bei vollem Bild genau `t`×`t`, sonst
+    // anteilig (Bild kann schon kleiner sein als die Bitmap)
+    let (sw, sh) = (u64::from(bild.w), u64::from(bild.h));
+    let (dw, dh) = (u64::from(breite.max(1)), u64::from(hoehe.max(1)));
+    let bereich = |i: u32, d_n: u64, s_n: u64, voll_t: u32| -> (u32, u32) {
+        if voll {
+            let a = i * voll_t;
+            (a, ((i + 1) * voll_t).min(s_n as u32))
+        } else {
+            let a = (u64::from(i) * s_n / d_n) as u32;
+            let e = ((u64::from(i + 1) * s_n / d_n) as u32).max(a + 1).min(s_n as u32);
+            (a.min(s_n as u32 - 1), e)
+        }
+    };
+    let [r, g, b, a] = lage;
     let mut deckend = true;
     for y in 0..hoehe {
+        let (y0, y1) = bereich(y, dh, sh, t);
         let zeile_aus = &mut aus[y as usize * zeile..][..breite as usize * 4];
         for x in 0..breite {
+            let (x0, x1) = bereich(x, dw, sw, t);
             let (mut s, mut n) = ([0u32; 4], 0u32);
-            for yy in y * t..((y + 1) * t).min(bild.h) {
-                for xx in x * t..((x + 1) * t).min(bild.w) {
+            for yy in y0..y1 {
+                for xx in x0..x1 {
                     let p = bild.px[(yy * bild.w + xx) as usize];
                     s[0] += (p >> 16) & 0xFF;
                     s[1] += (p >> 8) & 0xFF;
@@ -437,6 +529,8 @@ unsafe extern "C" {
     fn ns_ohne_js_rueckfaelle() -> u32;
     fn ns_css_luecken_text(aus: *mut u8, max: usize, anzahl: u32) -> u32;
     fn ns_llcache_stand(groesse: *mut u32, grenze: *mut u32, frei: *mut u32);
+    fn ns_bild_cache_stand(werte: *mut u32);
+    static ns_hlcache_verlassen: u32;
     fn ns_ohne_js_test_setzen(adresse: *const core::ffi::c_char) -> bool;
     fn ns_eingabe_art(text: *const core::ffi::c_char, aus: *mut u8, max: usize) -> i32;
     fn ns_probe_setenv(name: *const core::ffi::c_char, wert: *const core::ffi::c_char) -> i32;
@@ -562,6 +656,26 @@ pub fn zwischenspeicher() -> (u32, u32, u32) {
     // SAFETY: drei lokale Zahlen.
     unsafe { ns_llcache_stand(&mut g, &mut l, &mut f) };
     (g, l, f)
+}
+
+/// Bildzwischenspeicher (Y1, image_cache-Kopie): belegte Byte der
+/// dekodierten Bilder, Grenze, Höchststand in Byte, Anzahl Bitmaps,
+/// höchste Anzahl, verworfene Bitmaps, Neuversuche nach Speichermangel.
+/// Nach dem Ende eines Laufs: die Werte beim Beenden (Höchststände bleiben).
+#[cfg(not(target_os = "espidf"))]
+pub fn bild_cache() -> [u32; 7] {
+    let mut w = [0u32; 7];
+    // SAFETY: Platz für sieben Zahlen.
+    unsafe { ns_bild_cache_stand(w.as_mut_ptr()) };
+    w
+}
+
+/// Y1: Zahl der verlassenen, noch ladenden HTML-Seiten, die der Cache
+/// abgebrochen und freigegeben hat (hlcache.c-Kopie).
+#[cfg(not(target_os = "espidf"))]
+pub fn verlassene_seiten() -> u32 {
+    // SAFETY: liest nur einen Zähler.
+    unsafe { core::ptr::addr_of!(ns_hlcache_verlassen).read_volatile() }
 }
 
 /// Anzahl automatischer Rückfälle „ohne JavaScript“ (c/ohne_js.c).
@@ -1073,6 +1187,136 @@ new IntersectionObserver(e => console.log('schnitt', e[0].isIntersecting, e[0].i
         let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
         let schwarz_block = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0).count();
         assert!(gruen >= 80 * 40 * 9 / 10, "Seite B mit Ersatzwert grün: {gruen} (schwarz {schwarz_block})");
+    }
+
+    /// Y3: abgerundete Ecken, Schatten, Grid als Spalten, Übergang springt
+    /// auf den Endzustand (c/css_vorbereitung.c, c/ecken.c). Bild nach
+    /// tests/erwartet/y3_css.png.
+    #[test]
+    fn y3_ecken_schatten_grid() {
+        c(y3_ecken_schatten_grid_innen);
+    }
+
+    /// Y3: der umgeschriebene CSS-Text (c/css_vorbereitung.c) – Ecken,
+    /// Schatten, Grid-Kinderregeln, verworfene Hilfseigenschaften.
+    /// 32 Bit: malloc der C-Seite geht an den Programm-Heap (Programm-Modus).
+    #[test]
+    fn y3_css_umgeschrieben() {
+        c(y3_css_umgeschrieben_innen);
+    }
+
+    fn y3_css_umgeschrieben_innen() {
+        unsafe extern "C" {
+            fn ns_css_stueck(k: *const core::ffi::c_void, s: *const u8, n: usize, aus_n: *mut usize) -> *mut u8;
+            fn ns_css_ende(k: *const core::ffi::c_void, aus_n: *mut usize) -> *mut u8;
+            #[cfg(not(target_pointer_width = "32"))]
+            fn free(p: *mut core::ffi::c_void);
+        }
+        let css = ".k{border-radius:12px 12px 0 0;box-shadow:inset 0 0 2px #000, -2px 3px 4px rgb(0 0 0 / 50%) !important;columns:3}\n\
+                   @media (min-width:10px){.g,.h > p{display:grid;grid-template-columns:1fr 2fr;gap:4px}}\n\
+                   .r{border-radius:50%}.n{box-shadow:none}.f{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}";
+        let schluessel = 0x5933usize as *const core::ffi::c_void;
+        let mut text = String::new();
+        for teil in [css.as_bytes(), b""] {
+            let mut n = 0usize;
+            // SAFETY: gültiger Puffer, Ergebnis mit malloc.
+            let p = unsafe {
+                if teil.is_empty() { ns_css_ende(schluessel, &mut n) } else { ns_css_stueck(schluessel, teil.as_ptr(), teil.len(), &mut n) }
+            };
+            if !p.is_null() {
+                // SAFETY: n Byte ab p.
+                text.push_str(&String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(p, n) }));
+                // SAFETY: von malloc. 32 Bit: der Puffer liegt im Heap des
+                // Testprogramms (malloc der C-Seite), der mit dem Programm endet
+                #[cfg(not(target_pointer_width = "32"))]
+                unsafe {
+                    free(p.cast())
+                };
+            }
+        }
+        println!("{text}");
+        for erwartet in [
+            ".k{column-width:12px;column-count:auto;page-break-before:auto;page-break-after:avoid",
+            "column-rule-style:dashed !important;column-gap:2px !important;column-rule-width:3px !important;orphans:5 !important;column-rule-color:rgba(0,0,0,0.5) !important",
+            "display:flex;flex-wrap:wrap;align-items:stretch",
+            ".g>*:nth-child(2n+1){flex:0 0 auto;width:33.33%",
+            ".h > p>*:nth-child(2n+2){flex:0 0 auto;width:66.67%",
+            ".r{column-width:auto;column-count:50",
+            ".n{column-rule-style:none}",
+            ".f>*{flex:1 1 120px;min-width:0}",
+        ] {
+            assert!(text.contains(erwartet), "fehlt: {erwartet}\n{text}");
+        }
+        assert!(!text.contains("columns"), "Autor-Hilfseigenschaften verworfen\n{text}");
+        // `gap` kennt libcss nicht: bleibt stehen (als CSS-Lücke gezählt)
+        assert!(text.contains("gap:4px"), "gap bleibt\n{text}");
+    }
+
+    fn y3_ecken_schatten_grid_innen() {
+        unsafe extern "C" {
+            fn ns_css_y3_stand(r: *mut u32, s: *mut u32, g: *mut u32, v: *mut u32);
+        }
+        if im_eigenen_prozess("y3_ecken_schatten_grid") {
+            return;
+        }
+        ressourcen();
+        let seite = data_url(
+            r#"<html><head><style>
+body { margin: 0; background: #ffffff }
+.k { position: absolute; left: 10px; top: 10px; width: 100px; height: 60px; background: #0000ff; border-radius: 20px; border: 4px solid #000000 }
+.o { position: absolute; left: 10px; top: 130px; width: 100px; height: 30px; background: #0000ff; border-radius: 12px 12px 0 0 }
+.s { position: absolute; left: 150px; top: 10px; width: 60px; height: 40px; background: #00ff00; box-shadow: 8px 8px 0 #ff0000 }
+.g { position: absolute; left: 10px; top: 90px; width: 240px; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4px }
+.g div { height: 20px }
+.a { background: #ff00ff } .b { background: #00ffff } .c { background: #ffff00 }
+.t { position: absolute; left: 260px; top: 10px; width: 40px; height: 40px; background: #800000 }
+.m { position: absolute; left: 150px; top: 130px; width: 40px; height: 20px; background: #000080; columns: 3; orphans: 9 }
+.w { position: absolute; left: 260px; top: 130px; width: 40px; height: 20px; background: #800000 }
+.w.an { background: #008000 }
+</style></head><body><div class="k"></div><div class="o"></div><div class="s"></div>
+<div class="g"><div class="a"></div><div class="b"></div><div class="c"></div></div>
+<div class="t" id="t" style="transition: background 3s"></div><div class="m"></div><div class="w an" id="w"></div>
+<script>document.getElementById('t').style.background = '#008000';
+setTimeout(function () { document.getElementById('w').className = 'w'; }, 200);</script></body></html>"#,
+        );
+        let (r, bild) = lauf_mit(&seite, 320, 240, 2500, true).expect("Bild");
+        assert_eq!(r, 0);
+        let w = bild.breite;
+        // Ursprung der Seite (über ihr liegt die Werkzeugleiste): oberer
+        // schwarzer Rahmen der Box .k bei x = 60, linker bei dessen Mitte
+        let oy = (0..bild.hoehe).find(|&y| bild.px[y * w + 60] & 0xFF_FFFF == 0).expect("Rahmen oben") - 10;
+        let ox = (0..w).find(|&x| bild.px[(oy + 45) * w + x] & 0xFF_FFFF == 0).expect("Rahmen links") - 10;
+        let px = |x: usize, y: usize| bild.px[(oy + y) * w + ox + x] & 0xFF_FFFF;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("y3_css.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
+        // Ecken: aussen weiss (dahinter), am Bogen der schwarze Rahmen, innen blau
+        assert_eq!(px(10, 10), 0xFF_FFFF, "Ecke oben links ausserhalb des Bogens");
+        assert_eq!(px(117, 77), 0xFF_FFFF, "Ecke unten rechts ausserhalb des Bogens");
+        assert_eq!(px(60, 45), 0x00_00FF, "Mitte blau");
+        assert_eq!(px(10, 45), 0x00_0000, "gerader Rahmen links");
+        assert_eq!(px(16, 16), 0x00_0000, "Rahmen folgt dem Bogen");
+        // nur oben abgerundet
+        assert_eq!(px(10, 130), 0xFF_FFFF, "oben links rund");
+        assert_eq!(px(10, 159), 0x00_00FF, "unten links eckig");
+        // Schatten rechts unten, versetzt um 8 px
+        assert_eq!(px(152, 12), 0x00_FF00, "Box grün");
+        assert_eq!(px(214, 54), 0xFF_0000, "Schatten rot");
+        assert_eq!(px(148, 8), 0xFF_FFFF, "kein Schatten oben links");
+        // Grid: drei Spalten nebeneinander
+        assert_eq!(px(40, 100), 0xFF_00FF, "Spalte 1");
+        assert_eq!(px(130, 100), 0x00_FFFF, "Spalte 2");
+        assert_eq!(px(220, 100), 0xFF_FF00, "Spalte 3");
+        // Übergang: sofort der Endzustand
+        assert_eq!(px(280, 30), 0x00_8000, "Endzustand des Übergangs");
+        // columns/orphans des Autors verworfen: keine Ecken, kein Schatten
+        assert_eq!(px(150, 130), 0x00_0080, "Mehrspalten-Angaben ohne Wirkung");
+        // Klasse eines vorhandenen class-Attributs ersetzt (libdom-Kopie dom_element_kopie)
+        assert_eq!(px(270, 140), 0x80_0000, "Klasse per Skript entfernt");
+        let (mut ra, mut sc, mut gr, mut ve) = (0u32, 0u32, 0u32, 0u32);
+        // SAFETY: Zähler aus c/css_vorbereitung.c.
+        unsafe { ns_css_y3_stand(&mut ra, &mut sc, &mut gr, &mut ve) };
+        assert!(ra >= 2 && sc >= 1 && gr >= 1 && ve >= 3, "Zähler: Radius {ra}, Schatten {sc}, Grid {gr}, verworfen {ve}");
     }
 
     fn module_skripte_innen() {
@@ -1932,7 +2176,7 @@ setTimeout(() => {
 
     /// Echte Seite über den PC-Proxy (werkzeuge/proxy.py) nachstellen – nur
     /// auf Anforderung, braucht Netz bzw. eine Ablage:
-    /// `NS_PROXY=127.0.0.1:8899 NS_SEITE=https://… [NS_MS=60000]
+    /// `NS_PROXY=127.0.0.1:8899 NS_SEITE=https://… [NS_MS=60000] [NS_JS=0]
     /// cargo test --release -- --ignored --nocapture seite_ueber_proxy`.
     /// Bild nach esp32/target/seite_ueber_proxy.png, JS-Ausgaben auf die Konsole.
     #[test]
@@ -1960,8 +2204,20 @@ setTimeout(() => {
             })
             .unwrap_or((800, 480));
         let t = std::time::Instant::now();
-        let (r, bild) = lauf_mit(&seite, b, h, ms, true).expect("Bild");
+        // NS_JS=0: ohne JavaScript (Y2: Speicherbedarf einer Seite ohne JS)
+        let js = std::env::var("NS_JS").map_or(true, |v| v != "0");
+        let (r, bild) = lauf_mit(&seite, b, h, ms, js).expect("Bild");
         println!("Ende {r} nach {:?}, Neu-Layouts {}", t.elapsed(), neu_layouts());
+        let [_, b_grenze, b_spitze, _, b_hoechst, b_weg, b_neu] = bild_cache();
+        println!(
+            "Bilder: Grenze {} KB, Spitze {} KB in höchstens {b_hoechst} Bitmaps, verworfen {b_weg}, Neuversuche {b_neu}",
+            b_grenze / 1024,
+            b_spitze / 1024
+        );
+        #[cfg(target_pointer_width = "32")]
+        if let Some(p) = kern::prozess::liste().iter().find(|p| p.name == "netsurf_test") {
+            println!("Heap: belegt {} KB, Spitze {} KB", p.heap_belegt / 1024, p.heap_spitze / 1024);
+        }
         #[cfg(target_pointer_width = "32")]
         {
             let (aufrufe, schritte) = kern::heap::zaehler(false);
@@ -2340,7 +2596,8 @@ document.getElementById('r').innerHTML = '<div style="width:200px;height:100px;b
     /// (hier: Skript vom Prüfserver kommt erst nach 300 ms, Grenze 1 ms per
     /// NS_RUECKFALL_MS), wird JavaScript für sie abgeschaltet – das Skript
     /// läuft nicht mehr, die Seite wird ohne JavaScript neu geholt (B10) und
-    /// zeigt ihr `<noscript>`.
+    /// zeigt ihr `<noscript>`. Y1: Das Skript kommt hier erst nach 2,5 s –
+    /// die verlassene Seite lädt es nicht zu Ende, der Cache gibt sie frei.
     #[test]
     fn ohne_js_rueckfall_zeit() {
         c(ohne_js_rueckfall_zeit_innen);
@@ -2382,7 +2639,7 @@ document.getElementById('r').innerHTML = '<div style="width:200px;height:100px;b
 <script src='/langsam.js'></script></body></html>"
                         .to_string(),
                     "/langsam.js" => {
-                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        std::thread::sleep(std::time::Duration::from_millis(2500));
                         "HTTP/1.0 200 OK\r\nContent-Type: text/javascript\r\n\r\n\
 document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;background:#ff0000\"></div>';"
                             .to_string()
@@ -2392,10 +2649,15 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
                 let _ = s.write_all(antwort.as_bytes());
             }
         });
+        let verlassen_vorher = verlassene_seiten();
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/seite"), 480, 320, 5000, true).expect("Bild");
         assert_eq!(r, 0);
         let a = anfragen.lock().unwrap().clone();
         assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall; Anfragen {a:?}");
+        // Y1: die verlassene erste Seite (wartete noch auf ihr Skript) ist frei
+        let verlassen = verlassene_seiten() - verlassen_vorher;
+        println!("verlassene Seiten freigegeben: {verlassen}");
+        assert!(verlassen >= 1, "verlassene, noch ladende Seite freigegeben");
         // B10: die Seite wird ohne JavaScript neu geholt, das Skript nicht
         assert_eq!(a.iter().filter(|p| p.as_str() == "/seite").count(), 2, "Seite ohne JS neu geholt: {a:?}");
         assert_eq!(a.iter().filter(|p| p.as_str() == "/langsam.js").count(), 1, "Skript einmal geholt: {a:?}");
@@ -2870,6 +3132,216 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert!(b3 > 180 && r3 < 100, "blaues Rechteck im PNG: {:?}", (r3, g3, b3));
     }
 
+    /// Y1: passt ein Bild in voller Grösse nicht in den Speicher, wird es
+    /// beim Dekodieren verkleinert (JPEG in der IDCT, PNG zeilenweise) und
+    /// auf die Bitmap gemittelt – das Ergebnis gleicht dem schnellen Weg.
+    /// Reicht auch das nicht (Budget 1 KB), kommt -3 (Speicher).
+    #[test]
+    fn bild_verkleinert_dekodiert_bei_knappem_speicher() {
+        let ordner = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/tests/bilder");
+        for (datei, t) in [("foto.jpg", 2u32), ("progressiv.jpg", 2), ("foto.jpg", 3), ("transparent.png", 2)] {
+            let d = std::fs::read(ordner.join(datei)).expect("Testbild");
+            let (w, h) = kolibri::dekoder::masse(&d).expect("Masse");
+            let (bw, bh) = (w.div_ceil(t), h.div_ceil(t));
+            let zeile = bw as usize * 4;
+            let mut schnell = vec![0u8; zeile * bh as usize];
+            let mut klein = vec![0u8; zeile * bh as usize];
+            let r1 = dekodieren_in(&d, &mut schnell, (bw, bh), zeile, t, [0, 1, 2, 3], true, u64::MAX);
+            // Budget unter dem der vollen Grösse (JPEG ~5,5 Byte je Punkt,
+            // dazu 2 × 256 KB Lesepuffer): erzwingt 1/2 oder kleiner
+            let budget = 2 * u64::from(w) * u64::from(h) + 512 * 1024;
+            let r2 = dekodieren_in(&d, &mut klein, (bw, bh), zeile, t, [0, 1, 2, 3], false, budget);
+            assert!(r1 >= 0 && r2 == r1, "{datei}/{t}: schnell {r1}, verkleinert {r2}");
+            let abw: u64 = schnell.iter().zip(&klein).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
+            let mittel = abw as f64 / schnell.len() as f64;
+            println!("{datei} ({w}×{h}, Teiler {t}): mittlere Abweichung {mittel:.2}");
+            assert!(mittel < 12.0, "{datei}/{t}: verkleinert weicht ab ({mittel:.2})");
+            let r3 = dekodieren_in(&d, &mut klein, (bw, bh), zeile, t, [0, 1, 2, 3], false, 1024);
+            assert_eq!(r3, -3, "{datei}: zu wenig Speicher gemeldet");
+            // Budget nur für 1/8 (80×60 für eine 320×240-Bitmap): kein Mosaik
+            if datei == "foto.jpg" && t == 2 {
+                let r4 = dekodieren_in(&d, &mut klein, (bw, bh), zeile, t, [0, 1, 2, 3], false, 600_000);
+                assert_eq!(r4, -3, "{datei}: unter halber Grösse leer statt Mosaik");
+            }
+        }
+    }
+
+    /// Y1: feste Obergrenze für dekodierte Bilder. Sechs Bilder (eigene
+    /// Adressen, je 640×480) werden nacheinander je 900 ms gezeigt, die
+    /// anderen sind ausgeblendet. Mit der Grenze 1 Byte darf ausser dem
+    /// sichtbaren (und dem gerade erst ausgeblendeten) kein Bild dekodiert
+    /// bleiben: verworfen wird, was nicht mehr gezeichnet wird, und das
+    /// zuletzt gezeigte Bild ist trotzdem richtig da.
+    #[test]
+    fn bilder_grenze_verwirft_unsichtbare() {
+        c(bilder_grenze_verwirft_unsichtbare_innen);
+    }
+
+    fn bilder_grenze_verwirft_unsichtbare_innen() {
+        if im_eigenen_prozess("bilder_grenze_verwirft_unsichtbare") {
+            return;
+        }
+        use std::io::{Read, Write};
+        ressourcen();
+        assert!(c_umgebung("NS_BILD_GRENZE", "1"));
+        let ordner = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/tests/bilder");
+        let jpeg = std::fs::read(ordner.join("progressiv.jpg")).expect("progressiv.jpg");
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("Prüfserver");
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in server.incoming().flatten() {
+                let mut s = s;
+                let mut kopf = Vec::new();
+                let mut b = [0u8; 1];
+                while !kopf.ends_with(b"\r\n\r\n") && s.read(&mut b).map(|n| n == 1).unwrap_or(false) {
+                    kopf.push(b[0]);
+                }
+                let k = String::from_utf8_lossy(&kopf).to_string();
+                let pfad = k.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let (typ, inhalt): (&str, Vec<u8>) = if pfad.ends_with(".jpg") {
+                    ("image/jpeg", jpeg.clone())
+                } else {
+                    let bilder: String = (0..6).map(|i| format!("<img id='b{i}' src='/p{i}.jpg' width='320' height='240' style='display:none'>")).collect();
+                    (
+                        "text/html",
+                        format!(
+                            "<html><body style='margin:0;background:#00ff00'>{bilder}<script>\
+                             var i = 0;\
+                             function zeige() {{\
+                               for (var j = 0; j < 6; j++) document.getElementById('b' + j).style.display = (j === i) ? 'block' : 'none';\
+                               i++;\
+                               if (i < 6) setTimeout(zeige, 900);\
+                             }}\
+                             setTimeout(zeige, 300);\
+                             </script></body></html>"
+                        )
+                        .into_bytes(),
+                    )
+                };
+                let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: {typ}\r\nContent-Length: {}\r\n\r\n", inhalt.len()).as_bytes());
+                let _ = s.write_all(&inhalt);
+            }
+        });
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 6500, true).expect("Bild");
+        // 32 Bit: alle Tests laufen in einem Prozess – Umgebung zurücksetzen
+        assert!(c_umgebung("NS_BILD_GRENZE", ""));
+        assert_eq!(r, 0);
+        let [_, grenze, spitze, _, hoechst, verworfen, _] = bild_cache();
+        println!("Bilder: Spitze {spitze} Byte in höchstens {hoechst} Bitmaps, Grenze {grenze}, verworfen {verworfen}");
+        assert_eq!(grenze, 1, "Grenze aus NS_BILD_GRENZE");
+        // eine Bitmap ist höchstens 640×480×4 Byte: nie mehr als das
+        // sichtbare und das eben ausgeblendete Bild gleichzeitig
+        assert!(hoechst <= 2 && spitze <= 2 * 640 * 480 * 4, "nur sichtbare Bilder dekodiert: {hoechst} Bitmaps, {spitze} Byte");
+        assert!(verworfen >= 3, "unsichtbare Bilder verworfen: {verworfen}");
+        // das zuletzt gezeigte Bild (b5) ist richtig gezeichnet: rotes Feld
+        let p = bild.px[(30 + 20) * bild.breite + 20];
+        let (r0, g0, b0) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
+        assert!(r0 > 180 && g0 < 80 && b0 < 80, "rotes Feld im zuletzt gezeigten Bild: {:?}", (r0, g0, b0));
+    }
+
+    /// Y1 (c/spaet.c): Prüfserver für die Bildtests – eine Seite mit einem
+    /// späten Bild in Sicht (a), einem späten 5000 px tiefer (b) und einem
+    /// normalen gleich tief (c); zählt die Abrufe je Bild.
+    fn spaet_server() -> (u16, &'static [std::sync::atomic::AtomicUsize; 3]) {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static ABRUFE: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+        for a in &ABRUFE {
+            a.store(0, SeqCst);
+        }
+        let ordner = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop/tests/bilder");
+        let jpeg = std::fs::read(ordner.join("progressiv.jpg")).expect("progressiv.jpg");
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("Prüfserver");
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in server.incoming().flatten() {
+                let mut s = s;
+                let mut kopf = Vec::new();
+                let mut b = [0u8; 1];
+                while !kopf.ends_with(b"\r\n\r\n") && s.read(&mut b).map(|n| n == 1).unwrap_or(false) {
+                    kopf.push(b[0]);
+                }
+                let k = String::from_utf8_lossy(&kopf).to_string();
+                let pfad = k.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let (typ, inhalt): (&str, Vec<u8>) = match pfad.as_str() {
+                    "/a.jpg" | "/b.jpg" | "/c.jpg" => {
+                        ABRUFE[(pfad.as_bytes()[1] - b'a') as usize].fetch_add(1, SeqCst);
+                        ("image/jpeg", jpeg.clone())
+                    }
+                    _ => (
+                        "text/html",
+                        b"<html><body style='margin:0;background:#00ff00'>\
+                          <p>Text oben</p>\
+                          <img src='/a.jpg' loading='lazy' width='320' height='240' style='display:block'>\
+                          <div style='height:5000px'></div>\
+                          <img src='/b.jpg' loading='lazy' width='320' height='240' style='display:block'>\
+                          <img src='/c.jpg' width='320' height='240' style='display:block'></body></html>"
+                            .to_vec(),
+                    ),
+                };
+                let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: {typ}\r\nContent-Length: {}\r\n\r\n", inhalt.len()).as_bytes());
+                let _ = s.write_all(&inhalt);
+            }
+        });
+        (port, &ABRUFE)
+    }
+
+    /// Y1 (c/spaet.c): `<img loading="lazy">` wird erst geholt, wenn es nahe
+    /// der Sicht liegt – das in Sicht (a) ja, das 5000 px tiefer (b) nicht;
+    /// ein normales Bild gleich tief (c) wie bisher sofort.
+    #[test]
+    fn bilder_spaet_laden() {
+        c(bilder_spaet_laden_innen);
+    }
+
+    fn bilder_spaet_laden_innen() {
+        if im_eigenen_prozess("bilder_spaet_laden") {
+            return;
+        }
+        ressourcen();
+        let (port, abrufe) = spaet_server();
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 3000, false).expect("Bild");
+        assert_eq!(r, 0);
+        let n = |i: usize| abrufe[i].load(std::sync::atomic::Ordering::SeqCst);
+        println!("Abrufe: a {} b {} c {}", n(0), n(1), n(2));
+        // (normale Bilder holt NetSurf zweimal: vorab beim Einfügen ins DOM
+        // und für die Box – der Prüfserver erlaubt kein Zwischenspeichern)
+        assert!(n(0) >= 1, "spätes Bild in Sicht geholt");
+        assert_eq!(n(1), 0, "spätes Bild weit unten nicht geholt");
+        assert!(n(2) >= 1, "normales Bild sofort geholt");
+        // a ist gezeichnet: rotes Feld des JPEG (halbe Grösse) unter dem Text
+        let rot = bild.px.iter().filter(|&&p| (p >> 16) & 0xFF > 180 && (p >> 8) & 0xFF < 80 && p & 0xFF < 80).count();
+        assert!(rot > 200, "spätes Bild in Sicht gezeichnet: {rot} rote Punkte");
+    }
+
+    /// Y1 (c/spaet.c), nur 32 Bit (freier Platz im Heap des Programms wie am
+    /// Board): bei knappem Speicher (Reserve grösser als der freie Platz)
+    /// wird kein Bild geholt, die Seite lädt trotzdem.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn bilder_knapp_keine_bilder() {
+        c(bilder_knapp_keine_bilder_innen);
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    fn bilder_knapp_keine_bilder_innen() {
+        if im_eigenen_prozess("bilder_knapp_keine_bilder") {
+            return;
+        }
+        ressourcen();
+        assert!(c_umgebung("NS_BILD_RESERVE_TEST", "4000000000"));
+        let (port, abrufe) = spaet_server();
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 3000, false).expect("Bild");
+        // 32 Bit: alle Tests laufen in einem Prozess – Umgebung zurücksetzen
+        assert!(c_umgebung("NS_BILD_RESERVE_TEST", ""));
+        assert_eq!(r, 0);
+        let n = |i: usize| abrufe[i].load(std::sync::atomic::Ordering::SeqCst);
+        println!("knapp – Abrufe: a {} b {} c {}", n(0), n(1), n(2));
+        assert_eq!((n(0), n(1), n(2)), (0, 0, 0), "bei knappem Speicher keine Bilder");
+        let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
+        assert!(gruen > 800 * 200, "Seite trotzdem geladen (grüner Hintergrund): {gruen}");
+    }
+
     /// B8: Text markieren (Ziehen mit gedrückter Taste, am Board „Halten,
     /// dann Ziehen“) legt ihn gleich in die Zwischenablage des Systems.
     #[test]
@@ -3113,31 +3585,10 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(String::from_utf8_lossy(&bytes), "Ä%M{x}", "Formular: {suche}");
     }
 
-    /// B10: Ein HTML-Dokument über der Grenze (am Board 512 KB, hier per
-    /// NS_HTML_MAX 20 000 Bytes) wird abgeschnitten: der Anfang erscheint,
-    /// das Ende nicht, der Browser läuft weiter.
-    #[test]
-    fn html_abgeschnitten() {
-        c(html_abgeschnitten_innen);
-    }
-
-    fn html_abgeschnitten_innen() {
-        if im_eigenen_prozess("html_abgeschnitten") {
-            return;
-        }
+    /// B10/Y2: Prüfserver mit einer 60-KB-Seite – rotes Feld am Anfang,
+    /// grünes am Ende, dazwischen Kommentare.
+    fn html_gross_server() -> u16 {
         use std::io::{Read, Write};
-        unsafe extern "C" {
-            fn ns_abruf_gekuerzt() -> u32;
-        }
-        ressourcen();
-        struct Zuruecksetzen;
-        impl Drop for Zuruecksetzen {
-            fn drop(&mut self) {
-                c_umgebung("NS_HTML_MAX", "");
-            }
-        }
-        let _z = Zuruecksetzen;
-        assert!(c_umgebung("NS_HTML_MAX", "20000"));
         let server = std::net::TcpListener::bind("127.0.0.1:0").expect("Prüfserver");
         let port = server.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -3167,6 +3618,114 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
                 );
             }
         });
+        port
+    }
+
+    /// Y2: Am Board entscheidet der freie Heap, nicht eine feste Grenze:
+    /// über NS_HTML_MIN hinaus kommt HTML nur an, solange mehr als
+    /// NS_HTML_RESERVE frei ist. Hier (32 Bit, Heap des Programms wie am
+    /// Board) mit Mindestmenge 20 000 Byte und einer Reserve grösser als der
+    /// Heap: abgeschnitten (Anfang da, Ende nicht).
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn html_grenze_nach_heap_knapp() {
+        c(|| html_grenze_nach_heap("4000000000", Some("20000"), false, true));
+    }
+
+    /// Y2: dieselbe Seite mit Reserve 0 (genug Heap): ganz geladen.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn html_grenze_nach_heap_genug() {
+        c(|| html_grenze_nach_heap("0", Some("20000"), false, false));
+    }
+
+    /// Y2: unter NS_HTML_MIN (512 KB) wird sonst nie gekürzt, auch bei
+    /// knappem Heap: die 60-KB-Seite kommt ganz an.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn html_grenze_unter_min_ganz() {
+        c(|| html_grenze_nach_heap("4000000000", None, false, false));
+    }
+
+    /// Y2, Stufe 2 (c/ohne_js.c): eine Seite, die auch ohne JavaScript am
+    /// Speicher scheiterte, hat beim nächsten Laden eine feste Grenze (hier
+    /// 20 000 Byte, sonst die Hälfte des zuvor Empfangenen) – auch unter
+    /// NS_HTML_MIN und bei genug Heap.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn html_grenze_nach_speicherfehler() {
+        c(|| html_grenze_nach_heap("0", None, true, true));
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    fn html_grenze_nach_heap(reserve: &str, min: Option<&str>, streng: bool, gekuerzt: bool) {
+        unsafe extern "C" {
+            fn ns_abruf_gekuerzt() -> u32;
+            fn ns_abruf_grenze_text(url: *const core::ffi::c_char, grenze: usize);
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_HTML_MIN_TEST", "");
+                c_umgebung("NS_HTML_RESERVE_TEST", "");
+                // SAFETY: NULL löscht die gemerkte Adresse.
+                unsafe { ns_abruf_grenze_text(core::ptr::null(), 0) };
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_HTML_MIN_TEST", min.unwrap_or("")));
+        assert!(c_umgebung("NS_HTML_RESERVE_TEST", reserve));
+        let port = html_gross_server();
+        let url = format!("http://127.0.0.1:{port}/");
+        if streng {
+            let z = std::ffi::CString::new(url.clone()).unwrap();
+            // SAFETY: gültige C-Zeichenkette, NetSurf läuft nicht.
+            unsafe { ns_abruf_grenze_text(z.as_ptr(), 20_000) };
+        }
+        // SAFETY: Zähler aus c/abruf.c, NetSurf läuft nicht.
+        let vorher = unsafe { ns_abruf_gekuerzt() };
+        let (r, bild) = lauf_mit(&url, 640, 360, 2500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
+        let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
+        // SAFETY: wie oben.
+        let n = unsafe { ns_abruf_gekuerzt() } - vorher;
+        println!("Reserve {reserve}: abgeschnitten {n}, rot {rot}, grün {gruen}");
+        assert!(rot >= 300 * 80, "Anfang der Seite sichtbar ({rot} px)");
+        if gekuerzt {
+            assert_eq!(n, 1, "bei knappem Heap abgeschnitten");
+            assert_eq!(gruen, 0, "Ende der Seite abgeschnitten");
+        } else {
+            assert_eq!(n, 0, "genug Heap: nicht abgeschnitten");
+        }
+    }
+
+    /// B10: Ein HTML-Dokument über der Grenze (hier per
+    /// NS_HTML_MAX 20 000 Bytes) wird abgeschnitten: der Anfang erscheint,
+    /// das Ende nicht, der Browser läuft weiter.
+    #[test]
+    fn html_abgeschnitten() {
+        c(html_abgeschnitten_innen);
+    }
+
+    fn html_abgeschnitten_innen() {
+        if im_eigenen_prozess("html_abgeschnitten") {
+            return;
+        }
+        unsafe extern "C" {
+            fn ns_abruf_gekuerzt() -> u32;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_HTML_MAX", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_HTML_MAX", "20000"));
+        let port = html_gross_server();
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 640, 360, 2500, false).expect("Bild");
         assert_eq!(r, 0);
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
