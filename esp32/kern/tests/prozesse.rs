@@ -84,7 +84,14 @@ fn viele_faeden() {
     NEBEN_OK.store(info.faeden == 1, Ordering::SeqCst);
 }
 
+static GROSS_FREI: AtomicUsize = AtomicUsize::new(0);
+
+fn gross() {
+    GROSS_FREI.store(kern::sys::programm_speicher_frei().unwrap_or(0), Ordering::SeqCst);
+}
+
 static PROGRAMME: &[ProgrammEintrag] = &[
+    ProgrammEintrag { name: "gross", heap_kb: 6144, stapel_kb: 64, start: gross },
     ProgrammEintrag { name: "vielefaeden", heap_kb: 256, stapel_kb: 64, start: viele_faeden },
     ProgrammEintrag { name: "normal", heap_kb: 512, stapel_kb: 64, start: normal },
     ProgrammEintrag { name: "absturz", heap_kb: 64, stapel_kb: 64, start: absturz },
@@ -222,4 +229,40 @@ fn viele_starts_ohne_leck() {
     }
     nichts_mehr_offen();
     assert_eq!(kern::starte_name("gibtsnicht"), Err(kern::StartFehler::Unbekannt));
+}
+
+/// X4 (Waveshare: Browser neben Musik und Dateimanager): Findet ein grosses
+/// Programm (ab 4 MB Heap) keinen so grossen Bereich, startet es mit dem
+/// grössten, der passt – höchstens 1/3 kleiner, sofort (kein Warten, wenn
+/// nichts mehr aufzuräumen ist). Kleine Programme und zu wenig Platz: „kein
+/// Speicher“ wie bisher.
+#[test]
+fn grosses_programm_startet_mit_kleinerem_heap() {
+    let _g = init();
+    let grenze = &kern::grafik::TEST_BEREICH_MAX;
+    // genug Platz: volle Grösse
+    let pid = kern::starte_name("gross").expect("Start");
+    assert_eq!(warte_ende(pid), Ende::Normal);
+    let voll = GROSS_FREI.load(Ordering::SeqCst);
+    assert!(voll > 6000 * 1024, "voller Heap: {voll}");
+    // nur 5 MB am Stück: startet kleiner
+    grenze.store(5 * 1024 * 1024, Ordering::SeqCst);
+    let t = Instant::now();
+    let r = kern::starte_name("gross");
+    let dauer = t.elapsed();
+    // nur 3 MB: kein Start (weniger als 2/3)
+    grenze.store(3 * 1024 * 1024, Ordering::SeqCst);
+    let r3 = kern::starte_name("gross");
+    // kleines Programm wird nicht verkleinert
+    grenze.store(256 * 1024, Ordering::SeqCst);
+    let r_klein = kern::starte_name("normal");
+    grenze.store(usize::MAX, Ordering::SeqCst);
+    let pid = r.expect("startet mit kleinerem Heap");
+    assert_eq!(warte_ende(pid), Ende::Normal);
+    let klein = GROSS_FREI.load(Ordering::SeqCst);
+    assert!(klein < 5 * 1024 * 1024 && klein >= 4096 * 1024 - 64 * 1024, "kleinerer Heap: {klein}");
+    assert!(dauer < Duration::from_millis(500), "ohne Warten: {dauer:?}");
+    assert!(matches!(r3, Err(kern::StartFehler::KeinSpeicher)), "{r3:?}");
+    assert!(matches!(r_klein, Err(kern::StartFehler::KeinSpeicher)), "{r_klein:?}");
+    nichts_mehr_offen();
 }

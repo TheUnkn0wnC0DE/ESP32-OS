@@ -36,7 +36,7 @@ pub mod wlan;
 pub mod zeit;
 pub mod zeiger;
 
-pub use alloc::{KernAlloc, notbelegungen, regionen, system_belegt};
+pub use alloc::{KernAlloc, letzte_volle_belegung, notbelegungen, regionen, system_belegt};
 #[cfg(not(target_os = "espidf"))]
 pub use alloc::spur::{AB_GROESSE as SPUR_AB_GROESSE, pc_plattform_belegt, spur_offen, spur_starten};
 

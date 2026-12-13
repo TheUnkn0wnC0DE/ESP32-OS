@@ -1281,6 +1281,14 @@ fn browser_window_kopie(q: &Path, ziel: &Path) -> PathBuf {
             // Absturz. Die Meldungsleiste zeigt den Fehler trotzdem.
             "\t\tres = browser_window__handle_fetcherror(bw, message, url);\n\t\tbreak;\n\t}\n\n\treturn res;\n}\n",
             "\t\t/* ESP32-OS: keine Fehlerseite für die Fehlerseite (Schleife) */\n\t\tif (nsurl_compare(url, corestring_nsurl_about_query_fetcherror, NSURL_COMPLETE))\n\t\t\tres = NSERROR_OK;\n\t\telse\n\t\t\tres = browser_window__handle_fetcherror(bw, message, url);\n\t\tbreak;\n\t}\n\n\tnsurl_unref(url);\n\treturn res;\n}\n",
+        ),
+        (
+            // Extremtest 12.12. (Board, Browser-Absturz strcmp(NULL) in
+            // fbtk_set_text nach grosser, gekürzter Seite): bei knappem
+            // Speicher liefert strdup NULL, und NULL ging als Statustext an
+            // die Oberfläche. Dann den Status einfach nicht setzen.
+            "\t\tfree(bw->status.text);\n\t\tbw->status.text = strdup(text);\n\t\tbw->status.text_len = text_len;\n",
+            "\t\tfree(bw->status.text);\n\t\tbw->status.text = strdup(text);\n\t\tbw->status.text_len = text_len;\n\t\t/* ESP32-OS: kein Speicher für den Text – Status auslassen */\n\t\tif (bw->status.text == NULL) {\n\t\t\tbw->status.text_len = 0;\n\t\t\treturn;\n\t\t}\n",
         )],
     )
 }
@@ -1469,6 +1477,12 @@ fn text_kopie(q: &Path, ziel: &Path) -> PathBuf {
                  \t\t\t\twidget->u.text.len - widget->u.text.idx);\n\
                  \t\t\tmemcpy(widget->u.text.text + widget->u.text.idx, b, n);\n\
                  \t\t\twidget->u.text.idx += n;\n\t\t\twidget->u.text.len += n;\n\t\t}\n",
+            ),
+            (
+                // Extremtest 12.12.: kein Text (NULL) oder kein Speicher für
+                // die Kopie – leeres Feld statt strcmp/strlen auf NULL.
+                "\tif (widget->u.text.text != NULL) {\n\t\tif (strcmp(widget->u.text.text, text) == 0)\n\t\t\treturn; /* text is being set to the same thing */\n\t\tfree(widget->u.text.text);\n\t}\n\twidget->u.text.text = strdup(text);\n\twidget->u.text.len = strlen(text);\n",
+                "\t/* ESP32-OS: NULL als leeren Text behandeln */\n\tif (text == NULL)\n\t\ttext = \"\";\n\tif (widget->u.text.text != NULL) {\n\t\tif (strcmp(widget->u.text.text, text) == 0)\n\t\t\treturn; /* text is being set to the same thing */\n\t\tfree(widget->u.text.text);\n\t}\n\twidget->u.text.text = strdup(text);\n\t/* ESP32-OS: kein Speicher für die Kopie – Feld leer (Länge 0); Breite,\n\t * Caret und Neuzeichnen wie sonst */\n\twidget->u.text.len = (widget->u.text.text == NULL) ? 0 : strlen(text);\n",
             ),
         ],
     )

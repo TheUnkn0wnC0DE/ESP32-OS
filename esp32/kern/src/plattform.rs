@@ -170,6 +170,9 @@ mod pc {
     }
 
     fn holen(n: usize) -> *mut u8 {
+        if n > crate::grafik::TEST_BEREICH_MAX.load(core::sync::atomic::Ordering::Relaxed) {
+            return core::ptr::null_mut();
+        }
         // SAFETY: n > 0 (vom Kern garantiert).
         unsafe { System.alloc(layout(n)) }
     }

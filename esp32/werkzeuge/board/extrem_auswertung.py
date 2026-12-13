@@ -216,18 +216,29 @@ if ungeplant != 0:
 # dafür absichtlich) und nicht in den ersten 8 s nach einem Start (Laden)
 # Der Wächter meldet die Foto-Pause erst, wenn die Schleife wieder läuft:
 # bis 2 s nach „gesendet“ zählt noch zum Foto
-haenger, foto, foto_ende = [], False, -10**9
+# Nach einem angekündigten Neustart (Spielwechsel) prüft das System das
+# Image der Zielpartition und startet neu – die Schleife steht dann
+# absichtlich bis zum Boot-ROM (Waveshare: ~1,4 s, X4 Lauf 2)
+haenger, foto, foto_ende, wechsel, letzte_zeit = [], False, -10**9, False, 0
 for z in zeilen:
     zeit = re.match(r"[IWE] \((\d+)\)", z)
+    # Neustart auch ohne ROM-Zeile erkennen (Guition: USB-Serial-JTAG):
+    # Bootloader-Zeile oder Zeitstempel springt zurück (Review X4)
+    if re.search(r"boot: ESP-IDF .* 2nd stage bootloader", z) or (zeit and int(zeit.group(1)) < letzte_zeit):
+        foto, foto_ende, wechsel = False, -10**9, False
+    if zeit:
+        letzte_zeit = int(zeit.group(1))
+    if re.search(r"\[debug\] Spiel starten: |liegt in .* – Neustar|Wechsel \w+ -> \w+ \(Neustart\)|Spieldaten nicht ladbar – zurück in den Desktop", z):
+        wechsel = True
     if re.search(r"foto: BILD \d+ \d+ \d+", z):
         foto = True
     elif re.search(r"foto: BILD \d+ gesendet", z):
         foto = False
         foto_ende = int(zeit.group(1)) if zeit else foto_ende
     elif re.match(r"rst:0x", z):
-        foto, foto_ende = False, -10**9
+        foto, foto_ende, wechsel = False, -10**9, False
     m = re.search(r"\((\d+)\) pudding_p4: HÄNGT bei Bild", z)
-    if m and not foto and int(m.group(1)) - foto_ende > 2000 and int(m.group(1)) >= 8000 and "HÄNGT bei Bild 0:" not in z:
+    if m and not foto and not wechsel and int(m.group(1)) - foto_ende > 2000 and int(m.group(1)) >= 8000 and "HÄNGT bei Bild 0:" not in z:
         haenger.append(z)
 bericht.append(f"Hänger (Bild stand > 1 s, ohne Foto und Startphase): {len(haenger)}")
 for t in haenger[:10]:

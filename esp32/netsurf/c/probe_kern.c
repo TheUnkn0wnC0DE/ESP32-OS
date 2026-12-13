@@ -75,3 +75,78 @@ long ns_probe_zeichensatz(int richtung, const char *ein, size_t n, const char *e
 	free(r);
 	return k;
 }
+
+/* Extremtest 12.12.: Statustext bei vollem Speicher. strdup im Status
+ * (desktop/browser_window.c) lieferte NULL, und NULL ging als Text an die
+ * Oberfläche (am Board strcmp(NULL) in fbtk_set_text). Füllt den Heap, setzt
+ * den Status und meldet, ob die Oberfläche je NULL bekam. 0 = gut,
+ * 1 = NULL weitergegeben, 2 = Speicher liess sich nicht füllen. */
+#include "netsurf/types.h"
+#include "netsurf/browser_window.h"
+#include "netsurf/window.h"
+#include "netsurf/content.h"
+#include "desktop/browser_private.h"
+#include "desktop/gui_internal.h"
+
+static int status_aufrufe, status_null;
+
+static void status_merken(struct gui_window *g, const char *text)
+{
+	(void)g;
+	status_aufrufe++;
+	if (text == NULL)
+		status_null++;
+}
+
+int ns_probe_status_ohne_speicher(void)
+{
+	struct gui_window_table fenster;
+	struct netsurf_table tabelle;
+	struct netsurf_table *alt = guit;
+	struct browser_window *bw = calloc(1, sizeof *bw);
+	void *liste = NULL;
+	size_t groesse;
+	int voll = 0;
+
+	if (bw == NULL)
+		return 2;
+	memset(&fenster, 0, sizeof fenster);
+	memset(&tabelle, 0, sizeof tabelle);
+	fenster.set_status = status_merken;
+	tabelle.window = &fenster;
+	guit = &tabelle;
+
+	/* Heap bis auf den letzten Block füllen (verkettet im Block selbst) */
+	for (groesse = 1u << 20; groesse >= sizeof(void *); groesse /= 2) {
+		void *p;
+		while ((p = malloc(groesse)) != NULL) {
+			*(void **)p = liste;
+			liste = p;
+		}
+	}
+	/* Gegenprobe: ein kurzer Text passt wirklich nicht mehr */
+	{
+		char *t = strdup("Seite wird geladen");
+		if (t == NULL)
+			voll = 1;
+		free(t);
+	}
+	browser_window_set_status(bw, "Seite wird geladen");
+
+	while (liste != NULL) {
+		void *n = *(void **)liste;
+		free(liste);
+		liste = n;
+	}
+	/* mit Speicher: Status kommt an */
+	browser_window_set_status(bw, "fertig");
+	guit = alt;
+	free(bw->status.text);
+	free(bw);
+
+	if (!voll)
+		return 2;
+	if (status_null != 0 || status_aufrufe != 1)
+		return 1;
+	return 0;
+}

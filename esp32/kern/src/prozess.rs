@@ -454,16 +454,65 @@ pub fn starte_mit(e: &'static ProgrammEintrag, argumente: &str) -> Result<u32, S
             return Err(StartFehler::KeinSpeicher);
         }
     }
-    for _ in 0..20 {
-        match starte_mit_einmal(e, argumente) {
-            Err(StartFehler::KeinSpeicher) => {
-                aufraeumen();
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
+    for i in 0..=20 {
+        match starte_mit_einmal(e, argumente, e.heap_kb) {
+            Err(StartFehler::KeinSpeicher) => aufraeumen(),
             r => return r,
         }
+        // Gibt kein eben beendetes Programm mehr Speicher frei (oder nach
+        // 1 s): nach dem Aufräumen noch einmal in voller Grösse, dann – X4
+        // (Waveshare, Pool 3 MB kleiner als beim Guition) – ein grosses
+        // Programm mit kleinerem Heap; sonst startete der Browser neben
+        // Musik und Dateimanager gar nicht
+        // mindestens 150 ms warten: ein gerade geschlossenes Programm ist
+        // erst nach seinem eigenen exit zum Aufräumen markiert (M4, Review X4)
+        if i == 20 || (i >= 3 && !aufraeumen_ausstehend()) {
+            match starte_mit_einmal(e, argumente, e.heap_kb) {
+                Err(StartFehler::KeinSpeicher) => {}
+                r => return r,
+            }
+            return starte_kleiner(e, argumente).unwrap_or(Err(StartFehler::KeinSpeicher));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    starte_mit_einmal(e, argumente)
+    Err(StartFehler::KeinSpeicher)
+}
+
+/// Wartet ein beendetes oder endendes Programm noch aufs Aufräumen (sein
+/// Bereich ist dann noch belegt)?
+fn aufraeumen_ausstehend() -> bool {
+    kern_abschnitt(|| sperre(&kern().prozesse).iter().any(|p| p.soll_enden || (p.faeden == 0 && !p.startet) || p.faeden_liste.iter().any(|f| f.beendet)))
+}
+
+/// Ab dieser Heap-Grösse (KB) darf ein Programm mit kleinerem Heap starten.
+pub const ELASTISCH_AB_KB: usize = 4096;
+/// Schrittweite (KB) beim Verkleinern.
+const ELASTISCH_SCHRITT_KB: usize = 256;
+
+/// Grosses Programm (Heap ab [`ELASTISCH_AB_KB`]) mit dem grössten Heap
+/// starten, der noch passt – höchstens 1/3 kleiner als vorgesehen. Solche
+/// Programme richten sich nach dem freien Platz (Browser: Cache und
+/// JavaScript, Bild- und PDF-Betrachter: Bildgrösse) und melden, was nicht
+/// mehr passt. None: auch der kleinste Heap passt nicht (oder kein grosses
+/// Programm).
+fn starte_kleiner(e: &'static ProgrammEintrag, argumente: &str) -> Option<Result<u32, StartFehler>> {
+    if e.heap_kb < ELASTISCH_AB_KB {
+        return None;
+    }
+    let min = e.heap_kb * 2 / 3;
+    let mut kb = e.heap_kb - ELASTISCH_SCHRITT_KB;
+    while kb >= min {
+        match starte_mit_einmal(e, argumente, kb) {
+            Err(StartFehler::KeinSpeicher) => kb -= ELASTISCH_SCHRITT_KB,
+            r => {
+                if r.is_ok() {
+                    crate::sys::debug_text(&format!("Start {}: kein Block für {} KB Heap – startet mit {} KB", e.name, e.heap_kb, kb));
+                }
+                return Some(r);
+            }
+        }
+    }
+    None
 }
 
 /// M8 (Dauertest 26.11.): unter so viel freiem System-Heap startet kein
@@ -473,10 +522,10 @@ pub fn starte_mit(e: &'static ProgrammEintrag, argumente: &str) -> Result<u32, S
 /// 835 KB.
 pub const START_RESERVE: usize = 512 * 1024;
 
-fn starte_mit_einmal(e: &'static ProgrammEintrag, argumente: &str) -> Result<u32, StartFehler> {
+fn starte_mit_einmal(e: &'static ProgrammEintrag, argumente: &str, heap_kb: usize) -> Result<u32, StartFehler> {
     kern_abschnitt(|| {
         let k = kern();
-        let laenge = (e.heap_kb + e.stapel_kb) * 1024 + MIN_BEREICH + 4096;
+        let laenge = (heap_kb + e.stapel_kb) * 1024 + MIN_BEREICH + 4096;
         let basis = (k.pl.bereich_holen)(laenge);
         if basis.is_null() {
             return Err(StartFehler::KeinSpeicher);

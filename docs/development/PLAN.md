@@ -3027,7 +3027,7 @@ Nutzers.
 
 ### X. Extremtest und WLAN-Update Guition (Nutzer 06.12.)
 
-- [ ] **X1 Extremtest-Generator** (`esp32/desktop/tests/extrem.rs`): Seed
+- [x] **X1 Extremtest-Generator** (`esp32/desktop/tests/extrem.rs`): Seed
   20261206 (xorshift64*), zehn abwechselnde Szenarien (Programme,
   Browser, Tastatur, Musik im Hintergrund, App-Store Doom, Doom/Quake,
   Dateien/PDF/Bild, WLAN aus/an beim Laden, wenig Speicher, Startmenü/
@@ -3036,7 +3036,11 @@ Nutzers.
   Auswertung `esp32/werkzeuge/board/extrem_auswertung.py` (Abstürze,
   ungeplante Neustarts, hängende Bilder, Szenario-Ergebnisse, RAM-Verlauf
   aus den 30-s-Zeilen „SPEICHER“). Ablauf `extrem_lauf.ps1`.
-- [ ] **X2 2 h Extremtest Guition, 0 Abstürze** – Befunde und Behebung:
+  Nachweis: `alle_tests.sh` 13.12. FEHLER=0, darin i686 desktop mit
+  `--test extrem` grün; Board-Lauf 6 (X2): 186 von 186 Szenarien
+  begonnen, 343 Prüfpunkte, 207 Log-Muster, 30 Ordnerlisten und
+  246 RAM-Messungen von `extrem_auswertung.py` ausgewertet.
+- [x] **X2 2 h Extremtest Guition, 0 Abstürze** – Befunde und Behebung:
   - Taskleiste: Eintrag blieb aktiv nach Schliessen (shell.rs) – PC-Lauf
     rot, nach Fix grün.
   - Guition-SD-Karte nach ~27–30 Software-Neustarts weg (sdmmc 0x107):
@@ -3135,23 +3139,185 @@ Nutzers.
     `css_auswahl_fehlerpfad_ohne_doppelte_freigabe` (rot ohne, grün mit
     Fix) und `doppelte_freigabe_abgelehnt`; RISC-V-Seite am PC mit
     Board-Heap: 0 abgelehnte Freigaben.
-  - **Offen (weiter am 12.12.):** Board-Kurztest Szenario 70 ×6 mit dem
-    libcss-Fix (07.12.): 0 Speicherfehler, aber weiterhin 3× Absturz
-    Browser `strcmp(NULL)` bei 0x4ff1a790, Rücksprung 0x481fccb2 =
-    `fbtk_text.c:589`, Stapel `browser_window.c:4219` ← `:3612` ←
-    `fetch.c:741` ← … `html.c:763` ← `css_inhalt.c:266` (Text einer
-    Leiste/eines Feldes wird mit NULL verglichen). Also ein zweiter,
-    eigener Fehler; libcss-Fix bleibt (am PC nachgewiesen). Danach 2-h-Lauf 6
-    mit Seed 20261206.
-- [ ] **X3 WLAN-Update Guition** wie Waveshare: nur `guition-esp32os.bin`,
+  - Board-Kurztest Szenario 70 ×6 mit dem libcss-Fix (07.12.): 0
+    Speicherfehler, aber weiterhin 3× Absturz Browser `strcmp(NULL)` bei
+    0x4ff1a790, Rücksprung = `fbtk_text.c:589` (`fbtk_set_text`). Ursache
+    (12.12.): bei knappem Speicher liefert `strdup` in
+    `browser_window_set_status` NULL, und NULL ging als Statustext an die
+    Oberfläche. Fix in `netsurf/build.rs`: Status bei fehlendem Speicher
+    auslassen (`browser_window_kopie`), `fbtk_set_text` nimmt NULL als
+    leeren Text und bleibt bei fehlgeschlagener Kopie leer (`text_kopie`).
+    Test `status_ohne_speicher_kein_null` (füllt den Heap): ohne Fix rot
+    (NULL an die Oberfläche), mit Fix grün. Board-Kurztest danach: 6/6
+    Szenarien, 0 Abstürze, 0 Speicherfehler, 0 Neustarts. Review (13.12.):
+    bei fehlgeschlagener Kopie blieben Breite und Caret-Versatz alt – jetzt
+    läuft `fbtk_set_text` den normalen Weg mit Länge 0 weiter.
+  - **Lauf 6 (12.12., Seed 20261206, 2 h 2 min, alle 186 Szenarien): alles
+    richtig.** 343/343 Prüfpunkte (9 mit sauber abgelehntem Programm im
+    Speicher-Szenario), 207/207 Log-Muster, 30/30 Ordnerlisten; 0 Guru
+    Meditation, 0 abort, 0 Panik, 0 Programmabstürze, 0 Stapelüberlauf,
+    0 Wachhund, 0 Speicherfehler; 106 Starts = 105 geplant + erster Start,
+    0 ungeplante Neustarts, 0 Hänger, 0 serielle Trennungen. RAM (246
+    Messungen alle 30 s): intern Anfang 183 KB, min 175 KB, Ende 207 KB,
+    kleinster Block 62 KB; PSRAM Anfang 2879 KB, min 661 KB (Speicher-
+    Szenarien), Ende 3190 KB – kein Abwärtstrend.
+- [x] **X3 WLAN-Update Guition** wie Waveshare: nur `guition-esp32os.bin`,
   SHA-256, Rollback; fremdes Board abgelehnt (Projektkennung
   esp32os-waveshare/-guition, Fehler 0x10A), Release-Paket mit beiden
   Dateien. Tests über lokale Testquelle (`update_testquelle.py`,
   `update_lauf.ps1`): Erfolg, Prüfsumme falsch, Abbruch mitten im Download.
-- [ ] **X4 Gegenprüfung Waveshare:** alle Tests, 30 min Extremtest.
+  Nachweis 12./13.12. am Guition (Testquelle v9.9.9, nur `guition-`-Dateien
+  abgefragt): **erfolg** – 5998272 Byte in esp32os_b geschrieben und
+  geprüft, Neustart, „esp32os_b als gültig markiert (war in Prüfung)“, nach
+  erneutem Start weiter B; **sha** – „Prüfsumme des Abbilds stimmt nicht“,
+  nicht installiert, nach Neustart weiter esp32os_a; **abbruch** – Quelle
+  bricht nach 2000000 Byte ab, „Abbild unvollständig“, nicht installiert,
+  nach Neustart weiter esp32os_a. Zusätzlich **fremd** – Waveshare-Abbild
+  unter dem Guition-Namen: „Abbild für ein anderes Board: esp32os-waveshare“,
+  nicht installiert, weiter A; **defekt** – Abbild startet nicht (Panik),
+  Bootloader-Rollback: „esp32os_b ist als ungültig markiert – läuft wieder
+  esp32os_a“, auch nach erneutem Start. Board-Trennung: Test
+  `updater_ignores_other_boards_assets` (beide Richtungen, App-Store-Dateien,
+  HTTP nur für die Testquelle). Release-Paket: `release_paket.ps1` baut
+  beide Boards (`guition_release.py`, eigene `guition-SHA256SUMS`).
+  Testskript: `$Fall:` in PowerShell als Laufwerk gelesen → `${Fall}:`;
+  Log-Muster mit Umlauten (Datei ohne BOM) kodierungsunabhängig.
+- [x] **X4 Gegenprüfung Waveshare:** alle Tests, 30 min Extremtest.
+  Nachweis: Lauf 8 (13.12., Seed 20261206, 45 Szenarien, 32 min, Stand des
+  Commits): „ERGEBNIS: alles richtig“ – 81/81 Prüfpunkte, 51/51 Log-Muster,
+  8/8 Ordnerlisten, 0 Abstürze, 0 ungeplante Neustarts (28 Starts, 27
+  geplant), 0 Hänger; RAM intern 203→min 194→208 KB, PSRAM 3008→min
+  1212→2960 KB; Browser startet unter Musik mit 7680–9728 KB Heap; im
+  Speicher-Szenario 1× sauber abgelehnt (wie geplant). `alle_tests.sh`
+  FEHLER=0.
+  - Lauf 1 (13.12., Seed 20261206, 45 Szenarien): 0 Abstürze, aber nach
+    Szenario 15 nicht weiter: Doom kopierte die fehlende WAD 39 s lang von
+    der SD nach /daten (Bild stand), die Test-Tipper
+    (`ESP32OS_SPIEL_TIPPEN`) zählten ab dem Einschalten und waren vorbei –
+    Doom lief bis zum Ende. Dazu 2 „ungeplante“ Neustarts: die Zeile
+    „… liegt in … – Neustart“ schnitt der Reset am UART ab. Fix: WAD von
+    der SD laden (Abweichungen), Tipper zählen ab Beginn der
+    Spielschleife, 50 ms Pause vor dem Neustart ins Spielabbild.
+  - Lauf 2 (13.12., gleicher Seed): 0 ungeplante Neustarts, Doom lädt die
+    WAD in 70 ms; 76/81 Prüfpunkte. Befunde: (a) 9 „Hänger“ = die geplante
+    Pause, während das Spiel vor dem Wechsel zurück das OS-Abbild prüft
+    (~1,4 s) – Auswertung zählt nach „Wechsel … (Neustart)“ bis zum
+    Boot-ROM nicht mehr (`extrem_auswertung.py`). (b) In allen vier
+    Musik-Szenarien startete der Browser nicht (-30, kein Speicher): Pool
+    des Waveshare 14848 KB (Guition 17920), neben Diensten, Musik (2,3 MB)
+    und Dateimanager blieben ~9 MB, der Browser braucht 11,1 MB am Stück.
+    Fix im Kern: grosse Programme (ab 4 MB Heap) starten notfalls mit dem
+    grössten Heap, der passt (bis 1/3 kleiner), sofort, wenn nichts mehr
+    aufzuräumen ist (Test `grosses_programm_startet_mit_kleinerem_heap`).
+    (c) Browser „Speicher des Programms voll“ auf Wikipedia
+    (Spezial:Suche, Heap 10,3 von 10,9 MB): eine Rust-Belegung im Faden
+    des Browsers fand keinen Block – Absturzzeile nennt jetzt Grösse,
+    freien Platz und grössten Block (`kern::letzte_volle_belegung`).
+  - Lauf 3 (13.12., gleicher Seed, mit allen Fixes): 80/81 Prüfpunkte,
+    0 Abstürze (auch kein Browser-„Speicher voll“ mehr), 0 ungeplante
+    Neustarts, 0 Hänger; der Browser startet in den Musik-Szenarien mit
+    7936–9728 KB Heap („kein Block für 10752 KB Heap – startet mit …“) und
+    lädt die Seiten. RAM: intern min 194 KB, PSRAM min 1227 KB. Fehler:
+    Prüfpunkt 52 – Startmenü → Rechner startete nicht.
+  - Lauf 4 (Diagnose im Startmenü): derselbe Fehler, Log „Startmenü: zu,
+    aktiv wurde Libimg“ 77 ms nach dem Öffnen. Ursache: die Bild-Demo
+    braucht unter Last (Matrix läuft) Sekunden bis zu ihrem Fenster; ein
+    neues Fenster wird beim Anlegen aktiv, und das Menü hielt das für einen
+    Tipp daneben und schloss sich. Fix: Fenster, die erst nach dem Menü
+    erscheinen, schliessen es nicht (Menü holt sich nach vorn); Test in
+    `menue_start.rs` (ohne Fix: „Menü aktiv und offen“ scheitert, mit Fix
+    grün). Sonst wie Lauf 3: 80/81, 0 Abstürze, 0 Neustarts, 0 Hänger.
+  - Review-Subagent (Diff Kern/Desktop/Auswertung): keine blockierenden
+    Befunde; behoben: Auswertung setzt die Neustart-Pause auch an der
+    Bootloader-Zeile bzw. bei zurückspringender Zeit zurück (Guition ohne
+    ROM-Zeile hätte sonst Hänger verdeckt; Guition-2-h-Lauf neu
+    ausgewertet: unverändert „alles richtig“); Programmstart wartet vor dem
+    Verkleinern/Ablehnen mindestens 150 ms (gerade geschlossenes Programm,
+    M4); Belegungsdaten nur bei „Speicher voll“ abholen.
+  - Folgefehler, durch `sprache.rs` gefunden: Ein Tipp auf den leeren
+    Desktop schloss das Startmenü nie (der Desktop liegt auf Ebene −1 und
+    wird nicht aktiv); bisher schloss es erst das nächste neue Fenster. Fix:
+    das Menü wertet Maus-Druck ausserhalb seiner Fläche aus (Taskleiste
+    ausgenommen, dort schaltet der Startknopf). Test in `menue_start.rs`
+    (Tipp auf leeren Desktop → nur noch @icon/@taskbar; ohne Fix rot).
+  - Lauf 6 (Menü-Fix, ohne Desktop-Fix; nach Prüfpunkt 69 abgebrochen, um
+    den endgültigen Code zu prüfen): 69/69 Prüfpunkte richtig, auch 52;
+    0 Abstürze, 0 Neustarts, 0 Hänger.
+  - Lauf 7 (Menü- und Desktop-Fix; bei Prüfpunkt 53 abgebrochen):
+    Prüfpunkt 52 wieder falsch – „aktiv wurde Libimg“ 78 ms nach dem
+    Öffnen, diesmal ein Fenster, das schon 9 s offen war. Die Annahme
+    „nur neue Fenster“ war zu eng; wer die Bild-Demo aktiviert, zeigt das
+    Log nicht (sie selbst ruft keine Aktivierung auf). Fix, unabhängig vom
+    Auslöser: ein Fokuswechsel schliesst das Menü nur, wenn in den letzten
+    500 ms ein neuer Druck kam (Druck-Ereignis oder steigende Flanke des
+    globalen Tastenzustands, also auch auf der Taskleiste); sonst holt sich
+    das Menü einmal je Fenster wieder nach vorn (zweites Mal: zu, kein
+    Hin und Her). Tests in `menue_start.rs`: Fenster wird ohne Tipp aktiv
+    → Menü bleibt vorn (ohne Fix rot); Taskleisten-Eintrag antippen → Menü
+    zu; neues Fenster, Desktop-Tipp, Rechner-Start wie oben.
+    Offen (nur beobachtet, ohne Folgen): wer die Bild-Demo ohne Tipp
+    aktiviert, ist nicht gefunden – weder sie noch Matrix noch die
+    C-Laufzeit rufen 18.3 auf, der Kern aktiviert nur beim Anlegen, beim
+    Druck und über Titelleiste/Taskleiste.
+
+### Y. Bekannte Probleme beheben, beide Boards (Nutzer 12.12., nach X)
+
+Quelle: „Known issues“ in `docs/release/v1.0.8.md` und `v1.0.9.md`. Jeder
+Punkt gilt für Waveshare und Guition; Nachweis je Board (Test, Bildschirmfoto
+oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
+
+- [ ] **Y1 Browser: Speicherbudget für Bilder** – grosse Bilderseiten
+  (20min.ch) enden mit „zu wenig Speicher“. Plan: Obergrenze für dekodierte
+  Bilder (NetSurf-Bildcache mit Grenze und Hysterese), Bilder ausserhalb der
+  Sicht verwerfen und bei Bedarf neu dekodieren, übergrosse Bilder beim
+  Dekodieren verkleinern. Nachweis: 20min.ch lädt am Board vollständig,
+  Bildschirmfoto, PSRAM-Verlauf.
+- [ ] **Y2 Browser: HTML über 512 KB und JS-Speicher** – Grenze anheben, so
+  weit der mit Y1 frei gewordene Speicher reicht; Seiten mit zu wenig
+  JS-Speicher erneut prüfen. Nachweis: Wikipedia „RISC-V“ ohne Abschneiden
+  (oder Messwert, warum nicht), PC-Test.
+- [ ] **Y3 Browser-CSS: abgerundete Ecken, Schatten, Übergänge, Grid** –
+  `border-radius` und `box-shadow` in libcss und im Zeichnen, Übergänge
+  springen sauber auf den Endzustand, `display: grid` mindestens als
+  einfache Spalten-/Zeilenanordnung. Nachweis: Testseiten am PC
+  (Erwartungsbilder) und am Board.
+- [ ] **Y4 PDF-Betrachter** – eingebettete Schriften (TrueType/Type 1/CFF)
+  statt Systemschrift, Grenze 4 MB anheben (Datei nicht ganz in den
+  Speicher), CCITT-Fax-Bilder; JBIG2 und JPEG 2000 je nach Aufwand.
+  Nachweis: Test-PDFs am PC und am Board.
+- [ ] **Y5 Guition: WLAN-Update und Rollback** – wird mit X3 erledigt; danach
+  den Eintrag in den Known issues streichen.
+- [ ] **Y6 WLAN-Passwörter unverschlüsselt im Flash** – echte Abhilfe
+  (Flash- oder NVS-Verschlüsselung) brennt eFuses, nicht umkehrbar: nur mit
+  ausdrücklichem OK des Nutzers. Nutzer 12.12.: „Nein, nichts brennen“ –
+  keine eFuses; Punkt bleibt mit dieser Begründung offen, Hinweis bleibt im
+  Release-Text.
+- [ ] **Y7 Gemeinsamer Adressraum** – Programme mit PMP-Bereichen des P4
+  voneinander und vom Kern abgrenzen (grosser Eingriff in die Kernschicht);
+  zuerst Machbarkeit und Kosten messen, dann entscheiden.
+- [ ] **Y8 Hardwaregrenzen** – kein Akku-Messchip (nur optional über einen
+  Spannungsteiler, vorhanden), keine Kamera (kein Modul am Board, Z2), C6
+  behält die Werksfirmware (C6 nie flashen). Ohne neue Hardware bzw. ohne OK
+  nicht behebbar – im Release-Text bleibt der Hinweis.
+- [ ] **Y10 Bildschirm um 180° drehen** (Nutzer 12.12.) – Schalter in den
+  Einstellungen (Anzeige), gespeichert, gilt ab sofort und nach dem
+  Neustart, auch in Doom/Quake und für Bildschirmfotos. Die Ausgabe kennt
+  die Drehung schon (`rahmen.gedreht()`, PPA 90°/270°, Touch über
+  `panel_to_raster(…, flip, …)`); fehlt: Einstellung, Speichern, Guition-Weg
+  (`drehen_skaliert`), Touch-Test. Nachweis je Board: Bildschirmfoto gedreht,
+  Touch per Autopilot trifft nach dem Drehen das richtige Feld.
+- [ ] **Y9 Lizenz der Binärabbilder** (GPL-2.0 mit Apache-2.0) – Rechtsfrage,
+  keine Code-Aufgabe; Entscheidung beim Nutzer. Bleibt im Release-Text.
 
 ## Abweichungen
 
+- **Doom-WAD von der SD-Karte statt Kopie nach /daten (13.12., beide
+  Boards):** Beim Waveshare-Gegentest (X4) dauerte das einmalige Kopieren
+  der WAD von der SD nach /daten 39 s ohne Bild; Laden direkt von der SD
+  dauert 1,9 s. Doom lädt die WAD jetzt wie Quake sein PAK von der
+  SD-Karte, eine schon vorhandene /daten/doom/DOOM1.WAD wird weiter
+  benutzt. Folge: ohne WAD in /daten braucht Doom die SD-Karte (wie
+  Quake und wie bisher am Guition).
 - **Guition-Partitionen (06.12.):** zwei OS-Plätze (je 5,8 MB) für das
   WLAN-Update; die Datenpartition hat 768 KB statt der besprochenen
   0,9 MB, weil die Plätze sonst zu klein für das Abbild wären. Doom-WAD

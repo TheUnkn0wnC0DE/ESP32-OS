@@ -90,6 +90,10 @@ pub static TEST_SYSTEM_FREI: core::sync::atomic::AtomicUsize = core::sync::atomi
 /// als [`TEST_SYSTEM_FREI`]); Standard: gleich [`TEST_SYSTEM_FREI`].
 pub static TEST_SYSTEM_GESAMT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(usize::MAX);
 
+/// PC-Tests: grösster Programmbereich, den die Plattform `PC` noch hergibt
+/// (knapper Programm-Pool, X4); Standard unbegrenzt.
+pub static TEST_BEREICH_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(usize::MAX);
+
 /// Zeichenbereich in Pufferkoordinaten (Ende exklusiv).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clip {

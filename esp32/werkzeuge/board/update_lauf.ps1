@@ -95,10 +95,10 @@ try {
 & python "$esp32\firmware\werkzeuge\log_schwaerzen.py" "$Ziel\board_log.txt"
 & python "$esp32\firmware\werkzeuge\log_schwaerzen.py" "$Ziel\board_log_danach.txt"
 
-$muster = 'Update:|als gültig markiert|Rollback|ESP32OS_DEFEKT|OTA|Abbild|Prüfsumme|Autopilot: Knopf|PANIK|Guru|rst:0x|SERIELL'
-"=== $Fall: Board-Log ==="
+$muster = 'Update:|als g.{1,2}ltig markiert|Rollback|ESP32OS_DEFEKT|OTA|Abbild|Pr.{1,2}fsumme|Autopilot: Knopf|PANIK|Guru|rst:0x|SERIELL'
+"=== ${Fall}: Board-Log ==="
 Select-String -Path "$Ziel\board_log.txt" -Pattern $muster -Encoding UTF8 | ForEach-Object { $_.Line }
-"=== $Fall: nach erneutem Start ==="
-Select-String -Path "$Ziel\board_log_danach.txt" -Pattern 'als gültig markiert|Rollback' -Encoding UTF8 | ForEach-Object { $_.Line }
-"=== $Fall: Testquelle ==="
+"=== ${Fall}: nach erneutem Start ==="
+Select-String -Path "$Ziel\board_log_danach.txt" -Pattern 'als g.{1,2}ltig markiert|Rollback' -Encoding UTF8 | ForEach-Object { $_.Line }
+"=== ${Fall}: Testquelle ==="
 Get-Content "$Ziel\quelle_log.txt"

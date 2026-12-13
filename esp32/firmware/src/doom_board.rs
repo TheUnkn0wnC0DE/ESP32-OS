@@ -1,6 +1,7 @@
 //! Doom auf dem Board: Die WAD liegt seit B0 als Datei auf der internen
-//! FAT-Partition (`/daten/doom/DOOM1.WAD`; beim Erststart von der SD-Karte
-//! übernommen, Auftrag 12.8) und wird beim Start in den PSRAM kopiert;
+//! FAT-Partition (`/daten/doom/DOOM1.WAD`, frühere Versionen) oder auf der
+//! SD-Karte (`ESP32-OS/doom/`, seit 13.12. ohne Kopie nach /daten) und wird
+//! beim Start in den PSRAM geladen;
 //! Konfiguration und Spielstände liegen daneben unter `/daten/doom/`.
 
 
@@ -9,11 +10,11 @@ pub const ORDNER: &str = "/daten/doom/";
 
 /// WAD auf der internen FAT-Partition (ab B0).
 pub const WAD_DATEI: &str = "/daten/doom/DOOM1.WAD";
-/// Erststart (Auftrag 12.8): von der SD-Karte übernehmen.
+/// Auf der SD-Karte (fehlt sie in /daten, wird sie von hier geladen).
 pub const WAD_SD: &str = "/sdcard/ESP32-OS/doom/DOOM1.WAD";
 
-/// DOOM1.WAD in den PSRAM laden; fehlt sie intern, einmal von der SD-Karte
-/// übernehmen. Prüft den WAD-Kopf.
+/// DOOM1.WAD in den PSRAM laden: aus /daten, sonst von der SD-Karte.
+/// Prüft den WAD-Kopf.
 pub fn wad_laden() -> Option<&'static [u8]> {
     if !crate::daten::einbinden() {
         return None;
@@ -22,28 +23,17 @@ pub fn wad_laden() -> Option<&'static [u8]> {
     let v = match std::fs::read(WAD_DATEI) {
         Ok(v) => v,
         Err(_) => {
-            log::warn!("Doom: {WAD_DATEI} fehlt – Erststart, suche {WAD_SD}");
+            log::warn!("Doom: {WAD_DATEI} fehlt – lade {WAD_SD}");
             if crate::speicher::sd_einbinden() != 0 {
                 log::error!("Doom: keine SD-Karte – DOOM1.WAD (Shareware) nach ESP32-OS/doom/ auf die SD legen");
                 return None;
             }
+            // Direkt von der SD-Karte laden (wie das Quake-PAK): das Kopieren
+            // nach /daten dauerte am Waveshare 39 s ohne Bild (Extremtest
+            // 13.12.), Laden von der SD 1,9 s. Liegt sie schon in /daten
+            // (frühere Versionen), wird sie weiter von dort geladen.
             let v = std::fs::read(WAD_SD).inspect_err(|e| log::error!("Doom: {WAD_SD}: {e}")).ok()?;
-            // Guition: /daten hat nur 768 KB – die WAD bleibt dann auf der
-            // SD-Karte und wird bei jedem Start von dort geladen.
-            let frei = crate::speicher::frei_kb("/daten").unwrap_or(0);
-            if frei < v.len() as u64 / 1024 + 64 {
-                log::info!("Doom: /daten hat nur {frei} KB frei – WAD bleibt auf der SD-Karte");
-                return pruefen(v, t0);
-            }
-            let _ = std::fs::create_dir_all("/daten/doom");
-            match std::fs::write(WAD_DATEI, &v) {
-                Ok(()) => log::info!("Doom: WAD von der SD übernommen ({} KB)", v.len() / 1024),
-                Err(e) => {
-                    // kein Teilstück liegen lassen (sonst beim nächsten Start kaputte WAD)
-                    let _ = std::fs::remove_file(WAD_DATEI);
-                    log::error!("Doom: {WAD_DATEI} schreiben: {e}");
-                }
-            }
+            log::info!("Doom: WAD von der SD-Karte ({} KB)", v.len() / 1024);
             v
         }
     };

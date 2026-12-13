@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 07.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 13.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,24 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 13.12. – X2–X4 fertig, gepusht; weiter mit Y
+
+- X1–X4 abgehakt (Nachweise in PLAN.md X). Guition: 2-h-Extremtest Lauf 6
+  alles richtig (Seed 20261206, 186 Szenarien, 0 Abstürze/Neustarts/
+  Hänger). WLAN-Update Guition: erfolg, sha, abbruch, fremd, defekt am
+  Board bestanden. Waveshare-Gegentest (X4) Lauf 8: alles richtig (81/81).
+- In X4 behoben: Doom lädt die WAD von der SD (Abweichung), Spiel-Tipper
+  ab Spielschleife, 50 ms vor dem Neustart ins Spielabbild, Hänger-Zählung
+  bei Spielwechseln, grosse Programme starten notfalls mit kleinerem Heap
+  (Browser neben Musik am Waveshare), Diagnose bei „Speicher voll“,
+  Startmenü schloss sich bei Fokuswechsel ohne Tipp bzw. nie beim Tipp
+  auf den Desktop.
+- Beide Boards tragen wieder die normale Firmware (kein Autopilot, keine
+  Testquelle); C6 nicht angefasst. OS-Partition fast voll: Guition 98,4 %,
+  Waveshare 96,3 % – bei Y beachten.
+- Offen beim Nutzer: Y6 (nichts brennen – bleibt offen), Y8/Y9 laut Plan.
+  Nächster Punkt: Y1.
 
 ## 07.12. – Wochenabschluss, weiter am Samstag 12.12.
 

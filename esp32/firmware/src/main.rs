@@ -236,6 +236,10 @@ fn main() {
         }
         if slots::umschalten(ziel) {
             log::info!("{ziel:?} liegt in „{:?}“ – Neustart dorthin", slots::partition_fuer(ziel));
+            // die Zeile erst hinausgehen lassen: am Waveshare (UART) schnitt
+            // der Neustart sie sonst ab – die Auswertung des Extremtests
+            // erkennt den geplanten Neustart an ihr (13.12.)
+            std::thread::sleep(std::time::Duration::from_millis(50));
             // SAFETY: Neustart; das Startziel steht im NVS.
             unsafe { esp_idf_svc::sys::esp_restart() };
         }
@@ -735,6 +739,9 @@ fn main() {
         }
     }
     log::info!("Los geht's!");
+    // Beginn der Spielschleife (Bezug für `ESP32OS_SPIEL_TIPPEN`: das Laden
+    // der Spieldaten dauert je nach Board und Erststart verschieden lange)
+    let schleife_t0 = hw::now_us();
 
     // Fehlersuche: meldet jede Sekunde, wo die Schleife steht, falls sie
     // nicht mehr weiterkommt (höhere Priorität als die Spielschleife).
@@ -783,7 +790,7 @@ fn main() {
             }
         }
         // Entwicklung (S1–S4): `ESP32OS_SPIEL_TIPPEN="35:30:30,40:160:123"` –
-        // in einem Spiel s Sekunden nach dem Start bei (x, y) im Raster des
+        // in einem Spiel s Sekunden nach dem Beginn der Spielschleife bei (x, y) im Raster des
         // Spiels 0,3 s antippen (wie ein Finger; (30, 30) = Home-Taste des
         // Rahmens) – Nachweis „zurück in den Desktop“
         if aktuell != SpielId::Konsole
@@ -792,7 +799,7 @@ fn main() {
             for e in liste.split(',') {
                 let v: Vec<i64> = e.split(':').filter_map(|z| z.trim().parse().ok()).collect();
                 if let [s, x, y] = v[..]
-                    && (s * 1_000_000..s * 1_000_000 + 300_000).contains(&start)
+                    && (s * 1_000_000..s * 1_000_000 + 300_000).contains(&(start - schleife_t0))
                 {
                     input.touch[0] = Some((x as u16, y as u16));
                 }

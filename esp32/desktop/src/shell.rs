@@ -911,6 +911,13 @@ pub fn menu() {
     };
     let eigen = kern::eigene_tid();
     let mut gezeigt = false;
+    // Fenster, deren Aktivierung ohne Tipp schon einmal abgewehrt wurde
+    let mut abgewehrt: Vec<(usize, u32)> = Vec::new();
+    // letzter Druck (globaler Tastenzustand, auch auf der Taskleiste)
+    let mut letzter_druck: Option<u64> = None;
+    // Taste beim Start als gedrückt annehmen: der Tipp auf den Startknopf
+    // hält sie oft noch – erst ein neuer Druck zählt
+    let mut war_unten = true;
     // direkt gestartet (nicht über den Startknopf): soll offen sein
     if !MENUE_ANGEFORDERT.swap(false, R) {
         MENUE_ZUSTAND.store(MENUE_OFFEN, R);
@@ -944,9 +951,49 @@ pub fn menu() {
             }
             _ => {}
         }
+        // Bits 0–4: Tasten jetzt (global, auch Taskleiste), Bit 8: Druck seit
+        // dem letzten Abruf (an alle Programme ausser bei Ebene ≥ 1)
+        let maus = sys::maus(3);
+        let unten = maus & 1 != 0;
+        if (unten && !war_unten) || maus & 1 << 8 != 0 {
+            letzter_druck = Some(sys::zeit_ns());
+        }
+        war_unten = unten;
+        // Tipp neben das Menü (auch auf den Desktop, Ebene −1, der nie aktiv
+        // wird): zu. Die Taskleiste nicht – dort schaltet der Startknopf das
+        // Menü selbst, Einträge aktivieren ein Fenster (unten).
+        if maus & 1 << 8 != 0 && gezeigt {
+            let p = sys::maus(0);
+            let (x, y) = ((p >> 16) as i32, (p & 0xFFFF) as i32);
+            let (_, sh) = bildschirm();
+            let im_menue = x < mw && y >= my && y < my + mh;
+            if y < sh - LEISTE_H && !im_menue {
+                sys::debug_text("Startmenü: zu, Tipp daneben");
+                MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
+                return;
+            }
+        }
         // Menü schliesst, sobald etwas anderes angetippt wird
         let aktiv = sys::system(7, 0);
         if gezeigt && eigen.is_some_and(|t| sys::system(21, t) != aktiv) && sys::fenster_liste().iter().any(|f| f.aktiv) {
+            let liste = sys::fenster_liste();
+            let Some(f) = liste.iter().find(|f| f.aktiv) else { continue };
+            // Fokuswechsel ohne Tipp in den letzten 500 ms kommt nicht vom
+            // Nutzer (neues Fenster eines langsam startenden Programms, oder
+            // ein Programm holt sich nach vorn): Menü einmal je Fenster
+            // wieder nach vorn, offen lassen. Extremtest X4: die Bild-Demo
+            // wurde 77 ms nach dem Öffnen aktiv und schloss das Menü.
+            let vom_nutzer = letzter_druck.is_some_and(|t| sys::zeit_ns().saturating_sub(t) < 500_000_000);
+            if !vom_nutzer && !abgewehrt.contains(&(f.slot, f.pid)) {
+                abgewehrt.push((f.slot, f.pid));
+                sys::debug_text(&format!("Startmenü: {} wurde ohne Tipp aktiv – Menü bleibt vorn", f.titel));
+                if let Some(t) = eigen {
+                    sys::system(3, sys::system(21, t));
+                }
+                continue;
+            }
+            // im Log, welches Fenster den Fokus nahm
+            sys::debug_text(&format!("Startmenü: zu, aktiv wurde {} (Slot {}, Ebene {})", f.titel, f.slot, f.ebene));
             MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
             return;
         }
@@ -1021,13 +1068,20 @@ pub const DIENSTE: [&str; 3] = ["@icon", "@taskbar", "@tastatur"];
 /// abgestürzte Systemdienste neu.
 pub fn waechter() {
     for (name, ende) in kern::neue_abstuerze() {
-        let grund = match ende {
+        let grund = match &ende {
             kern::Ende::Absturz(m) => m.lines().last().unwrap_or("Panik").to_string(),
             kern::Ende::SpeicherVoll => kern::sprache::t("program memory full", "Speicher des Programms voll").to_string(),
             _ => continue,
         };
-        // im Log (Extremtest-Auswertung zählt diese Zeilen)
-        sys::debug_text(&format!("ABSTURZ: Programm {name}: {grund}"));
+        // im Log (Extremtest-Auswertung zählt diese Zeilen); bei „Speicher
+        // voll“ dahinter, welche Rust-Belegung scheiterte
+        let genauer = match &ende {
+            kern::Ende::SpeicherVoll => kern::letzte_volle_belegung()
+                .map(|(g, f, b)| format!(" (Belegung {g} Byte, frei {} KB, grösster Block {} KB)", f / 1024, b / 1024))
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        sys::debug_text(&format!("ABSTURZ: Programm {name}: {grund}{genauer}"));
         if name != "@meldung" {
             absturz_melden(name, &grund);
         }

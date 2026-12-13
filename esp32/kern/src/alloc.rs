@@ -66,6 +66,20 @@ static NOT_ALIGN: [AtomicUsize; MAX_NOT] = [const { AtomicUsize::new(0) }; MAX_N
 static NOT_PID: [AtomicU32; MAX_NOT] = [const { AtomicU32::new(0) }; MAX_NOT];
 static NOT_ANZ: AtomicUsize = AtomicUsize::new(0);
 
+// Letzte gescheiterte Rust-Belegung im Heap eines Programms (Byte): Grösse,
+// freier Platz und grösster freier Block in dem Moment.
+static VOLL_GROESSE: AtomicUsize = AtomicUsize::new(0);
+static VOLL_FREI: AtomicUsize = AtomicUsize::new(0);
+static VOLL_BLOCK: AtomicUsize = AtomicUsize::new(0);
+
+/// Letzte gescheiterte Rust-Belegung im Heap eines Programms (Grösse, frei,
+/// grösster Block in Byte) und zurücksetzen; None, wenn seit dem letzten
+/// Aufruf keine scheiterte (z. B. „Speicher voll“ wegen des Fensterpuffers).
+pub fn letzte_volle_belegung() -> Option<(usize, usize, usize)> {
+    let g = VOLL_GROESSE.swap(0, Ordering::Relaxed);
+    (g > 0).then(|| (g, VOLL_FREI.load(Ordering::Relaxed), VOLL_BLOCK.load(Ordering::Relaxed)))
+}
+
 fn not_eintragen(p: *mut u8, l: Layout, pid: u32) {
     for i in 0..MAX_NOT {
         if NOT_PTR[i].compare_exchange(0, usize::MAX, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
@@ -262,6 +276,11 @@ unsafe impl GlobalAlloc for KernAlloc {
             }
             // Programm-Heap voll: diese Belegung noch aus dem System bedienen,
             // das Programm wird bei der nächsten Systemfunktion beendet.
+            // Für die Absturzmeldung (Extremtest X4): was scheiterte, bei
+            // wie viel freiem Platz und welchem grössten Block.
+            VOLL_GROESSE.store(l.size(), Ordering::Relaxed);
+            VOLL_FREI.store(h.groesse().saturating_sub(h.belegt()), Ordering::Relaxed);
+            VOLL_BLOCK.store(h.groesster_freier_block(), Ordering::Relaxed);
             // SAFETY: eigener Faden.
             let pid = unsafe {
                 (*f).speicher_voll.set(true);

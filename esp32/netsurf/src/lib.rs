@@ -426,6 +426,7 @@ unsafe extern "C" {
     fn ns_probe_html(daten: *const u8, laenge: usize, tag: *const core::ffi::c_char) -> i32;
     fn ns_probe_css(daten: *const u8, laenge: usize) -> core::ffi::c_long;
     fn ns_probe_css_auswahl_fehler() -> i32;
+    fn ns_probe_status_ohne_speicher() -> i32;
     fn ns_probe_url(basis: *const core::ffi::c_char, rel: *const core::ffi::c_char, aus: *mut u8, max: usize) -> core::ffi::c_long;
     fn ns_probe_zeichensatz(richtung: i32, ein: *const u8, n: usize, enc: *const core::ffi::c_char, aus: *mut u8, max: usize) -> core::ffi::c_long;
     fn ns_probe_fb(innen: *mut u32, aussen: *mut u32, linie: *mut u32) -> i32;
@@ -752,6 +753,22 @@ mod tests {
         let r = unsafe { ns_probe_css_auswahl_fehler() };
         assert_eq!(r, 0, "Ablauf der Probe");
         assert_eq!(kern::heap::abgelehnte_freigaben() - vorher, 0, "doppelte Freigabe im Fehlerpfad der Stilauswahl");
+    }
+
+    /// Extremtest 12.12. (Board): bei vollem Speicher gab der Browser NULL
+    /// als Statustext an die Oberfläche weiter (strcmp(NULL) in
+    /// fbtk_set_text). Die Probe füllt den Heap und setzt den Status.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn status_ohne_speicher_kein_null() {
+        c(status_ohne_speicher_innen);
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    fn status_ohne_speicher_innen() {
+        // SAFETY: reine C-Probe ohne Zeiger von hier.
+        let r = unsafe { ns_probe_status_ohne_speicher() };
+        assert_eq!(r, 0, "1 = NULL an die Oberfläche, 2 = Heap nicht voll");
     }
 
     fn css_wird_geparst_innen() {
