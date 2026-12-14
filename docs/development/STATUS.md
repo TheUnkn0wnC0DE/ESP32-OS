@@ -9,6 +9,20 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 14.12. – Y9, Y10 erledigt; Release 1.1
+
+- Nutzer: nur Y9 wichtig, dann releasen; vorher 180° mit Doom, Quake,
+  Würfelwelt und Pudding-Panik prüfen – dann Erlaubnis für das Release.
+- Y9: NetSurf ist GPL-2.0 *only*; durch Entscheidung erledigt (Hinweis im
+  Release-Text, Quellcode am Tag, Angebot des vollständigen Quellcodes).
+- Y10: alle vier Spiele gedreht am Waveshare (Lauf y10s/ws5), neuer
+  Autopilot-Befehl `!drehen 0|1`; `bildschirmfoto.py` überschreibt Fotos
+  gleicher Nummer nach einem Neustart nicht mehr.
+- Version 1.1: README, CHANGELOG, Web-Flasher (Guition-Adressen 0xBC0000/
+  0xD80000, WLAN-Update ab 1.1), `docs/release/v1.1.md`.
+- Offen bleiben bewusst (Nutzer 14.12.): Y6 (keine eFuses), Y8
+  (Hardware), JBIG2/JPEG 2000.
+
 ## 13.12., Abend – Y2, Y3, Y4, Y7 erledigt
 
 - Y2 abgehakt: Neuladen ohne JS läuft aus der Ereignisschleife (Planer

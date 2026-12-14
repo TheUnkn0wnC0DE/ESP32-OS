@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1 (2026-12-14)
+
+- **Guition: updates over Wi-Fi and rollback.** Two firmware slots, the update loads only `guition-esp32os.bin`, checks its SHA-256 and falls back to the old slot if the new one does not start. The partition layout changes: install 1.1 once over USB with the web flasher; Guition settings are lost once.
+- **Screen rotation:** *Settings → Display → Rotate screen 180 degrees*, also for Doom, Quake and screenshots; touch follows the rotation.
+- **Browser, memory:** large pages with many pictures (for example 20min.ch) load: pages left behind no longer keep loading in the background, big pictures are decoded smaller, and pictures that do not fit are left out instead of stopping the page. HTML is cut off by free memory instead of always after 512 KB; a page that runs out of JavaScript memory is reloaded without JavaScript (this no longer hangs on the Guition).
+- **Browser, CSS:** rounded corners (`border-radius`), shadows (`box-shadow`) and `display: grid` columns; transitions jump to their end state. Changing a class from JavaScript now takes effect.
+- **PDF viewer:** embedded fonts (TrueType, CFF, Type 1) are drawn instead of the system font, fax images (CCITT group 3 and 4) are shown, and files over 4 MB open (read in blocks; limit 2 GB).
+- Stability (2-hour stress test on the Guition, cross-check on the Waveshare): 17 faults fixed, among them start menu taps, game switching, large programs starting next to music, and Doom loading its WAD straight from the microSD card (1.9 s instead of a 39 s copy).
+- JavaScript (QuickJS) is compiled for size so both images fit their slots again; scripts may run a little slower.
+
 ## 1.0.9 (2026-12-06)
 
 - Guition: the picture no longer freezes in the browser. The picture processor (PPA) sometimes never finished a job while pages loaded; the CPU now scales and rotates the desktop itself, as on the Waveshare.

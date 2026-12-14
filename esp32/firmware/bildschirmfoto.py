@@ -63,6 +63,11 @@ def empfangen(s, w, h, baud, gedreht, nr):
     # Das Panel zeigt das Querbild 90° (gedreht: 270°) gegen den Uhrzeigersinn.
     img = img.transpose(Image.Transpose.ROTATE_90 if gedreht else Image.Transpose.ROTATE_270)
     pfad = os.path.join(ziel, f"{name}_{nr}.png")
+    # gleiche Nummer nach einem Neustart (Spielwechsel): nicht überschreiben
+    k = 1
+    while os.path.exists(pfad):
+        pfad = os.path.join(ziel, f"{name}_{nr}_{k}.png")
+        k += 1
     img.save(pfad)
     print(f"BILD {nr} gespeichert: {pfad}")
 

@@ -20,7 +20,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 
 | | Value | Evidence |
 |---|---|---|
-| OS image | 5.7 MiB (5,959,296 bytes), 95.7 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.0.9.txt](docs/nachweise/v109/release_paket_v1.0.9.txt) |
+| OS image | 5.6 MiB (5,859,392 bytes), 94.1 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.1.txt](docs/nachweise/v11/release_paket_v1.1.txt) |
 | Power-on to desktop | 3.5 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
@@ -39,7 +39,7 @@ The screenshots and measurements above are from the Waveshare board.
 
 ## Quick start
 
-Install the latest release (1.0.9, chip revision v1.x). In the web flasher, choose your board first. Release files without a prefix are for the Waveshare, files starting with `guition-` are for the Guition; never flash one board's files on the other. The steps below describe the Waveshare; on the Guition use its USB port ("USB JTAG/serial debug unit").
+Install the latest release (1.1, chip revision v1.x). In the web flasher, choose your board first. Release files without a prefix are for the Waveshare, files starting with `guition-` are for the Guition; never flash one board's files on the other. The steps below describe the Waveshare; on the Guition use its USB port ("USB JTAG/serial debug unit").
 
 **Web flasher** (Chrome or Edge on a desktop computer): open the [ESP32-OS web flasher](https://theunkn0wnc0de.github.io/ESP32-OS/), connect the board's USB TO UART port, click *Connect*, choose the board's serial port and click *Install*. Without *Erase device*, settings and saved Wi-Fi networks are kept ([o8_webflasher.txt](docs/nachweise/o8/o8_webflasher.txt)).
 
@@ -77,13 +77,14 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 
 - Wi-Fi passwords are stored unencrypted in flash (no flash encryption, no eFuses).
 - The browser has 10.5 MB of memory. Large web applications do not load; some web APIs are missing.
-- The PDF viewer shows text in the system font, opens files up to 4 MB and does not decode CCITT, JBIG2 or JPEG 2000 images.
+- The PDF viewer draws embedded TrueType, CFF and Type 1 fonts and CCITT fax images and opens files up to 2 GB (over 4 MB read in blocks); JBIG2 and JPEG 2000 images are shown as a grey placeholder.
+- The browser draws rounded corners, shadows and grid columns in a simplified way: no `gap`, no animations (transitions jump to their end state), only the first outer shadow.
 - The image viewer scales large JPEG and PNG photos down while decoding (JPEG by 1/2, 1/4 or 1/8). A 12-megapixel phone photo opens in 5.9 s, a 48-megapixel image in 11.4 s; 39 to 45 % of that is reading the microSD card ([p2g_messung.txt](docs/nachweise/p2_gross/p2g_messung.txt)). Progressive JPEGs need more memory: 12 megapixels open, 48 megapixels are refused. GIF and BMP open up to about 0.85 megapixels.
 - All programs share one address space. A faulty program is stopped and reported, but can still disturb the system.
-- No battery gauge and no camera support yet (planned for 1.1).
-- Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether they may be distributed in this form is being clarified; the source code is not affected.
+- No battery gauge chip and no camera module on the boards; battery level only with an optional voltage divider.
+- Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether binaries may be distributed in this combination has not been settled; the source code is not affected.
 - Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
-- Guition: release 1.0.9 has no updates over Wi-Fi and a single firmware slot. The source code already has two slots, updates over Wi-Fi that load only `guition-esp32os.bin`, SHA-256 check and rollback (tested with a local test server: successful update, wrong checksum, aborted download, Waveshare image refused). This arrives with the next release and needs one flash over USB, because the partition layout changes; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
+- Guition: from 1.1 on there are two firmware slots and updates over Wi-Fi (only `guition-esp32os.bin`, SHA-256 check, rollback). Install 1.1 once over USB, because the partition layout changed; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
 
 Full list with reasons: `docs/development/PLAN.md`, section "Abweichungen" (German).
 

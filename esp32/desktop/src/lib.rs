@@ -408,6 +408,12 @@ impl Desktop {
                     konfig::PANEL_TIPP.store(1 << 31 | (x & 0x7FFF) << 16 | (y & 0xFFFF), Relaxed);
                 }
             }
+            // Ausgangszustand der Drehung festlegen (`!drehen 0|1`), damit ein
+            // Ablauf mit Umschalten per Touch nicht vom gespeicherten Stand abhängt
+            "drehen" => {
+                let ok = konfig::gedreht_setzen(arg.trim() == "1");
+                kern::sys::debug_text(&format!("Autopilot: Drehung {arg} (gespeichert {ok})"));
+            }
             "start" => {
                 let (prog, param) = arg.split_once(' ').unwrap_or((arg, ""));
                 let r = kern::datei::starten(&format!("/sys/{prog}"), param);

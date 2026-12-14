@@ -1,0 +1,68 @@
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2272) pudding_p4: Programm „esp32os_a“, Startziel Konsole
+I (2439) pudding_p4: Startziel Konsole, Spielstand geladen
+I (8979) pudding_fw::foto: BILD 0 720 1280 3000000 1
+I (24561) pudding_p4: [debug] Autopilot: Drehung 0 (gespeichert true)
+I (24568) pudding_p4: Bildschirm gedreht: nein
+I (32109) pudding_p4: Bildschirm gedreht: 180°
+I (36868) pudding_p4: [debug] EXTREM: y10s gedreht an
+I (36868) pudding_fw::foto: BILD 1 720 1280 3000000 1
+I (46761) pudding_p4: [debug] EXTREM: y10s start pudding
+I (46768) pudding_p4: Bilanz 44 s: 1.1 FPS, Arbeit je Bild Mittel 18.6 ms, p99 47.3 ms, max 47.3 ms; verpasste Bildwechsel 79 (3.3 je 100)
+I (51798) pudding_p4: [debug] Spiel starten: Pudding
+I (52488) pudding_p4: Spiel Some(Pudding) (Neustart ins Spiel)
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2079) pudding_p4: Programm „esp32os_a“, Startziel Pudding
+I (2079) pudding_p4: Startziel Pudding, Spielstand geladen
+I (8726) pudding_fw::foto: BILD 0 720 1280 3000000 1
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2089) pudding_p4: Programm „esp32os_a“, Startziel Konsole
+I (2250) pudding_p4: Startziel Konsole, Spielstand geladen
+I (2784) pudding_p4: [debug] Autopilot: weiter ab 35100 ms (Abfahrt ins Spiel bei 35724 ms)
+I (8788) pudding_fw::foto: BILD 0 720 1280 3000000 1
+I (24576) pudding_p4: [debug] EXTREM: y10s start wuerfelwelt
+I (29616) pudding_p4: [debug] Spiel starten: Wuerfelwelt
+I (30337) pudding_p4: Spiel Some(Wuerfelwelt) (Neustart ins Spiel)
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2089) pudding_p4: Programm „esp32os_a“, Startziel Wuerfelwelt
+I (2123) pudding_p4: Startziel Wuerfelwelt, Spielstand geladen
+I (9702) pudding_fw::foto: BILD 0 720 1280 3000000 1
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2095) pudding_p4: Programm „esp32os_a“, Startziel Konsole
+I (2256) pudding_p4: Startziel Konsole, Spielstand geladen
+I (2790) pudding_p4: [debug] Autopilot: weiter ab 55100 ms (Abfahrt ins Spiel bei 55762 ms)
+I (8792) pudding_fw::foto: BILD 0 720 1280 3000000 1
+I (24578) pudding_p4: [debug] EXTREM: y10s start doom
+I (29623) pudding_p4: [debug] Spiel starten: Doom
+I (30344) pudding_p4: Spiel Some(Doom) (Neustart ins Spiel)
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2089) pudding_p4: Programm „esp32os_a“, Startziel Doom
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (1368) pudding_p4: Programm „doomapp“, Startziel Doom
+I (2823) pudding_p4: Startziel Doom, Spielstand neu
+I (11934) pudding_fw::foto: BILD 0 720 1280 3000000 1
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2111) pudding_p4: Programm „esp32os_a“, Startziel Konsole
+I (2271) pudding_p4: Startziel Konsole, Spielstand geladen
+I (2805) pudding_p4: [debug] Autopilot: weiter ab 75100 ms (Abfahrt ins Spiel bei 75764 ms)
+I (8811) pudding_fw::foto: BILD 0 720 1280 3000000 1
+I (24597) pudding_p4: [debug] EXTREM: y10s start quake
+I (29646) pudding_p4: [debug] Spiel starten: Quake
+I (30353) pudding_p4: Spiel Some(Quake) (Neustart ins Spiel)
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2085) pudding_p4: Programm „esp32os_a“, Startziel Quake
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (1376) pudding_p4: Programm „quakeapp“, Startziel Quake
+I (2830) pudding_p4: Startziel Quake, Spielstand neu
+I (11823) pudding_fw::foto: BILD 0 720 1280 3000000 1
+rst:0x3 (SW_SYS_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+I (2113) pudding_p4: Programm „esp32os_a“, Startziel Konsole
+I (2273) pudding_p4: Startziel Konsole, Spielstand geladen
+I (2808) pudding_p4: [debug] Autopilot: weiter ab 95100 ms (Abfahrt ins Spiel bei 95758 ms)
+I (8811) pudding_fw::foto: BILD 0 720 1280 3000000 1
+I (33914) pudding_p4: Bilanz 31 s: 0.9 FPS, Arbeit je Bild Mittel 20.4 ms, p99 52.0 ms, max 52.0 ms; verpasste Bildwechsel 58 (3.4 je 100)
+I (33991) pudding_p4: Bildschirm gedreht: nein
+I (36597) pudding_p4: [debug] EXTREM: y10s gedreht aus
+I (36597) pudding_fw::foto: BILD 4 720 1280 3000000 0
+I (44493) pudding_p4: [debug] PRUEFPUNKT 2 bei 123000 ms: programme ["einstellungen"] tastatur 0 hintergrund []
+I (47195) pudding_p4: [debug] Autopilot: Drehung 0 (gespeichert true)

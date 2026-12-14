@@ -60,7 +60,7 @@
         <li>After flashing, press <strong>RESET</strong>. The first start opens the setup assistant (language, keyboard, Wi-Fi).</li>
       </ol>
       <p class="warn">Choosing <em>Erase device</em> deletes everything on the internal flash, including saved settings, Wi-Fi networks and game saves. Without erasing, ESP32-OS, Doom and Quake are replaced and the data partition of an earlier ESP32-OS is kept. Other firmware on the board is overwritten.</p>
-      <p class="warn" data-board="guition">Guition: updates over Wi-Fi are not available. Install new versions with this page.</p>
+      <p class="warn" data-board="guition">Guition: from 1.1 on, updates over Wi-Fi are available (<em>Settings → System → Check for updates</em>). Install 1.1 once with this page: the partition layout changed, and Guition settings are lost once.</p>
     </div>
   </div>
 
@@ -86,8 +86,8 @@
        <code>espflash write-bin 0x8000 guition-partition-table.bin</code><br>
        <code>espflash write-bin 0x10000 guition-otadata-leer.bin</code><br>
        <code>espflash write-bin 0x20000 guition-esp32os.bin</code><br>
-       <code>espflash write-bin 0x610000 guition-doomapp.bin</code><br>
-       <code>espflash write-bin 0x810000 guition-quakeapp.bin</code></p>
+       <code>espflash write-bin 0xBC0000 guition-doomapp.bin</code><br>
+       <code>espflash write-bin 0xD80000 guition-quakeapp.bin</code></p>
     <p>Check the files against <code data-board="waveshare">SHA256SUMS</code><code data-board="guition">guition-SHA256SUMS</code> from the release first.</p>
   </div>
 

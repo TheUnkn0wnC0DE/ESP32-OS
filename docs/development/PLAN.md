@@ -3023,10 +3023,19 @@ Nutzers.
 - [x] **Release 1.0.9** (06.12., OK des Nutzers): Guition-Hänger und
   Speichermeldung; beide Pakete, Datenschutz-Check, Starttest beider Boards
   mit den Release-Dateien (`docs/nachweise/v109/`).
+- [x] **Release 1.1** (14.12., OK des Nutzers nach dem 180°-Test aller
+  Spiele): beide Pakete (`docs/nachweise/v11/release_paket_v1.1.txt`,
+  Release-Prüfung ohne WLAN-Daten und Pfade), Starttest beider Boards mit
+  den Release-Dateien (`starttest_release_v1.1.txt`: Desktop nach 2,8 s
+  bzw. 2,0 s, WLAN läuft), Y10-Spieletest (`y10_spiele_gedreht.png`),
+  alle Tests grün (ein wackeliger Test, siehe unten).
 - [ ] **Tastatur-Tests unter Last robuster machen:** d8_tastatur und
   gedrueckte_taste_kleiner_und_dunkler schlugen je einmal fehl, als
   parallel Firmware gebaut wurde (feste Wartezeit 150 ms); ohne Last
   6 × 79/79 grün (06.12.). Auf ein Ereignis warten statt auf eine Zeit.
+  Ebenso `bildschirmfoto_per_uhr_und_menue` (14.12.): einmal rot im
+  Gesamtlauf (Pixelvergleich während eines Neuzeichnens), danach allein
+  3 × grün.
 
 ### X. Extremtest und WLAN-Update Guition (Nutzer 06.12.)
 
@@ -3427,7 +3436,7 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Spannungsteiler, vorhanden), keine Kamera (kein Modul am Board, Z2), C6
   behält die Werksfirmware (C6 nie flashen). Ohne neue Hardware bzw. ohne OK
   nicht behebbar – im Release-Text bleibt der Hinweis.
-- [ ] **Y10 Bildschirm um 180° drehen** (Nutzer 12.12.) – Schalter in den
+- [x] **Y10 Bildschirm um 180° drehen** (Nutzer 12.12.) – Schalter in den
   Einstellungen (Anzeige), gespeichert, gilt ab sofort und nach dem
   Neustart, auch in Doom/Quake und für Bildschirmfotos. Die Ausgabe kennt
   die Drehung schon (`rahmen.gedreht()`, PPA 90°/270°, Touch über
@@ -3454,8 +3463,24 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ((370, 51) → (40, 75), (321, 75) → (60, 114), (141, 294) → (235, 258)),
   Fotos 1–4 richtig; Doom zeigte „Spieldaten fehlen“ (die SD-Karte steckt
   im Waveshare) – siehe Abweichungen.
-- [ ] **Y9 Lizenz der Binärabbilder** (GPL-2.0 mit Apache-2.0) – Rechtsfrage,
+  Nachweis alle Spiele (14.12., Nutzer: „180 Grad mit Doom, Quake,
+  Würfelwelt und Pudding-Panik“), Waveshare, Lauf y10s/ws5: Ausgangszustand
+  per neuem Autopilot-Befehl `!drehen 0`, per Touch an (Foto-Kopf 1), dann
+  nacheinander Pudding-Panik (55 FPS, verlassen über „Zum Desktop“),
+  Würfelwelt (28 FPS), Doom (35 FPS) und Quake (26 FPS) – jedes Spiel mit
+  Foto-Kopf „gedreht 1“ und richtigem Bild, jedes kehrt in den Desktop
+  zurück (Wiederaufsetzpunkte 35100/55100/75100/95100 ms), danach per
+  Panel-Tipps wieder aus (Foto-Kopf 0). Kein Absturz. Belege:
+  `docs/nachweise/v11/y10_spiele_gedreht.png`, `…_log.txt`, `…_ablauf.txt`.
+- [x] **Y9 Lizenz der Binärabbilder** (GPL-2.0 mit Apache-2.0) – Rechtsfrage,
   keine Code-Aufgabe; Entscheidung beim Nutzer. Bleibt im Release-Text.
+  Erledigt durch Entscheidung (Nutzer 23.11. und 14.12.: veröffentlichen).
+  Geprüft 14.12.: NetSurf ist GPL-2.0 *only* (nur OpenSSL-Ausnahme,
+  `netsurf/COPYING`), ESP-IDF Apache-2.0 – eine Ausnahme für ESP-IDF
+  kann nur der Rechteinhaber geben, eine Code-Änderung löst das nicht
+  (ohne NetSurf kein Browser). Release v1.1 wie bisher: ehrlicher Hinweis
+  unter „Known issues“, Quellcode am Tag, `THIRD_PARTY_NOTICES.md`,
+  Angebot des vollständigen Quellcodes samt Patches.
 
 ## Abweichungen
 
@@ -3505,8 +3530,10 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   SD-Karte mit WAD und PAK steckt im Waveshare; am Guition kam nur der
   Hinweis „Spieldaten fehlen“. Der Spielweg ist für beide Boards derselbe
   Code (Firmware liest NVS `gedreht`), am Waveshare ist Doom gedreht
-  nachgewiesen. Y10 bleibt offen, bis die Karte im Guition steckt und der
-  Doom-Teil dort gelaufen ist.
+  nachgewiesen. Stand 14.12.: Y10 abgehakt mit dem Nachweis aller vier
+  Spiele gedreht am Waveshare; Doom/Quake gedreht am Guition bleiben ohne
+  Board-Nachweis, solange dort keine Karte mit Spieldaten steckt
+  (Pudding-Panik lief am Guition 4 min stabil mit 60 FPS, ungedreht).
 
 - **Y1 (13.12., beide Boards): Ursache war nicht der Bildcache.** Gemessen
   am Board belegten die dekodierten Bilder bei 20min.ch nur 9 KB. Der
