@@ -196,6 +196,10 @@ def links_aufloesen():
                 continue
             if not os.path.realpath(ziel).startswith(os.path.realpath(ZIEL)):
                 continue
+            if os.path.lexists(pfad):
+                if not os.path.islink(pfad):
+                    continue
+                os.unlink(pfad)
             if os.path.isdir(ziel):
                 shutil.copytree(ziel, pfad)
             else:

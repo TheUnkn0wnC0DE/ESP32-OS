@@ -9,6 +9,7 @@ pub mod pdfbetrachter;
 pub mod bildschirmfoto;
 pub mod dateimanager;
 pub mod einstellungen;
+pub mod ftp;
 pub mod ersteinrichtung;
 pub mod gesten;
 pub mod kalender;
