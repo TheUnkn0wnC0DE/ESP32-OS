@@ -436,18 +436,25 @@ pub fn fuellend(b: &Rgba, w: u32, h: u32) -> Rgba {
 }
 
 /// Hintergrund des Desktops: Verlauf (zeilenweise gezeichnet, ohne Puffer)
-/// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`,
-/// Bildschirmgrösse). Fehlt das Bild → blauer Verlauf.
+/// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`).
+/// Fehlt das Bild → blauer Verlauf.
 pub enum Grund {
     Verlauf(u32, u32),
     Bild(crate::konfig::Bild565),
+    GrossesBild(crate::konfig::HintergrundBild),
 }
 
 pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Grund {
     use crate::konfig::{Hintergrund, VERLAEUFE};
     let i = match hg {
-        Hintergrund::Bild(p) => match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
-            Some(b) => return Grund::Bild(b),
+        // Keep the expanded cache on the existing screens; larger screens
+        // must not retain a full-size image in the service's limited heap.
+        Hintergrund::Bild(p) => match if w as i64 * h as i64 <= 640 * 360 {
+            crate::konfig::hintergrund_lesen(w as u32, h as u32).map(Grund::Bild)
+        } else {
+            crate::konfig::HintergrundBild::lesen(w as u32, h as u32).map(Grund::GrossesBild)
+        } {
+            Some(b) => return b,
             None => {
                 sys::debug_text(&format!("Hintergrund {p}: vorbereitetes Bild fehlt\n"));
                 0
@@ -461,86 +468,97 @@ pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Gru
 fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
     use kern::grafik::zu565;
     let t0 = sys::zeit_ns();
-    // Ganzer Desktop erst im eigenen Puffer (RGB565 wie der Fensterpuffer),
-    // dann in einem Aufruf ins Fenster (O1): jeder Zeichenaufruf wartet sonst
-    // auf die Kernsperre, die der Compositor oft hält – am Board 923 ms für
-    // Grund, Symbole und Beschriftung. Gleiche Rechnung wie die Aufrufe
-    // (Rechteck, Funktion 65 mit 32 bpp, Funktion 4), also gleiche Bildpunkte.
+    // Streifen begrenzen den temporären Speicher auch bei grossen Bildschirmen.
     let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
-    let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
-    match grund {
-        Grund::Verlauf(oben, unten) => {
-            for y in 0..bh {
-                let c = zu565(verlauf(*oben, *unten, y as i32, h));
-                p.px[y * bw..(y + 1) * bw].fill(c);
-            }
-        }
-        Grund::Bild(b) => {
-            let n = bw.min(b.w as usize);
-            for y in 0..bh.min(b.h as usize) {
-                p.px[y * bw..y * bw + n].copy_from_slice(&b.px[y * b.w as usize..y * b.w as usize + n]);
-            }
-        }
-    }
-    let t_grund = sys::zeit_ns() - t0;
-    let (mut t_sym, mut t_misch, mut t_text) = (0u64, 0u64, 0u64);
     let hg_farbe = |x: i32, y: i32| match grund {
         Grund::Verlauf(oben, unten) => verlauf(*oben, *unten, y, h),
         Grund::Bild(b) => kern::grafik::von565(b.px[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]),
+        Grund::GrossesBild(b) => kern::grafik::von565(b.pixel(x.clamp(0, w - 1) as u32, y.clamp(0, h - 1) as u32)),
     };
     let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
-    let mut knoepfe = Vec::new();
-    for (i, a) in anwendungen().iter().filter(|a| a.auf_desktop).enumerate() {
-        let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
-        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
-        knoepfe.push(((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (10 + i as u32)));
-        let z0 = sys::zeit_ns();
-        let s = symbol(a.symbol, SYM);
-        let z1 = sys::zeit_ns();
-        // Alpha über den bekannten Untergrund mischen (wie bild_auf)
-        let (sx, sy) = (x + (ZELLE_W - SYM as i32) / 2, y + 4);
-        for yy in 0..s.h as i32 {
-            for xx in 0..s.w as i32 {
-                let (px, py) = (sx + xx, sy + yy);
-                if px < 0 || py < 0 || px >= w || py >= h {
-                    continue;
-                }
-                let q = s.px[(yy as u32 * s.w + xx as u32) as usize];
-                let al = q >> 24;
-                let u = hg_farbe(px, py);
-                let k = |sh: u32| ((q >> sh & 255) * al + (u >> sh & 255) * (255 - al)) / 255;
-                p.px[py as usize * bw + px as usize] = zu565(k(16) << 16 | k(8) << 8 | k(0));
-            }
-        }
-        let z2 = sys::zeit_ns();
-        // Beschriftung mit Schatten (wie text_schatten, Schrift 8×16 UTF-8)
-        let t: String = a.name().chars().take(13).collect();
-        let tw = 8 * t.chars().count() as i32;
-        let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, t.chars().count());
-        let mut z = kern::grafik::Zeichner::neu(&mut p);
-        for (dx, farbe) in [(1, 0x101010), (0, 0xFF_FFFF)] {
-            let c = zu565(farbe);
-            kern::schrift::zeichnen(
-                &zeichen,
-                kern::schrift::Kodierung::Utf8,
-                1,
-                x + (ZELLE_W - tw) / 2 + dx,
-                y + 8 + SYM as i32 + dx,
-                &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
-                None,
-            );
-        }
-        t_sym += z1 - z0;
-        t_misch += z2 - z1;
-        t_text += sys::zeit_ns() - z2;
-    }
-    let z_aus = sys::zeit_ns();
-    let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let apps: Vec<_> = anwendungen().into_iter().filter(|a| a.auf_desktop).collect();
+    let (mut t_grund, mut t_sym, mut t_misch, mut t_text, mut t_aus) = (0u64, 0u64, 0u64, 0u64, 0u64);
     sys::neuzeichnen(1);
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
-    sys::palettenbild(&roh, (bw as u32) << 16 | bh as u32, 0, 16, &[], 0);
-    for (kx, ky, id) in knoepfe {
-        sys::knopf(kx, ky, id, 0);
+    for y0 in (0..bh).step_by(64) {
+        let rows = (bh - y0).min(64);
+        let mut p = kern::grafik::Puffer::neu(bw, rows, 0);
+        let z_grund = sys::zeit_ns();
+        match grund {
+            Grund::Verlauf(oben, unten) => {
+                for y in 0..rows {
+                    let c = zu565(verlauf(*oben, *unten, (y0 + y) as i32, h));
+                    p.px[y * bw..(y + 1) * bw].fill(c);
+                }
+            }
+            Grund::Bild(b) => {
+                let n = bw.min(b.w as usize);
+                for y in 0..rows.min((b.h as usize).saturating_sub(y0)) {
+                    p.px[y * bw..y * bw + n].copy_from_slice(&b.px[(y0 + y) * b.w as usize..(y0 + y) * b.w as usize + n]);
+                }
+            }
+            Grund::GrossesBild(b) => {
+                for y in 0..rows {
+                    for x in 0..bw {
+                        p.px[y * bw + x] = b.pixel(x as u32, (y0 + y) as u32);
+                    }
+                }
+            }
+        }
+        t_grund += sys::zeit_ns() - z_grund;
+        for (i, a) in apps.iter().enumerate() {
+            let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
+            let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
+            if y + ZELLE_H <= y0 as i32 || y >= (y0 + rows) as i32 {
+                continue;
+            }
+            let z0 = sys::zeit_ns();
+            let s = symbol(a.symbol, SYM);
+            let z1 = sys::zeit_ns();
+            let (sx, sy) = (x + (ZELLE_W - SYM as i32) / 2, y + 4);
+            for yy in 0..s.h as i32 {
+                for xx in 0..s.w as i32 {
+                    let (px, py) = (sx + xx, sy + yy);
+                    if px < 0 || px >= w || py < y0 as i32 || py >= (y0 + rows) as i32 {
+                        continue;
+                    }
+                    let q = s.px[(yy as u32 * s.w + xx as u32) as usize];
+                    let al = q >> 24;
+                    let u = hg_farbe(px, py);
+                    let k = |sh: u32| ((q >> sh & 255) * al + (u >> sh & 255) * (255 - al)) / 255;
+                    p.px[(py as usize - y0) * bw + px as usize] = zu565(k(16) << 16 | k(8) << 8 | k(0));
+                }
+            }
+            let z2 = sys::zeit_ns();
+            let t: String = a.name().chars().take(13).collect();
+            let tw = 8 * t.chars().count() as i32;
+            let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, t.chars().count());
+            let mut z = kern::grafik::Zeichner::neu(&mut p);
+            for (dx, farbe) in [(1, 0x101010), (0, 0xFF_FFFF)] {
+                let c = zu565(farbe);
+                kern::schrift::zeichnen(
+                    &zeichen,
+                    kern::schrift::Kodierung::Utf8,
+                    1,
+                    x + (ZELLE_W - tw) / 2 + dx,
+                    y + 8 + SYM as i32 + dx - y0 as i32,
+                    &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
+                    None,
+                );
+            }
+            t_sym += z1 - z0;
+            t_misch += z2 - z1;
+            t_text += sys::zeit_ns() - z2;
+        }
+        let z_aus = sys::zeit_ns();
+        let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
+        sys::palettenbild(&roh, (bw as u32) << 16 | rows as u32, y0 as u32, 16, &[], 0);
+        t_aus += sys::zeit_ns() - z_aus;
+    }
+    for (i, _) in apps.iter().enumerate() {
+        let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
+        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
+        sys::knopf((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (10 + i as u32), 0);
     }
     sys::neuzeichnen(2);
     ICON_GEZEICHNET.store(true, core::sync::atomic::Ordering::Relaxed);
@@ -551,7 +569,7 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
         t_sym / 1_000_000,
         t_misch / 1_000_000,
         t_text / 1_000_000,
-        (sys::zeit_ns() - z_aus) / 1_000_000
+        t_aus / 1_000_000
     ));
 }
 
@@ -624,6 +642,38 @@ const KNOPF_UHR: u32 = 4;
 const KNOPF_WLAN: u32 = 5;
 /// Breite der WLAN-Anzeige.
 const WLAN_W: i32 = 36;
+const SPEICHER_W: i32 = 88;
+
+/// Freier System-PSRAM und freier Programm-Pool in Bytes; None ohne Pool.
+pub type TaskleistenSpeicherQuelle = fn() -> (usize, Option<usize>);
+static TASKLEISTEN_SPEICHER_QUELLE: std::sync::OnceLock<TaskleistenSpeicherQuelle> = std::sync::OnceLock::new();
+
+/// Speicherquelle der Firmware für die optionale Taskleistenanzeige.
+pub fn taskleisten_speicher_quelle_setzen(f: TaskleistenSpeicherQuelle) {
+    let _ = TASKLEISTEN_SPEICHER_QUELLE.set(f);
+}
+
+type SpeicherStand = Option<(Option<usize>, Option<usize>)>;
+
+fn speicher_zehntel(bytes: usize) -> usize {
+    const MB: usize = 1024 * 1024;
+    bytes / MB * 10 + (bytes % MB) * 10 / MB
+}
+
+fn speicher_text(name: &str, zehntel_mb: Option<usize>) -> String {
+    match zehntel_mb {
+        Some(n) => format!("{name} {}.{}M", n / 10, n % 10),
+        None => format!("{name} --"),
+    }
+}
+
+fn speicher_zeichnen(x: i32, system: Option<usize>, pool: Option<usize>) {
+    let bg = farbe(0);
+    let tf = farbe(1);
+    sys::rechteck((x as u32) << 16 | SPEICHER_W as u32, 1 << 16 | (LEISTE_H - 1) as u32, bg);
+    text(x + 2, 4, &speicher_text("SYS", system), tf);
+    text(x + 2, 23, &speicher_text("POOL", pool), tf);
+}
 
 /// WLAN-Zustand für die Taskleiste: 0 = kein WLAN, sonst Bit 0 = vorhanden,
 /// 1 = verbunden, 2 = verbindet, 3..5 = Balken.
@@ -648,11 +698,12 @@ fn eintrag_breite(frei: i32, anzahl: usize) -> i32 {
 /// Autopilot; ohne Akku, mit WLAN-Anzeige wie am Board).
 pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
     let (w, h) = bildschirm();
-    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W), anzahl);
+    let speicher = if crate::konfig::TASKLEISTE_SPEICHER.load(core::sync::atomic::Ordering::Relaxed) { SPEICHER_W } else { 0 };
+    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W + speicher), anzahl);
     (START_W + 4 + i as i32 * fw + (fw - 6) / 2, h - LEISTE_H / 2)
 }
 
-fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInfo> {
+fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, speicher: SpeicherStand) -> Vec<kern::fenster::FensterInfo> {
     let bg = farbe(0); // taskbar (dtp)
     let tf = farbe(1); // taskbar_text
     sys::neuzeichnen(1);
@@ -678,7 +729,8 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
     let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
     // WLAN-Anzeige (W6) links davon, wenn es WLAN gibt
     let wlan = wlan_stand();
-    let rechts = 64 + 48 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    let speicher_breite = if speicher.is_some() { SPEICHER_W } else { 0 };
+    let rechts = 64 + 48 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 } + speicher_breite;
     // Q2.3: Einträge schmaler, wenn mehr Fenster offen sind (vorher passten
     // bei 640 px nur zwei – ein drittes Fenster war nicht erreichbar)
     let fw = eintrag_breite(w - START_W - rechts, liste.len());
@@ -695,8 +747,11 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
         let t: String = if f.titel.chars().count() <= max { f.titel.clone() } else { f.titel.chars().take(max - 2).collect::<String>() + ".." };
         text(x + 6, (LEISTE_H - 16) / 2, &t, tf);
     }
+    if let Some((system, pool)) = speicher {
+        speicher_zeichnen(w - rechts, system, pool);
+    }
     if wlan != 0 {
-        let x = w - rechts + 2;
+        let x = w - rechts + speicher_breite + 2;
         sys::knopf((x as u32) << 16 | (WLAN_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_WLAN | 0x4000_0000, 0);
         let (verbunden, verbindet, balken) = (wlan & 2 != 0, wlan & 4 != 0, (wlan >> 3 & 7) as u8);
         for i in 0..4u8 {
@@ -719,7 +774,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
         }
     }
     if akku <= 100 {
-        let ax = w - rechts + 4 + if wlan != 0 { WLAN_W } else { 0 };
+        let ax = w - rechts + speicher_breite + 4 + if wlan != 0 { WLAN_W } else { 0 };
         let c = if akku < 20 { 0xE04040 } else { 0x60D070 };
         sys::rechteck((ax as u32) << 16 | 22, 16 << 16 | 14, 0xD0D0D0);
         sys::rechteck(((ax + 22) as u32) << 16 | 2, 20 << 16 | 6, 0xD0D0D0);
@@ -729,7 +784,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
         text(ax + 28, (LEISTE_H - 16) / 2, &p, tf);
     }
     // Bildschirmtastatur ein/aus
-    let kx = w - rechts + 2 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    let kx = w - rechts + speicher_breite + 2 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
     sys::knopf((kx as u32) << 16 | 42, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_TASTATUR, 0x4E5A75);
     bild_auf(&symbol(118, 28), kx + 8, 6, |_, _| 0x4E5A75);
     // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto)
@@ -752,13 +807,32 @@ pub fn taskbar() {
     sys::stil(6, (w - 1) as u32, (y0 - 1) as u32, &mut []);
     let mut liste = Vec::new();
     let mut erst = true;
-    let mut letzte = (u32::MAX, Vec::new());
+    let mut letzte = (u32::MAX, Vec::new(), false);
+    let mut speicher: SpeicherStand = None;
+    let mut letzter_speicher: SpeicherStand = None;
+    let mut speicher_zeit = None;
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
     sys::fensterliste_beobachten();
     loop {
         let e = sys::warte_ereignis_max(50);
         // Wecker der Uhr (A3) – klingelt auch, wenn die Uhr nicht offen ist
         crate::uhr::wecker_pruefen();
+        if crate::konfig::TASKLEISTE_SPEICHER.load(core::sync::atomic::Ordering::Relaxed) {
+            let jetzt = sys::zeit_ns() / 1_000_000_000;
+            if speicher_zeit.is_none_or(|vorher| jetzt.saturating_sub(vorher) >= 1) {
+                speicher = Some(match TASKLEISTEN_SPEICHER_QUELLE.get() {
+                    Some(quelle) => {
+                        let (system, pool) = kern::kern_abschnitt(quelle);
+                        (Some(speicher_zehntel(system)), pool.map(speicher_zehntel))
+                    }
+                    None => (None, None),
+                });
+                speicher_zeit = Some(jetzt);
+            }
+        } else {
+            speicher = None;
+            speicher_zeit = None;
+        }
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
@@ -766,10 +840,12 @@ pub fn taskbar() {
             // nicht, welches Fenster aktiv ist (nach einem Wechsel galt das
             // vorige noch als aktiv, sein Eintrag minimierte statt nach vorn)
             sys::fenster_liste().iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
+            speicher.is_some(),
         );
+        let leiste_status = stand.0;
         match e {
             1 => {
-                liste = leiste_zeichnen(w, y0, eigen);
+                liste = leiste_zeichnen(w, y0, eigen, speicher);
                 // S1-Messung: Eintrag gezeichnet – wie lange nach der
                 // Änderung der Fensterliste (Log, am Board ausgewertet)
                 let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
@@ -810,8 +886,30 @@ pub fn taskbar() {
         }
         if stand != letzte {
             letzte = stand;
-            liste = leiste_zeichnen(w, y0, eigen);
+            liste = leiste_zeichnen(w, y0, eigen, speicher);
+        } else if speicher != letzter_speicher
+            && let Some((system, pool)) = speicher
+        {
+            let akku = (leiste_status >> 16) & 0xFF;
+            let wlan = leiste_status >> 24;
+            let rechts = 64 + 48 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 } + SPEICHER_W;
+            sys::neuzeichnen(3);
+            speicher_zeichnen(w - rechts, system, pool);
+            sys::neuzeichnen(2);
         }
+        letzter_speicher = speicher;
+    }
+}
+
+#[cfg(test)]
+mod speicher_tests {
+    use super::{speicher_text, speicher_zehntel};
+
+    #[test]
+    fn speicheranzeige_rundet_ab_und_zeigt_unbekannt() {
+        assert_eq!(speicher_text("SYS", Some(speicher_zehntel(3 * 1024 * 1024 + 524_288))), "SYS 3.5M");
+        assert_eq!(speicher_text("POOL", Some(speicher_zehntel(104_858))), "POOL 0.1M");
+        assert_eq!(speicher_text("POOL", None), "POOL --");
     }
 }
 

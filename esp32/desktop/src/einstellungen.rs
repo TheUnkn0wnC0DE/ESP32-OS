@@ -8,7 +8,7 @@
 //! Alles wird sofort in `/sys/settings/esp32os.ini` gespeichert (`konfig`).
 
 use crate::konfig::{self, Hintergrund, VERLAEUFE};
-use crate::shell::{LEISTE_H, bild_auf, symbol};
+use crate::shell::{LEISTE_H, bild_auf, bildschirm, symbol};
 use core::sync::atomic::Ordering::Relaxed;
 use kern::sprache::{Sprache, t};
 use kern::{sys, zeit};
@@ -27,6 +27,7 @@ pub const NTP: u32 = 51;
 pub const TOUCHPAD: u32 = 60;
 /// Anzeige: Bildschirm um 180° drehen (Y10).
 pub const DREHEN: u32 = 62;
+pub const TASKLEISTE_SPEICHER: u32 = 63;
 pub const LAYOUT: u32 = 61;
 /// Hintergrund: Verlauf 70 + i, Bild 79.
 pub const VERLAUF: u32 = 70;
@@ -190,10 +191,11 @@ fn regler(wert: u8, min: u8, max: u8, y: i32) {
 
 fn zeichnen(z: &Zustand) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    let (w, h) = (630, 360 - LEISTE_H - skin - 5);
+    let (sw, sh) = bildschirm();
+    let (w, h) = (sw - 10, sh - LEISTE_H - skin - 5);
     sys::neuzeichnen(1);
     let titel = t("Settings", "Einstellungen");
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
+    sys::fenster((sw - 1) as u32, (sh - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
     sys::titel(titel);
     sys::rechteck(w as u32, h as u32, HG);
     if z.seite != Seite::Start {
@@ -220,7 +222,10 @@ fn zeichnen(z: &Zustand) {
             // auf dem Kopf im Gehäuse); gilt sofort, auch in Doom und Quake
             let an = konfig::GEDREHT.load(Relaxed);
             let a = if an { t("Rotate screen 180 degrees: on", "Bildschirm um 180 Grad drehen: an") } else { t("Rotate screen 180 degrees: off", "Bildschirm um 180 Grad drehen: aus") };
-            knopf(DREHEN, 20, 186, 420, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            knopf(DREHEN, 20, 186, 300, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            let an = konfig::TASKLEISTE_SPEICHER.load(Relaxed);
+            let a = if an { t("Taskbar memory: on", "Speicher in Taskleiste: an") } else { t("Taskbar memory: off", "Speicher in Taskleiste: aus") };
+            knopf(TASKLEISTE_SPEICHER, 330, 186, 290, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
         }
         Seite::Ton => {
             text(20, 70, t("Volume (a test tone plays on change)", "Lautstärke (Probeton beim Ändern)"), 0x202020);
@@ -497,6 +502,7 @@ pub fn programm() {
                         crate::ftp::ENABLED.store(an, Relaxed);
                     }
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
+                    TASKLEISTE_SPEICHER => z.meldung = gespeichert(konfig::taskleiste_speicher_setzen(!konfig::TASKLEISTE_SPEICHER.load(Relaxed))),
                     TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
                     LAYOUT => {
                         let neu = match crate::tastatur::layout() {

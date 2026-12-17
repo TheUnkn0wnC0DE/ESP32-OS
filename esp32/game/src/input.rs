@@ -126,6 +126,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lcd_x_native_touch_covers_all_corners() {
+        assert_eq!(panel_to_raster((0, 1279), 800, 1280, false, (1280, 800)), (0, 0));
+        assert_eq!(panel_to_raster((799, 0), 800, 1280, false, (1280, 800)), (1279, 799));
+        assert_eq!(panel_to_raster((0, 1279), 800, 1280, true, (1280, 800)), (1279, 799));
+        assert_eq!(panel_to_raster((799, 0), 800, 1280, true, (1280, 800)), (0, 0));
+    }
+
     /// Y10 (Bildschirm um 180° gedreht, beide Boards): Ein Tipp trifft im
     /// gedrehten Bild genau das Feld, das ungedreht am gegenüberliegenden
     /// Panelpunkt läge – auf dem ganzen Panel, auch in den Balken des

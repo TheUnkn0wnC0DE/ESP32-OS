@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Taskbar:** Settings → Display can show free system PSRAM and free program-pool space. The values update once per second; `--` means unavailable. Free space can be fragmented, and the pool figure does not include free memory inside running programs.
+
 ## 1.1 (2026-12-14)
 
 - **Guition: updates over Wi-Fi and rollback.** Two firmware slots, the update loads only `guition-esp32os.bin`, checks its SHA-256 and falls back to the old slot if the new one does not start. The partition layout changes: install 1.1 once over USB with the web flasher; Guition settings are lost once.

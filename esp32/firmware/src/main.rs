@@ -439,6 +439,12 @@ fn main() {
                 ]
             }
         });
+        desktop::shell::taskleisten_speicher_quelle_setzen(|| {
+            // SAFETY: reine Abfrage der Heap-Verwaltung.
+            let system = unsafe { esp_idf_svc::sys::heap_caps_get_free_size(esp_idf_svc::sys::MALLOC_CAP_SPIRAM) };
+            let pool = pudding_fw::kern_board::pool_stand().map(|(frei, _, _)| frei * 1024);
+            (system, pool)
+        });
         desktop::shell::haken_setzen(desktop::shell::Haken {
             neustart: || {
                 log::info!("Neustart (Startmenü)");
@@ -529,6 +535,28 @@ fn main() {
     const _: () = assert!(cfg!(any(feature = "guition", feature = "waveshare-lcd-x")) || pudding_fw::board::BOOT_COLOR == desktop::shell::START_GRUND);
     let mut disp = Display::new(hex(pudding_fw::board::BOOT_COLOR)).expect("Display");
     let mut pipeline = Pipeline::new().expect("PPA");
+    let mut nativer_schirm = if desktop_start && desktop::NATIV_LCD_X_TEST {
+        log::warn!("Experimenteller LCD-X-Desktop: {}x{}", desktop::BREITE, desktop::HOEHE);
+        kern::fenster::bildschirm(desktop::BREITE as i32, desktop::HOEHE as i32);
+        if desktop::DIREKT_LCD_X_TEST {
+            None
+        } else {
+            let mut schirm = kern::sys::Schirm::default();
+            if let Err(e) = schirm.aktualisieren().and_then(|_| schirm.aktualisieren()) {
+                log::error!("Native Compositor-Puffer: {e:?}; versuche später erneut");
+            }
+            log_heap("Native Compositor-Puffer");
+            Some(schirm)
+        }
+    } else {
+        None
+    };
+    let mut direkt_streifen = if desktop_start && desktop::DIREKT_LCD_X_TEST {
+        log::warn!("Experimentelle LCD-X-Streifenausgabe aktiviert");
+        Some(kern::grafik::Puffer::versuche(desktop::BREITE, 8, 0, usize::MAX).expect("LCD-X-Streifenpuffer"))
+    } else {
+        None
+    };
     // M4: Programm-Pool erst jetzt (Bildspeicher von Anzeige und Pipeline
     // liegen schon) – nur im Desktop (Spiele haben ihre eigenen Abbilder)
     if ziel == SpielId::Konsole {
@@ -630,7 +658,11 @@ fn main() {
             }
             log::info!("ESP32-OS-Desktop startet ({prog})");
             // Uhr ohne die Fotopausen (Autopilot-Schritte bleiben im Takt)
-            let mut d = desktop::Desktop::neu(|| hw::now_us() as u64 - pudding_fw::foto::pause_us());
+            let uhr = || hw::now_us() as u64 - pudding_fw::foto::pause_us();
+            let mut d = match nativer_schirm.take() {
+                Some(schirm) => desktop::Desktop::mit_schirm(uhr, schirm),
+                None => desktop::Desktop::neu(uhr),
+            };
             if let Some(a) = AUTOPILOT {
                 #[cfg(all(any(esp32os_autopilot_datei, esp32os_autopilot_sd), not(any(feature = "doom", feature = "quake"))))]
                 let a = &autopilot_datei();
@@ -746,6 +778,8 @@ fn main() {
     // haben (Vereinigung über die letzten FB_COUNT Bilder); None = alles.
     let mut zeilen_verlauf: [Option<(usize, usize)>; pudding_fw::display::FB_COUNT] = [None; pudding_fw::display::FB_COUNT];
     let mut desktop_log = hw::now_us();
+    let mut direkt_fenster_gesehen = false;
+    let mut direkt_flip = None;
     log_heap("Spiel geladen");
     if slots::hier(SpielId::Konsole) {
         // ESP32-OS ist bis zur Anzeigeschleife gekommen: gültig, Platz merken
@@ -1000,6 +1034,58 @@ fn main() {
                 // ~alle 2 s
                 rahmen.akku(b.read_mv().and_then(pudding_core::battery::percent));
             }
+        }
+
+        if let Some(streifen) = direkt_streifen.as_mut() {
+            if !direkt_fenster_gesehen {
+                direkt_fenster_gesehen = kern::fenster::mit_welt(|w| !w.fenster_liste().is_empty());
+                if !direkt_fenster_gesehen {
+                    std::thread::sleep(std::time::Duration::from_millis(4));
+                    continue;
+                }
+            }
+            if direkt_flip != Some(flip) {
+                kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.alles()));
+                direkt_flip = Some(flip);
+            }
+            let fb = disp.acquire();
+            let layout = pudding_core::present::Layout::new(desktop::BREITE, desktop::HOEHE, LCD_W, LCD_H, flip);
+            let gezeichnet = kern::sys::streifen_ausgeben(streifen, |y, p| {
+                // SAFETY: acquire liefert einen freien Panelpuffer; Layout und
+                // Streifen stimmen mit den nativen Panelmassen überein.
+                unsafe { pudding_core::present::drehen_skaliert(&p.px, p.h, fb, y, &layout) };
+                Ok::<(), core::convert::Infallible>(())
+            })
+            .unwrap_or_else(|nie| match nie {});
+            if gezeichnet {
+                // SAFETY: fb ist der vollständige, noch nicht angezeigte Panelpuffer.
+                let fehler = unsafe {
+                    esp_idf_svc::sys::esp_cache_msync(
+                        fb.cast(),
+                        pudding_fw::display::FB_BYTES,
+                        hw::CACHE_MSYNC_DIR_C2M as _,
+                    )
+                };
+                if fehler != 0 {
+                    log::error!("LCD-X-Streifenausgabe: Cache-Abgleich fehlgeschlagen ({fehler})");
+                    kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.alles()));
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                }
+                let shown_at = disp.present_nach(rahmen.bildrate_teiler());
+                dt = pacer.frame(shown_at, hw::now_us());
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(4));
+                dt = pacer.period();
+            }
+            if foto_nr < foto_zeiten.len() && foto_uhr() - foto_start >= foto_zeiten[foto_nr] {
+                pudding_fw::foto::senden(disp.gezeigt(), foto_nr as u32, flip);
+                foto_nr += 1;
+            }
+            if let Some(n) = desktop::konfig::FOTO_WUNSCH.swap(0, Ordering::Relaxed).checked_sub(1) {
+                pudding_fw::foto::senden(disp.gezeigt(), n, flip);
+            }
+            continue;
         }
 
         // 3) Nächstes Bild vorbereiten (Zeichenliste, Sortieren, Dreiecke,

@@ -28,6 +28,7 @@ kern = { path = "../kern" }
 kolibri = { path = "../kolibri" }
 konsole = { path = "../konsole" }
 pudding-core = { path = "../game" }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 # Musikplayer (A5): MP3-Decoder in reinem Rust (Port von minimp3, MIT/Apache-2.0);
 # ohne SIMD (`wide`) und ohne Layer I/II
 nanomp3 = { version = "0.2", default-features = false, features = ["std"] }

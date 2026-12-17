@@ -57,7 +57,7 @@ static SCHIRM: std::sync::Mutex<Option<kern::sys::Schirm>> = std::sync::Mutex::n
 fn anzeigen() {
     let mut g = SCHIRM.lock().unwrap();
     let s = g.get_or_insert_with(kern::sys::Schirm::default);
-    s.aktualisieren();
+    s.aktualisieren().expect("Bildpuffer");
 }
 
 fn foto(name: &str) {
@@ -65,7 +65,7 @@ fn foto(name: &str) {
     for _ in 0..2 {
         let mut g = SCHIRM.lock().unwrap();
         let s = g.get_or_insert_with(kern::sys::Schirm::default);
-        if let Some(i) = s.aktualisieren() {
+        if let Some(i) = s.aktualisieren().expect("Bildpuffer") {
             let (w, h, voll) = sys::foto();
             let teil: Vec<u32> = s.puffer[i].px.iter().map(|&c| kern::grafik::von565(c)).collect();
             if teil != voll {

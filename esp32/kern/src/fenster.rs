@@ -726,13 +726,27 @@ impl Welt {
 
     /// Nur das Rechteck `r` zusammensetzen (Dirty-Rect).
     pub fn komponieren_teil(&self, ziel: &mut Puffer, r: Clip) {
+        self.komponieren_versetzt(ziel, r, 0);
+    }
+
+    /// Bildschirmzeilen ab `y` in einen bildschirmbreiten Streifen zusammensetzen.
+    pub fn komponieren_streifen(&self, ziel: &mut Puffer, y: usize) {
+        assert_eq!(ziel.w, self.w as usize, "Streifenbreite");
+        assert!(y <= self.h as usize && ziel.h <= self.h as usize - y, "Streifen ausserhalb des Bildschirms");
+        let y = y as i32;
+        let r = Clip { x0: 0, y0: y, x1: self.w, y1: y + ziel.h as i32 };
+        self.komponieren_versetzt(ziel, r, y);
+    }
+
+    fn komponieren_versetzt(&self, ziel: &mut Puffer, r: Clip, y_ursprung: i32) {
         let mut z = Zeichner::neu(ziel);
-        z.clip = z.clip.schnitt(r);
+        z.clip = z.clip.schnitt(r.verschoben(0, -y_ursprung));
         if z.clip.leer() {
             return;
         }
-        let (x0, y0) = (z.clip.x0, z.clip.y0);
-        let (cw, ch) = (z.clip.x1 - x0, z.clip.y1 - y0);
+        let (x0, y0) = (z.clip.x0, z.clip.y0 + y_ursprung);
+        let (cw, ch) = (z.clip.x1 - z.clip.x0, z.clip.y1 - z.clip.y0);
+        z.oy = -y_ursprung;
         // Fenster sind undurchsichtige Rechtecke: ab dem obersten, das das
         // Rechteck ganz bedeckt, ist alles darunter unsichtbar (B5: beim
         // Scrollen im Browser setzt der Compositor sonst Hintergrund, Bild

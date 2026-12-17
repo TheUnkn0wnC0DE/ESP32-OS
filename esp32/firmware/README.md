@@ -46,6 +46,26 @@ level is estimated from voltage, not measured by a fuel gauge; verify the
 reading against a multimeter. A plausible voltage alone does not prove that a
 battery is connected.
 
+For an experimental native-resolution desktop that composes strips directly
+into an LCD-X display back buffer, set both build-time variables before the
+LCD-X build:
+
+```powershell
+$env:ESP32OS_NATIVE_LCD_X = '1'
+$env:ESP32OS_DIRECT_LCD_X = '1'
+.\esp32\firmware\bauen_flashen.ps1 -Board waveshare-lcd-x -Nur esp32os -NurBauen
+```
+
+This skips the two full-screen compositor buffers, but windows still have
+their own pixel buffers. The saved memory is shared between the system heap
+and program pool. The back-buffer path is experimental; unset both variables
+to build the standard desktop. On one board, touch worked and Settings and
+Browser opened sequentially. Browser started with a reduced heap, so complex
+pages may run out of memory. Longer-running and multi-window behavior remain
+unverified. The optional board regression script
+[`lcd_x_browser_lauf.ps1`](../werkzeuge/board/lcd_x_browser_lauf.ps1) requires
+a separate autopilot build; it resets the board but does not flash it.
+
 An optional SHT3x-D sensor at I²C address `0x44` can share the LCD-X bus
 (SDA GPIO7, SCL GPIO8). Power it at the voltage required by the module and
 ensure its I²C signals are 3.3 V compatible. Switch off power before wiring
