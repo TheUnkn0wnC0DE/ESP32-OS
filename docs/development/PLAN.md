@@ -3029,13 +3029,19 @@ Nutzers.
   den Release-Dateien (`starttest_release_v1.1.txt`: Desktop nach 2,8 s
   bzw. 2,0 s, WLAN läuft), Y10-Spieletest (`y10_spiele_gedreht.png`),
   alle Tests grün (ein wackeliger Test, siehe unten).
-- [ ] **Tastatur-Tests unter Last robuster machen:** d8_tastatur und
+- [x] **Tastatur-Tests unter Last robuster machen:** d8_tastatur und
   gedrueckte_taste_kleiner_und_dunkler schlugen je einmal fehl, als
   parallel Firmware gebaut wurde (feste Wartezeit 150 ms); ohne Last
   6 × 79/79 grün (06.12.). Auf ein Ereignis warten statt auf eine Zeit.
   Ebenso `bildschirmfoto_per_uhr_und_menue` (14.12.): einmal rot im
   Gesamtlauf (Pixelvergleich während eines Neuzeichnens), danach allein
   3 × grün.
+  Erledigt 18.12.: d8_tastatur (`bild` wartet auf zwei gleiche Fotos) und
+  gedrueckte_taste_kleiner_und_dunkler (wartet auf Ruhe und auf das
+  Neuzeichnen der Taste) warten auf Ereignisse; der Bildschirmfoto-Test
+  vergleicht die Pixel bis zu 2 s lang. Nachweis: alle drei Testdateien
+  5 × hintereinander grün unter Volllast aller Kerne (Python-Lastschleifen
+  parallel), je `test result: ok`.
 
 ### X. Extremtest und WLAN-Update Guition (Nutzer 06.12.)
 
@@ -3630,24 +3636,35 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ihre Panik) bleibt gleich.
   Nachweis: Bau beider Boards Exit 0; Guition 5 986 432 → 5 818 752 Byte
   (−167 680; 95,5 % des Update-Slots, ~276 KB frei), Waveshare 5 983 504 →
-  5 815 520 Byte (93,4 %); Auflösungscode danach 2 102 Byte. Board-Start
-  noch nicht geprüft, siehe Abweichungen.
+  5 815 520 Byte (93,4 %); Auflösungscode danach 2 102 Byte.
+  Board-Start und Absturz geprüft (siehe Z10).
+- [x] **Z10 Board-Test Z1b, Z3–Z9 auf beiden Boards (18.12. abends)** –
+  Autopilot durch die Gestenerkennung (`docs/nachweise/z/z4_z9_ablauf1.txt`,
+  `…ablauf2.txt`), Waveshare (COM3) und Guition (COM6), Firmware mit Z9.
+  Ergebnisse (Logs `z4_z9_ws_log.txt`, `z4_z9_gu_log.txt`, Fotos
+  `z_*_waveshare.png` / `z_*_guition.png`): Startmenü 15 Einträge, Malen
+  unter „More programs“; Sudoku – Feld wählen, falsche Ziffer (2
+  Konflikte, rot), Hinweis (0 Konflikte), Stufe Mittel: neues Rätsel in
+  ~0,3 s; Vier – vier Züge, Computer antwortet in ~0,25 s (Mittel) bzw.
+  ~0,3 s (Schwer, erster Zug); Schlange – Start, Wisch nach oben, Tipp
+  links, linker Rand → vorbei; Paare – vier Züge, falsche Paare drehen
+  sich um; Minenfeld – erster Tipp öffnet 9 bzw. 36 Felder, zwei Fahnen per
+  Halten; Malen – Blau, Füllen (129 930 Pixel); Stoppuhr – Start, Runde
+  (00:02.5), Stopp bei 00:04.5; Z9 – `absturz_test` meldet „Store access
+  fault“, das Fenster „Program crashed“ erscheint, Rechner startet danach
+  normal (beide Boards). Kein Neustart, kein Hänger ausser den bekannten
+  „HÄNGT bei Bild“-Meldungen während der Foto-Übertragung.
+  Erste Runde: Sudoku lief nicht, weil mein Ablauf das Startmenü offen
+  liess (Taps landeten im Menü und öffneten Einstellungen → Datum/Zeit,
+  nichts gespeichert); zweite Runde ohne Menü, siehe oben. Danach wieder
+  normale Firmware auf beiden Boards.
 
 ## Abweichungen
 
-- **Z9 ohne Board-Start (18.12.):** Die Firmware ohne Namensauflösung der
-  Stapelspuren ist für beide Boards gebaut, aber nicht gestartet (kein Board
-  angesteckt). Vor dem nächsten Release beide Boards damit starten, ein
-  Programm abstürzen lassen (`absturz_test`) und prüfen, dass die Meldung
-  kommt und das System weiterläuft.
-
-- **Z1/Z2 nur am Waveshare geprüft, Z1b und Z3–Z8 noch an keinem Board
-  (18.12.):** Der Guition war nicht angesteckt, der Waveshare ging nach
-  dem Z1/Z2-Lauf mit dem Nutzer weg. Z1b und Z3 sind am PC per Finger
-  geprüft (Gestenerkennung wie am Board), ebenso Z4–Z8 (18.12. nachmittags,
-  kein Board angesteckt). Alle sind reine Desktop-Programme ohne
-  Board-Code; der Kern-Zusatz `zeichenflaeche_setzen` ist für beide Boards
-  gleich. Nachholen, sobald ein Board wieder dran ist.
+- **Z1–Z9 Board-Test (18.12.): erledigt** – zuerst ohne Board nur am PC
+  geprüft, am Abend auf beiden Boards nachgeholt (Z10). Z1/Z2 waren schon
+  am Waveshare geprüft; am Guition liefen Malen (Füllen) und alle neuen
+  Spiele, Zahlenschieber dort nicht eigens.
 
 - **Y2 (13.12.): Wikipedia „RISC-V“ nicht ganz.** Gemessen braucht die
   Seite auch ohne JS 29,9 MB Heap (PC i686), der Browser hat am Board

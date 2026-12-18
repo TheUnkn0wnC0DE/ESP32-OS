@@ -27,8 +27,14 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   FEHLER=0 (64 desktop 123 Tests).
 - Z9: Firmware ohne Namensauflösung der Stapelspuren (std-Feature
   `backtrace-trace-only`): −168 KB, Guition 95,5 % (276 KB frei), Waveshare
-  93,4 %. Gebaut, am Board noch nicht gestartet (Abweichung in PLAN.md) –
-  vor dem nächsten Release prüfen.
+  93,4 %.
+- Abends beide Boards angesteckt (Waveshare COM3, Guition COM6): Board-Test
+  Z10 per Autopilot – alle neuen Programme und die Stoppuhr laufen auf
+  beiden Boards, `absturz_test` wird mit der Z9-Firmware sauber gemeldet,
+  System läuft weiter. Nachweise in `docs/nachweise/z/`. Danach normale
+  Firmware auf beiden Boards. Abweichungen zu Z1–Z9 damit erledigt.
+- Test `bildschirmfoto_per_uhr_und_menue` vergleicht die Pixel bis zu 2 s
+  lang statt einmal (war einmal rot während eines Neuzeichnens).
 
 ## 18.12. – Z: Malen, Zahlenschieber, Minenfeld
 
