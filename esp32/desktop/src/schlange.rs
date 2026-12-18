@@ -202,6 +202,9 @@ impl Spiel {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
+/// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
+pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Letzter Stand als Text („Laenge 3, Punkte 0, Rekord 0, Kopf 8/6, Bereit“).
 pub fn zuletzt() -> String {
     ZULETZT.holen()
@@ -320,7 +323,8 @@ fn rekord_merken(s: &Spiel, rekord: &mut u32) {
 /// Programm „schlange“.
 pub fn programm() {
     let mut rekord = konfig::rekord_schlange();
-    let mut s = Spiel::neu(sys::zeitzaehler() ^ 0x9E37_79B9);
+    let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
+    let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x9E37_79B9 });
     let mut naechster = sys::zeit_ns();
     // ein Wisch lenkt einmal: weitere Bildlauf-Ereignisse derselben Bewegung
     // (bis 0,15 s Pause) zählen nicht – sonst könnte ein schräger Wisch

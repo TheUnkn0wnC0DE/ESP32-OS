@@ -11,11 +11,13 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
 ## 18.12. (abends) – Z11 Solitär, PR 6 gelesen
 
-- **OK erbeten: Release v1.2 veröffentlichen?** Paket liegt lokal unter
-  `release/v1.2/`, Release-Prüfung sauber, beide Boards starten mit den
-  Release-Dateien (sie laufen jetzt damit). Beim Veröffentlichen: Tag
-  `v1.2`, Release-Text `docs/release/v1.2.md`, Dateien hochladen,
-  `gh workflow run flasher.yml --ref main`, README auf 1.2, CHANGELOG-Datum.
+- **Release v1.2 veröffentlicht** (Nutzer 18.12.: „Ja pushe es und mache
+  weiter“): Paket nach den letzten Tests neu gebaut, Release-Prüfung
+  sauber, Starttest beider Boards mit genau diesen Dateien (beide laufen
+  jetzt damit), Tag `v1.2` auf dem Release-Commit von `main`, Web-Flasher
+  neu veröffentlicht.
+- Touch-Tests nachgeholt: Paare gewinnen, Sudoku ganz lösen, Rekord der
+  Schlange (feste Saat, je 3 × grün).
 - Z11 Solitär (Klondike) neu, am PC und auf beiden Boards geprüft;
   Guition jetzt 95,9 % des Update-Slots (~250 KB frei).
 - PR 6 (Waveshare LCD-X 10.1") nur lokal gelesen, nichts gepostet:

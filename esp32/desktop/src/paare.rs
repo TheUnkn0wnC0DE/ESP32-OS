@@ -140,6 +140,9 @@ impl Spiel {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
+/// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
+pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Letzter Stand als Text („Zuege 3, Paare 1, offen 0, Zeit 12, Laeuft“).
 pub fn zuletzt() -> String {
     ZULETZT.holen()
@@ -235,7 +238,8 @@ fn bilder_laden(s: &Spiel) -> Bilder {
 /// Programm „paare“.
 pub fn programm() {
     let mut bester = konfig::bestwert_paare();
-    let mut s = Spiel::neu(sys::zeitzaehler() ^ 0x85EB_CA6B);
+    let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
+    let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x85EB_CA6B });
     let mut bilder = bilder_laden(&s);
     let mut start: Option<u32> = None;
     let mut ende: Option<u32> = None;

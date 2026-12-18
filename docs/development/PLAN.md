@@ -2819,7 +2819,9 @@ und Verzeichnis auf GitHub).
   Starttest beider Boards mit den Release-Dateien –
   `docs/nachweise/v12/starttest_release_v1.2.txt`. README nennt erst beim
   Veröffentlichen 1.2 als neueste Version (Zeilen „latest release“ und
-  Grösse). OK des Nutzers in STATUS erbeten; veröffentlicht ist nichts.
+  Grösse). OK des Nutzers in STATUS erbeten. Nutzer-OK 18.12. („Ja pushe
+  es und mache weiter“): Paket neu gebaut, Starttest wiederholt, README
+  und CHANGELOG auf 1.2, Release `v1.2` veröffentlicht.
   Punkte seit 1.1 mit Nachweis: Z1–Z3 (Malen, Zahlenschieber, Minenfeld),
   Z4–Z8 (Sudoku, Vier, Stoppuhr, Schlange, Paare), Z9 (−165 KB), Z10
   (Board-Test), Z11 (Solitär), Tastatur-Tests unter Last – je mit Nachweis
@@ -3637,7 +3639,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   System-Heaps, bis ~180 KB) → Paare entpackt seine Bilder mit
   `shell::symbol_eigen` nur im eigenen Heap.
   Nicht per Touch getestet (nur Einheitstests): Sieg und Bestwert bei Paare,
-  Sudoku-Sieg per Finger, Rekord der Schlange.
+  Sudoku-Sieg per Finger, Rekord der Schlange. **Nachgeholt 18.12.:** mit
+  fester Saat (`SAAT`, nur Tests) – `tests/paare_gewinnen.rs` (12 Paare per
+  Finger, „Gewonnen“, `best_pairs=12` gespeichert), `tests/sudoku_loesen.rs`
+  (alle 43 freien Felder per Finger, „Geloest“, Zeit steht still),
+  `tests/schlange_rekord.rs` (Tipp in der Spalte des Apfels lenkt hin,
+  Apfel gefressen, Wand → `best_snake=1` gespeichert); je 3 × grün.
 - [x] **Z9 Platz im Flash: Stapelspuren ohne Namensauflösung** – Die
   Firmware enthielt ~170 KB Code der Standardbibliothek, der Stapelspuren in
   Funktionsnamen auflöst (gimli, addr2line, Entpacker; Messung mit

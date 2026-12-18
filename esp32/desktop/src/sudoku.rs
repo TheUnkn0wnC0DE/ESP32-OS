@@ -244,6 +244,9 @@ impl Spiel {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
+/// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
+pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Letzter Stand als Text („frei 43, Konflikte 0, Zeit 12, Leicht, Laeuft“).
 pub fn zuletzt() -> String {
     ZULETZT.holen()
@@ -369,7 +372,8 @@ fn zeichnen(s: &Spiel, sekunden: u32) {
 /// Programm „sudoku“.
 pub fn programm() {
     let mut stufe = 0;
-    let mut s = Spiel::neu(sys::zeitzaehler() ^ 0x2545_F491, stufe);
+    let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
+    let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x2545_F491 }, stufe);
     let mut start = sys::zeitzaehler();
     let mut ende: Option<u32> = None;
     let sekunden = |start: u32, ende: Option<u32>| ende.unwrap_or_else(sys::zeitzaehler).wrapping_sub(start) / 100;
