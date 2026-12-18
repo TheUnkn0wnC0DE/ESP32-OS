@@ -25,6 +25,10 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Programme nur, wenn vorher Platz gespart wird.
 - Review (Subagent) ohne harte Fehler, Befunde behoben; voller Testlauf
   FEHLER=0 (64 desktop 123 Tests).
+- Z9: Firmware ohne Namensauflösung der Stapelspuren (std-Feature
+  `backtrace-trace-only`): −168 KB, Guition 95,5 % (276 KB frei), Waveshare
+  93,4 %. Gebaut, am Board noch nicht gestartet (Abweichung in PLAN.md) –
+  vor dem nächsten Release prüfen.
 
 ## 18.12. – Z: Malen, Zahlenschieber, Minenfeld
 

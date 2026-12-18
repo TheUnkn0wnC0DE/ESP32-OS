@@ -3620,8 +3620,26 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `shell::symbol_eigen` nur im eigenen Heap.
   Nicht per Touch getestet (nur Einheitstests): Sieg und Bestwert bei Paare,
   Sudoku-Sieg per Finger, Rekord der Schlange.
+- [x] **Z9 Platz im Flash: Stapelspuren ohne Namensauflösung** – Die
+  Firmware enthielt ~170 KB Code der Standardbibliothek, der Stapelspuren in
+  Funktionsnamen auflöst (gimli, addr2line, Entpacker; Messung mit
+  `riscv32-esp-elf-nm`). Am Board findet er nichts (Debug-Infos liegen nicht
+  im Flash), Panikmeldungen laufen über den eigenen Hook (nur Text). In
+  `esp32/firmware/.cargo/config.toml`: `build-std-features =
+  ["panic-unwind", "backtrace-trace-only"]` – Abwickeln (Programme fangen
+  ihre Panik) bleibt gleich.
+  Nachweis: Bau beider Boards Exit 0; Guition 5 986 432 → 5 818 752 Byte
+  (−167 680; 95,5 % des Update-Slots, ~276 KB frei), Waveshare 5 983 504 →
+  5 815 520 Byte (93,4 %); Auflösungscode danach 2 102 Byte. Board-Start
+  noch nicht geprüft, siehe Abweichungen.
 
 ## Abweichungen
+
+- **Z9 ohne Board-Start (18.12.):** Die Firmware ohne Namensauflösung der
+  Stapelspuren ist für beide Boards gebaut, aber nicht gestartet (kein Board
+  angesteckt). Vor dem nächsten Release beide Boards damit starten, ein
+  Programm abstürzen lassen (`absturz_test`) und prüfen, dass die Meldung
+  kommt und das System weiterläuft.
 
 - **Z1/Z2 nur am Waveshare geprüft, Z1b und Z3–Z8 noch an keinem Board
   (18.12.):** Der Guition war nicht angesteckt, der Waveshare ging nach
