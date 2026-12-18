@@ -2810,8 +2810,20 @@ und Verzeichnis auf GitHub).
   App-Store), `stabil_lauf.ps1 -Minuten 40` auf dem Stand mit D2/D3:
   0 CPU-Fehler, 0 abort, 0 Panik, 0 Programmabstürze, 0 „Speicher voll“,
   0 Neustarts (`docs/nachweise/sd/sd_auswertung.txt`).
-- [ ] **R12 v1.2 vorbereiten** – README, CHANGELOG, Paket, Release-Check;
+- [x] **R12 v1.2 vorbereiten** – README, CHANGELOG, Paket, Release-Check;
   OK in STATUS erbitten. Am Ende: Liste aller Punkte mit Nachweis.
+  Erledigt 18.12.: `VERSION` 1.2, CHANGELOG-Abschnitt „1.2 (not released
+  yet)“, Release-Text `docs/release/v1.2.md` (Inhalt Z1–Z11, Dateitabelle),
+  Paket `release_paket.ps1 -Version 1.2` mit Release-Prüfung (keine
+  WLAN-Daten, keine lokalen Pfade) – `docs/nachweise/v12/release_paket_v1.2.txt`;
+  Starttest beider Boards mit den Release-Dateien –
+  `docs/nachweise/v12/starttest_release_v1.2.txt`. README nennt erst beim
+  Veröffentlichen 1.2 als neueste Version (Zeilen „latest release“ und
+  Grösse). OK des Nutzers in STATUS erbeten; veröffentlicht ist nichts.
+  Punkte seit 1.1 mit Nachweis: Z1–Z3 (Malen, Zahlenschieber, Minenfeld),
+  Z4–Z8 (Sudoku, Vier, Stoppuhr, Schlange, Paare), Z9 (−165 KB), Z10
+  (Board-Test), Z11 (Solitär), Tastatur-Tests unter Last – je mit Nachweis
+  bei ihrem Punkt in Teil Z bzw. Q2.
 
 ## Q2. Qualität 1.0.6 (Nutzer 28.11.)
 

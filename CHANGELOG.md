@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2 (not released yet)
 
 - **Paint:** draw with your finger in eight colours and three brush sizes, with an eraser, a fill bucket, undo (four steps) and *Save* as PNG to `Zeichnungen` on the microSD card (internal flash without a card). The canvas starts drawing as soon as the finger touches it.
 - **Number Slide:** a 4 × 4 sliding number puzzle (swipe or arrow keys, best score kept), in *Start → Games*.
