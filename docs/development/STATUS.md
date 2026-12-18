@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 13.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 18.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,25 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 18.12. – Z: Malen, Zahlenschieber, Minenfeld
+
+- Nutzer: frei das OS verbessern, „coole Sachen“ hinzufügen.
+- Z1 Malen (Desktop-Symbol) und Z2 Zahlenschieber (Startmenü → Spiele),
+  dazu im Kern `sys::zeichenflaeche_setzen` (Finger malt sofort statt zu
+  wischen). PC-Touch-Tests und Waveshare-Autopilot grün; Guition noch
+  nicht geprüft (nicht angesteckt, Abweichung).
+- Board-Test hat eine Datei auf der SD-Karte des Waveshare angelegt:
+  `/sd0/1/Zeichnungen/Zeichnung_2026-12-18_13-34-31.png` (nur neu
+  angelegt, nichts überschrieben). Waveshare läuft wieder mit normaler
+  Firmware (94,6 % der Partition).
+- Danach (Waveshare abgesteckt): Z1b Füllen in Malen, Z3 Minenfeld – am
+  PC per Finger geprüft, am Board noch offen. Startmenü höchstens 15
+  Einträge (Malen am Board unter „Mehr Programme“).
+- Grösse mit Z1–Z3: Waveshare 5 911 136 Byte (94,9 % von 6 225 920),
+  Guition 5 914 192 Byte (97,0 % des Update-Slots 0x5D0000, 180 KB
+  frei) – beim Guition wird es eng für weitere grosse Programme.
+- PR 6 (Waveshare LCD-X, fremder Beitrag) noch nicht geprüft.
 
 ## 14.12. – Y9, Y10 erledigt; Release 1.1
 

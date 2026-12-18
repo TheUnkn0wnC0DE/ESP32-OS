@@ -214,6 +214,15 @@ pub fn lautstaerke_setzen(v: u8) -> bool {
     speichern("volume", &v.to_string())
 }
 
+/// Rekord im Zahlenschieber (0 ohne Eintrag).
+pub fn rekord_zahlenschieber() -> u32 {
+    zahl("best_number_slide").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)
+}
+
+pub fn rekord_zahlenschieber_setzen(punkte: u32) -> bool {
+    speichern("best_number_slide", &punkte.to_string())
+}
+
 /// Wecker stellen (Minute des Tages) und speichern.
 pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);

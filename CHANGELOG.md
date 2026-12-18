@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Paint:** draw with your finger in eight colours and three brush sizes, with an eraser, a fill bucket, undo (four steps) and *Save* as PNG to `Zeichnungen` on the microSD card (internal flash without a card). The canvas starts drawing as soon as the finger touches it.
+- **Number Slide:** a 4 × 4 sliding number puzzle (swipe or arrow keys, best score kept), in *Start → Games*.
+- **Mine Field:** 14 × 8 fields with 18 mines; tap to open (the first tap is always safe), hold to place a flag, or switch *Tap: flag* on. In *Start → Games*.
+- The start menu keeps at most 15 entries; programs that do not fit move to the front of *More programs* (their desktop icon stays).
+- For programs: `sys::zeichenflaeche_setzen` marks a drawing area where a finger drags right away instead of scrolling.
+
 ## 1.1 (2026-12-14)
 
 - **Guition: updates over Wi-Fi and rollback.** Two firmware slots, the update loads only `guition-esp32os.bin`, checks its SHA-256 and falls back to the old slot if the new one does not start. The partition layout changes: install 1.1 once over USB with the web flasher; Guition settings are lost once.

@@ -3482,7 +3482,75 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   unter „Known issues“, Quellcode am Tag, `THIRD_PARTY_NOTICES.md`,
   Angebot des vollständigen Quellcodes samt Patches.
 
+### Z. Freie Verbesserungen (Nutzer 18.12.: „du kannst frei das OS verbessern, füge ein paar coole Sachen hinzu“)
+
+- [x] **Z1 Malen** – Mal-App für den Finger: acht Farben, drei
+  Strichstärken, Radierer, Rückgängig (vier Schritte), neue Leinwand,
+  Speichern als PNG unter `/sd0/1/Zeichnungen` (ohne SD `/rd/1/…`).
+  Dafür neu im Kern: `sys::zeichenflaeche_setzen` – ein Fenster meldet eine
+  Fläche an, auf der ein Finger sofort mit gedrückter Taste zieht (sonst
+  würde die Bewegung in den ersten 300 ms als Wischen/Scrollen erkannt).
+  Desktop-Symbol (Palette, Symbol 59).
+  Startmenü: Das Hauptmenü hätte am Board damit 16 Einträge (6. Zeile bis
+  an den oberen Rand, `browser_menue` schlug fehl). Neu: höchstens 15
+  (`MENUE_MAX`), Programme mit Desktop-Symbol, die nicht mehr passen,
+  stehen vorne in „Mehr Programme“ (`hauptmenue_programme`, Test
+  `hauptmenue_hoechstens_15`) – am Board Malen.
+  Nachweis PC: `tests/malen.rs` (Rot antippen, Strich per Finger, Farbe
+  im Bildschirmfoto, Speichern, PNG zurückgelesen mit Strich),
+  Einheitstests `strich_und_rueckgaengig`, `rand_und_png`.
+  Nachweis Waveshare (18.12., Autopilot durch die Gestenerkennung): Rot,
+  Blau, Stärke „Dick“, Gelb gewählt, drei Striche gemalt (Foto
+  `docs/nachweise/z/z1_malen_waveshare.png`), gespeichert als
+  `/sd0/1/Zeichnungen/Zeichnung_….png` (Log `LISTE`), kein Absturz.
+- [x] **Z1b Malen: Füllen (Farbeimer)** – Knopf „Füllen“: Tippen füllt
+  die zusammenhängende Fläche gleicher Farbe (Zeilen-Flutfüllung ohne
+  Rekursion), Rückgängig wie beim Strich. Leiste dafür schmaler
+  (Farbfelder 28 px, Knöpfe 57 px).
+  Nachweis PC: `tests/malen.rs` (Blau, Füllen, Fläche blau, roter Strich
+  bleibt, gespeicherte PNG mit gefüllter Fläche, Bild
+  `malen_fuellen.png`), Einheitstest `fuellen_bleibt_in_der_flaeche`.
+  Board: noch nicht (kein Board angesteckt), siehe Abweichungen.
+- [x] **Z2 Zahlenschieber** – eigenes Schiebe-Puzzle 4 × 4 (Mechanik wie
+  2048, eigener Name und eigene Farben): Wischen oder Pfeiltasten, ein Zug
+  je Wisch, Punkte, Rekord in den Einstellungen (`best_number_slide`, nur
+  bei Spielende, neuem Spiel und Schliessen geschrieben – schont den
+  Flash). Startmenü → Spiele.
+  Nachweis PC: `tests/zahlenschieber.rs` (8 Wische per Finger → 8 Züge),
+  Einheitstests `verschmelzen`, `richtungen_und_ende`,
+  `neue_steine_nur_2_und_4`.
+  Nachweis Waveshare (18.12.): 8 Wische (links, rechts, hoch, runter) → 8
+  Züge, Punkte 20 (Log `docs/nachweise/z/z_board_log.txt`, Foto
+  `z2_zahlenschieber_waveshare.png`). Guition nicht geprüft (nicht
+  angesteckt), siehe Abweichungen.
+
+- **Review Z (18.12., Subagent, nur Diff):** behoben – (1) Malen: Loslassen
+  über der Taskleiste kommt nie an (dort gehört die Maus nur ihr), der
+  nächste Finger hätte eine Linie vom alten Ende gezogen → ein neuer Druck
+  beendet den alten Strich, Maske ohne „nur über dem Fenster“; Test in
+  `tests/malen.rs` (Strich über den Rand, keine Verbindungslinie).
+  (2) Speicherspitze beim Speichern nach vier Rückgängig-Ständen ~3,3 MB →
+  Heap 4 MB. (3) `tests/fenster_board.rs` (32 Bit, Board-Ablauf) sucht den
+  Menü-Ordner jetzt selbst wie `stabil.rs`. Füllen ohne Änderung gibt den
+  Rückgängig-Platz zurück.
+- [x] **Z3 Minenfeld** – eigenes Minensuch-Spiel 14 × 8, 18 Minen:
+  Tippen deckt auf (erster Tipp immer sicher, leere Flächen öffnen sich),
+  Halten setzt eine Fahne, Schalter „Tippen: Fahne“ für den Finger, Zeit
+  und verbleibende Minen, Startmenü → Spiele (Symbol 14).
+  Nachweis PC: `tests/minenfeld.rs` (erster Tipp öffnet 12 Felder, Fahne
+  per Halten und per Schalter, Fahnen decken nichts auf, Zeit läuft, Bild
+  `minenfeld.png`), Einheitstests `erster_tipp_sicher_und_flaeche_oeffnet`
+  (49 Saaten), `fahne_schuetzt_mine_verliert_alles_offen_gewinnt`,
+  `feld_lage`. Board: noch nicht, siehe Abweichungen.
+
 ## Abweichungen
+
+- **Z1/Z2 nur am Waveshare geprüft, Z1b und Z3 noch an keinem Board
+  (18.12.):** Der Guition war nicht angesteckt, der Waveshare ging nach
+  dem Z1/Z2-Lauf mit dem Nutzer weg. Z1b und Z3 sind am PC per Finger
+  geprüft (Gestenerkennung wie am Board). Beide Programme sind reine Desktop-Programme ohne
+  Board-Code; der Kern-Zusatz `zeichenflaeche_setzen` ist für beide Boards
+  gleich. Nachholen, sobald ein Board wieder dran ist.
 
 - **Y2 (13.12.): Wikipedia „RISC-V“ nicht ganz.** Gemessen braucht die
   Seite auch ohne JS 29,9 MB Heap (PC i686), der Browser hat am Board
