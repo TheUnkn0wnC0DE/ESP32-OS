@@ -5,6 +5,11 @@
 - **Paint:** draw with your finger in eight colours and three brush sizes, with an eraser, a fill bucket, undo (four steps) and *Save* as PNG to `Zeichnungen` on the microSD card (internal flash without a card). The canvas starts drawing as soon as the finger touches it.
 - **Number Slide:** a 4 × 4 sliding number puzzle (swipe or arrow keys, best score kept), in *Start → Games*.
 - **Mine Field:** 14 × 8 fields with 18 mines; tap to open (the first tap is always safe), hold to place a flag, or switch *Tap: flag* on. In *Start → Games*.
+- **Sudoku:** a new puzzle every time with exactly one solution, three levels, a big number pad, hints, and conflicts shown in red. In *Start → Games*.
+- **Four in a Row:** 7 × 6 against the computer, three levels; who starts alternates. In *Start → Games*.
+- **Snake:** swipe, tap beside the head or use the arrow keys; the snake grows and speeds up with every apple, best score kept. In *Start → Games*.
+- **Pairs:** a memory game with 24 cards showing system icons; fewest moves kept. In *Start → Games*.
+- **Clock:** new *Stopwatch* tab with tenths of a second and lap times.
 - The start menu keeps at most 15 entries; programs that do not fit move to the front of *More programs* (their desktop icon stays).
 - For programs: `sys::zeichenflaeche_setzen` marks a drawing area where a finger drags right away instead of scrolling.
 

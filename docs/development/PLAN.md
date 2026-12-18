@@ -3542,13 +3542,92 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `minenfeld.png`), Einheitstests `erster_tipp_sicher_und_flaeche_oeffnet`
   (49 Saaten), `fahne_schuetzt_mine_verliert_alles_offen_gewinnt`,
   `feld_lage`. Board: noch nicht, siehe Abweichungen.
+- [x] **Z4 Sudoku** – 9 × 9, drei Stufen (Leicht 38, Mittel 31, Schwer
+  ~25 Vorgaben). Jedes Rätsel wird neu erzeugt (volles Feld zufällig, dann
+  Felder leeren, solange die Lösung eindeutig bleibt – Prüfung mit
+  Rückverfolgung, Feld mit den wenigsten Möglichkeiten zuerst). Feld
+  antippen, Ziffer im Zahlenblock (gross), Löschen, Hinweis, Stufe, Neues
+  Spiel; Tasten 1–9, 0/Rücktaste, Pfeile. Widersprüche rot, gleiche Ziffern
+  und Zeile/Spalte/Block hell markiert, Zeit. Startmenü → Spiele (Symbol 25).
+  Nachweis PC: `tests/sudoku.rs` (leeres Feld im Bildschirmfoto gesucht und
+  angetippt, Ziffer 5, Löschen, Hinweis ohne Widerspruch, Vorgabe bleibt,
+  Tasten 0 und 7, Stufe → Mittel mit neuem Rätsel, Bild `sudoku.png`),
+  Einheitstests `raetsel_eindeutig_und_loesung_gueltig` (4 Saaten, alle
+  Stufen, genau eine Lösung), `eintragen_konflikt_und_loesen`,
+  `auswahl_und_lage`. Board: noch nicht, siehe Abweichungen.
+- [x] **Z5 Vier in einer Reihe** – 7 × 6 gegen den Computer (eigene
+  Umsetzung der bekannten Spielidee): Spalte antippen oder Taste 1–7, der
+  Computer antwortet nach einer kurzen Pause (Alpha-Beta-Suche, Tiefe 2/4/6
+  je Stufe, Mitte zuerst). Siegreihe markiert, Zähler Du/Computer, wer
+  beginnt, wechselt mit jedem Spiel. Startmenü → Spiele (Symbol 13).
+  Nachweis PC: `tests/vier.rs` (Spalten per Finger, Computer antwortet,
+  volle Spalte – im Bild geprüft – nimmt nichts, Spiel bis zum Ende, Zähler, Stufe → Schwer
+  mit Computer-Beginn, Bild `vier.png`), Einheitstests
+  `viererreihen_und_sieg` (69 Reihen, schräg), `computer_gewinnt_und_blockt`
+  (alle Tiefen), `ganzes_spiel_endet`. Board: noch nicht, siehe Abweichungen.
+- [x] **Z6 Uhr: Stoppuhr** – vierter Reiter „Stoppuhr“: Zehntelsekunden
+  (Anzeige ×4), Start/Stopp/Weiter, Runde (läuft) bzw. Zurück
+  (angehalten), die letzten acht Runden mit Rundenzeit. Die Reiter sind
+  dafür schmaler (92 px, Beschriftung einfach gross).
+  Nachweis PC: `tests/uhr.rs` erweitert (Reiter per Finger, Start, Runde,
+  Stopp – Zeit steht 0,7 s still, Zurück auf 00:00.0, Bild
+  `z6_stoppuhr.png`), Einheitstest `stoppuhr_runden_und_pause`.
+- [x] **Z7 Schlange** – eigenes Schlangenspiel 24 × 12: Äpfel machen die
+  Schlange länger und schneller (170 → 75 ms je Schritt), Rand oder eigener
+  Körper beenden das Spiel. Steuerung per Wisch, Tipp neben den Kopf
+  (biegt zur Seite ab, auf der getippt wurde) oder Pfeiltasten, bis zu zwei
+  Abbiegungen vorgemerkt; Pause (Knopf/Leertaste), Rekord in den
+  Einstellungen (`best_snake`, nur bei Verbesserung geschrieben).
+  Neu gezeichnet werden je Schritt nur die geänderten Felder. Startmenü →
+  Spiele (Symbol 32).
+  Nachweis PC: `tests/schlange.rs` (Tipp startet, Wisch nach oben lenkt,
+  Tipp links neben den Kopf biegt ab, Pause hält den Kopf 0,6 s an,
+  Weiter, linker Rand → vorbei, Neues Spiel,
+  Bild `schlange.png`), Einheitstests `laufen_fressen_wachsen`,
+  `wand_und_eigener_koerper` (Schwanzfeld erlaubt), `tippen_und_wuensche`.
+  Board: noch nicht, siehe Abweichungen.
+- [x] **Z8 Paare** – Gedächtnisspiel mit 24 Karten (12 Paare), Bilder
+  aus den Systemsymbolen (48 px, jedes Spiel zwölf aus zwanzig): zwei
+  Karten antippen, gleiche bleiben offen (grüner Rand), falsche drehen sich
+  nach 0,9 s um oder sofort beim nächsten Tipp. Züge, Paare, Zeit,
+  Bestwert (wenigste Züge, `best_pairs`). Startmenü → Spiele (Symbol 68).
+  Der Ordner „Spiele“ hat damit 10 Einträge (Test `spieleordner_passt`:
+  höchstens 15).
+  Nachweis PC: `tests/paare.rs` (Karte 0 und nacheinander andere per
+  Finger, falsche Paare decken sich selbst zu, bis das erste Paar gefunden
+  ist; Neues Spiel; Bild `paare.png`), Einheitstests
+  `je_motiv_zwei_karten`, `paar_falsch_und_gewonnen` (ganzes Spiel in 13
+  Zügen), `lage`. Board: noch nicht, siehe Abweichungen.
+  Grösse mit Z1–Z8 (Bau 18.12., beide Exit 0): Waveshare 5 983 504 Byte
+  (96,1 % von 6 225 920), Guition 5 986 432 Byte (98,2 % des Update-Slots
+  0x5D0000, ~108 KB frei) – keine weiteren grossen Programme ohne vorher
+  Platz zu sparen.
+
+- **Review Z4–Z8 (18.12., Subagent, nur Diff):** keine harten Fehler;
+  behoben – (1) Vier: die 69 Viererreihen werden beim Übersetzen berechnet,
+  die Wurzel der Suche bricht schlechtere Züge ab dem besten bisherigen ab;
+  gemessen am PC längster Zug „Schwer“ ~10 ms (Board ~20–40-mal langsamer,
+  also unter 0,5 s; Test `rechenzeit_schwer`). Sudoku „Schwer“ ~3 ms je
+  Rätsel am PC (Test `erzeugungszeit`). (2) Schlange: ein Wisch lenkt nur
+  einmal (schräge Wische merkten sonst eine zweite Abbiegung vor), Halten
+  zählt wie Tippen (auch bei Vier). (3) Tests schärfer: `tests/vier.rs`
+  prüft die volle Spalte im Bildschirmfoto und dass ein weiterer Tipp nichts
+  ändert; `tests/schlange.rs` prüft den Tipp neben den Kopf (biegt nach
+  links ab, linker Rand → vorbei).
+  Dazu aus dem vollen Testlauf: `leck_system` meldete Paare (je neues
+  Motiv eine 48-px-Kopie im gemeinsamen Symbol-Zwischenspeicher des
+  System-Heaps, bis ~180 KB) → Paare entpackt seine Bilder mit
+  `shell::symbol_eigen` nur im eigenen Heap.
+  Nicht per Touch getestet (nur Einheitstests): Sieg und Bestwert bei Paare,
+  Sudoku-Sieg per Finger, Rekord der Schlange.
 
 ## Abweichungen
 
-- **Z1/Z2 nur am Waveshare geprüft, Z1b und Z3 noch an keinem Board
+- **Z1/Z2 nur am Waveshare geprüft, Z1b und Z3–Z8 noch an keinem Board
   (18.12.):** Der Guition war nicht angesteckt, der Waveshare ging nach
   dem Z1/Z2-Lauf mit dem Nutzer weg. Z1b und Z3 sind am PC per Finger
-  geprüft (Gestenerkennung wie am Board). Beide Programme sind reine Desktop-Programme ohne
+  geprüft (Gestenerkennung wie am Board), ebenso Z4–Z8 (18.12. nachmittags,
+  kein Board angesteckt). Alle sind reine Desktop-Programme ohne
   Board-Code; der Kern-Zusatz `zeichenflaeche_setzen` ist für beide Boards
   gleich. Nachholen, sobald ein Board wieder dran ist.
 

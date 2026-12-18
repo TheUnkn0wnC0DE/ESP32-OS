@@ -9,6 +9,23 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 18.12. (später) – Z4–Z8: Sudoku, Vier in einer Reihe, Stoppuhr, Schlange, Paare
+
+- Nutzer: „Mache weiter“, dann Ziel „weiter machen, bis dir nichts mehr
+  zur Verbesserung einfällt“.
+- Neu (alle Startmenü → Spiele, ausser der Stoppuhr): Z4 Sudoku (eindeutige
+  Rätsel, drei Stufen, Hinweis), Z5 Vier in einer Reihe gegen den Computer
+  (Alpha-Beta, drei Stufen), Z6 Stoppuhr als vierter Reiter der Uhr
+  (Runden), Z7 Schlange (Wischen/Tippen/Pfeile, Rekord), Z8 Paare
+  (Gedächtnisspiel mit Systemsymbolen, Bestwert).
+- Alle am PC per Finger getestet (eigene Touch-Tests), an keinem Board
+  (keins angesteckt) – Abweichung in PLAN.md.
+- Grösse mit Z1–Z8: Waveshare 5 983 504 Byte (96,1 %), Guition
+  5 986 432 Byte (98,2 % des Update-Slots, ~108 KB frei). Weitere grosse
+  Programme nur, wenn vorher Platz gespart wird.
+- Review (Subagent) ohne harte Fehler, Befunde behoben; voller Testlauf
+  FEHLER=0 (64 desktop 123 Tests).
+
 ## 18.12. – Z: Malen, Zahlenschieber, Minenfeld
 
 - Nutzer: frei das OS verbessern, „coole Sachen“ hinzufügen.

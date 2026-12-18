@@ -151,6 +151,15 @@ pub fn symbol(i: usize, g: u32) -> Rgba {
     b
 }
 
+/// Symbol `i` in Grösse `g` nur im eigenen Heap, ohne den gemeinsamen
+/// Zwischenspeicher (für Programme wie „Paare“, die viele verschiedene
+/// Symbole zeigen – im System-Heap blieben sonst bis zu 20 Kopien liegen,
+/// Lecktest 18.12.).
+pub fn symbol_eigen(i: usize, g: u32) -> Rgba {
+    let b = symbol_entpacken(&erzeugt::SYMBOLE_32, i.min(erzeugt::SYMBOLE_ANZAHL - 1), 32);
+    if g == 32 { b } else { kolibri::libimg::skalieren(&b, g, g, true) }
+}
+
 /// Bild mit Alpha über einen bekannten Untergrund `hg(x, y)` mischen und
 /// zeichnen (Funktion 65 kennt kein Alpha).
 pub fn bild_auf(b: &Rgba, x: i32, y: i32, hg: impl Fn(i32, i32) -> u32) {
@@ -822,7 +831,7 @@ const ZEILE_M: i32 = 44;
 /// Gehört ins Startmenü-Ordner „Spiele“: die Vollbild-Spiele (Start per
 /// Neustart) und die Fenster-Spiele Zahlenschieber und Minenfeld.
 fn ist_spiel(programm: &str) -> bool {
-    programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld")
+    programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld" | "sudoku" | "vier" | "schlange" | "paare")
 }
 
 /// Einträge des Startmenüs (Name, Programm, Symbol). `ordner`: "" = das
@@ -1194,6 +1203,13 @@ mod tests {
         let (h, u) = hauptmenue_programme(&alle);
         assert_eq!((h.len(), u.iter().map(|a| a.programm).collect::<Vec<_>>()), (10, vec!["malen"]));
         assert_eq!(h.len() + 5, MENUE_MAX);
+    }
+
+    /// Z4–Z8: Der Ordner „Spiele“ passt ebenfalls (höchstens 15 Einträge).
+    #[test]
+    fn spieleordner_passt() {
+        let n = crate::anwendungen().iter().filter(|a| ist_spiel(a.programm)).count();
+        assert!((10..=MENUE_MAX).contains(&n), "{n} Spiele");
     }
 
     use super::*;

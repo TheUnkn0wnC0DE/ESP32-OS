@@ -132,6 +132,23 @@ fn uhr_wecker_und_timer() {
     f.knopf(uhr::K_STOPP);
     bis(10, || uhr::KLINGELN.load(Relaxed) == 0 && anzeige_zuletzt() == "00:10", "Stopp → Timer wieder auf 00:10");
 
+    // Z6 Stoppuhr: Start, Runde, Stopp (Zeit steht), Weiter/Zurück
+    f.knopf(uhr::K_REITER + 3);
+    bis(10, || anzeige_zuletzt() == "00:00.0", "Stoppuhr-Reiter");
+    f.knopf(uhr::K_S_START);
+    bis(10, || anzeige_zuletzt().as_str() >= "00:01.0", "Stoppuhr läuft");
+    f.knopf(uhr::K_S_RUNDE);
+    std::thread::sleep(Duration::from_millis(500));
+    f.knopf(uhr::K_S_START);
+    std::thread::sleep(Duration::from_millis(300));
+    let stand = anzeige_zuletzt();
+    assert!(stand.as_str() >= "00:01.5", "Stand {stand}");
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(anzeige_zuletzt(), stand, "angehalten");
+    foto("z6_stoppuhr");
+    f.knopf(uhr::K_S_RUNDE);
+    bis(10, || anzeige_zuletzt() == "00:00.0", "Zurück auf null");
+
     // Wecker bei geschlossener Uhr: Fenster schliessen (Knopf 1)
     let schliessen = kern::kern_abschnitt(|| {
         kern::fenster::mit_welt(|w| {

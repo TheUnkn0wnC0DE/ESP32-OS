@@ -223,6 +223,24 @@ pub fn rekord_zahlenschieber_setzen(punkte: u32) -> bool {
     speichern("best_number_slide", &punkte.to_string())
 }
 
+/// Z7: Rekord der Schlange (Äpfel).
+pub fn rekord_schlange() -> u32 {
+    zahl("best_snake").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)
+}
+
+pub fn rekord_schlange_setzen(punkte: u32) -> bool {
+    speichern("best_snake", &punkte.to_string())
+}
+
+/// Z8: wenigste Züge bei „Paare“ (0 = noch keiner).
+pub fn bestwert_paare() -> u32 {
+    zahl("best_pairs").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)
+}
+
+pub fn bestwert_paare_setzen(zuege: u32) -> bool {
+    speichern("best_pairs", &zuege.to_string())
+}
+
 /// Wecker stellen (Minute des Tages) und speichern.
 pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);
