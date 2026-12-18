@@ -9,6 +9,7 @@
 - **Four in a Row:** 7 × 6 against the computer, three levels; who starts alternates. In *Start → Games*.
 - **Snake:** swipe, tap beside the head or use the arrow keys; the snake grows and speeds up with every apple, best score kept. In *Start → Games*.
 - **Pairs:** a memory game with 24 cards showing system icons; fewest moves kept. In *Start → Games*.
+- **Solitaire:** Klondike (draw one) for the finger: tap a card, then where it goes; tap it twice to place it automatically. Undo, auto-finish at the end, best time kept. In *Start → Games*.
 - **Clock:** new *Stopwatch* tab with tenths of a second and lap times.
 - The firmware is about 165 KB smaller: the standard library no longer carries code to turn stack traces into function names (the boards have no debug information to look them up).
 - The start menu keeps at most 15 entries; programs that do not fit move to the front of *More programs* (their desktop icon stays).

@@ -9,6 +9,16 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 18.12. (abends) – Z11 Solitär, PR 6 gelesen
+
+- Z11 Solitär (Klondike) neu, am PC und auf beiden Boards geprüft;
+  Guition jetzt 95,9 % des Update-Slots (~250 KB frei).
+- PR 6 (Waveshare LCD-X 10.1") nur lokal gelesen, nichts gepostet:
+  Board-Teil sauber hinter einem Feature, FTP-Server und Speicher-Seite
+  wirken aber auf alle Boards; offene Fragen zu Sicherheit und Lizenzen
+  (Einzelheiten nur lokal); Tests/Firmware-Bau nicht belegt. Empfehlung an
+  den Nutzer: aufteilen (Board / FTP / Sensor). Entscheidung beim Nutzer.
+
 ## 18.12. (später) – Z4–Z8: Sudoku, Vier in einer Reihe, Stoppuhr, Schlange, Paare
 
 - Nutzer: „Mache weiter“, dann Ziel „weiter machen, bis dir nichts mehr

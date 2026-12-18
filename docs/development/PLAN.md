@@ -3658,6 +3658,23 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   liess (Taps landeten im Menü und öffneten Einstellungen → Datum/Zeit,
   nichts gespeichert); zweite Runde ohne Menü, siehe oben. Danach wieder
   normale Firmware auf beiden Boards.
+- [x] **Z11 Solitär (Klondike, eine Karte ziehen)** (`src/solitaer.rs`) –
+  sieben Spalten, Stapel/Ablage, vier Zielstapel; Karte antippen wählt
+  (gelber Rahmen), Ziel antippen legt; zweimal dieselbe Karte = selbst
+  ablegen (Zielstapel zuerst); Zurück (bis 300 Züge), Abräumen am Schluss,
+  Bestzeit (`best_solitaire`). Startmenü → Spiele (Symbol Spielkarten;
+  Paare bekommt das Kachel-Symbol).
+  Nachweis: 7 Einheitstests (Regeln, Umdrehen, Stapel/Ablage, Tippen,
+  Abräumen bis Sieg, Treffer/Lage, Textlänge) und Touch-Test
+  `tests/solitaer.rs` mit fester Saat (ziehen/zurück, Wahl mit gelbem
+  Rahmen im Foto, Zug Spalte→Spalte deckt die Karte darunter auf, Ass
+  zweimal → Zielstapel, Abwählen, Stapel durch und Ablage umdrehen, Neues
+  Spiel) 3 × grün; Review (Subagent) ohne Fehler, zwei Kleinigkeiten
+  behoben. Board (18.12.): beide Boards per Autopilot
+  (`docs/nachweise/z/z11_*`) – ziehen, zurück, wählen, selbst ablegen
+  (Waveshare: eine Karte auf Spalte 5), Neues Spiel; Grösse Waveshare
+  5 841 584 Byte (93,8 %), Guition 5 844 688 Byte (95,9 % des Update-Slots,
+  +26 KB).
 
 ## Abweichungen
 

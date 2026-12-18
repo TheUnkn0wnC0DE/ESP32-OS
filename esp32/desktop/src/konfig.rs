@@ -241,6 +241,15 @@ pub fn bestwert_paare_setzen(zuege: u32) -> bool {
     speichern("best_pairs", &zuege.to_string())
 }
 
+/// Z11: kürzeste Zeit (Sekunden) bei „Solitär“ (0 = noch keine).
+pub fn bestzeit_solitaer() -> u32 {
+    zahl("best_solitaire").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)
+}
+
+pub fn bestzeit_solitaer_setzen(sekunden: u32) -> bool {
+    speichern("best_solitaire", &sekunden.to_string())
+}
+
 /// Wecker stellen (Minute des Tages) und speichern.
 pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);
