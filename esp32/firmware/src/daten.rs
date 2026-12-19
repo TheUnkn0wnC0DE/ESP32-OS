@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static EINGEBUNDEN: AtomicBool = AtomicBool::new(false);
 
-/// Einbinden (beim ersten Mal formatieren); mehrfacher Aufruf schadet nicht.
+/// Einbinden ohne automatisches Formatieren; mehrfacher Aufruf schadet nicht.
 pub fn einbinden() -> bool {
     if EINGEBUNDEN.load(Ordering::Relaxed) {
         return true;
     }
     let mut cfg: sys::esp_vfs_fat_mount_config_t = zeroed();
-    cfg.format_if_mount_failed = true;
+    cfg.format_if_mount_failed = false;
     cfg.max_files = 8;
     let mut wl: sys::wl_handle_t = 0;
     // SAFETY: gültige Zeichenketten und Konfiguration.

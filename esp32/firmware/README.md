@@ -26,6 +26,9 @@ FTP is disabled by default; when enabled it gives anonymous read/write access
 to internal storage and the microSD card under `/sdcard`. Use trusted networks
 only. This may expose settings and credentials.
 
+Internal storage is not automatically formatted if mounting fails; the error is
+logged and storage remains unavailable until the problem is resolved.
+
 ESP-IDF firmware for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5: display (MIPI-DSI, PPA scaling), touch, audio, Wi-Fi through the ESP32-C6 (`esp_hosted`), microSD, flash file systems, OTA slots and the hardware JPEG decoder. It hosts the ESP32-OS kernel (`../kern`) and desktop (`../desktop`); Doom and Quake are built as separate images (`doomapp`, `quakeapp`). This is its own Cargo workspace with a pinned toolchain (`rust-toolchain.toml`).
 
 ## Boards
