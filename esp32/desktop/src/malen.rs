@@ -158,6 +158,17 @@ impl Leinwand {
         (x1 >= x0 && y1 >= y0).then_some((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
     }
 
+    /// Füllen mit Rückgängig: merkt den Stand nur, wenn sich etwas ändert
+    /// (sonst kostete ein wirkungsloses Füllen bei voller Liste den ältesten
+    /// Rückgängig-Schritt); liefert die Anzahl Pixel.
+    pub fn ausfuellen(&mut self, x: i32, y: i32) -> usize {
+        if self.pixel(x, y) == FARBEN[self.farbe] {
+            return 0;
+        }
+        self.merken();
+        self.fuellen_bei(x, y)
+    }
+
     /// Zusammenhängende Fläche der Farbe bei (x, y) mit der Stiftfarbe
     /// füllen (vier Nachbarn, Zeile für Zeile); liefert die Anzahl Pixel.
     pub fn fuellen_bei(&mut self, x: i32, y: i32) -> usize {
@@ -398,12 +409,7 @@ pub fn programm() {
                 let drin = p.0 >= 0 && p.1 >= 0 && p.0 < l.w && p.1 < l.h;
                 match (gedrueckt, letzt) {
                     (true, None) if drin && l.fuellen => {
-                        l.merken();
-                        let n = l.fuellen_bei(p.0, p.1);
-                        if n == 0 {
-                            // nichts geändert: gemerkten Stand wieder abgeben
-                            l.rueckgaengig();
-                        }
+                        let n = l.ausfuellen(p.0, p.1);
                         leinwand_zeigen(&l, 0, 0, l.w, l.h);
                         // kein Strich: erst nach dem Loslassen wieder bereit
                         letzt = Some((-1, -1));
@@ -479,6 +485,27 @@ mod tests {
         assert_eq!(l.pixel(20, 10), 0x000000);
         assert_eq!(n, (0..40 * 20).filter(|i| l.pixel(i % 40, i / 40) == 0x1E88E5).count());
         assert_eq!(l.fuellen_bei(2, 2), 0, "gleiche Farbe: nichts zu tun");
+    }
+
+    #[test]
+    fn wirkungsloses_fuellen_kostet_keinen_schritt() {
+        let mut l = Leinwand::neu(40, 20);
+        l.farbe = 6;
+        for x in [2, 6, 10, 14] {
+            l.merken();
+            l.strich((x, 2), (x, 4));
+        }
+        assert_eq!(l.zurueck.len(), RUECKGAENGIG_MAX);
+        // Strich in der Stiftfarbe: Füllen ändert nichts und merkt nichts
+        let vorher = l.zurueck.clone();
+        assert_eq!(l.ausfuellen(14, 3), 0);
+        assert!(l.zurueck == vorher, "Rückgängig-Liste unverändert");
+        assert_eq!((0..9).filter(|_| l.rueckgaengig()).count(), 4, "alle vier Schritte noch da");
+        assert_eq!(l.pixel(2, 3), 0xFFFFFF, "bis zum ersten Strich zurück");
+        // wirkendes Füllen merkt den Stand
+        assert!(l.ausfuellen(30, 10) > 0);
+        assert!(l.rueckgaengig());
+        assert_eq!(l.pixel(30, 10), 0xFFFFFF);
     }
 
     #[test]

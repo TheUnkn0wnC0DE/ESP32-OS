@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
+- **Paint:** filling an area that already has the colour no longer uses up an undo step.
+- **Clock:** the stopwatch keeps at most 99 laps (longer numbers did not fit the list).
 - **Solitaire:** *Undo* now also works while the game finishes itself at the end; finishing continues after your next move.
 
 ## 1.2 (2026-12-18)

@@ -16,6 +16,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Priorität (`CARGO_BUILD_JOBS=2`, Prozess „Idle“).
 - Z12 Umrechner neu (8 Bereiche), am PC und auf beiden Boards geprüft;
   beide Boards laufen mit dieser Firmware (normal, ohne Autopilot).
+- Z13 Solitär: „Zurück“ wirkt jetzt auch beim selbsttätigen Abräumen
+  (Touch-Test mit Gegenprobe). Z14 Umrechner merkt sich Bereich und
+  Einheiten (Board-Test Guition). Beide Boards laufen mit dem Stand von
+  Z14 (Waveshare 94,0 %, Guition 96,1 % des Update-Slots).
+- Gepusht: `main` bis d8b6508.
 - PR 6: Antwortentwurf gegen den echten Diff geprüft (alle Aussagen
   stimmen), aber **nicht gepostet** – öffentlicher Kommentar im Namen des
   Nutzers mit meinem Wortlaut, wartet auf sein OK.

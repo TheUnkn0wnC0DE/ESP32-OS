@@ -3735,6 +3735,20 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   die Auswahl → neuer Start zeigt sie) 3 × grün. Board (19.12., Guition):
   Temperatur, Tauschen, Kreuz, neu starten, Taste 5 → „2 15 °F =
   -9,4444444444 °C“ (`docs/nachweise/z/z14_*`).
+- [x] **Z15 Befunde aus dem Review der Spiele (19.12.)** – Review
+  (Subagent, nur gelesen) von Malen, Zahlenschieber, Minenfeld, Sudoku,
+  Vier, Schlange, Paare und Stoppuhr: keine Abstürze, keine Regelfehler.
+  Behoben: (1) Malen – Füllen auf eine Fläche, die schon die Stiftfarbe
+  hat, kostete bei voller Liste den ältesten Rückgängig-Schritt; jetzt
+  merkt nur ein wirkendes Füllen (`Leinwand::ausfuellen`). (2) Stoppuhr –
+  ab Runde 100 stiess der Text an die nächste Spalte; höchstens 99 Runden.
+  Nicht geändert: der Board-Logtext beim Speicherfehler in Malen kann über
+  64 Byte gehen (nur Test-/Logtext gekürzt, die Meldung an den Nutzer ist
+  vollständig). Nachweis: Einheitstests
+  `wirkungsloses_fuellen_kostet_keinen_schritt`,
+  `stoppuhr_runden_und_pause` (99 Runden) grün; Touch-Test
+  `tests/malen.rs` erweitert (nochmals in die gefüllte Fläche → „gefüllt
+  0“, „Zurück“ nimmt das Füllen zurück, Fläche wieder weiss) 3 × grün.
 
 ## Abweichungen
 

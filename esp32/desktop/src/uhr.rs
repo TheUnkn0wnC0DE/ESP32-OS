@@ -223,15 +223,21 @@ impl Stoppuhr {
         }
     }
 
-    /// Läuft sie: Runde merken; steht sie: auf null.
+    /// Läuft sie: Runde merken (höchstens `RUNDEN_MAX`); steht sie: auf null.
     fn runde_zurueck(&mut self, jetzt_ns: u64) {
         if self.seit_ns.is_some() {
-            self.runden.push(self.stand_ns(jetzt_ns));
+            if self.runden.len() < RUNDEN_MAX {
+                self.runden.push(self.stand_ns(jetzt_ns));
+            }
         } else {
             *self = Stoppuhr::default();
         }
     }
 }
+
+/// Höchstens 99 Runden: „99. MM:SS.z“ (11 Zeichen) passt in eine Spalte
+/// der Rundenliste (96 px), eine dreistellige Nummer nicht mehr.
+const RUNDEN_MAX: usize = 99;
 
 /// „MM:SS.z“ (Zehntel abgeschnitten).
 fn stoppuhr_text(ns: u64) -> String {
@@ -563,5 +569,12 @@ mod tests {
         u.start_stopp(130 * s);
         u.runde_zurueck(131 * s);
         assert_eq!((u.stand_ns(200 * s), u.runden.len()), (0, 0));
+        // höchstens 99 Runden
+        u.start_stopp(300 * s);
+        for i in 0..120 {
+            u.runde_zurueck(300 * s + i * s);
+        }
+        assert_eq!(u.runden.len(), RUNDEN_MAX);
+        assert!(format!("{}. {}", RUNDEN_MAX, stoppuhr_text(u.runden[RUNDEN_MAX - 1])).chars().count() * 8 < 96);
     }
 }

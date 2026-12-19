@@ -3,7 +3,7 @@
 //! Bildschirmfoto prüfen, dann speichern und die PNG-Datei zurücklesen.
 
 use desktop::gesten::Gesten;
-use desktop::malen::{FX, FY, K_FUELLEN, K_SPEICHERN, LX, LY, farbe_mitte, knopf_mitte, zuletzt};
+use desktop::malen::{FX, FY, K_FUELLEN, K_SPEICHERN, K_ZURUECK, LX, LY, farbe_mitte, knopf_mitte, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -139,4 +139,16 @@ fn malen_strich_und_speichern() {
     assert_eq!((b.w, b.h), (desktop::malen::LW as u32, desktop::malen::LH as u32));
     assert_eq!(b.px[(100 * b.w + 250) as usize] & 0xFF_FFFF, 0xE53935, "Strich in der Datei");
     assert_eq!(b.px[0] & 0xFF_FFFF, 0x1E88E5, "gefüllte Fläche in der Datei");
+
+    // Nochmals in die blaue Fläche: ändert nichts (0 Pixel) und kostet
+    // keinen Rückgängig-Schritt – „Zurück“ nimmt danach das Füllen zurück
+    tippen(&mut g, &mut t, AX + LX + 30, AY + LY + 20);
+    bis(|| zuletzt() == "gefüllt 0" || zuletzt() == "filled 0", "Füllen ohne Wirkung");
+    let (x, y) = knopf_mitte(K_ZURUECK);
+    tippen(&mut g, &mut t, AX + x, AY + y);
+    bis(|| zuletzt() == "zurückgenommen" || zuletzt() == "undone", "zurückgenommen");
+    std::thread::sleep(Duration::from_millis(200));
+    let (w, _, px) = sys::foto();
+    let c = px[((AY + LY + 180) * w as i32 + AX + LX + 300) as usize] & 0xFF_FFFF;
+    assert!(c & 0xF8F8F8 == 0xF8F8F8, "Füllen zurückgenommen, Fläche wieder weiss: {c:06X}");
 }
