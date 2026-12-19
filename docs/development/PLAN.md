@@ -3749,6 +3749,39 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `stoppuhr_runden_und_pause` (99 Runden) grün; Touch-Test
   `tests/malen.rs` erweitert (nochmals in die gefüllte Fläche → „gefüllt
   0“, „Zurück“ nimmt das Füllen zurück, Fläche wieder weiss) 3 × grün.
+- [x] **Z16 Befunde aus dem Review der Alltagsprogramme (19.12.)** – Review
+  (Subagent, nur gelesen) von Notizen, Rechner, Kalender, Uhr, Wetter:
+  keine Abstürze. Behoben: Rechner – Rundungsrest bei + und − ist 0
+  (0,3−0,1−0,2 zeigte −2,775558e-17), „0 ± 5“ zeigt −5 statt −05, ± nach
+  einer Rechenart beginnt eine negative Zahl (5 + ± 3 = 2), nach „%“
+  beginnt die nächste Ziffer eine neue Zahl, „%“ zweimal oder ohne Zahl
+  wirkt nicht. Notizen – Datei ohne gültiges UTF-8 (z. B. Windows-1252)
+  nur lesen statt beim Speichern mit Ersatzzeichen zu überschreiben;
+  CRLF-Dateien behalten ihre Zeilenenden; Kreuz mit Ungespeichertem warnt
+  erst (zweites Kreuz schliesst; die Tastatur geht dabei zu, sonst verdeckte
+  sie die Warnung – Foto `z16_notizen_kreuz.png`); Antippen des Textes hebt die Warnung
+  auf; Sondertasten (hoch/runter, Pos1/Ende, Entf) fügen keine Zeichen
+  mehr ein; 64-KB-Grenze beim Tippen in Byte; Statuszeile passt ins Feld.
+  Wetter – `null` in der Vorhersage lässt nur diesen Tag weg (vorher
+  rutschten die folgenden Tage auf falsche Werte). Uhr – angehaltener
+  Timer behält beim Verstellen den Rest (03:20 +1 min → 04:20); Wecker
+  klingelt nicht, wenn man ihn über die laufende Minute stellt.
+  Geprüft und nicht geändert (Befund trifft nicht zu): leere Ortssuche
+  (der Eingabedialog nimmt leere Eingaben gar nicht an – jetzt im
+  Touch-Test belegt), doppeltes Klingeln beim Zurückstellen der Uhr im
+  Herbst (die lokale Minute wiederholt sich, `WECKER_MINUTE` verhindert
+  das zweite Klingeln). Nicht geändert: Wecker in der beim Vorstellen im
+  Frühjahr übersprungenen Stunde klingelt an diesem Tag nicht; Leerzeile
+  bei genau 51 Zeichen vor einem Zeilenumbruch (nur Anzeige); mehrere
+  Pfeiltasten in einem Tastenpuffer des Kalenders zählen einmal.
+  Nachweis: Einheitstests `randfaelle_aus_dem_review` (Rechner),
+  `kodierung_und_zeilenenden` (Notizen), `json_und_open_meteo` (null),
+  `timer_stellen_und_anzeigen` grün; Touch-Tests je 3 × grün: Rechner
+  (4 Randfälle getippt), Notizen (Windows-Datei bleibt unverändert,
+  CRLF-Datei gespeichert als „eins\r\nzwei\r\ndrei“, Kreuz zweimal),
+  Wetter (leere Eingabe: Dialog bleibt, keine Anfrage), Uhr (angehalten
+  +1 min, Wecker 07:00→07:06 bei 07:05 ohne Klingeln; Gegenprobe ohne
+  den Fix: „klingelt beim Stellen auf 07:05“).
 
 ## Abweichungen
 

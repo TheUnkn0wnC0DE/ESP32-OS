@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
+- **Calculator:** rounding leftovers like 0.3 − 0.1 − 0.2 show 0; ± after an operator starts a negative number; a digit after % starts a new number.
+- **Notes:** files that are not UTF-8 open read-only instead of being damaged on save; Windows line endings are kept; closing with unsaved text asks first.
+- **Weather:** a missing value in the forecast no longer shifts the following days.
+- **Clock:** a paused timer keeps its remaining time when adjusted; setting the alarm past the current minute no longer rings at once.
 - **Paint:** filling an area that already has the colour no longer uses up an undo step.
 - **Clock:** the stopwatch keeps at most 99 laps (longer numbers did not fit the list).
 - **Solitaire:** *Undo* now also works while the game finishes itself at the end; finishing continues after your next move.

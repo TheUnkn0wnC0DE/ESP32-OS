@@ -54,7 +54,10 @@ const RECHTS_W: i32 = 146;
 
 /// Was klingelt: 0 nichts, 1 Wecker, 2 Timer.
 pub static KLINGELN: AtomicU8 = AtomicU8::new(0);
-/// Minute (lokal, seit 1970), in der der Wecker zuletzt geklingelt hat.
+/// Minute (lokal, seit 1970), in der der Wecker zuletzt geklingelt hat –
+/// oder in der er gestellt wurde (die laufende Minute klingelt dann nicht).
+/// Beim Zurückstellen der Uhr im Herbst wiederholt sich die lokale Minute,
+/// der Wecker klingelt also auch dann nur einmal.
 static WECKER_MINUTE: AtomicU32 = AtomicU32::new(0);
 /// Zuletzt gezeichneter Haupttext (für Tests und das Board-Log).
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
@@ -197,8 +200,18 @@ impl Timer {
         if self.ende_ns.is_some() {
             return;
         }
+        let alt = self.soll_s;
         self.soll_s = (self.soll_s as i32 + delta_s).clamp(0, 99 * 60 + 59) as u32;
-        self.rest_ms = u64::from(self.soll_s) * 1000;
+        let voll = u64::from(alt) * 1000;
+        // angehalten (Rest unter der Dauer): der Rest ändert sich um dasselbe
+        // (03:20 von 05:00, +1 min → 04:20 statt neu 06:00); fällt er auf 0,
+        // beginnt er neu mit der ganzen Dauer
+        let rest = if self.rest_ms < voll {
+            (self.rest_ms as i64 + (i64::from(self.soll_s) - i64::from(alt)) * 1000).max(0) as u64
+        } else {
+            0
+        };
+        self.rest_ms = if rest > 0 { rest } else { u64::from(self.soll_s) * 1000 };
     }
 }
 
@@ -441,6 +454,11 @@ pub fn programm() {
                         if !konfig::wecker_setzen(m, an) {
                             sys::debug_text("Uhr: Wecker nicht gespeichert");
                         }
+                        // beim Durchstellen über die aktuelle Uhrzeit nicht
+                        // sofort klingeln
+                        if let Some(l) = lokal_jetzt() {
+                            WECKER_MINUTE.store(l.div_euclid(60) as u32, Relaxed);
+                        }
                         let (m, an) = wecker();
                         sys::debug_text(&format!("Uhr: Wecker {:02}:{:02} {}", m / 60, m % 60, if an { "an" } else { "aus" }));
                         if id == K_WECKER_AN {
@@ -548,6 +566,22 @@ mod tests {
         // während er läuft, lässt er sich nicht verstellen
         t.stellen(60);
         assert_eq!(t.soll_s, 10);
+        // angehalten bei 03:20 von 05:00: +1 min → 04:20 (Dauer 06:00)
+        let mut t = Timer::default();
+        t.stellen(5 * 60);
+        t.rest_ms = 200_000;
+        t.stellen(60);
+        assert_eq!((t.text(0), t.soll_s), ("04:20".to_string(), 360));
+        t.stellen(-10);
+        assert_eq!(t.text(0), "04:10");
+        // fällt der Rest auf 0: neu mit der ganzen Dauer
+        t.stellen(-5 * 60);
+        assert_eq!((t.text(0), t.soll_s), ("00:50".to_string(), 50));
+        let mut t = Timer::default();
+        t.stellen(60);
+        t.rest_ms = 5_000;
+        t.stellen(-10);
+        assert_eq!(t.text(0), "00:50", "Rest unter 0 → ganze Dauer");
     }
 
     #[test]
