@@ -1,7 +1,8 @@
 //! Umrechner per Touch (PC): Ziffern tippen, Bereich wechseln, Einheiten
 //! antippen, Tauschen, Vorzeichen, Rücktaste und Löschen. Ein Modell mit
 //! derselben Logik rechnet den erwarteten Stand nach jedem Tipp mit; am
-//! Ende ein Bildschirmfoto (`tests/erwartet/umrechner.png`).
+//! Ende ein Bildschirmfoto (`tests/erwartet/umrechner.png`). Das Kreuz
+//! speichert Bereich und Einheiten; der nächste Start beginnt damit.
 
 use desktop::gesten::Gesten;
 use desktop::umrechner::{FX, FY, TEMPERATUR, Umrechner, bereich_mitte, einheit_mitte, tastenmitte, tauschen_mitte, zuletzt};
@@ -24,8 +25,12 @@ fn bis(soll: &str) {
 }
 
 fn tippen(g: &mut Gesten, t: &mut u64, (x, y): (i32, i32)) {
+    tippen_bildschirm(g, t, (AX + x, AY + y));
+}
+
+fn tippen_bildschirm(g: &mut Gesten, t: &mut u64, (x, y): (i32, i32)) {
     for d in [0, 50] {
-        g.schritt(*t + d, [Some((AX + x, AY + y)), None]);
+        g.schritt(*t + d, [Some((x, y)), None]);
         std::thread::sleep(Duration::from_millis(5));
     }
     *t += 100;
@@ -113,4 +118,29 @@ fn umrechner_per_finger() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("umrechner.png"), &spatz::image::encode_png(w, h, &px));
     eprintln!("Umrechner: {}", zuletzt());
+
+    // Kreuz: Auswahl gespeichert; neuer Start beginnt mit Bereich und
+    // Einheiten von eben (Wert wieder 1)
+    let kreuz = kern::fenster::mit_welt(|w| {
+        w.stapel.iter().rev().find_map(|&s| {
+            let f = w.slots[s].as_ref()?.fenster.as_ref()?;
+            let k = f.knoepfe.iter().find(|k| k.system && k.id == 1)?;
+            f.titel.starts_with("Umrechner").then(|| (f.x + k.x + k.w / 2, f.y + k.y + k.h / 2))
+        })
+    })
+    .expect("Kreuz des Umrechners");
+    tippen_bildschirm(&mut g, &mut t, kreuz);
+    let ini = wurzel.join("settings/esp32os.ini");
+    let soll = format!("converter={}", modell.als_text());
+    let t0 = Instant::now();
+    while !std::fs::read_to_string(&ini).unwrap_or_default().contains(&soll) {
+        assert!(t0.elapsed() < Duration::from_secs(10), "{soll} fehlt in der ini");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    kern::starte_name("umrechner").unwrap();
+    let neu = Umrechner::aus_text(&modell.als_text());
+    assert_eq!((neu.bereich, neu.wahl), (modell.bereich, modell.wahl));
+    bis(&neu.text());
+    assert!(zuletzt().starts_with("7 1 "), "{}", zuletzt());
 }

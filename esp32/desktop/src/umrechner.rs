@@ -259,6 +259,33 @@ impl Umrechner {
         }
     }
 
+    /// Bereich und Einheiten zum Speichern („2 2-5 2-5 1-0 …“).
+    pub fn als_text(&self) -> String {
+        let mut t = self.bereich.to_string();
+        for (von, nach) in self.wahl {
+            t.push_str(&format!(" {von}-{nach}"));
+        }
+        t
+    }
+
+    /// Gegenstück zu `als_text`; Ungültiges bleibt bei der Vorgabe.
+    pub fn aus_text(text: &str) -> Umrechner {
+        let mut u = Umrechner::default();
+        let mut teile = text.split_whitespace();
+        if let Some(b) = teile.next().and_then(|b| b.parse().ok()) {
+            u.bereich_waehlen(b);
+        }
+        for (i, teil) in teile.take(BEREICHE.len()).enumerate() {
+            let n = BEREICHE[i].einheiten.len();
+            if let Some((von, nach)) = teil.split_once('-').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))) {
+                if von < n && nach < n {
+                    u.wahl[i] = (von, nach);
+                }
+            }
+        }
+        u
+    }
+
     /// Kurzer Stand für Tests und das Board-Log (höchstens 64 Byte).
     pub fn text(&self) -> String {
         format!("{} {} {} = {} {}", self.bereich, self.eingabe_text(), self.von(), self.ergebnis(), self.nach())
@@ -355,7 +382,8 @@ fn zeichnen(u: &Umrechner) {
 
 /// Programm „umrechner“.
 pub fn programm() {
-    let mut u = Umrechner::default();
+    let gespeichert = crate::konfig::umrechner();
+    let mut u = gespeichert.as_deref().map_or_else(Umrechner::default, Umrechner::aus_text);
     loop {
         let geaendert = match sys::warte_ereignis() {
             1 => {
@@ -377,7 +405,14 @@ pub fn programm() {
                 true
             }
             3 => match sys::knopf_id() >> 8 {
-                1 => return,
+                1 => {
+                    // Bereich und Einheiten fürs nächste Mal (nur bei Änderung)
+                    let t = u.als_text();
+                    if gespeichert.as_deref() != Some(t.as_str()) && !crate::konfig::umrechner_setzen(&t) {
+                        sys::debug_text("Umrechner: Auswahl nicht gespeichert");
+                    }
+                    return;
+                }
                 K_VON => {
                     u.einheit_weiter(false);
                     true
@@ -512,6 +547,32 @@ mod tests {
         assert_eq!((u.von(), u.nach()), ("°F", "°C"));
         u.bereich_waehlen(99);
         assert_eq!(u.bereich, TEMPERATUR);
+    }
+
+    #[test]
+    fn auswahl_speichern_und_laden() {
+        let mut u = Umrechner::default();
+        u.bereich_waehlen(TEMPERATUR);
+        u.tauschen();
+        u.bereich_waehlen(6);
+        u.einheit_weiter(true);
+        let t = u.als_text();
+        assert_eq!(t, "6 2-5 2-5 1-0 1-5 1-4 1-2 2-6 3-2");
+        let v = Umrechner::aus_text(&t);
+        assert_eq!((v.bereich, v.wahl), (u.bereich, u.wahl));
+        assert_eq!(v.eingabe, "1", "der Wert wird nicht gespeichert");
+        // Ungültiges bleibt bei der Vorgabe
+        let d = Umrechner::default();
+        for kaputt in ["", "x", "99", "1 9-9 2-x -1 7", "3 0-0 0-0 0-0 0-0 0-0 0-0 0-0 0-0 0-0 0-0"] {
+            let v = Umrechner::aus_text(kaputt);
+            assert!(v.bereich < BEREICHE.len(), "{kaputt}");
+            for (i, &(von, nach)) in v.wahl.iter().enumerate() {
+                assert!(von < BEREICHE[i].einheiten.len() && nach < BEREICHE[i].einheiten.len(), "{kaputt}");
+            }
+        }
+        let v = Umrechner::aus_text("1 9-9 2-x");
+        assert_eq!((v.bereich, v.wahl), (1, d.wahl));
+        assert_eq!(Umrechner::aus_text("7 0-1").wahl[0], (0, 1));
     }
 
     #[test]

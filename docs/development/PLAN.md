@@ -3726,6 +3726,15 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   bleibt der Stand stehen, oberste Karte zweimal antippen, Abräumen bis
   „Gewonnen“ – 3 × grün; Gegenprobe ohne den Fix schlägt fehl
   („Zi 6/6/5/5“ lief weiter).
+- [x] **Z14 Umrechner merkt sich die Auswahl** – beim Schliessen (Kreuz)
+  Bereich und Einheiten aller Bereiche in `esp32os.ini` (`converter=`,
+  nur bei Änderung), der nächste Start beginnt damit; der Wert selbst
+  bleibt 1. Ungültige Einträge fallen auf die Vorgabe zurück. Nachweis:
+  Einheitstest `auswahl_speichern_und_laden` (Hin und zurück, kaputte
+  Texte), Touch-Test `tests/umrechner.rs` erweitert (Kreuz → ini enthält
+  die Auswahl → neuer Start zeigt sie) 3 × grün. Board (19.12., Guition):
+  Temperatur, Tauschen, Kreuz, neu starten, Taste 5 → „2 15 °F =
+  -9,4444444444 °C“ (`docs/nachweise/z/z14_*`).
 
 ## Abweichungen
 

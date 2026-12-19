@@ -250,6 +250,16 @@ pub fn bestzeit_solitaer_setzen(sekunden: u32) -> bool {
     speichern("best_solitaire", &sekunden.to_string())
 }
 
+/// Z14: Umrechner – zuletzt gewählter Bereich und Einheiten
+/// (`Umrechner::als_text`), `None` vor dem ersten Schliessen.
+pub fn umrechner() -> Option<String> {
+    lesen("converter")
+}
+
+pub fn umrechner_setzen(wert: &str) -> bool {
+    speichern("converter", wert)
+}
+
 /// Wecker stellen (Minute des Tages) und speichern.
 pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);
