@@ -44,6 +44,12 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
     -O2 -w -fno-common -msmall-data-limit=0
     -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration)
 
+# The LCD-X BSP also links Espressif's zlib; keep NetSurf's internal
+# allocation hooks separate from that library.
+if(CONFIG_BSP_LCD_TYPE_800_1280_10_1_INCH)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE zcalloc=netsurf_zcalloc zcfree=netsurf_zcfree)
+endif()
+
 # QuickJS (740 KB Code) auf Grösse übersetzt: mit Y3/Y4 (~63 KB) passten
 # die Abbilder nicht mehr in die OS-Plätze (Guition 5,8 MB, Waveshare
 # 5,9 MB); -Os spart ~260 KB. Spätere Option gewinnt bei GCC.

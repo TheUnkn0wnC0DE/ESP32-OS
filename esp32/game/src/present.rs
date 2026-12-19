@@ -523,6 +523,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lcd_x_frame_is_centered_in_both_orientations() {
+        for (w, h) in [(640, 360), (320, 180)] {
+            for flip in [false, true] {
+                let l = Layout::new(w, h, 800, 1280, flip);
+                assert_eq!((l.margin_long(), l.margin_short()), (0, 40));
+                let mut cols = vec![0u8; 800];
+                for k in 0..l.strips() {
+                    let (y0, y1) = l.strip(k);
+                    let (x, y) = l.block_offset(y0, y1);
+                    assert_eq!(y, 0);
+                    cols[x..x + l.scaled(y1 - y0)].iter_mut().for_each(|n| *n += 1);
+                }
+                assert!(cols.iter().enumerate().all(|(x, &n)| n == u8::from((40..760).contains(&x))));
+            }
+        }
+    }
+
     /// Der schnelle ×2-Weg (32-Bit-Wörter, beide Zeilen) stimmt mit der
     /// einfachen Verdopplung überein – ausgerichtet und versetzt.
     #[test]

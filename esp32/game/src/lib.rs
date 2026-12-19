@@ -43,6 +43,7 @@ pub mod player;
 pub mod present;
 pub mod render;
 pub mod save;
+pub mod sht3x;
 pub mod testbild;
 pub mod touchpad;
 pub mod world;
