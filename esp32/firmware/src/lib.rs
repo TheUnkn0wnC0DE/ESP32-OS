@@ -36,6 +36,8 @@ pub mod testbilder;
 pub mod touch;
 pub mod umzug;
 pub mod update;
+#[cfg(feature = "esphome-ota")]
+pub mod ota_push;
 pub mod wlan;
 
 #[cfg(all(feature = "guition", feature = "waveshare-lcd-x"))]

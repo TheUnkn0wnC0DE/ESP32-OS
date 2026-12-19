@@ -1,6 +1,9 @@
 /target
 /esp32/target
 /esp32/firmware/target
+/esp32/apps/rust/target
+/esp32/firmware/secrets.yaml
+/esp32/firmware/.esphome/
 /esp32/firmware/.embuild
 *.png.tmp
 .superpowers/

@@ -7,6 +7,7 @@
 // sauber, nimmt der Bootloader die alte (Rollback, B0).
 
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_crt_bundle.h"
 #include "esp_app_desc.h"
@@ -100,6 +101,7 @@ typedef struct {
     esp_ota_handle_t ota;
     esp_err_t ergebnis;
     int startplatz;      /* OTA_ENDE: auch Startplatz setzen (Firmware-Update) */
+    int startplatz_unveraendert;
     unsigned char kopf;  /* OTA_KOPF_LESEN: erstes Byte */
 } ota_auftrag_t;
 static QueueHandle_t ota_schlange;
@@ -131,6 +133,12 @@ static void ota_schreiber(void *arg) {
             // – ein Abbild eines anderen Boards wird nie installiert, auch
             // wenn Name und Prüfsumme stimmen
             if (a->ergebnis == ESP_OK && !gleiches_board(a->p)) a->ergebnis = ESP_ERR_INVALID_VERSION;
+            if (a->ergebnis == ESP_OK && a->startplatz_unveraendert) {
+                const esp_partition_t *boot = esp_ota_get_boot_partition();
+                const esp_partition_t *running = esp_ota_get_running_partition();
+                if (!boot || !running || boot->address != running->address)
+                    a->ergebnis = ESP_ERR_INVALID_STATE;
+            }
             // D3: Spiele-Abbilder (App-Store) werden nur geschrieben, nicht
             // zum Startplatz
             if (a->ergebnis == ESP_OK && a->startplatz) a->ergebnis = esp_ota_set_boot_partition(a->p);
@@ -182,6 +190,98 @@ static int ota_schreiber_starten(void) {
     if (!ota_schlange || !ota_fertig) return -1;
     // Stapel aus dem internen RAM (xTaskCreate ohne Caps)
     return xTaskCreate(ota_schreiber, "ota_schreiber", 3072, NULL, 5, NULL) == pdPASS ? 0 : -1;
+}
+
+typedef struct {
+    ota_auftrag_t auftrag;
+} ota_push_t;
+
+void *esp32os_ota_push_begin(size_t size) {
+    if (size == 0 || !ota_sperren(0)) return NULL;
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    const char *target = NULL;
+    if (running && strcmp(running->label, "esp32os_a") == 0) target = "esp32os_b";
+    if (running && strcmp(running->label, "esp32os_b") == 0) target = "esp32os_a";
+    const esp_partition_t *partition = target
+        ? esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, target)
+        : NULL;
+    const esp_partition_t *otadata = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, NULL);
+    uint32_t slot_size = running ? running->size : 0;
+    bool known_layout = slot_size == 0x5f0000 || slot_size == 0x5d0000;
+    if (!partition || !running || !boot || boot->address != running->address
+        || size > partition->size || !known_layout
+        || !otadata || otadata->address != 0x10000 || otadata->size != 0x2000
+        || partition->size != slot_size
+        || (strcmp(running->label, "esp32os_a") == 0
+            ? running->address != 0x20000 || partition->address != 0x20000 + slot_size
+                || running->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 || partition->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1
+            : running->address != 0x20000 + slot_size || partition->address != 0x20000
+                || running->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1 || partition->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0)) {
+        ESP_LOGW(TAG, "OTA push: invalid running slot or image size");
+        ota_freigeben();
+        return NULL;
+    }
+    ota_push_t *push = calloc(1, sizeof(*push));
+    if (!push || ota_schreiber_starten() != 0) {
+        ESP_LOGE(TAG, "OTA push: could not start flash writer");
+        free(push);
+        ota_freigeben();
+        return NULL;
+    }
+    push->auftrag.befehl = OTA_ANFANG;
+    push->auftrag.p = partition;
+    push->auftrag.n = size;
+    push->auftrag.startplatz = 1;
+    push->auftrag.startplatz_unveraendert = 1;
+    esp_err_t result = ota_ausfuehren(&push->auftrag);
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "OTA push: begin failed: %s", esp_err_to_name(result));
+        push->auftrag.befehl = OTA_STOPP;
+        ota_ausfuehren(&push->auftrag);
+        free(push);
+        ota_freigeben();
+        return NULL;
+    }
+    return push;
+}
+
+int esp32os_ota_push_write(void *handle, const void *data, size_t size) {
+    ota_push_t *push = handle;
+    if (!push || !data || size == 0) return -1;
+    push->auftrag.befehl = OTA_SCHREIBEN;
+    push->auftrag.daten = data;
+    push->auftrag.n = size;
+    esp_err_t result = ota_ausfuehren(&push->auftrag);
+    if (result != ESP_OK) ESP_LOGE(TAG, "OTA push: write failed: %s", esp_err_to_name(result));
+    return result;
+}
+
+static void ota_push_stop(ota_push_t *push) {
+    push->auftrag.befehl = OTA_STOPP;
+    ota_ausfuehren(&push->auftrag);
+    free(push);
+    ota_freigeben();
+}
+
+int esp32os_ota_push_finish(void *handle) {
+    ota_push_t *push = handle;
+    if (!push) return -1;
+    push->auftrag.befehl = OTA_ENDE;
+    esp_err_t result = ota_ausfuehren(&push->auftrag);
+    if (result != ESP_OK) ESP_LOGE(TAG, "OTA push: validation failed: %s", esp_err_to_name(result));
+    ota_push_stop(push);
+    return result;
+}
+
+void esp32os_ota_push_abort(void *handle) {
+    ota_push_t *push = handle;
+    if (!push) return;
+    push->auftrag.befehl = OTA_ABBRUCH;
+    esp_err_t result = ota_ausfuehren(&push->auftrag);
+    if (result != ESP_OK) ESP_LOGE(TAG, "OTA push: abort failed: %s", esp_err_to_name(result));
+    ota_push_stop(push);
 }
 
 // Abbild in den App-Platz `label` laden. `sha` = erwartete SHA-256 (32

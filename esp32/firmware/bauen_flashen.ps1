@@ -53,6 +53,8 @@ param(
     [string]$Port = 'COM3',
     [ValidateSet('alle', 'esp32os', 'factory', 'doomapp', 'quakeapp')][string]$Nur = 'alle',
     [switch]$NurBauen,
+    [switch]$NativeApps,
+    [switch]$ESPHomeOta,
     [string]$Daten = '',
     [switch]$Wlan,
     # Release-Firmware: ohne WLAN-Zugangsdaten, mit Prüfung (siehe Kopf)
@@ -66,6 +68,10 @@ $danach = @()
 if ($Anhalten) { $danach = @('--after', 'no-reset') }
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if ($NativeApps -and ($Nur -notin @('esp32os', 'factory') -or $Bin -ne 'pudding-p4')) {
+    throw '-NativeApps requires -Nur esp32os'
+}
+if ($NativeApps) { Write-Warning 'NativeApps permits trusted executable code in PSRAM' }
 
 # Release (O8): nie mit WLAN-Zugangsdaten (Prüfungen 1 und 2, siehe Kopf)
 if ($Release) {
@@ -150,6 +156,8 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
 $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
 # Jedes Board baut in einen eigenen Ordner (nie das Abbild des anderen)
 $eo = if ($Board -eq 'guition') { 'C:\eo_guition' } elseif ($Board -eq 'waveshare-lcd-x') { 'C:\eo_lcd_x' } else { 'C:\eo' }
+if ($NativeApps) { $eo += '_native' }
+if ($ESPHomeOta) { $eo += '_ota' }
 $groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }
 $tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } else { 'partitions.csv' }
 if ($Board -eq 'guition') {
@@ -158,6 +166,12 @@ if ($Board -eq 'guition') {
     $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'O:\esp32\firmware\sdkconfig.defaults;O:\esp32\firmware\sdkconfig.defaults.rev1_3;O:\esp32\firmware\sdkconfig.defaults.lcd-x'
 } else {
     Remove-Item Env:ESP_IDF_SDKCONFIG_DEFAULTS -ErrorAction SilentlyContinue
+}
+if ($NativeApps) {
+    if (-not $env:ESP_IDF_SDKCONFIG_DEFAULTS) {
+        $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'O:\esp32\firmware\sdkconfig.defaults;O:\esp32\firmware\sdkconfig.defaults.rev1_3'
+    }
+    $env:ESP_IDF_SDKCONFIG_DEFAULTS += ';O:\esp32\firmware\sdkconfig.defaults.native_apps'
 }
 if ($Board -eq 'waveshare-lcd-x') {
     $env:ESP_IDF_SYS_EXTRA_COMPONENTS_FILE = 'O:\esp32\firmware\extra_components_lcd_x.toml'
@@ -199,6 +213,11 @@ if ($Board -eq 'guition') {
     foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
 } elseif ($Board -eq 'waveshare-lcd-x') {
     foreach ($p in $programme) { $p.Merkmal = (@('waveshare-lcd-x') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
+}
+if ($ESPHomeOta) {
+    foreach ($p in $programme | Where-Object { $_.Name -eq 'esp32os' }) {
+        $p.Merkmal = (@('esphome-ota') + @($p.Merkmal | Where-Object { $_ })) -join ','
+    }
 }
 if ($Nur -eq 'factory') { $Nur = 'esp32os' }
 if ($Bin -ne 'pudding-p4') { $programme = @($programme[0]) }

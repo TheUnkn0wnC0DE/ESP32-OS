@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Storage apps:** optional trusted native `.eapp` loader and launcher, with C and Rust SDKs.
+- **Loadable fonts:** proportional antialiased bitmap fonts for linked and native apps.
+- **FTP:** optional anonymous access to internal storage as well as microSD.
+- **ESPHome OTA:** optional password-protected push updates to the inactive OS slot on supported layouts.
+
 - **Taskbar:** Settings → Display can show free system PSRAM and free program-pool space. The values update once per second; `--` means unavailable. Free space can be fragmented, and the pool figure does not include free memory inside running programs.
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
 - **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
