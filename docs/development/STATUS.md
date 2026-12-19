@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 18.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 19.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -9,6 +9,16 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 19.12. – C2 gestrichen, PR 6 Antwort entworfen
+
+- **C2 WLAN 6 gestrichen** (Nutzer: „Nein das lassen wir weg“): keine
+  eigene C6-Firmware; Eintrag unter „Abweichungen“ in PLAN.md.
+- PR 6: Nutzer will eine Antwort an den Autor; Entwurf (Aufteilung,
+  Wirkung auf alle Boards, Absicherung, Lizenzen, Nachweise) liegt dem
+  Nutzer vor, gepostet wird erst nach seinem OK.
+- N1 (Cookie-Fix): noch keine Antwort von NetSurf; Veröffentlichung wie
+  geplant spätestens 23.12.
+
 ## 18.12. (abends) – Z11 Solitär, PR 6 gelesen
 
 - **Release v1.2 veröffentlicht** (Nutzer 18.12.: „Ja pushe es und mache
@@ -16,6 +26,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   sauber, Starttest beider Boards mit genau diesen Dateien (beide laufen
   jetzt damit), Tag `v1.2` auf dem Release-Commit von `main`, Web-Flasher
   neu veröffentlicht.
+- Update über WLAN am Guition aus dem veröffentlichten Release geprüft:
+  Testabbild „1.1“ findet v1.2, lädt und prüft 5 844 816 Byte in 57 s,
+  startet aus esp32os_b; Inhalt bitgleich mit `guition-esp32os.bin`
+  (`docs/nachweise/v12/update_guition_1.1_auf_1.2.txt`). Das Guition läuft
+  jetzt mit 1.2 aus Platz B.
 - Touch-Tests nachgeholt: Paare gewinnen, Sudoku ganz lösen, Rekord der
   Schlange (feste Saat, je 3 × grün).
 - Z11 Solitär (Klondike) neu, am PC und auf beiden Boards geprüft;

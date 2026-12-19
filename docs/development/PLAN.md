@@ -2494,7 +2494,7 @@ Die Punkt-Kürzel BR1/BR2 bleiben (B1/B2 sind im Plan schon vergeben).
   „rm neu“ auf der Bildschirmtastatur getippt, Kreuz; Matrix öffnen und
   schliessen; 0 Abstürze, 0 Neustarts. Fotos
   `docs/nachweise/c1/c1_board_shell.png`, `c1_board_matrix.png`.
-- [ ] **C2 WLAN 6** (vorher W2 und W5) – eigene C6-Firmware (Host/Slave
+- [x] ~~**C2 WLAN 6**~~ **gestrichen (Nutzer 19.12.: „Nein das lassen wir weg“)** (vorher W2 und W5) – eigene C6-Firmware (Host/Slave
   versionsgleich, Update vom P4 aus), iTWT. Vorher/Nachher: Durchsatz,
   Verbindungsaufbau, Stromverbrauch soweit messbar. Nachweis: Log mit
   gleichen Versionen, iTWT-Setup ok, Messwerte.
@@ -2559,7 +2559,8 @@ Die Punkt-Kürzel BR1/BR2 bleiben (B1/B2 sind im Plan schon vergeben).
   „Ruhezustand: aufgeweckt … WLAN verbunden“ –
   `docs/nachweise/sc/sc_auswertung.txt`, Fotos `sc_board_*min.png`.
   C2 (WLAN 6) ist nicht enthalten (wartet auf das OK zum C6-Flashen) –
-  nach C2 eine weitere Runde.
+  nach C2 eine weitere Runde. (19.12.: C2 gestrichen, die weitere Runde
+  entfällt.)
 - [x] **C4 v1.1 vorbereiten** – README, CHANGELOG, Release-Paket,
   Release-Check (Web-Flasher bleibt auf 1.0.1, Nutzer 24.11.); OK des
   Nutzers in STATUS erbitten, nicht warten.
@@ -2822,6 +2823,8 @@ und Verzeichnis auf GitHub).
   Grösse). OK des Nutzers in STATUS erbeten. Nutzer-OK 18.12. („Ja pushe
   es und mache weiter“): Paket neu gebaut, Starttest wiederholt, README
   und CHANGELOG auf 1.2, Release `v1.2` veröffentlicht.
+  Danach Update über WLAN am Guition 1.1 → 1.2 aus dem Release geprüft,
+  bitgleich (`docs/nachweise/v12/update_guition_1.1_auf_1.2.txt`).
   Punkte seit 1.1 mit Nachweis: Z1–Z3 (Malen, Zahlenschieber, Minenfeld),
   Z4–Z8 (Sudoku, Vier, Stoppuhr, Schlange, Paare), Z9 (−165 KB), Z10
   (Board-Test), Z11 (Solitär), Tastatur-Tests unter Last – je mit Nachweis
@@ -3696,6 +3699,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   +26 KB).
 
 ## Abweichungen
+
+- **C2 WLAN 6 gestrichen (19.12.):** Der Nutzer will keine eigene
+  C6-Firmware („Nein das lassen wir weg“). Der C6 behält die
+  Werks-Firmware; das vorbereitete Projekt `esp32/c6_firmware` bleibt nur
+  als Vorarbeit im Repo, wird nicht gebaut oder geflasht. Ersatz: keiner
+  (WLAN läuft mit der Werks-Firmware, 802.11ax wird ausgehandelt).
 
 - **Z1–Z9 Board-Test (18.12.): erledigt** – zuerst ohne Board nur am PC
   geprüft, am Abend auf beiden Boards nachgeholt (Z10). Z1/Z2 waren schon
