@@ -241,10 +241,13 @@ pub fn fenster_bewegen(x: i32, y: i32, bw: i32, bh: i32) {
         w.markiere(alt);
         let fz = w.slots[s].as_mut()?;
         let f = fz.fenster.as_mut()?;
-        let nx = if x == -1 { f.x } else { x };
-        let ny = if y == -1 { f.y } else { y };
-        let nw = if bw == -1 { f.w } else { (bw + 1).clamp(1, sw) };
-        let nh = if bh == -1 { f.h } else { (bh + 1 + f.versatz).clamp(1, sh) };
+        // Z19: ohne Überlauf auch bei i32::MAX (Lage weit ausserhalb bleibt
+        // erlaubt, aber so, dass `x + w` nicht überläuft)
+        const WEIT: i32 = 1 << 20;
+        let nx = if x == -1 { f.x } else { x.clamp(-WEIT, WEIT) };
+        let ny = if y == -1 { f.y } else { y.clamp(-WEIT, WEIT) };
+        let nw = if bw == -1 { f.w } else { bw.saturating_add(1).clamp(1, sw) };
+        let nh = if bh == -1 { f.h } else { bh.saturating_add(1).saturating_add(f.versatz).clamp(1, sh) };
         let groesse = nw != f.w || nh != f.h;
         // neue Grösse nur mit Puffer (System-Heap knapp: Grösse bleibt,
         // Fehlerbericht 24.11.)
@@ -437,9 +440,11 @@ pub fn knopf(ebx: u32, ecx: u32, edx: u32, esi: u32) {
         // doppelt anlegen – so zeichnet ein Programm einen Knopf neu, ohne ihn
         // vorher zu löschen (sonst träfe ein Klick dazwischen ins Leere).
         // Gleiche Kennung an anderer Stelle bleibt ein weiterer Knopf (KolibriOS).
+        let voll = f.knoepfe.len() >= KNOEPFE_MAX;
         match f.knoepfe.iter_mut().find(|k| !k.system && k.id == id && (k.x, k.y, k.w, k.h) == (x, y, bw, bh)) {
             Some(k) => k.kein_rahmen = kein_rahmen,
-            None => f.knoepfe.push(Knopf { id, x, y, w: bw, h: bh, kein_rahmen, system: false }),
+            None if !voll => f.knoepfe.push(Knopf { id, x, y, w: bw, h: bh, kein_rahmen, system: false }),
+            None => {}
         }
         if zeichnen {
             // S5: Knöpfe in Fenstern mit Skin nur im Arbeitsbereich (Rahmen
@@ -790,7 +795,9 @@ pub fn maus(sub: u32) -> u32 {
                     let (ax, ay, _, _) = f.clientbox(&skin);
                     (f.x + ax, f.y + ay)
                 });
-                (((m.x - fx) as u32) << 16).wrapping_add((m.y - fy) as u32)
+                // Z19: y als 16 Bit einfügen – vorher zog ein negatives y
+                // (Zeiger über dem Fenster) 1 vom x-Feld ab
+                ((m.x - fx) as u32) << 16 | (m.y - fy) as u32 & 0xFFFF
             }
             2 => m.tasten & 0x1F,
             3 => {
@@ -1108,9 +1115,10 @@ pub fn hintergrund(sub: u32, ecx: u32, edx: u32, daten: &[u8]) -> (u32, u32) {
                 (0, 0)
             }
             2 => {
-                let o = ecx as usize;
-                if o + 3 <= w.hg_daten.len() {
-                    w.hg_daten[o..o + 3].copy_from_slice(&edx.to_le_bytes()[..3]);
+                // Z19: `o + 3` lief auf 32 Bit bei ecx nahe 0xFFFF_FFFF über
+                // (Slice-Panik im Kern = ganzes System)
+                if let Some(z) = (ecx as usize).checked_add(3).and_then(|e| w.hg_daten.get_mut(ecx as usize..e)) {
+                    z.copy_from_slice(&edx.to_le_bytes()[..3]);
                 }
                 (0, 0)
             }
@@ -1263,6 +1271,12 @@ pub fn freigabe_abgelehnt(p: *mut u8) {
 /// # Safety
 /// `p` stammt aus `speicher_holen` (oder ist null), `alt` ist seine Grösse.
 pub unsafe fn speicher_neu(p: *mut u8, alt: usize, neu: usize) -> *mut u8 {
+    // Z19: verkleinern behält den Block – vorher scheiterte es (null, alter
+    // Block bleibt) bei knappem Speicher, und `p = realloc(p, kleiner)`
+    // verlor den Zeiger
+    if !p.is_null() && neu <= alt && neu > 0 {
+        return p;
+    }
     let q = speicher_holen(neu);
     if !q.is_null() && !p.is_null() {
         // SAFETY: beide Blöcke gültig, Länge = Minimum.
@@ -1303,6 +1317,24 @@ pub fn debug_zeichen(b: u8) {
 static ABLAGE: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
 /// Grösster Eintrag der Zwischenablage (System-Heap schützen).
 const ABLAGE_MAX: usize = 1 << 20;
+/// Z19: alle Einträge zusammen höchstens so viel – vorher 32 × 1 MiB, das
+/// leerte den System-Heap (die Firmware bricht dann ab); die ältesten gehen.
+const ABLAGE_SUMME: usize = 4 << 20;
+/// Höchstens so viele Knöpfe je Fenster (Z19: ein Programm, das in jedem
+/// Bild neue Knöpfe anlegt, ohne sie zu löschen, füllte den System-Heap).
+pub const KNOEPFE_MAX: usize = 4096;
+
+/// Kopie von Eintrag `i` (None: fehlt oder kein Platz im System-Heap).
+fn ablage_kopie(i: Option<usize>) -> Option<Vec<u8>> {
+    kern_abschnitt(|| {
+        let a = ABLAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let b = match i {
+            Some(i) => a.get(i)?,
+            None => a.last()?,
+        };
+        system_belegung_moeglich(b.len()).then(|| b.clone())
+    })
+}
 
 /// Funktion 54: Zwischenablage. 0 Anzahl, 1 Slot lesen (Kopie im Heap des
 /// Programms, Zeiger), 2 schreiben, 3 letzten löschen, 4 Sperre lösen.
@@ -1312,7 +1344,7 @@ pub fn ablage(sub: u32, ecx: u32, daten: &[u8]) -> u32 {
     match sub {
         0 => kern_abschnitt(|| ABLAGE.lock().unwrap_or_else(|e| e.into_inner()).len() as u32),
         1 => {
-            let Some(blob) = kern_abschnitt(|| ABLAGE.lock().unwrap_or_else(|e| e.into_inner()).get(ecx as usize).cloned()) else { return 1 };
+            let Some(blob) = ablage_kopie(Some(ecx as usize)) else { return 1 };
             let p = speicher_holen(blob.len().max(1));
             if p.is_null() {
                 return 1;
@@ -1326,6 +1358,12 @@ pub fn ablage(sub: u32, ecx: u32, daten: &[u8]) -> u32 {
             let mut a = ABLAGE.lock().unwrap_or_else(|e| e.into_inner());
             if a.len() >= 32 {
                 a.remove(0);
+            }
+            while !a.is_empty() && a.iter().map(Vec::len).sum::<usize>() + daten.len() > ABLAGE_SUMME {
+                a.remove(0);
+            }
+            if !system_belegung_moeglich(daten.len()) {
+                return 1;
             }
             // Wie der KolibriOS-Kern (core/clipboard.inc, „store size of
             // slot“): das erste Doppelwort ist immer die Grösse – Programme
@@ -1359,7 +1397,7 @@ pub fn ablage_text_setzen(t: &str) {
 /// Letzter Text der Zwischenablage (UTF-8 oder cp866).
 pub fn ablage_text() -> Option<String> {
     pruefe_ende();
-    let blob = kern_abschnitt(|| ABLAGE.lock().unwrap_or_else(|e| e.into_inner()).last().cloned())?;
+    let blob = ablage_kopie(None)?;
     if blob.len() < 12 || u32::from_le_bytes([blob[4], blob[5], blob[6], blob[7]]) > 1 {
         return None;
     }
