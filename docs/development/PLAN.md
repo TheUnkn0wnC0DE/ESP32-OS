@@ -3868,6 +3868,43 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Boards (19.12.): beide mit diesem Stand geflasht (normale Firmware);
   Start bis „Desktop bereit“ 521 ms (Waveshare) bzw. 509 ms (Guition),
   kein Autopilot, keine Panik im Startprotokoll.
+- [x] **Z20 Befunde aus dem Review des PDF-Betrachters (19.12.)** – Review
+  (Subagent, nur gelesen) von `pdf.rs`, `pdf_schrift.rs`, `pdf_ccitt.rs`,
+  `pdfbetrachter.rs`. Behoben: Zeichnen ohne Zeitgrenze (lauter
+  ganzseitige Füllungen, Formulare, die sich vervielfachen, liessen den
+  Betrachter ohne Ende rechnen) → 30 s je Seite, danach wird das Fertige
+  gezeigt und der Titel sagt „incomplete/unvollständig“ (auch bei
+  2 Mio. Operatoren, zu grossem oder unlesbarem Inhalt); Formular, das
+  sich selbst aufruft, nur einmal je Kette; Operanden ohne Operator,
+  Felder (höchstens 70 000 Elemente), Pfadpunkte (60 000), Textstücke
+  (20 000), Text je `Tj` (64 KB), Seiteninhalt (Entpackgrenze) und
+  Strichmuster (Punkte) begrenzt; `Tj`/`TJ` ohne Kopie; Schriften je Seite
+  nur einmal geladen (Rc, höchstens 16), XObject-Wörterbuch je Inhalt nur
+  einmal aufgelöst; `bfchar` höchstens 70 000 Einträge; Indexed-Tabelle
+  ≤ 256×32, DeviceN ≤ 32 Farbstoffe, Bildzeile ohne Überlauf auf 32 Bit;
+  ASCII85 begrenzt und mit Vorspann `<~`; Querverweis auf ein anderes
+  Objekt gilt nicht mehr, Wurzel/Seiten nicht gefunden → einmal aus den
+  Objekten neu aufbauen; Ressourcen je Seite als Verweis statt tiefer
+  Kopie, Kästen ohne Fläche ignoriert, über 5000 Seiten „5000+“ im Titel;
+  `s`, `b`, `b*` schliessen den Pfad vor dem Strich; TrueType/CFF-Glyphen
+  höchstens 50 000 Punkte (auch über Teilglyphen); FDSelect Format 3 nur
+  mit aufsteigenden Bereichen; Zoom an der Speichergrenze zeichnet nicht
+  bei jedem Tipp neu.
+  Bewusst nicht geändert: freie xref-Einträge bleiben überschreibbar
+  (Hybrid-Dateien mit XRefStm markieren Objekte in Objektströmen in der
+  Tabelle als frei); Type 1 ohne /Encoding bleibt WinAnsi (viele Dateien
+  schreiben WinAnsi-Bytes ohne /Encoding, Umlaute fielen sonst weg);
+  Wischen nach einem Zeichenfehler (Knöpfe blättern weiter, am PC kein per
+  Touch auslösbarer Zeichenfehler); `xref_suchen` ohne Zeitgrenze (nur
+  kaputte Riesendateien, endet von selbst), cmap Format 12 linear und
+  kein Zwischenspeicher für Formulare/Bilder (fängt die Zeitgrenze ab).
+  Nachweis: 7 neue Einheitstests (`cargo test --release --lib z20`) grün,
+  ohne die Fixes schlagen alle 7 fehl; Touch-Test `pdfbetrachter`
+  erweitert (präparierte Seite → „incomplete“, rote Fläche sichtbar,
+  Bild `z20_pdf_gekuerzt.png`; „+“ an der Speichergrenze zeichnet nicht
+  neu, „−“ geht weiter), ohne Hinweis bzw. ohne Zoomgrenze schlägt er
+  fehl. Voller Testlauf (`alle_tests.sh`): FEHLER=0 (64 desktop 158 ok,
+  i686 netsurf 63 ok …); geänderte Erwartungsbilder nur in der Uhr.
 
 ## Abweichungen
 

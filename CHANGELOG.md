@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **PDF viewer:** prepared or damaged files can no longer hang the viewer or fill its memory: a page stops after 30 seconds or two million drawing steps and shows what is done, marked *incomplete* in the title; files whose cross-reference table points to the wrong places are rebuilt from the objects themselves; *s* and *b* close the outline before stroking; files with more than 5000 pages show “5000+”; zooming at the memory limit no longer redraws the page on every tap.
 - **System:** programs that pass unusual values (huge images, offsets at the end of the range, endless buttons or clipboard entries) can no longer crash or freeze the whole system; a program stuck sending to a server that does not read can be closed; file paths with backslashes or drive letters are refused; folder listings that do not fit report "more to come" correctly; setting the read-only flag and a date together works.
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
 - **First-run setup:** the clock step no longer resets the time that Wi-Fi just set; it only sets the clock if you changed it.

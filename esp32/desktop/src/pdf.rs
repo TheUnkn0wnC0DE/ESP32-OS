@@ -101,6 +101,9 @@ pub enum Wort {
     DictZu,
 }
 
+/// Höchstens so viele Elemente je Feld (Z20; reicht für /Kids, /W, /Index).
+const MAX_FELD: usize = 70_000;
+
 impl<'a> Leser<'a> {
     pub fn neu(d: &'a [u8], pos: usize) -> Leser<'a> {
         Leser { d, pos, tiefe: 0 }
@@ -298,8 +301,11 @@ impl<'a> Leser<'a> {
                     match self.wort()? {
                         Wort::FeldZu => break,
                         w => match self.aus_wort(w) {
-                            Some(o) => f.push(o),
-                            None => continue,
+                            // Z20: höchstens MAX_FELD Elemente (der Rest wird
+                            // gelesen und verworfen) – ein Feld aus Millionen
+                            // Zahlen belegte sonst ein Vielfaches des Stroms
+                            Some(o) if f.len() < MAX_FELD => f.push(o),
+                            _ => continue,
                         },
                     }
                 }
@@ -454,6 +460,8 @@ pub struct Pdf {
     trailer: BTreeMap<Vec<u8>, Obj>,
     /// Seiten (Wörterbücher mit geerbten Werten)
     pub seiten: Vec<Seite>,
+    /// Z20: die Datei hat mehr als MAX_SEITEN Seiten (nur die ersten sind da)
+    pub seiten_gekuerzt: bool,
     /// Zuletzt entpackte Objektströme (vorn der neueste): jedes Objekt darin
     /// würde sonst den ganzen Strom neu entpacken.
     objektstroeme: RefCell<Vec<(u32, Rc<Objektstrom>)>>,
@@ -464,6 +472,9 @@ pub struct Pdf {
 
 /// So viele Objekt-Auflösungen dürfen ineinander laufen.
 const MAX_AUFLOESUNG: u32 = 16;
+
+/// Höchstens so viele Seiten (Z20: darüber ist `seiten_gekuerzt` gesetzt).
+pub const MAX_SEITEN: usize = 5000;
 
 /// Entpackter Objektstrom: Daten, Beginn des ersten Objekts, Versätze.
 struct Objektstrom {
@@ -512,23 +523,47 @@ impl Pdf {
                 return Err(t("not a PDF file", "keine PDF-Datei").into());
             }
         }
-        let mut p = Pdf { d, xref: BTreeMap::new(), trailer: BTreeMap::new(), seiten: Vec::new(), objektstroeme: RefCell::new(Vec::new()), aufloesungen: std::cell::Cell::new(0) };
-        if p.xref_lesen().is_err() || p.trailer.get(b"Root".as_slice()).is_none() {
+        let mut p = Pdf { d, xref: BTreeMap::new(), trailer: BTreeMap::new(), seiten: Vec::new(), seiten_gekuerzt: false, objektstroeme: RefCell::new(Vec::new()), aufloesungen: std::cell::Cell::new(0) };
+        let gesucht = p.xref_lesen().is_err() || p.trailer.get(b"Root".as_slice()).is_none();
+        if gesucht {
             p.xref_suchen();
         }
-        if p.trailer.get(b"Encrypt".as_slice()).is_some() {
+        let verschluesselt = |p: &Pdf| p.trailer.get(b"Encrypt".as_slice()).is_some();
+        let mut liste = p.seitenliste();
+        // Z20: die Querverweise zeigen ins Leere (verschoben, falsche
+        // Nummern) – einmal aus den Objekten der Datei selbst neu aufbauen
+        if liste.is_err() && !gesucht && !verschluesselt(&p) {
+            p.xref.clear();
+            p.trailer.clear();
+            p.objektstroeme.borrow_mut().clear();
+            p.xref_suchen();
+            let zweite = p.seitenliste();
+            if zweite.is_ok() {
+                liste = zweite;
+            }
+        }
+        if verschluesselt(&p) {
             return Err(t("encrypted PDF file (not supported)", "verschlüsselte PDF-Datei (nicht unterstützt)").into());
         }
-        let wurzel = p.trailer.get(b"Root".as_slice()).cloned().ok_or("ohne Wurzel (/Root)")?;
-        let wurzel = p.aufloesen(&wurzel);
+        let mut liste = liste?;
+        // Z20: mehr als MAX_SEITEN Seiten – der Betrachter zeigt es an
+        p.seiten_gekuerzt = liste.len() > MAX_SEITEN;
+        liste.truncate(MAX_SEITEN);
+        p.seiten = liste;
+        Ok(p)
+    }
+
+    /// Wurzel → Seitenbaum → Liste der Seiten (Fehler: nichts davon da).
+    fn seitenliste(&self) -> Ergebnis<Vec<Seite>> {
+        let wurzel = self.trailer.get(b"Root".as_slice()).cloned().ok_or("ohne Wurzel (/Root)")?;
+        let wurzel = self.aufloesen(&wurzel);
         let seiten = wurzel.get("Pages").cloned().ok_or("ohne Seitenbaum")?;
         let mut liste = Vec::new();
-        p.seiten_sammeln(&seiten, (None, None), None, 0, &mut liste, 0, &mut std::collections::BTreeSet::new());
+        self.seiten_sammeln(&seiten, (None, None), None, 0, &mut liste, 0, &mut std::collections::BTreeSet::new());
         if liste.is_empty() {
             return Err(t("no pages", "keine Seiten").into());
         }
-        p.seiten = liste;
-        Ok(p)
+        Ok(liste)
     }
 
     fn xref_lesen(&mut self) -> Ergebnis<()> {
@@ -812,7 +847,9 @@ impl Pdf {
 
     fn objekt_tief_innen(&self, nr: u32, tiefe: u32) -> Obj {
         match self.xref.get(&nr) {
-            Some(Ort::Datei(p)) => self.objekt_bei(*p).map_or(Obj::Null, |(_, o)| o),
+            // Z20: steht dort ein anderes Objekt (verschobene Querverweise),
+            // gilt es nicht – sonst zeigte der Betrachter still falsche Inhalte
+            Some(Ort::Datei(p)) => self.objekt_bei(*p).filter(|(n, _)| *n == nr).map_or(Obj::Null, |(_, o)| o),
             Some(Ort::InStrom(s, idx)) => {
                 let Some(os) = self.objektstrom(*s, tiefe) else { return Obj::Null };
                 let Some(&off) = os.orte.get(*idx as usize) else { return Obj::Null };
@@ -875,7 +912,7 @@ impl Pdf {
     /// selbst zeigt, liefe sonst exponentiell lange.
     #[allow(clippy::too_many_arguments)]
     fn seiten_sammeln(&self, knoten: &Obj, (kasten, zuschnitt): (Option<[f64; 4]>, Option<[f64; 4]>), res: Option<Obj>, drehung: i32, aus: &mut Vec<Seite>, tiefe: u32, besucht: &mut std::collections::BTreeSet<u32>) {
-        if tiefe > 32 || aus.len() > 5000 {
+        if tiefe > 32 || aus.len() > MAX_SEITEN {
             return;
         }
         if let Obj::Ref(nr, _) = knoten
@@ -886,7 +923,9 @@ impl Pdf {
         let k = self.aufloesen(knoten);
         let kasten = k.get("MediaBox").map(|v| self.aufloesen(v)).and_then(|v| kasten_aus(&v)).or(kasten);
         let zuschnitt = k.get("CropBox").map(|v| self.aufloesen(v)).and_then(|v| kasten_aus(&v)).or(zuschnitt);
-        let res = k.get("Resources").map(|v| self.aufloesen(v)).or(res);
+        // Z20: unaufgelöst merken – ein Verweis statt einer tiefen Kopie des
+        // Wörterbuchs je Seite (aufgelöst wird beim Zeichnen)
+        let res = k.get("Resources").cloned().or(res);
         let drehung = k.get("Rotate").and_then(|v| self.aufloesen(v).zahl()).map_or(drehung, |z| z as i32);
         if let Some(kinder) = k.get("Kids") {
             for kind in self.feld_von(Some(kinder)) {
@@ -923,7 +962,7 @@ impl Pdf {
                 }
                 b"RunLengthDecode" | b"RL" => lauflaenge(&d, entpack_grenze()),
                 b"ASCIIHexDecode" | b"AHx" => ascii_hex(&d),
-                b"ASCII85Decode" | b"A85" => ascii85(&d),
+                b"ASCII85Decode" | b"A85" => ascii85(&d, entpack_grenze()),
                 // Y4: Fax-Bilder (Gruppe 3/4)
                 b"CCITTFaxDecode" | b"CCF" => {
                     let p = parms.get(i).map(|p| self.aufloesen(p));
@@ -1181,11 +1220,14 @@ impl Pdf {
                     b"Lab" => Raum::Lab,
                     b"Indexed" | b"I" => {
                         let basis = f.get(1).map_or(Raum::Rgb, |b| self.raum(b, tiefe + 1));
-                        let tab = match f.get(3).map(|v| self.aufloesen(v)) {
+                        let mut tab = match f.get(3).map(|v| self.aufloesen(v)) {
                             Some(Obj::Text(t)) => t,
                             Some(st @ Obj::Strom(..)) => self.strom_daten(&st).unwrap_or_default(),
                             _ => Vec::new(),
                         };
+                        // Z20: höchstens 256 Farben zu höchstens 32 Komponenten
+                        // (die Tabelle wird mit jedem `q` kopiert)
+                        tab.truncate(256 * 32);
                         Raum::Index(Box::new(basis), tab)
                     }
                     b"Separation" | b"DeviceN" => {
@@ -1202,7 +1244,9 @@ impl Pdf {
                             };
                             (feld("C0", 0.0), feld("C1", 1.0), fu.get("N").and_then(Obj::zahl).unwrap_or(1.0))
                         });
-                        Raum::Tinte { n: n.max(1), ersatz: Box::new(ersatz), funktion }
+                        // Z20: höchstens 32 Farbstoffe (PDF-Grenze für DeviceN) –
+                        // die Farbe kostet je Bildpunkt O(n)
+                        Raum::Tinte { n: n.clamp(1, 32), ersatz: Box::new(ersatz), funktion }
                     }
                     b"Pattern" => Raum::Muster,
                     _ if f.len() == 1 => self.raum(&f[0], tiefe + 1),
@@ -1220,7 +1264,10 @@ fn kasten_aus(o: &Obj) -> Option<[f64; 4]> {
         return None;
     }
     let z: Vec<f64> = f.iter().map(|v| v.zahl().unwrap_or(0.0)).collect();
-    Some([z[0].min(z[2]), z[1].min(z[3]), z[0].max(z[2]), z[1].max(z[3])])
+    let k = [z[0].min(z[2]), z[1].min(z[3]), z[0].max(z[2]), z[1].max(z[3])];
+    // Z20: leere oder unendliche Kästen zählen nicht (dann gilt der geerbte
+    // Kasten bzw. die Standardgrösse)
+    (k.iter().all(|v| v.is_finite()) && k[2] - k[0] > 0.0 && k[3] - k[1] > 0.0).then_some(k)
 }
 
 /// zlib (2 Byte Kopf) oder rohes Deflate.
@@ -1308,11 +1355,18 @@ fn ascii_hex(d: &[u8]) -> Vec<u8> {
     h.chunks(2).map(|p| hex(p[0]) << 4 | hex(*p.get(1).unwrap_or(&b'0'))).collect()
 }
 
-fn ascii85(d: &[u8]) -> Vec<u8> {
+fn ascii85(d: &[u8], max: usize) -> Vec<u8> {
     let mut aus = Vec::new();
     let mut gruppe = [0u32; 5];
     let mut n = 0;
+    // Z20: ein führendes „<~“ gehört nicht zu den Daten („<“ ist sonst eine Ziffer)
+    let d = d.trim_ascii_start();
+    let d = d.strip_prefix(b"<~").unwrap_or(d);
     for &c in d {
+        // Z20: Ausgabe begrenzen („z“ liefert 4 Byte je Eingabebyte)
+        if aus.len() >= max {
+            break;
+        }
         match c {
             b'~' => break,
             b'z' if n == 0 => aus.extend_from_slice(&[0, 0, 0, 0]),
@@ -1586,7 +1640,10 @@ fn cmap_lesen(d: &[u8]) -> BTreeMap<u32, String> {
                 let merk = l.pos;
                 match (l.objekt(), l.objekt()) {
                     (Some(Obj::Text(a)), Some(Obj::Text(b))) => {
-                        m.insert(hex_zahl(&a), utf16(&b));
+                        // Z20: wie bei bfrange höchstens MAX_ZUORDNUNG Einträge
+                        if m.len() < MAX_ZUORDNUNG {
+                            m.insert(hex_zahl(&a), utf16(&b));
+                        }
                     }
                     _ => {
                         l.pos = merk;
@@ -1771,7 +1828,9 @@ pub type GlyphenQuelle<'a> = &'a dyn Fn(char) -> [u8; 16];
 struct Zeichner<'a> {
     pdf: &'a Pdf,
     l: &'a mut Leinwand,
-    schriften: Vec<(Vec<u8>, Schrift)>,
+    schriften: Vec<(Vec<u8>, Rc<Schrift>)>,
+    /// Z20: geladene Schriften nach Objektnummer (für die ganze Seite)
+    schrift_lager: Vec<(u32, Rc<Schrift>)>,
     /// Schriften ab hier gehören zum laufenden Formular (gleiche Namen,
     /// andere Ressourcen); Indizes davor bleiben gültig
     schrift_basis: usize,
@@ -1780,14 +1839,36 @@ struct Zeichner<'a> {
     tiefe: u32,
     /// Operatoren der ganzen Seite (auch in Formularen)
     ops: u32,
+    /// Z20: Zeitpunkt (`sys::zeit_ns`), ab dem die Seite abgebrochen wird
+    frist: u64,
+    /// Z20: Seite abgebrochen (Zeitgrenze oder MAX_OPS) – sie ist gekürzt
+    abbruch: bool,
+    /// Z20: Objektnummern der Formulare, die gerade gezeichnet werden
+    formen: Vec<u32>,
 }
 
 /// Höchstens so viele Operatoren je Seite, so tiefer q-Stapel.
 const MAX_OPS: u32 = 2_000_000;
 const MAX_STAPEL: usize = 64;
+/// Z20: Höchstens so viele Punkte je Pfad und Textstücke je Seite.
+const MAX_PFAD_PUNKTE: usize = 60_000;
+const MAX_TEXTE: usize = 20_000;
+/// Z20: so viele Schriften bleiben für die Seite geladen.
+const MAX_SCHRIFT_LAGER: usize = 16;
+/// Z20: Zeitgrenze je Seite in Millisekunden. Eine präparierte Seite (lauter
+/// ganzseitige Füllungen, Formulare, die sich vervielfachen) liess den
+/// Betrachter sonst ohne Ende rechnen; danach wird gezeigt, was fertig ist.
+pub const ZEIT_GRENZE_MS: u32 = 30_000;
 
-/// Seite `i` mit `skala` Bildpunkten je Punkt zeichnen; liefert den Text.
-pub fn seite_zeichnen(pdf: &Pdf, i: usize, skala: f64, glyphe: GlyphenQuelle<'_>) -> Ergebnis<(Leinwand, Vec<TextStueck>)> {
+/// Seite `i` mit `skala` Bildpunkten je Punkt zeichnen; liefert den Text
+/// und ob die Seite gekürzt ist (Zeitgrenze, zu viele Operatoren, Inhalt
+/// zu gross).
+pub fn seite_zeichnen_voll(pdf: &Pdf, i: usize, skala: f64, glyphe: GlyphenQuelle<'_>) -> Ergebnis<(Leinwand, Vec<TextStueck>, bool)> {
+    seite_zeichnen_frist(pdf, i, skala, glyphe, ZEIT_GRENZE_MS)
+}
+
+/// Wie [`seite_zeichnen_voll`], mit der Zeitgrenze als Wert (für Tests).
+fn seite_zeichnen_frist(pdf: &Pdf, i: usize, skala: f64, glyphe: GlyphenQuelle<'_>, grenze_ms: u32) -> Ergebnis<(Leinwand, Vec<TextStueck>, bool)> {
     let s = pdf.seiten.get(i).ok_or("keine solche Seite")?;
     let [x0, y0, x1, y1] = s.kasten;
     let (bw, bh) = ((x1 - x0) * skala, (y1 - y0) * skala);
@@ -1828,18 +1909,43 @@ pub fn seite_zeichnen(pdf: &Pdf, i: usize, skala: f64, glyphe: GlyphenQuelle<'_>
         hebung: 0.0,
         textmodus: 0,
     };
-    let mut z = Zeichner { pdf, l: &mut l, schriften: Vec::new(), schrift_basis: 0, glyphe, texte: Vec::new(), tiefe: 0, ops: 0 };
+    let frist = kern::sys::zeit_ns().saturating_add(u64::from(grenze_ms) * 1_000_000);
+    let mut z = Zeichner { pdf, l: &mut l, schriften: Vec::new(), schrift_lager: Vec::new(), schrift_basis: 0, glyphe, texte: Vec::new(), tiefe: 0, ops: 0, frist, abbruch: false, formen: Vec::new() };
     let mut inhalt = Vec::new();
+    // Z20: alle Inhaltsströme zusammen höchstens so viel wie ein entpackter
+    // Strom (100 Verweise auf denselben grossen Strom füllten den Speicher)
+    let grenze = entpack_grenze();
+    let mut inhalt_gekuerzt = false;
     for c in &s.inhalt {
-        if let Ok(d) = pdf.strom_daten(&pdf.aufloesen(c)) {
-            inhalt.extend_from_slice(&d);
+        if inhalt.len() >= grenze {
+            inhalt_gekuerzt = true;
+            break;
+        }
+        let Ok(d) = pdf.strom_daten(&pdf.aufloesen(c)) else {
+            // ein Inhaltsstrom lässt sich nicht lesen: die Seite ist unvollständig
+            inhalt_gekuerzt = true;
+            continue;
+        };
+        {
+            // ein einzelner Strom über der Grenze wird gekürzt – das meldet
+            // die Seite ebenfalls als gekürzt
+            if d.len() > grenze - inhalt.len() {
+                inhalt_gekuerzt = true;
+            }
+            inhalt.extend_from_slice(&d[..d.len().min(grenze - inhalt.len())]);
             inhalt.push(b'\n');
         }
     }
     let res = pdf.aufloesen(&s.ressourcen);
     z.inhalt(&inhalt, &res, start);
+    let gekuerzt = z.abbruch || inhalt_gekuerzt;
     let texte = std::mem::take(&mut z.texte);
-    Ok((l, texte))
+    Ok((l, texte, gekuerzt))
+}
+
+/// Wie [`seite_zeichnen_voll`], ohne die Meldung „gekürzt“.
+pub fn seite_zeichnen(pdf: &Pdf, i: usize, skala: f64, glyphe: GlyphenQuelle<'_>) -> Ergebnis<(Leinwand, Vec<TextStueck>)> {
+    seite_zeichnen_voll(pdf, i, skala, glyphe).map(|(l, t, _)| (l, t))
 }
 
 impl Zeichner<'_> {
@@ -1856,18 +1962,28 @@ impl Zeichner<'_> {
         let (mut tm, mut tlm) = (M::EINS, M::EINS);
         let mut l = Leser::neu(d, 0);
         let mut zu_tief = 0u32;
+        // Z20: Punkte des laufenden Pfads (Obergrenze MAX_PFAD_PUNKTE)
+        let mut pfad_punkte = 0usize;
+        let mut xobjekte: Option<Obj> = None;
         while let Some(w) = l.wort() {
             let op = match w {
                 Wort::Op(o) => o,
                 w => {
                     if let Some(o) = l.aus_wort_pub(w) {
+                        // Z20: Operanden ohne Operator (Strom aus lauter
+                        // Zahlen) nicht endlos sammeln
+                        if args.len() >= 256 {
+                            args.drain(..128);
+                        }
                         args.push(o);
                     }
                     continue;
                 }
             };
             self.ops += 1;
-            if self.ops > MAX_OPS {
+            // Z20: Zeitgrenze je Seite – die halbfertige Seite wird gezeigt
+            if self.ops > MAX_OPS || self.abbruch || (self.ops % 64 == 0 && self.zeit_um()) {
+                self.abbruch = true;
                 break;
             }
             let n = |i: usize| args.get(i).and_then(Obj::zahl).unwrap_or(0.0);
@@ -1924,12 +2040,17 @@ impl Zeichner<'_> {
                         gs.strich_raum = raum;
                     }
                 }
+                // Z20: höchstens MAX_PFAD_PUNKTE Punkte je Pfad (Speicher und
+                // Rechenzeit beim Füllen wachsen mit jedem Punkt)
+                b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" if pfad_punkte >= MAX_PFAD_PUNKTE => {}
                 b"m" => {
                     cur = punkt(n(0), n(1), &gs);
                     pfad.push(vec![cur]);
+                    pfad_punkte += 1;
                 }
                 b"l" => {
                     cur = punkt(n(0), n(1), &gs);
+                    pfad_punkte += 1;
                     if let Some(t) = pfad.last_mut() {
                         t.push(cur);
                     } else {
@@ -1943,6 +2064,7 @@ impl Zeichner<'_> {
                         _ => (punkt(n(0), n(1), &gs), punkt(n(2), n(3), &gs), punkt(n(2), n(3), &gs)),
                     };
                     let p0 = cur;
+                    pfad_punkte += 12;
                     let t = pfad.last_mut();
                     if let Some(t) = t {
                         for k in 1..=12 {
@@ -1961,23 +2083,33 @@ impl Zeichner<'_> {
                         && let Some(&a) = t.first()
                     {
                         t.push(a);
+                        pfad_punkte += 1;
                     }
                 }
                 b"re" => {
                     let (x, y, w, h) = (n(0), n(1), n(2), n(3));
                     pfad.push(vec![punkt(x, y, &gs), punkt(x + w, y, &gs), punkt(x + w, y + h, &gs), punkt(x, y + h, &gs), punkt(x, y, &gs)]);
                     cur = punkt(x, y, &gs);
+                    pfad_punkte += 5;
                 }
                 b"f" | b"F" | b"f*" => {
                     fuellen(self.l, &pfad, mit_deckkraft(gs.fuellfarbe, gs.deck_fuell), op == b"f*");
                     pfad.clear();
                 }
                 b"B" | b"B*" | b"b" | b"b*" => {
+                    // Z20: b/b* schliessen den Teilpfad vor dem Strich (die
+                    // letzte Kante fehlte; das Füllen schliesst von selbst)
+                    if op[0] == b'b' {
+                        schliessen(&mut pfad);
+                    }
                     fuellen(self.l, &pfad, mit_deckkraft(gs.fuellfarbe, gs.deck_fuell), op.ends_with(b"*"));
                     self.strich(&pfad, &gs);
                     pfad.clear();
                 }
                 b"S" | b"s" => {
+                    if op == b"s" {
+                        schliessen(&mut pfad);
+                    }
                     self.strich(&pfad, &gs);
                     pfad.clear();
                 }
@@ -2024,14 +2156,14 @@ impl Zeichner<'_> {
                         tlm = M([1.0, 0.0, 0.0, 1.0, 0.0, -gs.zeilenabstand]).mal(tlm);
                         tm = tlm;
                     }
-                    if let Some(Obj::Text(t)) = args.last() {
-                        let t = t.clone();
+                    if let Some(Obj::Text(t)) = args.pop() {
                         self.text(&t, &gs, &mut tm);
                     }
                 }
                 b"TJ" => {
-                    if let Some(Obj::Feld(f)) = args.first() {
-                        let f = f.clone();
+                    if !args.is_empty()
+                        && let Obj::Feld(f) = args.swap_remove(0)
+                    {
                         for e in f {
                             match e {
                                 Obj::Text(t) => self.text(&t, &gs, &mut tm),
@@ -2046,9 +2178,21 @@ impl Zeichner<'_> {
                 }
                 b"Do" => {
                     if let Some(name) = args.first().and_then(Obj::name) {
-                        let x = res.get("XObject").map(|v| self.pdf.aufloesen(v)).and_then(|v| v.dict().and_then(|d| d.get(name).cloned()));
+                        // Z20: das Wörterbuch je Inhalt nur einmal auflösen
+                        // (vorher je `Do` eine tiefe Kopie)
+                        let xd = xobjekte.get_or_insert_with(|| res.get("XObject").map(|v| self.pdf.aufloesen(v)).unwrap_or(Obj::Null));
+                        let x = xd.dict().and_then(|d| d.get(name).cloned());
                         if let Some(x) = x {
-                            self.xobjekt(&self.pdf.aufloesen(&x), res, &gs);
+                            // Z20: ein Formular, das sich selbst aufruft (auch
+                            // über Umwege), nur einmal je Kette
+                            let nr = if let Obj::Ref(nr, _) = &x { Some(*nr) } else { None };
+                            if !nr.is_some_and(|n| self.formen.contains(&n)) {
+                                self.formen.extend(nr);
+                                self.xobjekt(&self.pdf.aufloesen(&x), res, &gs);
+                                if nr.is_some() {
+                                    self.formen.pop();
+                                }
+                            }
                         }
                     }
                 }
@@ -2056,8 +2200,19 @@ impl Zeichner<'_> {
                 _ => {}
             }
             args.clear();
+            if pfad.is_empty() {
+                pfad_punkte = 0;
+            }
         }
         self.tiefe -= 1;
+    }
+
+    /// Z20: Zeitgrenze der Seite erreicht? (bleibt danach gesetzt)
+    fn zeit_um(&mut self) -> bool {
+        if !self.abbruch && kern::sys::zeit_ns() >= self.frist {
+            self.abbruch = true;
+        }
+        self.abbruch
     }
 
     fn schrift_holen(&mut self, res: &Obj, name: &[u8]) -> usize {
@@ -2065,15 +2220,38 @@ impl Zeichner<'_> {
             return self.schrift_basis + i;
         }
         let o = res.get("Font").map(|v| self.pdf.aufloesen(v)).and_then(|v| v.dict().and_then(|d| d.get(name).cloned())).unwrap_or(Obj::Null);
-        self.schriften.push((name.to_vec(), Schrift::laden(self.pdf, &o)));
+        let s = self.schrift_laden(&o);
+        self.schriften.push((name.to_vec(), s));
         self.schriften.len() - 1
+    }
+
+    /// Z20: Schrift laden – über einen Verweis nur einmal je Seite. Ein
+    /// Formular, das hundertmal gezeichnet wird, lud seine Schriften sonst
+    /// hundertmal (jedes Mal Schriftdatei entpacken und lesen).
+    fn schrift_laden(&mut self, o: &Obj) -> Rc<Schrift> {
+        let Obj::Ref(nr, _) = o else {
+            return Rc::new(Schrift::laden(self.pdf, o));
+        };
+        if let Some((_, s)) = self.schrift_lager.iter().find(|(n, _)| n == nr) {
+            return s.clone();
+        }
+        let s = Rc::new(Schrift::laden(self.pdf, &self.pdf.aufloesen(o)));
+        if self.schrift_lager.len() < MAX_SCHRIFT_LAGER {
+            self.schrift_lager.push((*nr, s.clone()));
+        }
+        s
     }
 
     fn text(&mut self, t: &[u8], gs: &Zustand, tm: &mut M) {
         let Some(si) = gs.schrift else { return };
-        let codes = self.schriften[si].1.codes(t);
+        // Z20: höchstens 64 KB je Text (ein Tj mit Megabytes vervielfachte
+        // sich sonst im Speicher), dazu die Zeitgrenze der Seite
+        let codes = self.schriften[si].1.codes(&t[..t.len().min(65_536)]);
         let mut stueck = TextStueck::default();
-        for c in codes {
+        for (nr, c) in codes.into_iter().enumerate() {
+            if nr % 64 == 63 && self.zeit_um() {
+                break;
+            }
             let (zeichen, breite) = {
                 let s = &self.schriften[si].1;
                 (s.text(c), s.breite(c))
@@ -2109,12 +2287,17 @@ impl Zeichner<'_> {
             let dx = (breite / 1000.0 * gs.groesse + gs.zeichenabstand + wort) * gs.hskala;
             *tm = M([1.0, 0.0, 0.0, 1.0, dx, 0.0]).mal(*tm);
         }
-        if !stueck.text.is_empty() {
+        if !stueck.text.is_empty() && self.texte.len() < MAX_TEXTE {
             self.texte.push(stueck);
         }
     }
 
     fn xobjekt(&mut self, x: &Obj, res: &Obj, gs: &Zustand) {
+        // Z20: jedes Formular entpackt seinen Strom neu, jedes Bild wird neu
+        // dekodiert – nicht ohne die Zeitgrenze der Seite
+        if self.zeit_um() {
+            return;
+        }
         let art = x.get("Subtype").and_then(Obj::name).unwrap_or(b"");
         if art == b"Form" {
             let Ok(d) = self.pdf.strom_daten(x) else { return };
@@ -2196,7 +2379,8 @@ impl Zeichner<'_> {
             let i = match self.schriften[self.schrift_basis..].iter().position(|(n, _)| *n == schluessel) {
                 Some(i) => self.schrift_basis + i,
                 None => {
-                    self.schriften.push((schluessel, Schrift::laden(pdf, &pdf.aufloesen(&Obj::Ref(*nr, *generation)))));
+                    let s = self.schrift_laden(&Obj::Ref(*nr, *generation));
+                    self.schriften.push((schluessel, s));
                     self.schriften.len() - 1
                 }
             };
@@ -2315,6 +2499,16 @@ fn malen(d: &mut u32, farbe: u32) {
 /// Pfad nach Strichmuster (Längen in Bildpunkten, an/aus im Wechsel) in
 /// sichtbare Stücke teilen; jeder Teilpfad beginnt das Muster neu bei
 /// `phase` (PDF 8.4.3.6). Ungerade Länge: Muster doppelt.
+/// Operator `h` (auch in `s`, `b`, `b*`): letzten Teilpfad zum Anfang schliessen.
+fn schliessen(pfad: &mut [Vec<(f64, f64)>]) {
+    if let Some(t) = pfad.last_mut()
+        && let (Some(&a), Some(&b)) = (t.first(), t.last())
+        && a != b
+    {
+        t.push(a);
+    }
+}
+
 fn stricheln(pfad: &[Vec<(f64, f64)>], muster: &[f64], phase: f64) -> Vec<Vec<(f64, f64)>> {
     let m: Vec<f64> = if muster.len() % 2 == 1 { muster.iter().chain(muster).copied().collect() } else { muster.to_vec() };
     let summe: f64 = m.iter().sum();
@@ -2323,6 +2517,8 @@ fn stricheln(pfad: &[Vec<(f64, f64)>], muster: &[f64], phase: f64) -> Vec<Vec<(f
         return pfad.to_vec();
     }
     let mut aus = Vec::new();
+    // Z20: Grenze nach Stücken und nach Punkten (vorher 200 000 Stücke)
+    let mut punkte = 0usize;
     for t in pfad {
         let mut p = phase.rem_euclid(summe);
         let mut i = 0;
@@ -2347,6 +2543,7 @@ fn stricheln(pfad: &[Vec<(f64, f64)>], muster: &[f64], phase: f64) -> Vec<Vec<(f
                 let q = (a.0 + (b.0 - a.0) * pos / len, a.1 + (b.1 - a.1) * pos / len);
                 if an {
                     stueck.push(q);
+                    punkte += 1;
                 }
                 if rest <= 1e-9 {
                     i = (i + 1) % m.len();
@@ -2356,7 +2553,7 @@ fn stricheln(pfad: &[Vec<(f64, f64)>], muster: &[f64], phase: f64) -> Vec<Vec<(f
                         stueck = vec![q];
                     } else {
                         aus.push(std::mem::take(&mut stueck));
-                        if aus.len() > 200_000 {
+                        if aus.len() > 20_000 || punkte > 60_000 {
                             return aus;
                         }
                     }
@@ -2755,7 +2952,9 @@ fn bild_roh(pdf: &Pdf, x: &Obj, fuell: u32, als_maske: bool) -> Option<kolibri::
         }
     };
     let invers = maske && bereich(0).0 >= 0.5;
-    let zeile = (w as usize * n * bpc).div_ceil(8);
+    // Z20: ohne Überlauf auf 32 Bit (sonst zu kurze Zeilen und ein Zugriff
+    // ausserhalb); passt die Rechnung nicht, bleibt das Bild durchsichtig
+    let zeile = (w as usize).checked_mul(n).and_then(|v| v.checked_mul(bpc)).map_or(usize::MAX / 2, |v| v.div_ceil(8));
     let mut px = Vec::with_capacity((w * h) as usize);
     let mut werte = vec![0.0f64; n];
     // Häufige Fälle ohne Fliesskomma je Bildpunkt: eine Komponente bis 8 Bit
@@ -2770,7 +2969,7 @@ fn bild_roh(pdf: &Pdf, x: &Obj, fuell: u32, als_maske: bool) -> Option<kolibri::
     let cmyk8 = direkt && raum == Raum::Cmyk;
     for y in 0..h as usize {
         // fehlende Zeilen (abgeschnittene Daten) bleiben durchsichtig
-        let Some(z) = d.get(y * zeile..(y + 1) * zeile) else {
+        let Some(z) = y.checked_mul(zeile).and_then(|a| d.get(a..a.checked_add(zeile)?)) else {
             px.resize((w * h) as usize, 0);
             break;
         };
@@ -3618,7 +3817,7 @@ BT /F1 24 Tf 72 700 Td (Hallo Welt) Tj ET";
     #[test]
     fn filter_und_praediktor() {
         assert_eq!(ascii_hex(b"48 61 6C6C6F>"), b"Hallo");
-        assert_eq!(ascii85(b"87cURD]i,\"Ebo80~>"), b"Hello World!");
+        assert_eq!(ascii85(b"87cURD]i,\"Ebo80~>", usize::MAX), b"Hello World!");
         // PNG „Sub“ über zwei Spalten
         let p = Obj::Dict(BTreeMap::from([(b"Predictor".to_vec(), Obj::Zahl(12.0)), (b"Columns".to_vec(), Obj::Zahl(2.0))]));
         assert_eq!(praediktor(vec![1, 5, 3], Some(&p)), vec![5, 8]);
@@ -3632,5 +3831,110 @@ BT /F1 24 Tf 72 700 Td (Hallo Welt) Tj ET";
         assert_eq!(l.objekt(), Some(Obj::Ref(3, 0)));
         assert_eq!(l.objekt(), Some(Obj::Feld(vec![Obj::Zahl(1.0), Obj::Zahl(2.5), Obj::Zahl(-3.0)])));
         assert!(matches!(l.objekt(), Some(Obj::Dict(_))));
+    }
+
+    // ------------------------------------------------ Z20: Grenzen, Querverweise
+
+    #[test]
+    fn z20_zeitgrenze_und_operatorgrenze_kuerzen() {
+        // 100 000 ganzseitige Füllungen bei 800×400 Bildpunkten
+        let p = seite_mit(&b"0 0 20 10 re f\n".repeat(100_000), "<< >>", &[]);
+        let t0 = std::time::Instant::now();
+        let (l, _, gekuerzt) = seite_zeichnen_frist(&p, 0, 40.0, &voll, 50).expect("Seite");
+        assert!(gekuerzt, "Zeitgrenze meldet die gekürzte Seite");
+        assert!(t0.elapsed().as_secs() < 5, "Zeitgrenze greift: {:?}", t0.elapsed());
+        assert_eq!(l.px[200 * l.w + 400] & 0xFF_FFFF, 0, "was fertig ist, wird gezeigt");
+        // mehr als MAX_OPS Operatoren: ebenfalls gekürzt; eine kurze Seite nicht
+        let p = seite_mit(&b"n\n".repeat(MAX_OPS as usize + 10), "<< >>", &[]);
+        assert!(seite_zeichnen_voll(&p, 0, 1.0, &voll).expect("Seite").2, "Operatorgrenze");
+        let p = seite_mit(b"0 0 20 10 re f", "<< >>", &[]);
+        assert!(!seite_zeichnen_voll(&p, 0, 1.0, &voll).expect("Seite").2, "ganze Seite");
+    }
+
+    #[test]
+    fn z20_formular_ruft_sich_selbst_nur_einmal() {
+        let form = strom(
+            "/Type /XObject /Subtype /Form /BBox [0 0 20 10] /Resources << /XObject << /F 5 0 R >> /ExtGState << /G << /ca 0.5 >> >> >>",
+            b"/G gs 1 0 0 rg 0 0 20 10 re f /F Do /F Do",
+        );
+        let p = seite_mit(b"/F Do", "<< /XObject << /F 5 0 R >> >>", &[form]);
+        let f = farbe_bei(&p, &[(5, 5)])[0];
+        assert!((f >> 8) & 0xFF > 100, "halb deckendes Rot nur einmal: {f:06x}");
+    }
+
+    #[test]
+    fn z20_s_und_b_schliessen_den_pfad() {
+        let dunkel = |inhalt: &[u8]| farbe_bei(&seite_mit(inhalt, "<< >>", &[]), &[(10, 5)])[0] & 0xFF < 0x60;
+        assert!(!dunkel(b"0 G 2 w 2 2 m 18 2 l 18 8 l S"), "S lässt den Pfad offen");
+        assert!(dunkel(b"0 G 2 w 2 2 m 18 2 l 18 8 l s"), "s zieht die letzte Kante");
+        assert!(!dunkel(b"0 G 1 g 2 w 2 2 m 18 2 l 18 8 l B"), "B lässt offen");
+        assert!(dunkel(b"0 G 1 g 2 w 2 2 m 18 2 l 18 8 l b"), "b schliesst");
+        assert!(dunkel(b"0 G 1 g 2 w 2 2 m 18 2 l 18 8 l b*"), "b* schliesst");
+    }
+
+    #[test]
+    fn z20_filter_und_felder_begrenzt() {
+        assert_eq!(ascii85(b"<~87cURD]i,\"Ebo80~>", usize::MAX), b"Hello World!", "Vorspann <~");
+        assert!(ascii85(&[b'z'; 10_000], 100).len() <= 104, "Ausgabe begrenzt");
+        let mut d = b"[".to_vec();
+        d.extend_from_slice(&b"0 ".repeat(MAX_FELD + 10_000));
+        d.extend_from_slice(b"] 7");
+        let mut l = Leser::neu(&d, 0);
+        match l.objekt() {
+            Some(Obj::Feld(f)) => assert_eq!(f.len(), MAX_FELD),
+            o => panic!("Feld erwartet: {o:?}"),
+        }
+        assert_eq!(l.objekt(), Some(Obj::Zahl(7.0)), "der Rest des Felds ist gelesen");
+    }
+
+    #[test]
+    fn z20_falsche_querverweise_werden_neu_aufgebaut() {
+        let o = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 20 10] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+            strom("", b"1 0 0 rg 0 0 20 10 re f"),
+        ];
+        let gut = pdf_bauen(&o, false);
+        let i = gut.windows(9).position(|w| w == b"xref\n0 5\n").expect("xref");
+        // Abschnitt beginnt bei 1 statt 0: jede Nummer zeigt auf das Objekt davor
+        let mut d = gut.clone();
+        d[i + 5] = b'1';
+        let p = Pdf::oeffnen(d).expect("öffnet über die Objekte selbst");
+        assert_eq!(farbe_bei(&p, &[(5, 5)]), [0xFF_0000], "verschobene Nummern");
+        // Einträge von Seite (3) und Inhalt (4) vertauscht: ohne Prüfung der
+        // Nummer gälte der Inhaltsstrom als Seite (leere weisse Seite)
+        let mut d = gut.clone();
+        let (a, b) = (i + 9 + 60, i + 9 + 80);
+        let (e3, e4) = (d[a..a + 20].to_vec(), d[b..b + 20].to_vec());
+        d[a..a + 20].copy_from_slice(&e4);
+        d[b..b + 20].copy_from_slice(&e3);
+        let p = Pdf::oeffnen(d).expect("öffnet über die Objekte selbst");
+        assert_eq!(farbe_bei(&p, &[(5, 5)]), [0xFF_0000], "vertauschte Einträge");
+    }
+
+    #[test]
+    fn z20_seitenbaum_grenzen() {
+        // Kasten ohne Fläche zählt nicht: der geerbte gilt
+        let o = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 20 10] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [5 5 5 5] /Contents 4 0 R >>".to_vec(),
+            strom("", b""),
+        ];
+        let p = Pdf::oeffnen(pdf_bauen(&o, false)).expect("PDF");
+        assert_eq!(p.seiten[0].kasten, [0.0, 0.0, 20.0, 10.0]);
+        // mehr als MAX_SEITEN Seiten: gekürzt und gemeldet
+        let n = MAX_SEITEN + 50;
+        let kinder: String = (0..n).map(|i| format!("{} 0 R ", i + 3)).collect();
+        let mut o = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            format!("<< /Type /Pages /Kids [{kinder}] /Count {n} /MediaBox [0 0 20 10] >>").into_bytes(),
+        ];
+        o.extend((0..n).map(|_| b"<< /Type /Page /Parent 2 0 R >>".to_vec()));
+        let p = Pdf::oeffnen(pdf_bauen(&o, false)).expect("PDF");
+        assert_eq!(p.seiten.len(), MAX_SEITEN);
+        assert!(p.seiten_gekuerzt);
+        assert!(!seite_mit(b"", "<< >>", &[]).seiten_gekuerzt);
     }
 }

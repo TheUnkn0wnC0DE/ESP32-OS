@@ -31,6 +31,10 @@ const MAX_SEITE_PX: f64 = 1_200_000.0;
 const RESERVE_BILDER: f64 = 1_500_000.0;
 
 /// Grösste Seite (Bildpunkte), die gerade in den Speicher passt.
+/// Z20: Zahl der gezeichneten Seiten seit dem Start (Diagnose und Tests:
+/// ein Zoom an der Speichergrenze zeichnet nicht neu).
+pub static GEZEICHNET: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 fn seiten_grenze() -> f64 {
     let am_stueck = sys::programm_speicher_groesster_block().map_or(f64::MAX, |g| g as f64);
     let frei = sys::programm_speicher_frei().map_or(f64::MAX, |f| f as f64 - RESERVE_BILDER);
@@ -64,6 +68,8 @@ struct Zustand {
     /// erst, wenn die Finger ruhen
     zoom_offen: f64,
     zoom_t: u32,
+    /// Z20: die Seite ist gekürzt gezeichnet (Zeitgrenze, zu viel Inhalt)
+    gekuerzt: bool,
 }
 
 /// So lange (Hundertstel) ohne Zoom-Schritt, dann wird neu gezeichnet.
@@ -77,6 +83,7 @@ fn glyphe(c: char) -> [u8; 16] {
 impl Zustand {
     fn seite_zeichnen(&mut self) {
         self.bild = None;
+        self.gekuerzt = false;
         let Some(p) = &self.pdf else { return };
         let Some(s) = p.seiten.get(self.seite) else { return };
         let (aw, _) = bereich();
@@ -93,8 +100,9 @@ impl Zustand {
             self.zoom = skala * pw.max(1.0) / aw as f64;
         }
         let t0 = sys::zeit_ns();
-        match pdf::seite_zeichnen(p, self.seite, skala, &glyphe) {
-            Ok((l, texte)) => {
+        GEZEICHNET.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        match pdf::seite_zeichnen_voll(p, self.seite, skala, &glyphe) {
+            Ok((l, texte, gekuerzt)) => {
                 sys::debug_text(&format!(
                     "PDF: Seite {}/{} {}x{} in {} ms, {} Textstücke\n",
                     self.seite + 1,
@@ -105,6 +113,7 @@ impl Zustand {
                     texte.len()
                 ));
                 self.bild = Some(l);
+                self.gekuerzt = gekuerzt;
                 self.fehler.clear();
             }
             Err(f) => self.fehler = f,
@@ -137,10 +146,24 @@ impl Zustand {
         self.begrenzen();
     }
 
+    /// Z20: grösster Zoom, den der Speicher für diese Seite erlaubt (gleiche
+    /// Rechnung wie in `seite_zeichnen`).
+    fn zoom_grenze(&self) -> f64 {
+        let Some(s) = self.pdf.as_ref().and_then(|p| p.seiten.get(self.seite)) else { return 3.0 };
+        let (aw, _) = bereich();
+        let quer = s.drehung == 90 || s.drehung == 270;
+        let (bw, bh) = (s.kasten[2] - s.kasten[0], s.kasten[3] - s.kasten[1]);
+        let (pw, ph) = if quer { (bh, bw) } else { (bw, bh) };
+        (seiten_grenze() / (pw * ph).max(1.0)).sqrt() * pw.max(1.0) / aw as f64
+    }
+
     fn zoomen(&mut self, f: f64) {
         let alt = self.zoom;
-        self.zoom = (self.zoom * f).clamp(0.5, 3.0);
-        if (self.zoom - alt).abs() < 1e-6 {
+        // Z20: der Speicher begrenzt den Zoom. Steht er schon an der Grenze,
+        // nicht die ganze Seite neu zeichnen, nur um wieder dort zu landen
+        self.zoom = (self.zoom * f).clamp(0.5, 3.0).min(self.zoom_grenze().max(alt));
+        if (self.zoom - alt).abs() < alt * 1e-3 {
+            self.zoom = alt;
             return;
         }
         // Mitte des Ausschnitts festhalten
@@ -167,7 +190,11 @@ fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, beschriftung: &str) {
 fn titel(z: &Zustand) -> String {
     let mut s = format!("{} - {}", t("PDF Viewer", "PDF-Betrachter"), z.name);
     if z.pdf.is_some() {
-        s += &format!(" ({}/{}, {}%)", z.seite + 1, z.seiten(), (z.zoom * 100.0).round());
+        // Z20: Hinweise – die Datei hat mehr Seiten als gezeigt werden; die
+        // Seite ist gekürzt gezeichnet (Zeitgrenze, zu viel Inhalt)
+        let mehr = if z.pdf.as_ref().is_some_and(|p| p.seiten_gekuerzt) { "+" } else { "" };
+        let kurz = if z.gekuerzt { t(", incomplete", ", unvollständig") } else { "" };
+        s += &format!(" ({}/{}{mehr}, {}%{kurz})", z.seite + 1, z.seiten(), (z.zoom * 100.0).round());
     }
     s
 }
@@ -289,7 +316,7 @@ pub fn programm() {
         }
     }
     let name = pfad.rsplit('/').next().unwrap_or(&pfad).to_string();
-    let mut z = Zustand { name, pdf: None, seite: 0, zoom: 1.0, bild: None, vx: 0.0, vy: 0.0, fehler: String::new(), wisch_x: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, zoom_offen: 1.0, zoom_t: 0 };
+    let mut z = Zustand { name, pdf: None, seite: 0, zoom: 1.0, bild: None, vx: 0.0, vy: 0.0, fehler: String::new(), wisch_x: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, zoom_offen: 1.0, zoom_t: 0, gekuerzt: false };
     let t0 = sys::zeit_ns();
     match laden(&pfad) {
         Ok(p) => {

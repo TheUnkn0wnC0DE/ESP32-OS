@@ -196,5 +196,56 @@ startxref
     bis(|| titel("gross").contains("gross.pdf (1/3, 100%)"), "Datei über 4 MB", "gross");
     let g = foto("z1_pdf_gross");
     assert!(anteil(&g, (bx(70.0), by(230.0), bx(250.0), by(270.0)), |r, g, b| r > 200 && g < 60 && b < 60) > 0.95, "rote Fläche (gross)");
+
+    // Z20: Seite mit mehr Operatoren, als gezeichnet werden – der Titel sagt
+    // „incomplete“, der gezeichnete Teil (rote Fläche) ist zu sehen
+    // (ein Formular mit 1000 Operatoren, 2100-mal gezeichnet: über 2 Mio.)
+    let mut inhalt = b"1 0 0 rg 0 0 595 842 re f\n".to_vec();
+    inhalt.extend_from_slice(&b"/F Do\n".repeat(2100));
+    let form = b"n\n".repeat(1000);
+    let objekte = [
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>".to_vec(),
+        [format!("<< /Length {} >>\nstream\n", inhalt.len()).as_bytes(), &inhalt[..], b"\nendstream"].concat(),
+        [format!("<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Length {} >>\nstream\n", form.len()).as_bytes(), &form[..], b"\nendstream"].concat(),
+    ];
+    let mut d = b"%PDF-1.4\n".to_vec();
+    let mut orte = Vec::new();
+    for (i, o) in objekte.iter().enumerate() {
+        orte.push(d.len());
+        d.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        d.extend_from_slice(o);
+        d.extend_from_slice(b"\nendobj\n");
+    }
+    let x = d.len();
+    d.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for o in &orte {
+        d.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    d.extend_from_slice(format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n").as_bytes());
+    std::fs::write(tmp.join("bombe.pdf"), &d).unwrap();
+    assert!(kern::datei::starten("/sys/pdfbetrachter", "/rd/1/bombe.pdf") > 0);
+    bis(|| titel("bombe").contains("bombe.pdf (1/1, 100%, incomplete)"), "gekürzte Seite", "bombe");
+    let gek = foto("z20_pdf_gekuerzt");
+    assert!(anteil(&gek, (5, 48, 571, 324), |r, g, b| r > 200 && g < 60 && b < 60) > 0.9, "der gezeichnete Teil ist zu sehen");
+
+    // Z20: „+“ bis an die Speichergrenze (sie hängt am freien Speicher, liegt
+    // hier unter 300 %); ein weiteres „+“ zeichnet die Seite nicht noch einmal
+    for _ in 0..6 {
+        f.tippen(kx, 48 + 112 + 24);
+        std::thread::sleep(Duration::from_millis(800));
+    }
+    let grenze = titel("bombe");
+    assert!(grenze.contains("incomplete)") && !grenze.contains("300%"), "Zoom an der Speichergrenze: {grenze}");
+    let gezeichnet = desktop::pdfbetrachter::GEZEICHNET.load(std::sync::atomic::Ordering::Relaxed);
+    f.tippen(kx, 48 + 112 + 24);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(titel("bombe"), grenze, "Zoom bleibt an der Grenze");
+    assert_eq!(desktop::pdfbetrachter::GEZEICHNET.load(std::sync::atomic::Ordering::Relaxed), gezeichnet, "an der Grenze wird nicht neu gezeichnet");
+    // „−“ geht weiter (per Touch) und zeichnet neu
+    f.tippen(kx, 48 + 166 + 24);
+    bis(|| titel("bombe") != grenze && titel("bombe").contains("incomplete)"), "Zoom − von der Grenze", "bombe");
+    assert!(desktop::pdfbetrachter::GEZEICHNET.load(std::sync::atomic::Ordering::Relaxed) > gezeichnet);
     std::fs::remove_dir_all(&tmp).ok();
 }

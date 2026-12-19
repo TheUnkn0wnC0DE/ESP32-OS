@@ -44,9 +44,9 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - UI: 15 Vorschläge aus den Bildschirmfotos liegen vor (`bericht_ui.md` im
   Scratchpad), noch nichts umgesetzt (Nutzer 11:35: „Mache auch
   UI-Verbesserungen“).
-- Z20: Fixes in `pdf.rs`, `pdf_schrift.rs`, `pdfbetrachter.rs` geschrieben
-  (nicht committet); es fehlen neue Tests, Gegenprobe und der Eintrag in
-  PLAN/CHANGELOG.
+- Z20 PDF-Betrachter behoben (Zeitgrenze je Seite, Speichergrenzen,
+  Querverweise neu aufbauen, `s`/`b`, Hinweis „incomplete“ im Titel),
+  Nachweis in PLAN. Ab 18:30 weiter mit Opus 5.5 (Nutzer: /model).
 
 ## 19.12. (Nacht) – Z12 Umrechner
 
