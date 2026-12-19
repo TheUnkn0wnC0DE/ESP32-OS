@@ -76,7 +76,7 @@ if ($Release) {
             # WLAN-Zugangsdaten und alle Entwicklungs-Schalter (Autopilot,
             # Testordner, Spiel-Tippen, Selbsttests, Fotos …) – sie wirken
             # zur Übersetzungszeit und gehören nie in ein Release
-            if ($k -like 'ESP32OS_*' -or $k -like 'KERN_*TEST' -or $k -in 'KONSOLE_AUTOPILOT', 'KONSOLE_BILDER', 'KONSOLE_RUNDGANG', 'KONSOLE_START', 'KONSOLE_WEICH') { $gesetzt += "$k ($ziel)" }
+            if ($k -like 'ESP32OS_*' -or $k -like 'KERN_*TEST' -or $k -like 'DOOM_*' -or $k -in 'KONSOLE_AUTOPILOT', 'KONSOLE_BILDER', 'KONSOLE_RUNDGANG', 'KONSOLE_START', 'KONSOLE_WEICH') { $gesetzt += "$k ($ziel)" }
         }
     }
     if ($gesetzt.Count -gt 0) {

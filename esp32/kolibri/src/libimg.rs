@@ -60,6 +60,9 @@ pub fn skalieren(b: &Bild, nw: u32, nh: u32, bilinear: bool) -> Bild {
 
 /// `src` (mit Alpha) über `dst` legen.
 pub fn mischen(dst: &mut Bild, src: &Bild, out_x: u32, out_y: u32, in_x: u32, in_y: u32, w: u32, h: u32) {
+    // Z21: auf beide Bilder begrenzen (w/h = u32::MAX lief sonst ~10^19 Mal)
+    let w = w.min(src.w.saturating_sub(in_x)).min(dst.w.saturating_sub(out_x));
+    let h = h.min(src.h.saturating_sub(in_y)).min(dst.h.saturating_sub(out_y));
     for yy in 0..h {
         for xx in 0..w {
             let (sx, sy, dx, dy) = (in_x + xx, in_y + yy, out_x + xx, out_y + yy);
@@ -283,10 +286,38 @@ pub mod c {
             return core::ptr::null_mut();
         }
         let neu_bild = aus_rgba(&unsafe { als_rgba(s) }, t);
-        if !dst.is_null() {
-            unsafe { freigeben_eins(dst) };
+        unsafe { in_ziel(dst, neu_bild) }
+    }
+
+    /// Z21: Ergebnis `n` in `dst` ablegen (alte Daten von `dst` frei) und
+    /// `dst` liefern; ohne `dst` das neue Bild. Vorher wurde `dst`
+    /// freigegeben und ein neuer Zeiger geliefert – arbeitete das Programm
+    /// mit `dst` weiter, griff es auf freigegebenen Speicher zu.
+    unsafe fn in_ziel(dst: *mut Image, n: *mut Image) -> *mut Image {
+        if dst.is_null() || n.is_null() || dst == n {
+            return n;
         }
-        neu_bild
+        // SAFETY: beide aus `neu` (bzw. vom Programm über libimg angelegt).
+        unsafe {
+            let d = &mut *dst;
+            let alt_n = d.width as usize * d.height as usize * bpp(d.typ);
+            drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(d.data, alt_n)));
+            if !d.palette.is_null() {
+                drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(d.palette, 256)));
+            }
+            d.data = (*n).data;
+            d.palette = (*n).palette;
+            d.typ = (*n).typ;
+            d.width = (*n).width;
+            d.height = (*n).height;
+            d.delay = (*n).delay;
+            (*n).data = Box::into_raw(Vec::<u8>::new().into_boxed_slice()) as *mut u8;
+            (*n).palette = core::ptr::null_mut();
+            (*n).width = 0;
+            (*n).height = 0;
+            freigeben_eins(n);
+        }
+        dst
     }
 
     #[unsafe(no_mangle)]
@@ -301,12 +332,9 @@ pub mod c {
         let (Some(d), Some(s)) = (unsafe { dst.as_mut() }, unsafe { src.as_ref() }) else { return core::ptr::null_mut() };
         let mut ziel = unsafe { als_rgba(d) };
         mischen(&mut ziel, &unsafe { als_rgba(s) }, ox, oy, ix, iy, w, h);
-        let n = aus_rgba(&ziel, d.typ);
-        // Inhalt zurückkopieren (Zeiger `dst` bleibt gültig)
-        unsafe {
-            daten(d).copy_from_slice(daten(&*n));
-            freigeben_eins(n);
-        }
+        // Inhalt zurück (Zeiger `dst` bleibt gültig). Z21: über `ersetzen` –
+        // ein 8-Bit-Ziel wird 32 Bit (vorher Panik: ungleiche Längen)
+        unsafe { ersetzen(d, &ziel) };
         dst
     }
 
@@ -367,10 +395,8 @@ pub mod c {
         } else {
             skalieren(&aus, zw, zh, inter != 0)
         };
-        if !dst.is_null() {
-            unsafe { freigeben_eins(dst) };
-        }
-        aus_rgba(&ergebnis, if s.typ == BPP24 { BPP24 } else { BPP32 })
+        let neu_bild = aus_rgba(&ergebnis, if s.typ == BPP24 { BPP24 } else { BPP32 });
+        unsafe { in_ziel(dst, neu_bild) }
     }
 
     unsafe fn ersetzen(i: &mut Image, b: &Bild) {

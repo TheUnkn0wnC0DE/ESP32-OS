@@ -3905,6 +3905,77 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   neu, „−“ geht weiter), ohne Hinweis bzw. ohne Zoomgrenze schlägt er
   fehl. Voller Testlauf (`alle_tests.sh`): FEHLER=0 (64 desktop 158 ok,
   i686 netsurf 63 ok …); geänderte Erwartungsbilder nur in der Uhr.
+- [x] **Z21 Befunde aus den Reviews von kolibri-Bibliotheken, Spielen und Firmware (19.12.)** – Reviews
+  (Subagenten, nur gelesen) von `kolibri` (Dekoder, boxlib, libini,
+  libimg, Dialog), den Spielen (Doom, Quake, Würfelwelt, Pudding-Panik)
+  und der Firmware. Behoben:
+  Dekoder – GIF: Einzelbilder nur im sichtbaren Teil der Leinwand, alle
+  Bilder zusammen höchstens ein Drittel des freien Speichers (max. 32 MB),
+  ungeprüfte Grafik-Erweiterung am Dateiende, Füllbytes nach vorhandenen
+  Bildern; PNG: IHDR nur einmal und als erster Block, Nullen nach dem Bild
+  werden nicht mehr entpackt; JPEG: zweites SOF abgelehnt, höchstens 100
+  Scans, abgeschnittene progressive Bilder zeigen das Vorhandene,
+  Baseline mit getrennten Scans je Komponente (auch Graustufen mit
+  Abtastung 2×2), CMYK/YCCK mit Adobe-Marker in richtigen Farben.
+  boxlib: Cursor/Auswahl hinter dem Text (C-Programm kürzt `size`),
+  ungültiges UTF-8 (Rücktaste, Abschneiden), Auswahl im cp866-Feld,
+  Fortschrittsbalken mit min > max, Rollbalken ab 2^31. libini: „fehlt“
+  nur bei „nicht gefunden“ (unlesbare Datei wird nicht aus leerem Inhalt
+  neu gebaut), höchstens 256 KB, halbe `.neu` ohne Prüfzeile gilt nicht,
+  Schlüssel, die sich nie wiederfinden liessen, abgelehnt, Zeilenumbrüche
+  im Wert zu Leerzeichen. libimg: Mischen auf 8-Bit-Ziel, Masse begrenzt,
+  `img_convert`/`img_scale` legen das Ergebnis in `dst` ab (vorher
+  freigegeben). Dateidialog: Namensfeld UTF-8 (Umlaute).
+  Spiele – Quake: „New Game“ im laufenden Spiel fragt in einem eigenen
+  Menü nach (vorher Endlosschleife in `SCR_ModalMessage`), Einstellungen
+  aus dem Optionsmenü werden beim Beenden gesichert und beim Start nicht
+  mehr überschrieben; Doom: Lauftempo hängt nicht mehr am Maus-Regler und
+  gilt in jedem nachgeholten Tic, abgeschnittene WAD wird erkannt
+  (Verzeichnis und Lumps), Speichertest nur in Plätzen 6/7 und danach
+  weggeräumt, Release-Bau lehnt `DOOM_*` ab; Würfelwelt: Spielstand über
+  `.neu`/`.alt` (Strom weg beim Speichern), kaputte Werte laden nicht;
+  Pudding-Panik: Pause per zweitem Finger, auch mit dem Daumen auf dem
+  Knüppel; Messläufe rufen `beenden()` nicht (schrieb Doom-Einstellungen).
+  Firmware – Rückkehr aus Doom/Quake: gemerkter OS-Platz gilt auch nach
+  abgebrochenem Start (vorher Neustart-Schleife bzw. stiller Rückfall auf
+  die alte Version), frisch installiertes Update wird vorgemerkt, ohne
+  OS-Platz kein Neustart in dieselbe Fehlerschleife; Touch: Freigabe auch
+  bei I2C-Fehlern, Finger behalten ihren Platz (GT911-Kennung); USB-Serial
+  wartet nicht mehr, wenn niemand liest; WLAN: „verbindet“ höchstens 45 s,
+  nur die eigene Abmeldung (Grund 8) wird verschluckt, SSIDs, die kein
+  UTF-8 sind, verbinden mit den echten Bytes; SD: zweiter Versuch nur ohne
+  LDO-Kanal (vorher doppelte Wartezeit ohne Karte); JPEG-Sperre atomar
+  angelegt; Update: zu grosse Antwort wird gemeldet bzw. mit 512 KB
+  geholt, OTA löscht stückweise (Flash-Sperre nicht 10–30 s am Stück);
+  NVS-Griffe werden geschlossen, neu angelegter NVS-Bereich wird im
+  Desktop gemeldet.
+  Bewusst nicht geändert: Neustart bei SDIO-Ausfall des C6 (ohne ihn
+  liefe die Lese-Task von esp_hosted 3.1.0 bei totem C6 ohne Pause weiter,
+  einen Wiederaufbau ohne Neustart bietet die Komponente nicht); Wachhund
+  startet bei hängender Anzeige nicht neu (Programme rechnen im Bildtakt
+  bis 30 s, z. B. PDF-Seiten – ein Fehlauslöser verlöre offene Daten);
+  NVS-Bereich wird bei vollem Speicher/neuem Format weiter neu angelegt
+  (ohne ihn kein WLAN, keine Einstellungen, kein Programmplatz), jetzt mit
+  Hinweis; SSIDs mit Nullbyte; SD-Einhängen bleibt vor dem ersten Bild.
+  Nachweis: neue Tests `kolibri/tests/dekoder_grenzen.rs` (8, auch
+  i686), `libimg_grenzen.rs` (i686), erweitert `libini.rs`,
+  `boxlib_umlaute.rs`, Testbild `jpg_cmyk` (mit Schwarzanteil, Vergleich
+  mit Pillow); `kern` `sicher` (Abbruch an jeder Stelle), Würfelwelt
+  `z21_kaputter_spielstand…`, Pudding `finger_behalten_ihren_platz` und
+  `touch_only_play` (zweiter Finger pausiert), Doom
+  `z21_abgeschnittene_wad…`, Lauftempo bei Maus-Regler 0 und 9 im
+  Touch-Test, `doom/tests/speichertest.rs` (mit `DOOM_SPEICHERTEST=1`),
+  Quake `tests/neues_spiel.rs` und `tests/einstellungen.rs` (zweiter Start
+  als eigener Prozess). Gegenprobe ohne den jeweiligen Fix: alle 20 Fälle
+  schlagen fehl (GIF auf i686 mit Kapazitätsüberlauf, PNG-Nullen 0,1 s
+  statt < 40 ms, Quake mit alter `menu.c` bricht ab, Doom-Tempo [0, 50],
+  Speichertest überschreibt Platz 0 …). Firmware (alle drei Abbilder)
+  baut für beide Boards (OS Waveshare 5 884 688, Guition 5 887 968 Byte);
+  dabei gefunden: `wad_gueltig` lag im Crate `doom`, das das OS-Abbild
+  nicht hat → nach `konsole::spieldaten` verschoben; `sys_null.c` brauchte
+  die Deklaration von `Host_WriteConfiguration` (GCC). Beide Boards
+  geflasht (normale Firmware, 19:42/19:47): „Desktop bereit“ nach 502 bzw.
+  509 ms, kein Autopilot, keine Panik.
 
 ## Abweichungen
 

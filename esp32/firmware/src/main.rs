@@ -460,7 +460,10 @@ fn main() {
         });
     }
     let spielstand = if ziel == SpielId::Wuerfelwelt {
-        pudding_fw::daten::einbinden().then(|| std::fs::read(WELT_DATEI).ok()).flatten()
+        // Z21: die Datei oder ihre Sicherung, je nachdem, welche lesbar ist
+        pudding_fw::daten::einbinden()
+            .then(|| kern::sicher::lesen(std::path::Path::new(WELT_DATEI), wuerfelwelt::stand_gueltig))
+            .flatten()
     } else {
         nvs.as_ref().and_then(|n| n.lesen(ziel.nvs_schluessel()))
     };
@@ -600,6 +603,16 @@ fn main() {
                     desktop::shell::melden(titel, &text);
                 }
             }
+            // Z21: Einstellungsspeicher neu angelegt → Hinweis statt still
+            if store::neu_angelegt() {
+                desktop::shell::melden(
+                    kern::sprache::t("Settings reset", "Einstellungen zurückgesetzt"),
+                    kern::sprache::t(
+                        "The settings memory was full or in an old format and had to be reset. Wi-Fi networks, settings and game progress have to be set up again.",
+                        "Der Einstellungsspeicher war voll oder in einem alten Format und musste neu angelegt werden. WLAN-Netze, Einstellungen und Spielstände müssen neu eingerichtet werden.",
+                    ),
+                );
+            }
             if let Some((name, grund)) = &absturz {
                 log::warn!("Letzter Neustart nach Absturz von „{name}“: {grund}");
                 desktop::shell::absturz_melden(name, grund);
@@ -658,7 +671,14 @@ fn main() {
             {
                 n.schreiben(desktop::shell::SPIEL_FEHLER_SCHLUESSEL, &[ziel.als_u8()]);
             }
-            slots::umschalten(SpielId::Konsole);
+            // Z21: ohne ESP32-OS-Platz käme nach dem Neustart wieder dieses
+            // Spiel – mit demselben Fehler, in einer Neustart-Schleife
+            if !slots::umschalten(SpielId::Konsole) && !slots::hier(SpielId::Konsole) {
+                log::error!("Kein ESP32-OS-Platz zum Zurückkehren – das Board bleibt stehen");
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(3600));
+                }
+            }
             // SAFETY: Neustart in den Desktop; der Merker steht im NVS.
             unsafe { esp_idf_svc::sys::esp_restart() };
             #[allow(unreachable_code)]
@@ -960,7 +980,11 @@ fn main() {
             {
                 n.schreiben(AP_WEITER, &ap_weiter_wert());
             }
-            rahmen.beenden();
+            // Z21: Messläufe speichern nichts – auch nicht über beenden()
+            // (Doom schrieb sonst die default.cfg des Nutzers neu)
+            if !MESSLAUF {
+                rahmen.beenden();
+            }
             if let Some(bytes) = rahmen.speichern()
                 && !MESSLAUF
                 && let Some(tx) = &sichern_tx
@@ -1255,8 +1279,10 @@ const WELT_DATEI: &str = "/daten/welt.bin";
 /// Spielstand sichern: Würfelwelt als Datei, sonst im NVS (Schlüssel je Spiel).
 fn spielstand_sichern(id: SpielId, nvs: Option<&store::Nvs>, bytes: &[u8]) {
     if id == SpielId::Wuerfelwelt {
+        // Z21: neue Datei schreiben, dann umbenennen – vorher kürzte das
+        // Schreiben die einzige Kopie, ein Reset dabei kostete die Welt
         if pudding_fw::daten::einbinden()
-            && let Err(e) = std::fs::write(WELT_DATEI, bytes)
+            && let Err(e) = kern::sicher::schreiben(std::path::Path::new(WELT_DATEI), bytes)
         {
             log::error!("Würfelwelt speichern: {e}");
         }

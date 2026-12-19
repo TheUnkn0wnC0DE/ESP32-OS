@@ -9,6 +9,33 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 19.12. (Abend) – Z20 gepusht, Z21 Dekoder/Spiele/Firmware behoben
+
+- Z20 PDF-Betrachter: alle Suiten FEHLER=0, committet und `main`
+  gepusht (19:20).
+- Z21: Befunde der Reviews kolibri-Bibliotheken, Spielekonsole und
+  Firmware behoben (Liste und „bewusst nicht geändert“ in PLAN Z21).
+  Alle neuen Tests grün, alle 20 Gegenproben schlagen ohne den Fix fehl.
+  Drei Tests waren dabei zu schwach und wurden geschärft (zweites IHDR
+  mit richtiger Prüfsumme, CMYK-Testbild mit Schwarzanteil, Zeitgrenze
+  beim PNG mit Nullen); der Doom-Speichertest prüfte den falschen Ordner
+  (`saves/`), korrigiert.
+- Z21 auf beiden Boards (normale Firmware, Desktop bereit nach 502/509 ms),
+  voller Testlauf FEHLER=0. `malen_fuellen.png` wich im vollen Lauf einmal
+  ab (kurzer Wischstrich, Zeitverhalten unter Last), zwei Einzelläufe
+  danach pixelgleich – nicht erneuert.
+- `alle_tests.sh` endet jetzt mit der Fehlerzahl als Rückgabewert (bisher
+  immer 0; gefunden vom Beitragenden in PR 7).
+- PR 6 und PR 7 (gleicher Beitragender, PR 7 enthält PR 6 und viel mehr:
+  native Auflösung, Apps von der SD, Schriften, FTP, ESPHome-OTA): Review
+  per Subagent, Antwortentwürfe in `.claude/pr_antworten/` (nicht im
+  Repo). Wichtigste Befunde: interne Partition wird auf allen Boards nicht
+  mehr formatiert, FTP ohne Passwort mit Zugriff auf Einstellungen/OTA-
+  Passwort/Apps, `.vscode` mit persönlichem Pfad, Konflikte mit `main`.
+  Posten erst mit OK des Nutzers zum Text.
+- Offen danach: Browser-Befunde (Anbindung 18, C/JS 14; C/JS-Einzelheiten
+  bleiben vertraulich), UI-Vorschläge aus `bericht_ui.md`.
+
 ## 19.12. (Mittag) – Kernschicht behoben, weitere Reviews laufen
 
 - Nutzer (11:24): „kannst auch laut sein“ → Builds und Tests wieder mit

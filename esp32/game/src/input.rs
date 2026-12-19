@@ -89,9 +89,62 @@ pub fn panel_to_raster(p: (u16, u16), panel_w: u16, panel_h: u16, flip: bool, ra
     ((x * w / bw) as u16, (y * h / bh) as u16)
 }
 
+/// Z21: Finger über ihre Kennung (GT911: erstes Byte je Punkt) auf feste
+/// Plätze legen. Ein Finger, der liegen bleibt, behält seinen Platz; neue
+/// Finger nehmen den ersten freien. Vorher rutschte nach dem Abheben des
+/// ersten von zwei Fingern der zweite auf Platz 0 – ohne neues Aufsetzen,
+/// also sprang etwa der Steuerknüppel auf den Springen-Knopf.
+///
+/// `alt`: Plätze des vorigen Stands (Kennung je Platz, None = frei);
+/// `punkte`: gemeldete (Kennung, Punkt) in Meldereihenfolge. Ergebnis:
+/// neue Punkte und Kennungen je Platz.
+pub fn finger_zuordnen(
+    alt: [Option<u8>; MAX_TOUCH],
+    punkte: &[(u8, (u16, u16))],
+) -> ([Option<(u16, u16)>; MAX_TOUCH], [Option<u8>; MAX_TOUCH]) {
+    let mut neu = [None; MAX_TOUCH];
+    let mut ids = [None; MAX_TOUCH];
+    for &(id, p) in punkte {
+        if let Some(k) = alt.iter().position(|&a| a == Some(id))
+            && ids[k].is_none()
+        {
+            neu[k] = Some(p);
+            ids[k] = Some(id);
+        }
+    }
+    for &(id, p) in punkte {
+        if ids.contains(&Some(id)) {
+            continue;
+        }
+        if let Some(k) = ids.iter().position(Option::is_none) {
+            neu[k] = Some(p);
+            ids[k] = Some(id);
+        }
+    }
+    (neu, ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finger_behalten_ihren_platz() {
+        // zwei Finger setzen auf: Meldereihenfolge
+        let (p, ids) = finger_zuordnen([None, None], &[(0, (10, 10)), (1, (300, 100))]);
+        assert_eq!(p, [Some((10, 10)), Some((300, 100))]);
+        // der erste hebt ab: der zweite bleibt auf Platz 1
+        let (p, ids) = finger_zuordnen(ids, &[(1, (301, 101))]);
+        assert_eq!(p, [None, Some((301, 101))]);
+        // ein neuer Finger nimmt den freien Platz 0
+        let (p, ids) = finger_zuordnen(ids, &[(1, (302, 102)), (2, (20, 20))]);
+        assert_eq!(p, [Some((20, 20)), Some((302, 102))]);
+        // mehr Finger als Plätze: die liegenden bleiben, der fünfte fällt weg
+        let (p, _) = finger_zuordnen(ids, &[(4, (5, 5)), (2, (21, 21)), (1, (303, 103))]);
+        assert_eq!(p, [Some((21, 21)), Some((303, 103))]);
+        // alle weg
+        assert_eq!(finger_zuordnen(ids, &[]).0, [None, None]);
+    }
 
     #[test]
     fn panel_corners_map_onto_landscape() {

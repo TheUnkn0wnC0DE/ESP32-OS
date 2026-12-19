@@ -6,6 +6,7 @@ use core::ffi::c_char;
 
 unsafe extern "C" {
     fn esp32os_sd_einbinden(ort: *const c_char, mit_ldo: i32) -> i32;
+    fn esp32os_sd_ldo_fehlte() -> i32;
     fn esp32os_sd_mb() -> u32;
     fn esp32os_sd_versorgung_aus(ms: i32);
 }
@@ -44,8 +45,11 @@ pub fn sd_einbinden() -> i32 {
     // Erst mit LDO-Versorgung (P4-Referenzschaltung), sonst ohne.
     // SAFETY: einmal beim Start, Pfad lebt statisch.
     let mut r = unsafe { esp32os_sd_einbinden(c"/sdcard".as_ptr(), 1) };
-    if r != 0 {
-        log::warn!("SD-Karte mit LDO 4: Fehler 0x{r:x} – zweiter Versuch ohne LDO");
+    // Z21: zweiter Versuch nur, wenn der LDO-Kanal selbst fehlte – sonst
+    // war es derselbe Versuch, und ohne Karte wartete jeder Start doppelt
+    // SAFETY: reine Abfrage.
+    if r != 0 && unsafe { esp32os_sd_ldo_fehlte() } != 0 {
+        log::warn!("SD-Karte: LDO 4 nicht verfügbar (0x{r:x}) – Versuch ohne LDO");
         // SAFETY: wie oben.
         r = unsafe { esp32os_sd_einbinden(c"/sdcard".as_ptr(), 0) };
     }

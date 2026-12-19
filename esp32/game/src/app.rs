@@ -425,6 +425,8 @@ pub struct App {
     prev_held: u8,
     prev_buttons: u8,
     prev_touch: bool,
+    /// Z21: Finger je Platz im vorigen Bild (neu aufgesetzte Finger erkennen)
+    prev_slots: [bool; crate::input::MAX_TOUCH],
     /// Springen-Taste erst nach dem Loslassen wieder als Sprung werten.
     jump_block: bool,
     jump_latch: bool,
@@ -490,6 +492,7 @@ impl App {
             prev_held: 0,
             prev_buttons: 0,
             prev_touch: false,
+            prev_slots: [false; crate::input::MAX_TOUCH],
             jump_block: false,
             jump_latch: false,
             jump_hold: 0.0,
@@ -608,6 +611,13 @@ impl App {
         }
         let tap = if self.prev_touch { None } else { input.first_touch() };
         self.prev_touch = touching;
+        // Z21: im Spiel zählt jeder neu aufgesetzte Finger für das
+        // Pause-Feld, nicht nur der erste auf leerem Schirm – mit dem Daumen
+        // auf dem Knüppel liess sich sonst nicht pausieren (auf der Konsole
+        // der einzige Weg ins Menü)
+        let neue_finger: [Option<(u16, u16)>; crate::input::MAX_TOUCH] =
+            core::array::from_fn(|i| input.touch[i].filter(|_| !self.prev_slots[i]));
+        self.prev_slots = core::array::from_fn(|i| input.touch[i].is_some());
 
         // Touch-Steuerung im Spiel: wird zu (virtuellen) Knöpfen.
         let mut held = input.held;
@@ -676,7 +686,7 @@ impl App {
             Screen::Playing => {
                 let lr = btn::LEFT | btn::RIGHT;
                 let pause_combo = held & lr == lr && pressed & lr != 0;
-                let tap_pause = tap.is_some_and(|(x, y)| touchpad::in_pause(x, y));
+                let tap_pause = neue_finger.iter().flatten().any(|&(x, y)| touchpad::in_pause(x, y));
                 if pressed & btn::MENU != 0 || pause_combo || tap_pause {
                     self.sfx(Sfx::MenuBack);
                     self.goto(Screen::Paused);
@@ -1704,6 +1714,14 @@ mod tests {
         let y0 = app.game.player.body.pos.y;
         touch(&mut app, &[(60, 100), (260, 120)], 8);
         assert!(app.game.player.body.pos.y > y0 + 0.2, "Sprung per Touch");
+        touch(&mut app, &[], 40);
+        // Z21: Daumen bleibt auf dem Knüppel, zweiter Finger oben links: Pause
+        touch(&mut app, &[(60, 100)], 3);
+        touch(&mut app, &[(60, 100), (10, 30)], 1);
+        assert_eq!(app.screen, Screen::Paused, "Pause mit dem Daumen auf dem Knüppel");
+        touch(&mut app, &[], 1);
+        touch(&mut app, &[(160, 72)], 1); // WEITER
+        assert_eq!(app.screen, Screen::Playing);
         touch(&mut app, &[], 40);
         // Oben links: Pause.
         touch(&mut app, &[(10, 30)], 1);

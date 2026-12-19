@@ -4,6 +4,7 @@
 // DMA2D-Einheit (BT.601/709) rechnet mit TV-Bereich und übersättigt.
 // Nur Baseline-JPEG: der Treiber lehnt progressive Bilder ab (kein SOF0).
 
+#include <stdbool.h>
 #include <string.h>
 #include "driver/jpeg_decode.h"
 #include "esp_heap_caps.h"
@@ -21,10 +22,16 @@ static int ausrichten(int v, int a) { return (v + a - 1) / a * a; }
 // (progressive JPEGs: kein SOF0 → ESP_ERR_NOT_FOUND/NOT_SUPPORTED).
 int esp32os_jpeg_dekodieren(const uint8_t *daten, uint32_t laenge, void *ziel,
                             void (*fertig)(void *, const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t)) {
-    if (sperre == NULL) {
+    // Z21: Sperre atomar anlegen – zwei Programme, die gleichzeitig ihr
+    // erstes JPEG dekodierten, legten sonst je eine eigene Sperre (und danach
+    // je einen Dekoder) an und nutzten die Einheit gleichzeitig
+    if (__atomic_load_n(&sperre, __ATOMIC_ACQUIRE) == NULL) {
         SemaphoreHandle_t s = xSemaphoreCreateMutex();
         if (s == NULL) return ESP_ERR_NO_MEM;
-        sperre = s;
+        SemaphoreHandle_t leer = NULL;
+        if (!__atomic_compare_exchange_n(&sperre, &leer, s, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            vSemaphoreDelete(s);
+        }
     }
     xSemaphoreTake(sperre, portMAX_DELAY);
     int r = ESP_OK;

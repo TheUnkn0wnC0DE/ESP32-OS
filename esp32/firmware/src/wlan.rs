@@ -58,6 +58,10 @@ unsafe extern "C" {
     fn esp32os_ntp_gestellt() -> c_int;
 }
 
+/// Z21: angezeigter Name → echte SSID-Bytes (nur Namen, die kein UTF-8
+/// sind), aus der letzten Suche.
+static ROH_NAMEN: std::sync::Mutex<Vec<(String, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
+
 /// Versionen von esp_hosted (Host) und C6-Firmware als (Haupt, Neben, Fix).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Versionen {
@@ -182,29 +186,42 @@ impl kern::wlan::Treiber for C6 {
     }
 
     fn suchen(&self) -> Result<Vec<kern::wlan::Netz>, i32> {
+        let mut roh_namen = Vec::new();
         let mut roh = vec![NetzRoh { ssid: [0; 33], rssi: 0, kanal: 0, sicherheit: 0, ax: 0 }; 32];
         // SAFETY: Puffer für 32 Einträge.
         let n = unsafe { esp32os_wlan_suchen(roh.as_mut_ptr(), roh.len() as c_int) };
         if n < 0 {
             return Err(-n);
         }
-        Ok(roh[..n as usize]
+        let netze = roh[..n as usize]
             .iter()
             .map(|r| {
                 let b: Vec<u8> = r.ssid.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+                let ssid = String::from_utf8_lossy(&b).into_owned();
+                if ssid.as_bytes() != b.as_slice() {
+                    roh_namen.push((ssid.clone(), b));
+                }
                 kern::wlan::Netz {
-                    ssid: String::from_utf8_lossy(&b).into_owned(),
+                    ssid,
                     rssi: r.rssi,
                     kanal: r.kanal.clamp(0, 255) as u8,
                     sicherheit: kern::wlan::Sicherheit::aus_authmode(r.sicherheit),
                     ax: r.ax != 0,
                 }
             })
-            .collect())
+            .collect();
+        if let Ok(mut r) = ROH_NAMEN.lock() {
+            *r = roh_namen;
+        }
+        Ok(netze)
     }
 
     fn verbinden(&self, ssid: &str, passwort: &str) -> Result<(), i32> {
-        let (Ok(s), Ok(p)) = (CString::new(ssid), CString::new(passwort)) else { return Err(-1) };
+        // Z21: Namen, die kein UTF-8 sind (etwa Latin-1-Umlaute älterer
+        // Router), mit den echten Bytes aus der letzten Suche – der
+        // angezeigte Name mit Ersatzzeichen passte nie
+        let bytes = ROH_NAMEN.lock().ok().and_then(|r| r.iter().find(|(n, _)| n == ssid).map(|(_, b)| b.clone())).unwrap_or_else(|| ssid.as_bytes().to_vec());
+        let (Ok(s), Ok(p)) = (CString::new(bytes), CString::new(passwort)) else { return Err(-1) };
         // SAFETY: gültige C-Zeichenketten während des Aufrufs.
         match unsafe { esp32os_wlan_verbinden(s.as_ptr(), p.as_ptr()) } {
             0 => Ok(()),

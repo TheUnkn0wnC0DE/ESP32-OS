@@ -73,13 +73,19 @@ impl EditBox {
         if self.text.is_null() {
             return;
         }
-        let n = neu.len().min(self.max as usize);
-        // Nicht mitten in einem UTF-8-Zeichen abschneiden
-        let n = if utf8(self.text_color) {
-            (0..=n).rev().find(|&i| core::str::from_utf8(&neu[..i]).is_ok()).unwrap_or(0)
-        } else {
-            n
-        };
+        let mut n = neu.len().min(self.max as usize);
+        // Nicht mitten in einem UTF-8-Zeichen abschneiden (Z21: nur an der
+        // Schnittstelle zurückgehen – vorher endete der Text am ersten
+        // ungültigen Byte irgendwo davor)
+        if utf8(self.text_color) && n < neu.len() && neu[n] & 0xC0 == 0x80 {
+            let mut k = n;
+            while k > 0 && n - k < 3 && neu[k] & 0xC0 == 0x80 {
+                k -= 1;
+            }
+            if neu[k] >= 0xC0 {
+                n = k;
+            }
+        }
         // SAFETY: Puffer hat max+1 Bytes.
         unsafe {
             core::ptr::copy_nonoverlapping(neu.as_ptr(), self.text, n);
@@ -87,6 +93,15 @@ impl EditBox {
         }
         self.size = n as u32;
         self.pos = self.pos.min(self.size);
+    }
+    /// Z21: Werte, die das C-Programm gesetzt hat, in den Text zwingen
+    /// (kürzt es `size`, standen Cursor und Auswahl hinter dem Ende →
+    /// Panik bei der nächsten Taste).
+    fn ordnen(&mut self) {
+        self.size = self.size.min(self.max);
+        self.pos = self.pos.min(self.size);
+        self.shift = self.shift.min(self.size);
+        self.shift_old = self.shift_old.min(self.size);
     }
     fn masse(&mut self) {
         let (cw, ch) = if klein(self.text_color) { (6, 9) } else { (8, 16) };
@@ -106,11 +121,32 @@ impl EditBox {
     fn zeichen_pos(&self) -> usize {
         self.dekodiere(&self.bytes()[..(self.pos as usize).min(self.size as usize)]).len()
     }
-    fn laenge(&self, c: char) -> usize {
-        if utf8(self.text_color) { c.len_utf8() } else { 1 }
-    }
+    /// Byte-Stelle vor dem Zeichen `z`. Z21: aus den echten Bytes – ein
+    /// ungültiges Byte zählte sonst als Ersatzzeichen mit 3 Byte.
     fn byte_pos(&self, z: usize) -> u32 {
-        self.zeichen().iter().take(z).map(|&c| self.laenge(c)).sum::<usize>() as u32
+        let b = self.bytes();
+        if !utf8(self.text_color) {
+            return z.min(b.len()) as u32;
+        }
+        let mut n = 0usize;
+        let mut pos = 0usize;
+        for stueck in b.utf8_chunks() {
+            for c in stueck.valid().chars() {
+                if n == z {
+                    return pos as u32;
+                }
+                n += 1;
+                pos += c.len_utf8();
+            }
+            if !stueck.invalid().is_empty() {
+                if n == z {
+                    return pos as u32;
+                }
+                n += 1;
+                pos += stueck.invalid().len();
+            }
+        }
+        pos as u32
     }
     /// Zeichen in der Kodierung des Puffers (None = nicht darstellbar).
     fn kodiere(&self, c: char) -> Option<Vec<u8>> {
@@ -157,6 +193,7 @@ fn maus() -> (i32, i32, bool) {
 }
 
 pub fn edit_box_draw(ed: &mut EditBox) {
+    ed.ordnen();
     ed.masse();
     let (x, y, w, h) = (ed.left as i32, ed.top as i32, ed.width as i32, ed.height as i32);
     let fokus = ed.flags & (ED_FOCUS | ED_ALWAYS_FOCUS) != 0;
@@ -178,8 +215,9 @@ pub fn edit_box_draw(ed: &mut EditBox) {
     // Auswahl
     if ed.shift != ed.shift_old && fokus {
         let (a, b) = (ed.shift.min(ed.shift_old) as usize, ed.shift.max(ed.shift_old) as usize);
-        let za = String::from_utf8_lossy(&ed.bytes()[..a.min(ed.size as usize)]).chars().count();
-        let zb = String::from_utf8_lossy(&ed.bytes()[..b.min(ed.size as usize)]).chars().count();
+        // Z21: in der Kodierung des Feldes (cp866-Felder zählten sonst falsch)
+        let za = ed.dekodiere(&ed.bytes()[..a.min(ed.size as usize)]).len();
+        let zb = ed.dekodiere(&ed.bytes()[..b.min(ed.size as usize)]).len();
         let (va, vb) = (za.max(off), zb.min(off + platz));
         if vb > va {
             rect(x + 3 + (va - off) as i32 * cw, ty - 1, (vb - va) as i32 * cw, h - 4, ed.shift_color);
@@ -264,6 +302,7 @@ pub fn edit_box_mouse(ed: &mut EditBox) {
     if ed.flags & ED_DISABLED != 0 {
         return;
     }
+    ed.ordnen();
     ed.masse();
     let (mx, my, links) = maus();
     let (x, y, w, h) = (ed.left as i32, ed.top as i32, ed.width as i32, ed.height as i32);
@@ -323,6 +362,7 @@ pub fn edit_box_key(ed: &mut EditBox, key_val: u32) {
     if key_val & 0xFF == 1 {
         return; // Puffer war leer
     }
+    ed.ordnen();
     if key_val & 0xFF == 3 {
         if let Some(c) = char::from_u32(key_val >> 16) {
             edit_box_einfuegen(ed, &c.to_string());
@@ -391,6 +431,7 @@ pub fn edit_box_einfuegen(ed: &mut EditBox, text: &str) {
     if ed.flags & ED_FIGURE_ONLY != 0 && !text.chars().all(|c| c.is_ascii_digit()) {
         return;
     }
+    ed.ordnen();
     auswahl_loeschen(ed);
     let mut v = ed.bytes().to_vec();
     let p = ed.pos as usize;
@@ -529,12 +570,14 @@ pub struct Scrollbar {
 fn bahn(s: &Scrollbar, laenge: i32, anfang: i32) -> (i32, i32, i32, i32) {
     let btn = s.btn_height as i32;
     let (b0, bl) = (anfang + btn, (laenge - 2 * btn).max(1));
-    let max = s.max_area.max(1) as i32;
-    let cur = (s.cur_area as i32).clamp(0, max);
-    let gl = (bl * cur / max).max(8.min(bl));
+    // Z21: in i64 – Bereiche ab 2^31 liessen `clamp` mit verkehrten Grenzen
+    // in Panik geraten, grosse Bereiche liefen bei `bl * cur` über
+    let max = i64::from(s.max_area.max(1));
+    let cur = i64::from(s.cur_area).min(max);
+    let gl = ((i64::from(bl) * cur / max) as i32).max(8.min(bl));
     let spiel = (max - cur).max(1);
-    let pos = (s.position as i32).clamp(0, spiel);
-    let g0 = b0 + (bl - gl) * pos / spiel;
+    let pos = i64::from(s.position).min(spiel);
+    let g0 = b0 + (i64::from(bl - gl) * pos / spiel) as i32;
     (b0, bl, g0, gl)
 }
 
@@ -584,7 +627,7 @@ fn scroll_maus(s: &mut Scrollbar, vertikal: bool) {
             s.position = s.position.saturating_sub(1);
             s.m_keys = 2;
         } else if btn > 0 && m >= anfang + laenge - btn {
-            s.position = (s.position + 1).min(spiel);
+            s.position = s.position.saturating_add(1).min(spiel);
             s.m_keys = 2;
         } else if m >= g0 && m < g0 + gl {
             s.m_pos = (m - g0) as u32;
@@ -635,7 +678,8 @@ pub fn progressbar_draw(p: &mut Progressbar) {
     let (x, y, w, h) = (p.left as i32, p.top as i32, p.width as i32, p.height as i32);
     rahmen(x, y, w, h, p.frame_color);
     let span = p.max.saturating_sub(p.min).max(1);
-    let v = p.value.clamp(p.min, p.max) - p.min;
+    // Z21: kein `clamp` – mit min > max geriet es in Panik
+    let v = p.value.max(p.min).min(p.max.max(p.min)) - p.min;
     let fw = ((w - 2) as i64 * i64::from(v) / i64::from(span)) as i32;
     rect(x + 1, y + 1, fw, h - 2, p.progress_color);
     rect(x + 1 + fw, y + 1, w - 2 - fw, h - 2, p.back_color);

@@ -28,3 +28,4 @@ cd netsurf || exit 1
 lauf "64 netsurf" cargo test --release
 lauf "i686 netsurf" cargo test --release --target i686-pc-windows-msvc
 echo "FEHLER=$fehler"
+exit "$fehler"

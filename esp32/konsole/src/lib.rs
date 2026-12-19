@@ -9,6 +9,7 @@ extern crate std;
 pub mod kunst;
 pub mod launcher;
 pub mod pudding;
+pub mod spieldaten;
 pub mod start;
 pub mod ui;
 

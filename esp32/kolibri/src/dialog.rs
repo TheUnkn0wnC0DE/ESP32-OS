@@ -107,7 +107,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         shift_color: 0x94AECE,
         focus_border_color: 0x3A7AC0,
         blur_border_color: 0x8A8A8A,
-        text_color: 0x1000_0000,
+        text_color: 0x3000_0000, // Z21: UTF-8 (cp866 machte Umlaute im Namen zu Ersatzzeichen)
         max: 255,
         text: namenpuffer.as_mut_ptr(),
         mouse_variable: core::ptr::null_mut(),

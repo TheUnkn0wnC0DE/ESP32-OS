@@ -70,7 +70,10 @@ static esp_http_client_handle_t oeffnen(const char *url, int json, int64_t *laen
 }
 
 // Text holen (JSON der Release-Abfrage, Prüfsummendatei). Rückgabe: Länge
-// (≥ 0) oder negativer Fehler; *status = HTTP-Status.
+// (≥ 0) oder negativer Fehler; *status = HTTP-Status. Z21: passt die Antwort
+// nicht in den Puffer, kommt ESP32OS_ZU_GROSS statt eines still
+// abgeschnittenen Textes.
+#define ESP32OS_ZU_GROSS (-0x7F01)
 int esp32os_https_text(const char *url, int json, char *puffer, int max, int *status) {
     int64_t laenge = 0;
     esp_http_client_handle_t h = oeffnen(url, json, &laenge, status);
@@ -82,6 +85,10 @@ int esp32os_https_text(const char *url, int json, char *puffer, int max, int *st
         n += k;
     }
     puffer[n] = 0;
+    if (n >= max - 1) {
+        char rest;
+        if (esp_http_client_read(h, &rest, 1) > 0) n = ESP32OS_ZU_GROSS;
+    }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
     return n;
@@ -122,7 +129,10 @@ static void ota_schreiber(void *arg) {
         int stopp = a->befehl == OTA_STOPP;
         esp32os_flash_sperren();
         switch (a->befehl) {
-        case OTA_ANFANG: a->ergebnis = esp_ota_begin(a->p, a->n, &a->ota); break;
+        /* Z21: stückweise löschen (je Schreibauftrag) statt den ganzen
+         * Bildbereich am Stück – die Flash-Sperre hielt sonst NVS, /daten
+         * und mmap-Leser 10–30 s an */
+        case OTA_ANFANG: a->ergebnis = esp_ota_begin(a->p, OTA_WITH_SEQUENTIAL_WRITES, &a->ota); break;
         case OTA_SCHREIBEN: a->ergebnis = esp_ota_write(a->ota, a->daten, a->n); break;
         case OTA_ENDE:
             a->ergebnis = esp_ota_end(a->ota);
