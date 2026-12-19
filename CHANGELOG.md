@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*.
+
 ## 1.2 (2026-12-18)
 
 - **Paint:** draw with your finger in eight colours and three brush sizes, with an eraser, a fill bucket, undo (four steps) and *Save* as PNG to `Zeichnungen` on the microSD card (internal flash without a card). The canvas starts drawing as soon as the finger touches it.

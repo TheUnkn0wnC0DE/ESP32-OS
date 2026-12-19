@@ -3697,6 +3697,24 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (Waveshare: eine Karte auf Spalte 5), Neues Spiel; Grösse Waveshare
   5 841 584 Byte (93,8 %), Guition 5 844 688 Byte (95,9 % des Update-Slots,
   +26 KB).
+- [x] **Z12 Umrechner** (`src/umrechner.rs`) – Länge, Masse, Temperatur,
+  Volumen (US), Fläche, Geschwindigkeit, Daten (kB und KiB), Zeit; Wert
+  über ein grosses Tastenfeld (2 × 7 Tasten), Einheit antippen schaltet
+  weiter, „Tauschen“ dreht die Richtung, Hinweis „1 m = 3,28084 ft“
+  (sechs gültige Stellen), sehr kleine Werte mit Exponent. Startmenü →
+  „Mehr Programme“ (Symbol Messgerät). Nachweis: 6 Einheitstests
+  (Faktoren und Hin-/Rückweg aller Einheitenpaare, Eingabe, Tauschen,
+  kleine Werte, Textlänge, Lage im Fenster) und Touch-Test
+  `tests/umrechner.rs` (27 Tipps, nach jedem Tipp Stand gleich dem Modell;
+  Foto `tests/erwartet/umrechner.png`); Review (Subagent): kleine
+  Ergebnisse verloren gültige Stellen → Exponent ab unter 0,0001, Minus der
+  Tastatur ergänzt. Board (19.12.): beide Boards per Autopilot
+  (`docs/nachweise/z/z12_*`) – 100 m in ft, Temperatur, Tauschen, Daten,
+  Einheit zweimal weiter; Log gleich dem PC. Grösse Waveshare
+  5 850 768 Byte (94,0 %), Guition 5 854 000 Byte (96,05 % des
+  Update-Slots, +9 KB). Nebenbei: 15 Erwartungsbilder (Desktop, Menü,
+  Update-Dialog) waren seit Z1/v1.2 veraltet (Symbol „Malen“, Version) und
+  sind jetzt erneuert.
 
 ## Abweichungen
 

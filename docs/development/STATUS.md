@@ -9,6 +9,17 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 19.12. (Nacht) – Z12 Umrechner
+
+- Nutzer schläft („wähle einfach die logischste und beste Wahl“), Wunsch:
+  wenig Lärm → Builds und Tests nur noch mit 2 Kernen und niedrigster
+  Priorität (`CARGO_BUILD_JOBS=2`, Prozess „Idle“).
+- Z12 Umrechner neu (8 Bereiche), am PC und auf beiden Boards geprüft;
+  beide Boards laufen mit dieser Firmware (normal, ohne Autopilot).
+- PR 6: Antwortentwurf gegen den echten Diff geprüft (alle Aussagen
+  stimmen), aber **nicht gepostet** – öffentlicher Kommentar im Namen des
+  Nutzers mit meinem Wortlaut, wartet auf sein OK.
+
 ## 19.12. – C2 gestrichen, PR 6 Antwort entworfen
 
 - **C2 WLAN 6 gestrichen** (Nutzer: „Nein das lassen wir weg“): keine
