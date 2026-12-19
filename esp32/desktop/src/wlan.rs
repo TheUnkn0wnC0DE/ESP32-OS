@@ -127,8 +127,10 @@ pub fn zeichnen(l: &Liste, kopf_y: i32, y0: i32, zeilen: usize, basis: u32) {
     }
     if l.netze.len() > zeilen {
         let h = zeilen as i32 * ZEILE_H / 2 - 4;
-        knopf(basis + HOCH, 578, ly, 44, h, 0xD8D8D8, "^", 0);
-        knopf(basis + RUNTER, 578, ly + h + 4, 44, h, 0xD8D8D8, "v", 0);
+        knopf(basis + HOCH, 578, ly, 44, h, 0xD8D8D8, "", 0);
+        crate::pfeil(600, ly + h / 2, true, 0x202020);
+        knopf(basis + RUNTER, 578, ly + h + 4, 44, h, 0xD8D8D8, "", 0);
+        crate::pfeil(600, ly + h + 4 + h / 2, false, 0x202020);
     }
     if l.gesucht && l.netze.is_empty() && wlan::vorhanden() {
         text(12, ly + 12, t("No networks found.", "Keine Netze gefunden."), 0x808080);

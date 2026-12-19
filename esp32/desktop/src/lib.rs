@@ -37,6 +37,25 @@ pub mod zahlenschieber;
 /// Test- und Erwartungsbild schreiben (Tests): unter Windows hält zuweilen
 /// ein anderer Prozess (Dateibeobachter) die eben geschriebene Datei kurz
 /// offen – dann bis 2 s erneut versuchen.
+/// Gefülltes Dreieck als Pfeil (13 px breit, 7 px hoch) mit der Mitte bei
+/// (cx, cy), nach oben bzw. unten – statt der kleinen Textzeichen „^“/„v“
+/// auf den Blätterknöpfen.
+pub fn pfeil(cx: i32, cy: i32, hoch: bool, farbe: u32) {
+    for k in 0..7 {
+        let b = if hoch { k } else { 6 - k };
+        kern::sys::rechteck(((cx - b) as u32) << 16 | (2 * b + 1) as u32, ((cy - 3 + k) as u32) << 16 | 1, farbe);
+    }
+}
+
+/// Pfeil nach rechts (7 px breit, 13 px hoch), Mitte bei (cx, cy): Ordner im
+/// Startmenü.
+pub fn pfeil_rechts(cx: i32, cy: i32, farbe: u32) {
+    for k in 0..7 {
+        let b = 6 - k;
+        kern::sys::rechteck(((cx - 3 + k) as u32) << 16 | 1, ((cy - b) as u32) << 16 | (2 * b + 1) as u32, farbe);
+    }
+}
+
 #[doc(hidden)]
 pub fn bild_schreiben(pfad: &std::path::Path, daten: &[u8]) {
     for i in 0..40 {

@@ -977,6 +977,10 @@ pub fn menu() {
             sys::knopf((x as u32) << 16 | (sw - 5) as u32, (y as u32) << 16 | (ZEILE_M - 3) as u32, 10 + i as u32, 0xF4F4F4);
             bild_auf(&symbol(*s, 32), x + 6, y + (ZEILE_M - 32) / 2 - 1, |_, _| 0xF4F4F4);
             text(x + 46, y + (ZEILE_M - 16) / 2 - 1, t, 0x101010);
+            // UI: Ordner („Spiele...“, „System...“) mit Pfeil nach rechts
+            if matches!(eintraege[i].1, "@spiele" | "@mehr" | "@system") {
+                crate::pfeil_rechts(x + sw - 18, y + (ZEILE_M - 3) / 2, 0x707070);
+            }
         }
         sys::neuzeichnen(2);
     };

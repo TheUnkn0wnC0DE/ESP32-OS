@@ -30,8 +30,9 @@ pub const FW: i32 = 600;
 pub const FH: i32 = 306;
 /// Erste Listenzeile, Zeilenhöhe, sichtbare Zeilen.
 pub const LISTE_Y: i32 = 22;
-pub const ZEILE_H: i32 = 24;
-pub const ZEILEN: usize = 6;
+// UI: 30 px hohe Zeilen (Touch), dafür eine Zeile weniger
+pub const ZEILE_H: i32 = 30;
+pub const ZEILEN: usize = 5;
 /// Knopf „Programm beenden“ (Arbeitsbereich).
 pub const BEENDEN: (i32, i32, i32, i32) = (440, 210, 140, 28);
 const LISTE_W: i32 = 540;
@@ -145,10 +146,11 @@ fn zeile_zeichnen(l: &Lage, i: usize, p: &kern::ProzessInfo) {
     sys::rechteck((4u32) << 16 | LISTE_W as u32, (y as u32) << 16 | ZEILE_H as u32, hg);
     let farbe = if p.endet { 0x909090 } else if p.name.starts_with('@') { 0x505078 } else { 0x101010 };
     let name: String = p.name.chars().take(24).collect();
-    text(10, y + 4, &name, farbe);
-    text(210, y + 4, &p.pid.to_string(), farbe);
-    text(262, y + 4, &p.faeden.to_string(), farbe);
-    text(340, y + 4, &speicher_text(p), farbe);
+    let ty = y + (ZEILE_H - 16) / 2;
+    text(10, ty, &name, farbe);
+    text(210, ty, &p.pid.to_string(), farbe);
+    text(262, ty, &p.faeden.to_string(), farbe);
+    text(340, ty, &speicher_text(p), farbe);
 }
 
 const SUMME_Y: i32 = LISTE_Y + ZEILEN as i32 * ZEILE_H + 6;
@@ -192,17 +194,18 @@ fn zeichnen(l: &mut Lage, v: &[kern::ProzessInfo]) {
     if v.len() > ZEILEN {
         let x = 4 + LISTE_W + 6;
         sys::knopf((x as u32) << 16 | 33, (LISTE_Y as u32) << 16 | 39, K_HOCH, 0xD8D8D8);
-        text(x + 13, LISTE_Y + 12, "^", 0x202020);
+        crate::pfeil(x + 17, LISTE_Y + 20, true, 0x202020);
         let y2 = LISTE_Y + ZEILEN as i32 * ZEILE_H - 40;
         sys::knopf((x as u32) << 16 | 33, (y2 as u32) << 16 | 39, K_RUNTER, 0xD8D8D8);
-        text(x + 13, y2 + 12, "v", 0x202020);
+        crate::pfeil(x + 17, y2 + 20, false, 0x202020);
     }
     summen_zeichnen(v);
     let (bx, by, bw, bh) = BEENDEN;
     let aktiv = l.auswahl.is_some() && l.auftrag.is_none();
-    sys::knopf((bx as u32) << 16 | (bw - 1) as u32, (by as u32) << 16 | (bh - 1) as u32, K_BEENDEN, if aktiv { 0xC04030 } else { 0xB0A8A8 });
+    sys::knopf((bx as u32) << 16 | (bw - 1) as u32, (by as u32) << 16 | (bh - 1) as u32, K_BEENDEN, if aktiv { 0xC04030 } else { 0xDCD6D6 });
     let b = t("End program", "Beenden");
-    text(bx + (bw - b.chars().count() as i32 * 8) / 2, by + 6, b, 0xFFFFFF);
+    // UI: ohne Auswahl grau auf hellgrau (weiss auf 0xB0A8A8 war kaum lesbar)
+    text(bx + (bw - b.chars().count() as i32 * 8) / 2, by + 6, b, if aktiv { 0xFFFFFF } else { 0x7A7272 });
     if let Some((s, f)) = &l.status {
         let s: String = s.chars().take(52).collect();
         text(8, by + 6, &s, *f);

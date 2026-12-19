@@ -582,14 +582,15 @@ fn anzeige_zeichnen(z: &mut Zustand) {
     // Fortschritt: ohne bekannte Länge ein laufender Balken über 60 s
     let gesamt = z.wiedergabe.as_ref().and_then(|w| w.gesamt_s);
     if let Some(g) = gesamt {
-        text(RX + 96, 56, &format!("/ {}", zeit(g)), 0x808080, 2);
+        text(RX + 96, 56, &format!("/ {}", zeit(g)), 0x606060, 2);
     }
     let anteil = match gesamt {
         Some(g) if g > 0 => (sek.min(g) * 1000 / g) as i32,
         _ => ((sek % 60) * 1000 / 60) as i32,
     };
-    sys::rechteck((RX as u32) << 16 | RW as u32, 96 << 16 | 10, 0xD8D8D8);
-    sys::rechteck((RX as u32) << 16 | (RW * anteil / 1000) as u32, 96 << 16 | 10, 0x3A7BD5);
+    sys::rechteck((RX as u32) << 16 | RW as u32, 94 << 16 | 16, 0xA0A0A0);
+    sys::rechteck(((RX + 1) as u32) << 16 | (RW - 2) as u32, 95 << 16 | 14, 0xE0E0E0);
+    sys::rechteck(((RX + 1) as u32) << 16 | ((RW - 2) * anteil / 1000) as u32, 95 << 16 | 14, 0x3A7BD5);
     sys::rechteck((RX as u32) << 16 | RW as u32, 196 << 16 | 40, 0xF4F4F4);
     if let Some(m) = &z.meldung {
         text(RX, 200, &kurz(m, 36), 0xB03020, 1);

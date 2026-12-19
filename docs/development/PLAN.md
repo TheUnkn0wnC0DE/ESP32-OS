@@ -3977,6 +3977,26 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   geflasht (normale Firmware, 19:42/19:47): „Desktop bereit“ nach 502 bzw.
   509 ms, kein Autopilot, keine Panik.
 
+- [x] **Z22 UI-Verbesserungen, Runde 1 und 2 (19.12.)** – aus der Durchsicht
+  der Bildschirmfotos (Nutzer 11:35: „Mache auch UI-Verbesserungen“):
+  Blätterknöpfe in Aufgabenmanager, App-Store und WLAN-Liste mit
+  gezeichneten Dreiecken statt der Textzeichen „^“/„v“ (`desktop::pfeil`);
+  Aufgabenmanager mit 30 px hohen Zeilen (5 statt 6) und lesbarem
+  inaktivem „Beenden“ (grau auf hellgrau statt weiss auf 0xB0A8A8);
+  Ordner im Startmenü (Spiele, Mehr Programme, System) mit Pfeil nach
+  rechts (`desktop::pfeil_rechts`); Minenfeld und Vier in einer Reihe mit
+  dunkleren Hinweistexten und grauen statt weisser Wahlknöpfe; Musik mit
+  14 px hohem Fortschrittsbalken mit Rand und dunklerer Gesamtlänge;
+  App-Store mit grünem Punkt vor „installiert“ und rotem „Entfernen“.
+  Nachweis: Erwartungsbilder a6_*, d1/p5/s0_menue, p1b_de_menue, d3_*,
+  w3_*, w6_wlan_aus_leiste, minenfeld, vier, a5_* erneuert und einzeln
+  angesehen (nur die beabsichtigten Stellen und die Uhr geändert); die
+  Touch-Tests (Aufgabenmanager tippt Zeilen über `ZEILE_H`, App-Store,
+  WLAN blättern, Startmenü-Ordner) laufen unverändert durch.
+  Bewusst nicht: Taskleiste (Vorschlag 4/11, ändert fast alle ~150
+  Bilder), Notizen mit Tastatur (10, Programmlogik), Browser-Leiste (15,
+  NetSurf-C-Code) – später eigene Punkte.
+
 ## Abweichungen
 
 - **C2 WLAN 6 gestrichen (19.12.):** Der Nutzer will keine eigene

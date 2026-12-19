@@ -303,15 +303,15 @@ fn leiste_zeichnen(s: &Spiel, du: u32, computer: u32) {
     kreis(SX + 130, BY + 10, 8, 0xFBC02D);
     text(SX + 146, BY + 2, &format!("{} {computer}", t("Computer", "Computer")), 0x10202F);
     let (z, f) = match s.zustand {
-        Zustand::DuDran => (t("Your turn: tap a column", "Du bist dran: Spalte antippen"), 0x50606F),
-        Zustand::ComputerDran => (t("Computer is thinking …", "Computer denkt nach …"), 0x50606F),
+        Zustand::DuDran => (t("Your turn: tap a column", "Du bist dran: Spalte antippen"), 0x34414E),
+        Zustand::ComputerDran => (t("Computer is thinking …", "Computer denkt nach …"), 0x34414E),
         Zustand::Gewonnen => (t("You won!", "Du hast gewonnen!"), 0x2E9E6F),
         Zustand::Verloren => (t("The computer won.", "Der Computer hat gewonnen."), 0xC62828),
-        Zustand::Unentschieden => (t("Draw – board full.", "Unentschieden."), 0x50606F),
+        Zustand::Unentschieden => (t("Draw – board full.", "Unentschieden."), 0x34414E),
     };
     text(SX, BY + 34, z, f);
     if matches!(s.zustand, Zustand::Gewonnen | Zustand::Verloren | Zustand::Unentschieden) {
-        text(SX, BY + 56, t("New game: button below", "Neues Spiel: Knopf unten"), 0x50606F);
+        text(SX, BY + 56, t("New game: button below", "Neues Spiel: Knopf unten"), 0x34414E);
     }
     ZULETZT.setzen(&format!("Zuege {}, du {du}, Computer {computer}, {}, {:?}", s.zuege, stufe_name(s.stufe), s.zustand));
 }
@@ -322,7 +322,7 @@ fn zeichnen(s: &Spiel, du: u32, computer: u32) {
     let stufe = format!("{}: {}", t("Level", "Stufe"), stufe_name(s.stufe));
     for (id, y, name) in [(K_STUFE, STUFE_Y, stufe.as_str()), (K_NEU, NEU_Y, t("New game", "Neues Spiel"))] {
         let neu = id == K_NEU;
-        sys::knopf((SX as u32) << 16 | (SW - 1) as u32, (y as u32) << 16 | (KH - 1) as u32, id, if neu { 0x3A7BD5 } else { 0xFFFFFF });
+        sys::knopf((SX as u32) << 16 | (SW - 1) as u32, (y as u32) << 16 | (KH - 1) as u32, id, if neu { 0x3A7BD5 } else { 0xD8D8D8 });
         text(SX + (SW - name.chars().count() as i32 * 8) / 2, y + (KH - 16) / 2, name, if neu { 0xFFFFFF } else { 0x202020 });
     }
     brett_zeichnen(s);

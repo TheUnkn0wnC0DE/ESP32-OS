@@ -147,17 +147,22 @@ fn zeichnen(l: &Lage) {
             (false, true) => t("installed", "installiert"),
             (false, false) => t("removed", "entfernt"),
         };
-        text_bei(12, y + 20, art, 0x707070);
+        if da {
+            sys::rechteck(12 << 16 | 6, ((y + 25) as u32) << 16 | 6, 0x2E9E44);
+            text_bei(22, y + 20, art, 0x707070);
+        } else {
+            text_bei(12, y + 20, art, 0x707070);
+        }
         sys::knopf((KNOPF_X as u32) << 16 | (KNOPF_W - 1) as u32, ((y + 2) as u32) << 16 | (ZEILE_H - 9) as u32, K_ZEILE + (l.oben + z) as u32, if da { 0xC0C0C0 } else { 0x3A7BD5 });
         let k = if da { t("Remove", "Entfernen") } else { t("Install", "Installieren") };
-        text_bei(KNOPF_X + (KNOPF_W - k.chars().count() as i32 * 8) / 2, y + 12, k, if da { 0x202020 } else { 0xFFFFFF });
+        text_bei(KNOPF_X + (KNOPF_W - k.chars().count() as i32 * 8) / 2, y + 12, k, if da { 0x9A2020 } else { 0xFFFFFF });
     }
     let x = FW - 52;
     sys::knopf((x as u32) << 16 | 33, (LISTE_Y as u32) << 16 | 70, K_HOCH, 0xD8D8D8);
-    text_bei(x + 13, LISTE_Y + 30, "^", 0x202020);
+    crate::pfeil(x + 17, LISTE_Y + 35, true, 0x202020);
     let y2 = LISTE_Y + ZEILEN as i32 * ZEILE_H - 72;
     sys::knopf((x as u32) << 16 | 33, (y2 as u32) << 16 | 70, K_RUNTER, 0xD8D8D8);
-    text_bei(x + 13, y2 + 30, "v", 0x202020);
+    crate::pfeil(x + 17, y2 + 35, false, 0x202020);
     status_zeichnen(l);
     sys::neuzeichnen(2);
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Look:** scroll buttons show drawn arrows instead of small text characters; the task manager has taller rows and a readable disabled *End program* button; folders in the start menu show an arrow; Mine Field, Four in a Row, Music and the App store have clearer text, buttons and status markers.
 - **Quake:** *New Game* during a game asks in its own menu instead of freezing; volume, sensitivity, brightness and *Always run* from the options menu are kept after leaving Quake.
 - **Doom:** walking speed with the stick no longer depends on the *Mouse Sensitivity* slider and stays steady when the frame rate drops; a cut-off `DOOM1.WAD` is reported instead of crashing.
 - **Pudding Panic:** a second finger on the pause field pauses the game while the thumb stays on the stick; fingers keep their role when another finger is lifted.

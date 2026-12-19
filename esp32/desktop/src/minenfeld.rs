@@ -231,8 +231,8 @@ fn leiste_zeichnen(s: &Spiel, sekunden: u32) {
     let (z, f) = match s.zustand {
         Zustand::Gewonnen => (t("You won!", "Gewonnen!"), 0x2E9E6F),
         Zustand::Verloren => (t("Boom!", "Bumm!"), 0xC62828),
-        Zustand::Bereit => (t("Tap a field", "Feld antippen"), 0x50606F),
-        Zustand::Laeuft => (t("Hold = flag", "Halten = Fahne"), 0x50606F),
+        Zustand::Bereit => (t("Tap a field", "Feld antippen"), 0x34414E),
+        Zustand::Laeuft => (t("Hold = flag", "Halten = Fahne"), 0x34414E),
     };
     text(SX, BY + 44, z, f, false);
     ZULETZT.setzen(&format!("offen {}, Fahnen {}, Zeit {sekunden}, {:?}", s.offene(), s.fahnen(), s.zustand));
@@ -245,7 +245,7 @@ fn zeichnen(s: &Spiel, fahnenmodus: bool, sekunden: u32) {
         (K_MODUS, MODUS_Y, if fahnenmodus { t("Tap: flag", "Tippen: Fahne") } else { t("Tap: open", "Tippen: öffnen") }, fahnenmodus),
         (K_NEU, NEU_Y, t("New game", "Neues Spiel"), true),
     ] {
-        sys::knopf((SX as u32) << 16 | (SW - 1) as u32, (y as u32) << 16 | (KNOPF_H - 1) as u32, id, if an { 0x3A7BD5 } else { 0xFFFFFF });
+        sys::knopf((SX as u32) << 16 | (SW - 1) as u32, (y as u32) << 16 | (KNOPF_H - 1) as u32, id, if an { 0x3A7BD5 } else { 0xD8D8D8 });
         text(SX + (SW - name.chars().count() as i32 * 8) / 2, y + (KNOPF_H - 16) / 2, name, if an { 0xFFFFFF } else { 0x202020 }, false);
     }
     brett_zeichnen(s);
