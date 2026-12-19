@@ -3782,6 +3782,35 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Wetter (leere Eingabe: Dialog bleibt, keine Anfrage), Uhr (angehalten
   +1 min, Wecker 07:00→07:06 bei 07:05 ohne Klingeln; Gegenprobe ohne
   den Fix: „klingelt beim Stellen auf 07:05“).
+- [x] **Z17 Befunde aus dem Review der Systemprogramme (19.12.)** – Review
+  (Subagent, nur gelesen) von Dateimanager, Musik, Bildbetrachter,
+  Einstellungen, Taskmanager, App-Store, konfig: kein Datenverlust an
+  Nutzerdateien (Quelle bleibt bei Fehlern, nichts wird überschrieben).
+  Behoben: Dateimanager – schlägt Kopieren/Verschieben fehl (Speicher
+  voll, Lesefehler), wird das angefangene Ziel entfernt (vorher blieb eine
+  abgeschnittene „(Kopie)“ oder ein halber Ordner stehen); Herkunftsliste
+  des Papierkorbs wird ganz gelesen (vorher höchstens 64 KB – bei vielen
+  Einträgen ging die Herkunft der übrigen verloren); lässt sie sich nicht
+  schreiben, kommt die Datei an ihren Ort zurück. Bildbetrachter – „1:1“
+  wirkt auch bei kleinen Bildern (Fit vergrössert sie), Wischen blättert,
+  solange das Bild in den Bereich passt. App-Store – kann die Auswahl nicht
+  gespeichert werden, meldet er das statt „installiert/entfernt“.
+  Einstellungen – Texte enden am Fensterrand (lange Fehlertexte beim
+  Update), Kachel „Weather“ statt „Weather place“ (ragte 3 px hinaus).
+  Musik/Dateimanager – zwei fest deutsche Meldungen übersetzt.
+  Nicht geändert: Herkunftsliste und Hintergrundbild werden nicht atomar
+  geschrieben (Stromausfall genau beim Schreiben; kein Umbenennen über
+  eine bestehende Datei im Dateisystem); Wetter-Ort aus drei Schlüsseln
+  (Ausfall zwischen zwei Schreibvorgängen); Taskmanager kann ein Programm
+  beim Schreiben beenden (bewusst: Nutzer will es beenden).
+  Nachweis: Touch-Test `tests/dateimanager.rs` erweitert (Ordner mit
+  gesperrter zweiter Datei kopieren → kein Ziel, Quelle heil; ohne Sperre
+  vollständig unter dem freien Namen; Gegenprobe ohne den Fix: „halbe
+  Kopie entfernt“ schlägt fehl), `tests/papierkorb_herkunft.rs` (1500
+  Einträge ~110 KB erhalten, Herkunft schreibgeschützt → Datei zurück),
+  `tests/bildbetrachter.rs` (kleines PNG: „1:1“ → 100 %, Wischen
+  blättert), `tests/appstore.rs` (Einstellungen nicht schreibbar →
+  „not saved“), je 3 × grün.
 
 ## Abweichungen
 

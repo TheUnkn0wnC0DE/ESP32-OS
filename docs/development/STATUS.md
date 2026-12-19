@@ -20,7 +20,16 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   (Touch-Test mit Gegenprobe). Z14 Umrechner merkt sich Bereich und
   Einheiten (Board-Test Guition). Beide Boards laufen mit dem Stand von
   Z14 (Waveshare 94,0 %, Guition 96,1 % des Update-Slots).
-- Gepusht: `main` bis d8b6508.
+- Z15/Z16: Fehlersuche (Subagent, nur gelesen) in Spielen und
+  Alltagsprogrammen, Befunde behoben (Malen, Stoppuhr, Rechner, Notizen,
+  Wetter, Uhr), je mit Touch-Test; zwei Befunde trafen nicht zu (leere
+  Ortssuche, doppelter Wecker bei der Zeitumstellung). Beide Boards laufen
+  mit dem Stand von Z16 (Waveshare 94,1 %, Guition 96,1 %).
+- Z17: Fehlersuche in Dateimanager, Musik, Bildbetrachter, Einstellungen,
+  Taskmanager, App-Store, konfig – kein Datenverlust an Nutzerdateien;
+  behoben: halbe Kopie bei Fehler, Papierkorb-Herkunft über 64 KB,
+  „1:1“ bei kleinen Bildern, Speicherfehler im App-Store, Textbreiten.
+  Beide Boards laufen mit dem Stand von Z17.
 - PR 6: Antwortentwurf gegen den echten Diff geprüft (alle Aussagen
   stimmen), aber **nicht gepostet** – öffentlicher Kommentar im Namen des
   Nutzers mit meinem Wortlaut, wartet auf sein OK.

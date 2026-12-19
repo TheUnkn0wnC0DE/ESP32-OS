@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
+- **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
+- **Image viewer:** *1:1* now also shows small images at their real size.
+- **App store:** says so when the choice cannot be saved.
 - **Calculator:** rounding leftovers like 0.3 − 0.1 − 0.2 show 0; ± after an operator starts a negative number; a digit after % starts a new number.
 - **Notes:** files that are not UTF-8 open read-only instead of being damaged on save; Windows line endings are kept; closing with unsaved text asks first.
 - **Weather:** a missing value in the forecast no longer shifts the following days.
