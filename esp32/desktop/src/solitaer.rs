@@ -5,7 +5,7 @@
 //! wieder umdrehen). Eine offene Karte antippen wählt sie (in einer Spalte
 //! samt den Karten darauf) aus, danach das Ziel antippen. Dieselbe Karte
 //! zweimal antippen legt sie selbst ab – zuerst auf den Zielstapel, sonst
-//! auf die erste passende Spalte. „Zurück“ nimmt Züge zurück. Liegen alle
+//! auf die erste passende Spalte. „Rückgängig“ nimmt Züge zurück. Liegen alle
 //! Karten offen und Stapel und Ablage sind leer, räumt das Spiel selbst ab.
 //! Die kürzeste Zeit steht in den Einstellungen (`best_solitaire`).
 
@@ -587,7 +587,7 @@ fn zeichnen(s: &Spiel, sekunden: u32, beste: u32) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | FILZ, 0, Some(t("Solitaire", "Solitär")));
     knopf(K_NEU, NEU_Y, t("New game", "Neues Spiel"), 0x3A7BD5);
-    knopf(K_ZURUECK, ZURUECK_Y, t("Undo", "Zurück"), 0x5C6B7A);
+    knopf(K_ZURUECK, ZURUECK_Y, t("Undo", "Rückgängig"), 0x5C6B7A);
     tisch_zeichnen(s);
     leiste_zeichnen(s, sekunden, beste);
     sys::neuzeichnen(2);

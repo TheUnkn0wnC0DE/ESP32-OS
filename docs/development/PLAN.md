@@ -3997,6 +3997,36 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Bilder), Notizen mit Tastatur (10, Programmlogik), Browser-Leiste (15,
   NetSurf-C-Code) – später eigene Punkte.
 
+- [x] **Z23 UI-Runde 3 und Tastatur nach „Weg“ (19.12.)** – Datum und Zeit:
+  die Werte zwischen „+“ und „−“ stehen in weissen Feldern mit Rahmen
+  (p3_zeit, w3b_zeit*); Solitär: deutscher Knopf „Rückgängig“ statt
+  „Zurück“ (war Rückgängig, nicht Schliessen – der Vorschlag 7 hatte das
+  verwechselt; in Malen passt „Rückgängig“ nicht in 57 px, bleibt
+  „Zurück“). Dabei gefunden und behoben: Nach „Weg“ auf der
+  Bildschirmtastatur kam sie beim erneuten Antippen des Textfelds nicht
+  wieder (Notizen, boxlib-Felder wie Umbenennen im Dateimanager,
+  Konsole), weil der Fokus schon gesetzt war und `textfeld_fokus(true)`
+  das manuelle Ausblenden nicht aufhebt (darf es nicht: boxlib meldet den
+  Fokus bei jedem Neuzeichnen). Neu `sys::textfeld_angetippt()` für echte
+  Tipps; Tastaturname `"weg"` in `tastatur::sondertaste`. Nachweis:
+  `tests/notizen.rs` und `tests/dateimanager.rs` blenden per Touch mit
+  „Weg“ aus und tippen ins Feld – Tastatur wieder da; Gegenprobe ohne den
+  Aufruf: „Zeitüberschreitung: Tastatur nach Tipp ins Feld wieder da“
+  (Notizen ebenso vor dem Fix). Browser (NetSurf meldet den Fokus bei jeder
+  Schreibmarke) bewusst unverändert, sonst käme die Tastatur nach „Weg“ bei
+  jeder Schreibmarke zurück.
+  Bewusst nicht: Sudoku mit 28-px-Zellen (Vorschlag 12) – das Feld endet
+  schon bei Bildschirm-y ≈ 294 von ≈ 304, 9 × 28 px passen nicht;
+  Notizen mit mehr sichtbaren Zeilen beim Tippen (10) – die Tastatur legt
+  sich nur unter ein Feld oberhalb y 127 bzw. über eines unterhalb y 233,
+  mehr Zeilen bräuchten einen eigenen Schreibmodus ohne Knopfleiste
+  (eigener Punkt, später).
+  Voller Lauf `alle_tests.sh`: FEHLER=0 (20.12.). Im ersten Lauf schlug
+  `taskleiste_ueberlauf` einmal fehl (Knöpfe nach dem Minimieren noch
+  nicht neu aufgebaut, „+N“ sofort gelesen); der Test wartet jetzt darauf,
+  5 Einzelläufe davor grün. Firmware Waveshare 5 887 136, Guition
+  5 890 416 Bytes.
+
 ## Abweichungen
 
 - **C2 WLAN 6 gestrichen (19.12.):** Der Nutzer will keine eigene

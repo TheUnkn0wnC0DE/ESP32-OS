@@ -148,6 +148,15 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     bis(|| hat("Notes - new *"), "Text geändert");
     foto("a1_getippt");
 
+    // „Weg“ blendet die Tastatur aus; erneutes Antippen des Textes zeigt
+    // sie wieder (Fokus war noch gesetzt – vorher blieb sie weg)
+    let (wx, wy) = sondertaste("weg", 640);
+    f.tippen(wx, tastatur_oben() + wy);
+    bis(|| !sys::tastatur_soll().0, "Tastatur weg");
+    f.tippen(AX + TEXT_X + 200, AY + TEXT_Y + 60);
+    bis(|| sys::tastatur_soll().0, "Tastatur nach erneutem Antippen wieder da");
+    std::thread::sleep(Duration::from_millis(300));
+
     // speichern
     f.tippen(AX + SPEICHERN.0 + SPEICHERN.1 / 2, AY + 20);
     bis(|| hat("Notes - Hallo Welt.txt"), "gespeichert");

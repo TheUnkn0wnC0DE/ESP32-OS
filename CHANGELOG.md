@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **On-screen keyboard:** after hiding it with *Hide*, tapping the text field again brings it back (Notes, text fields such as Rename, the console).
+- **Look:** the date and time values in Settings stand in framed fields; Solitaire's German undo button now says *Rückgängig*.
 - **Look:** scroll buttons show drawn arrows instead of small text characters; the task manager has taller rows and a readable disabled *End program* button; folders in the start menu show an arrow; Mine Field, Four in a Row, Music and the App store have clearer text, buttons and status markers.
 - **Quake:** *New Game* during a game asks in its own menu instead of freezing; volume, sensitivity, brightness and *Always run* from the options menu are kept after leaving Quake.
 - **Doom:** walking speed with the stick no longer depends on the *Mouse Sensitivity* slider and stays steady when the frame rate drops; a cut-off `DOOM1.WAD` is reported instead of crashing.

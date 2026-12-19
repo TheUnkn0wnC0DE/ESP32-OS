@@ -397,6 +397,7 @@ pub fn sondertaste(name: &str, w: i32) -> (i32, i32) {
         "layout" => (4, 1),
         "enter" => (1, usize::MAX),
         "rueck" => (0, usize::MAX),
+        "weg" => (4, usize::MAX),
         _ => (4, 0),
     };
     let zeile = &tasten(e)[zi];

@@ -465,8 +465,9 @@ pub fn programm() {
                     }
                     K_TEXT => {
                         z.verwerfen = None;
-                        // Tastatur auf, ohne den Text zu verdecken
-                        sys::textfeld_fokus(true);
+                        // Tastatur auf, ohne den Text zu verdecken (auch
+                        // nach „Weg“ wieder)
+                        sys::textfeld_angetippt();
                         z.fokus = true;
                         zeichnen(&z);
                         feld_melden(&z);

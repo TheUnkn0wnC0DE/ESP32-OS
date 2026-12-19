@@ -326,6 +326,9 @@ pub fn edit_box_mouse(ed: &mut EditBox) {
                 // Druck beginnt: Cursor setzen, Auswahl leeren
                 ed.flags |= ED_MOUSE_ON;
                 ed.shift_old = p;
+                // Tipp ins Feld zeigt eine mit „Weg“ ausgeblendete
+                // Bildschirmtastatur wieder
+                sys::textfeld_angetippt();
             }
             ed.pos = p;
             ed.shift = p;

@@ -76,6 +76,9 @@ fn ueberzaehlige_fenster_ueber_plus_n() {
     }
     bis(|| verdeckt.iter().all(|&p| sys::fenster_liste().iter().any(|f| f.pid == p && f.minimiert)), "minimiert");
     // „+N“ reihum: sudoku, minenfeld … in Startreihenfolge, dann von vorn
+    // die Taskleiste baut ihre Knöpfe nach dem Minimieren neu auf: auf „+N“
+    // warten statt sofort zu lesen (unter Last im vollen Testlauf einmal leer)
+    bis(|| knoepfe(leiste).1.is_some(), "+N nach dem Minimieren");
     let mehr = knoepfe(leiste).1.expect("+N");
     for runde in 0..2 {
         for &p in verdeckt {

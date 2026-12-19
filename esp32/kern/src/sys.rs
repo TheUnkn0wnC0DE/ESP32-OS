@@ -580,6 +580,17 @@ pub fn textfeld_fokus(an: bool) {
     fenster::wecken();
 }
 
+/// Der Nutzer hat ins Textfeld getippt: Fokus wie `textfeld_fokus(true)`,
+/// dazu eine von Hand ausgeblendete Bildschirmtastatur („Weg“) wieder
+/// zeigen. `textfeld_fokus(true)` allein tut das nicht, weil Textfelder es
+/// bei jedem Neuzeichnen melden – sonst käme die Tastatur nach „Weg“ beim
+/// nächsten Neuzeichnen zurück.
+pub fn textfeld_angetippt() {
+    textfeld_fokus(true);
+    kern_abschnitt(|| fenster::mit_welt(|w| w.tastatur_manuell = None));
+    fenster::wecken();
+}
+
 /// Lage des fokussierten Textfelds (Koordinaten wie die Zeichenfunktionen
 /// des Fensters), damit die Bildschirmtastatur es nicht verdeckt.
 pub fn textfeld_lage(x: i32, y: i32, w: i32, h: i32) {

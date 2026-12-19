@@ -9,6 +9,23 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 19.12. (21:40) – Übergabe: Z22 gepusht, Z23 fertig aber nicht committet
+
+- Z21 und Z22 (UI-Runde 1/2) sind committet und gepusht.
+- Z23 (Datum/Zeit-Felder, Solitär „Rückgängig“, Tastatur nach „Weg“ per
+  `sys::textfeld_angetippt`) liegt im Arbeitsbaum; PLAN/CHANGELOG sind
+  geschrieben, die Firmware baut für beide Boards. Der volle Testlauf lief
+  bei Abbruch (Nutzungslimit) noch (Ausgabe im Scratchpad `alle_z23.txt`).
+  Nächster Schritt: `alle_tests.sh` erneut, Bilder prüfen (p3_zeit,
+  w3b_zeit*, solitaer sind gewollt geändert), committen, pushen, Boards
+  flashen (normale Firmware).
+- Danach Z24: 18 Befunde der Browser-Anbindung (Bericht im Scratchpad
+  `bericht_netsurf_rust.md`); Plan: #3/#4/#9/#10/#12/#13/#17/#18/#5/#2/#1
+  zuerst, dann #8/#11/#14/#15/#16/#6; #7 (Gesamtfrist) bricht grosse
+  Downloads – als Abweichung eintragen.
+- PR 6/7: Antwortentwürfe in `.claude/pr_antworten/` warten auf das OK des
+  Nutzers zum Text.
+
 ## 19.12. (Abend) – Z20 gepusht, Z21 Dekoder/Spiele/Firmware behoben
 
 - Z20 PDF-Betrachter: alle Suiten FEHLER=0, committet und `main`

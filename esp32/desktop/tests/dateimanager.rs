@@ -6,7 +6,7 @@
 
 use desktop::dateimanager::{LEISTE, SEITE_W, ZEILE};
 use desktop::gesten::Gesten;
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::{HOEHE, sondertaste, tastenmitte};
 use kern::{KernAlloc, sys};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -231,6 +231,16 @@ fn dateimanager_per_touch() {
     menue(&mut f, 2, 3, None);
     tippe(&mut f, "brief");
     foto("p1_umbenennen");
+    // boxlib-Feld: „Weg“ blendet die Tastatur aus, ein Tipp ins Feld zeigt
+    // sie wieder (vorher blieb sie weg, das Feld hatte den Fokus schon)
+    let feld = sys::tastatur_soll().1.expect("Lage des Namensfelds");
+    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
+    let oben = if feld.y1 > y_unten && feld.y0 >= HOEHE { 0 } else if feld.y1 > y_unten { (feld.y1 + 2).min(360 - HOEHE) } else { y_unten };
+    let (wx, wy) = sondertaste("weg", 640);
+    f.tippen(wx, oben + wy);
+    bis(|| !sys::tastatur_soll().0, "Tastatur weg");
+    f.tippen((feld.x0 + feld.x1) / 2, (feld.y0 + feld.y1) / 2);
+    bis(|| sys::tastatur_soll().0, "Tastatur nach Tipp ins Feld wieder da");
     f.tippen(NAME_OK.0, NAME_OK.1);
     bis(|| intern.join("brief.txt").exists() && !intern.join("notiz.txt").exists(), "umbenannt");
 

@@ -508,7 +508,7 @@ impl Konsole {
                     // Antippen ins Fenster: Bildschirmtastatur wieder zeigen
                     // (nur bei Programmen, die Eingaben lesen)
                     if self.tastatur && sys::maus(2) & 1 != 0 {
-                        sys::textfeld_fokus(true);
+                        sys::textfeld_angetippt();
                         self.zeichnen();
                     }
                 }

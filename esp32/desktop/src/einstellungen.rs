@@ -248,7 +248,11 @@ fn zeichnen(z: &Zustand) {
                 text(x + (100 - 8 * n.chars().count() as i32) / 2, 58, n, 0x404040);
                 knopf(FELD_PLUS + i as u32, x, 78, 100, 42, 0xD8D8D8, "+", 0);
                 let v = if i == 2 { format!("{}", z.zeit[i]) } else { format!("{:02}", z.zeit[i]) };
-                text(x + (100 - 8 * v.chars().count() as i32) / 2, 128, &v, 0x101010);
+                // UI: Wert in einem weissen Feld mit Rahmen (stand klein und
+                // frei zwischen den Knöpfen, schwer als Wert zu erkennen)
+                sys::rechteck((x as u32) << 16 | 100, 123 << 16 | 25, 0xA8A8A8);
+                sys::rechteck(((x + 1) as u32) << 16 | 98, 124 << 16 | 23, 0xFFFFFF);
+                text(x + (100 - 8 * v.chars().count() as i32) / 2, 127, &v, 0x101010);
                 knopf(FELD_MINUS + i as u32, x, 150, 100, 42, 0xD8D8D8, "-", 0);
             }
             knopf(UEBERNEHMEN, 10, 204, 220, 44, BLAU, t("Set clock", "Uhr stellen"), 0xFFFFFF);
