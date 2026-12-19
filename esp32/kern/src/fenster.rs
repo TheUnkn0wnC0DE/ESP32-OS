@@ -854,6 +854,13 @@ impl Welt {
                     if let Some(f) = self.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) {
                         f.minimiert = true;
                     }
+                    // Z19: wie Funktion 18.22 – Taskleiste sofort, Kopf des
+                    // neu aktiven Fensters aktiv zeichnen
+                    self.liste_geaendert();
+                    if let Some(a) = self.aktiv() {
+                        self.kopf_neu(a);
+                        self.markiere_fenster(a);
+                    }
                 } else if let Some(fz) = self.slots[s].as_mut()
                     && fz.gedrueckte_knoepfe.len() < KNOPF_PUFFER
                 {
@@ -917,8 +924,10 @@ impl Welt {
         if f.unbeweglich || f.vor_max.is_some() {
             return;
         }
-        f.x = (f.x + dx).clamp(-f.w + 60, sw - 60);
-        f.y = (f.y + dy).clamp(0, sh - hoehe);
+        f.x = f.x.saturating_add(dx).clamp(-f.w + 60, sw - 60);
+        // Z19: `.max(0)` – ein Skin höher als der Bildschirm liess `clamp`
+        // im Kern paniken
+        f.y = f.y.saturating_add(dy).clamp(0, (sh - hoehe).max(0));
         self.markiere(alt);
         self.markiere_fenster(s);
     }

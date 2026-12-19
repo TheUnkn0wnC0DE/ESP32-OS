@@ -16,6 +16,7 @@ fn fullscreen_apps_use_native_screen_space() {
 
     let (x, y, w, h) = desktop::ersteinrichtung::weiter_lage();
     assert_eq!((x, y, w, h), (1102, 647, 160, 44));
+    assert_eq!(desktop::ersteinrichtung::zurueck_lage(), (8, 647, 160, 44));
 
     for (name, args, side_button) in [
         ("einstellungen", "", None),

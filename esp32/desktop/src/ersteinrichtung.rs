@@ -46,6 +46,11 @@ fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, an: bool, beschriftung: &str) 
     text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, if an { 0xFFFFFF } else { 0 });
 }
 
+/// Knopf „Zurück“ (links unten, gleiche Höhe wie „Weiter“).
+pub fn zurueck_lage() -> (i32, i32, i32, i32) {
+    let (_, y, _, h) = weiter_lage();
+    (8, y, 160, h)
+}
 /// „Weiter“ unten rechts im Arbeitsbereich.
 pub fn weiter_lage() -> (i32, i32, i32, i32) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
@@ -121,6 +126,9 @@ pub fn programm() {
     let logo = symbol(49, 48);
     let mut i = 0usize;
     let mut zeit = ortszeit_felder();
+    // Uhrzeit im Uhr-Schritt von Hand geändert? Nur dann wird sie gesetzt –
+    // sonst bliebe die eben per WLAN (NTP) gestellte Zeit nicht stehen
+    let mut zeit_geaendert = false;
     let mut wl = crate::wlan::Liste::default();
     let mut wlan_zustand = kern::wlan::zustand();
     sys::maske(0x07);
@@ -156,7 +164,9 @@ pub fn programm() {
                     ZURUECK => i = i.saturating_sub(1),
                     WEITER => match SCHRITTE[i] {
                         Schritt::Uhr => {
-                            let _ = konfig::uhr_setzen(felder_zu_utc(&zeit));
+                            if zeit_geaendert {
+                                let _ = konfig::uhr_setzen(felder_zu_utc(&zeit));
+                            }
                             i += 1;
                         }
                         Schritt::Fertig => {
@@ -165,7 +175,15 @@ pub fn programm() {
                             }
                             sys::ende();
                         }
-                        _ => i += 1,
+                        _ => {
+                            i += 1;
+                            // Uhr-Schritt: aktuelle Zeit zeigen (beim Start
+                            // gelesen wäre sie veraltet, nach dem WLAN-Schritt
+                            // oft schon per NTP gestellt)
+                            if SCHRITTE[i] == Schritt::Uhr && !zeit_geaendert {
+                                zeit = ortszeit_felder();
+                            }
+                        }
                     },
                     SPRACHE => {
                         let _ = konfig::sprache_setzen(Sprache::Englisch);
@@ -179,8 +197,14 @@ pub fn programm() {
                     id if id == LAYOUT + 1 => {
                         let _ = konfig::layout_setzen(Layout::Us);
                     }
-                    id if (PLUS..PLUS + FELDER as u32).contains(&id) => feld_aendern(&mut zeit, (id - PLUS) as usize, 1),
-                    id if (MINUS..MINUS + FELDER as u32).contains(&id) => feld_aendern(&mut zeit, (id - MINUS) as usize, -1),
+                    id if (PLUS..PLUS + FELDER as u32).contains(&id) => {
+                        feld_aendern(&mut zeit, (id - PLUS) as usize, 1);
+                        zeit_geaendert = true;
+                    }
+                    id if (MINUS..MINUS + FELDER as u32).contains(&id) => {
+                        feld_aendern(&mut zeit, (id - MINUS) as usize, -1);
+                        zeit_geaendert = true;
+                    }
                     id if SCHRITTE[i] == Schritt::Wlan && id >= WLAN => {
                         let schritt = i;
                         crate::wlan::knopf_behandeln(&mut wl, id, WLAN, WLAN_ZEILEN, &mut |l| zeichnen(schritt, &zeit, &logo, l));

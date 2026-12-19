@@ -9,6 +9,45 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 19.12. (Mittag) – Kernschicht behoben, weitere Reviews laufen
+
+- Nutzer (11:24): „kannst auch laut sein“ → Builds und Tests wieder mit
+  allen Kernen und normaler Priorität.
+- Nutzer (11:30): bis 14:00 nur die „intensive“ Arbeit (Reviews, Fixes
+  schreiben), das Testen (Testläufe, Flashen, Board-Prüfung) nach 14:00.
+  Dazu UI-Verbesserungen. Nicht ans Nutzungslimit stossen (das
+  5-Stunden-Fenster läuft bis ca. 16:20, im Auge behalten).
+- Z19 (Kernschicht) lokal committet: alle 9 Testsuiten FEHLER=0, Firmware
+  baut für beide Boards (Waveshare 5 864 464, Guition 5 867 776 Byte).
+  Beide Boards damit geflasht (normale Firmware, 11:53 und 11:56):
+  „Desktop bereit“ nach 521 bzw. 509 ms, kein Autopilot, keine Panik.
+  `main` danach gepusht.
+- Z20 PDF-Betrachter: Review-Bericht liegt vor (Hänger und Speicher bei
+  präparierten PDFs, Querverweise, `s`/`b`), Fixes in Arbeit.
+- Laufende Reviews (Subagenten, nur lesend): Firmware; kolibri-Bibliotheken
+  und Dekoder (mit ogg/midi); NetSurf-Frontend und Transport; NetSurf-C-Teil
+  (JS, CSS, Layout); Spielekonsole (Doom/Quake/Würfelwelt-Anbindung,
+  Spielstände). Berichte im Scratchpad der Sitzung, Befunde danach wie
+  Z15–Z19: prüfen, beheben, Test mit Gegenprobe.
+
+- **Nutzungslimit (wichtig):** fünf parallele Review-Subagenten haben das
+  5-Stunden-Fenster in 15 Minuten von 23 % auf 77 % gefüllt (Reset ca.
+  16:20). Nutzer (11:50): ein anderer Chat hat Vorrang. Seither **keine
+  Subagenten** mehr; Nutzer (12:00): „Jetzt langsam weiter“ → ein Schritt
+  nach dem anderen, wenige Aufrufe, lange Läufe im Hintergrund.
+- Alle fünf Review-Berichte sind da (im Scratchpad der Sitzung als
+  `bericht_*.md`, nicht im Repo): kolibri-Bibliotheken 22 Befunde (v. a.
+  GIF/PNG/JPEG-Dekoder, libini, boxlib), Browser-Anbindung 18, Browser
+  C/JS 14 (nur ein Teil der Dateien gelesen), Spielekonsole 10, Firmware
+  14. **Noch kein Befund nachgeprüft oder behoben.** Reihenfolge danach:
+  Z20 PDF fertig, dann Dekoder, Spielekonsole, Firmware, Browser.
+- UI: 15 Vorschläge aus den Bildschirmfotos liegen vor (`bericht_ui.md` im
+  Scratchpad), noch nichts umgesetzt (Nutzer 11:35: „Mache auch
+  UI-Verbesserungen“).
+- Z20: Fixes in `pdf.rs`, `pdf_schrift.rs`, `pdfbetrachter.rs` geschrieben
+  (nicht committet); es fehlen neue Tests, Gegenprobe und der Eintrag in
+  PLAN/CHANGELOG.
+
 ## 19.12. (Nacht) – Z12 Umrechner
 
 - Nutzer schläft („wähle einfach die logischste und beste Wahl“), Wunsch:
@@ -30,6 +69,16 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   behoben: halbe Kopie bei Fehler, Papierkorb-Herkunft über 64 KB,
   „1:1“ bei kleinen Bildern, Speicherfehler im App-Store, Textbreiten.
   Beide Boards laufen mit dem Stand von Z17.
+- Z18: Fehlersuche in den Desktop-Kernteilen – Ersteinrichtung setzte
+  die NTP-Zeit zurück, Taskleiste „+N“ für überzählige Fenster, Akku
+  „100%“, lange Wörter in Systemmeldungen, Plätze der Benachrichtigungen.
+  Beide Boards laufen mit dem Stand von Z18 (Waveshare 94,2 %, Guition
+  96,2 % des Update-Slots).
+- Z19: Fehlersuche in der Kernschicht (`esp32/kern`) – Absturz durch
+  15.2, Einfrieren durch 65/73, System-Heap voll durch Zwischenablage
+  und Knöpfe, Pfade mit '\'/Laufwerk, hängendes Senden, 37.1, 70.x,
+  68.20, Update-Prüfung behoben; neue Tests `kern_grenzen`,
+  `netz_senden_abbruch`.
 - PR 6: Antwortentwurf gegen den echten Diff geprüft (alle Aussagen
   stimmen), aber **nicht gepostet** – öffentlicher Kommentar im Namen des
   Nutzers mit meinem Wortlaut, wartet auf sein OK.

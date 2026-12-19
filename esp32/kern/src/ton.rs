@@ -107,7 +107,12 @@ pub fn schreiben(frames: &[u32]) -> usize {
     for (i, &f) in frames[..n].iter().enumerate() {
         p[(s.wrapping_add(i as u32) as usize) % FRAMES].store(f, Ordering::Relaxed);
     }
-    SCHREIB.store(s.wrapping_add(n as u32), Ordering::Release);
+    // Z19: nur weitersetzen, wenn niemand dazwischen geschrieben hat – ein
+    // endender alter Besitzer konnte sonst die Schreibstelle des neuen
+    // zurücksetzen (Müll im Ring, `frei()` blieb 0)
+    if SCHREIB.compare_exchange(s, s.wrapping_add(n as u32), Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return 0;
+    }
     n
 }
 

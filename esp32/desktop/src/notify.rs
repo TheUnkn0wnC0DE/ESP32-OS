@@ -12,10 +12,29 @@
 
 use crate::shell::bildschirm;
 use kern::sys;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
-/// Belegte Plätze (je ein Bit): mehrere Meldungen stehen untereinander.
-static PLAETZE: AtomicU32 = AtomicU32::new(0);
+/// Belegte Plätze (Prozess, Platz): mehrere Meldungen stehen untereinander.
+/// Z18: mit der pid – Plätze von Meldungen, die es nicht mehr gibt (von
+/// aussen beendet), werden beim nächsten Start frei. Vorher ein Bitfeld, das
+/// nur zurückgesetzt wurde, wenn kein Meldungsfenster offen war: zwei
+/// Meldungen kurz nacheinander lagen dann auf demselben Platz.
+static PLAETZE: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+
+/// Platz für die Meldung `pid` belegen (der kleinste freie).
+fn platz_belegen(pid: u32, laufend: &[u32]) -> u32 {
+    kern::kern_abschnitt(|| {
+        let mut v = PLAETZE.lock().unwrap_or_else(|e| e.into_inner());
+        v.retain(|(p, _)| laufend.contains(p) && *p != pid);
+        let frei = (0..).find(|n| !v.iter().any(|(_, k)| k == n)).unwrap_or(0);
+        v.push((pid, frei));
+        frei
+    })
+}
+
+fn platz_freigeben(pid: u32) {
+    kern::kern_abschnitt(|| PLAETZE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != pid));
+}
 const BREITE: i32 = 300;
 /// Höhe eines Platzes (Abstand zur nächsten Meldung).
 const PLATZ_H: i32 = 84;
@@ -162,18 +181,9 @@ pub fn programm() {
     if n.zeilen.iter().all(|z| z.trim().is_empty()) {
         sys::ende();
     }
-    // Plätze zurücksetzen, wenn keine Meldung mehr offen ist (eine von aussen
-    // beendete Meldung gibt ihr Bit sonst nie frei)
-    if !sys::fenster_liste().iter().any(|f| f.titel.starts_with("@notify")) {
-        PLAETZE.store(0, Ordering::Release);
-    }
-    let platz = loop {
-        let alt = PLAETZE.load(Ordering::Acquire);
-        let frei = (!alt).trailing_zeros().min(31);
-        if PLAETZE.compare_exchange(alt, alt | 1 << frei, Ordering::AcqRel, Ordering::Acquire).is_ok() {
-            break frei;
-        }
-    };
+    let pid = kern::eigene_pid().unwrap_or(0);
+    let laufend: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@notify").map(|p| p.pid).collect();
+    let platz = platz_belegen(pid, &laufend);
     let (sw, sh) = bildschirm();
     let x = sw - BREITE - 8;
     let y = (8 + platz as i32 * PLATZ_H).min(sh - crate::shell::LEISTE_H - hoehe(&n)).max(0);
@@ -197,7 +207,7 @@ pub fn programm() {
             break;
         }
     }
-    PLAETZE.fetch_and(!(1 << platz), Ordering::AcqRel);
+    platz_freigeben(pid);
     sys::ende();
 }
 

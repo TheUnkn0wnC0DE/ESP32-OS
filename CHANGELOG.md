@@ -8,7 +8,11 @@
 - **ESPHome OTA:** optional password-protected push updates to the inactive OS slot on supported layouts.
 
 - **Taskbar:** Settings → Display can show free system PSRAM and free program-pool space. The values update once per second; `--` means unavailable. Free space can be fragmented, and the pool figure does not include free memory inside running programs.
+- **System:** programs that pass unusual values (huge images, offsets at the end of the range, endless buttons or clipboard entries) can no longer crash or freeze the whole system; a program stuck sending to a server that does not read can be closed; file paths with backslashes or drive letters are refused; folder listings that do not fit report "more to come" correctly; setting the read-only flag and a date together works.
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
+- **First-run setup:** the clock step no longer resets the time that Wi-Fi just set; it only sets the clock if you changed it.
+- **Taskbar:** when not all windows fit, the last place shows *+N*; each tap brings up the next hidden window. *100%* battery no longer hides under the keyboard button.
+- **Notifications:** two notifications shown right after each other no longer overlap.
 - **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
 - **Image viewer:** *1:1* now also shows small images at their real size.
 - **App store:** says so when the choice cannot be saved.

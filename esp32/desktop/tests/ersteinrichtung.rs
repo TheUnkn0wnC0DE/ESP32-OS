@@ -161,15 +161,30 @@ fn ersteinrichtung_per_touch() {
     bis(|| kern::wlan::bekannte() == ["Heimnetz"], "gemerkt");
     std::thread::sleep(Duration::from_millis(600));
     foto("p4_wlan_verbunden");
+    // Z18: das WLAN hat die Uhr per NTP gestellt (hier: 5.5.2031) – der
+    // Uhr-Schritt zeigt diese Zeit, nicht die beim Start gelesene
+    let ntp = kern::zeit::tage_aus_datum(2031, 5, 5) * 86_400 + 9 * 3600;
+    kern::zeit::unix_setzen(ntp);
     f.tippen(weiter.0, weiter.1);
-    // 4 Uhr: Jahr + 1, „Uhr stellen“
+    std::thread::sleep(Duration::from_millis(300));
     let jahr = |u: i64| kern::zeit::datum_aus_tagen(kern::zeit::lokal(u).div_euclid(86_400)).0;
+    assert_eq!(jahr(kern::zeit::unix()), 2031);
+    // „Uhr stellen“ ohne Änderung lässt die NTP-Zeit stehen
+    f.tippen(weiter.0, weiter.1);
+    std::thread::sleep(Duration::from_millis(300));
+    let jetzt = kern::zeit::unix();
+    assert!((ntp..ntp + 60).contains(&jetzt), "NTP-Zeit bleibt: {jetzt} statt {ntp}");
+    // zurück zum Uhr-Schritt
+    let (zx, zy, zw, zh) = desktop::ersteinrichtung::zurueck_lage();
+    f.tippen(5 + zx + zw / 2, 48 + zy + zh / 2);
+    // 4 Uhr: Jahr + 1, „Uhr stellen“
     let vorher = jahr(kern::zeit::unix());
     std::thread::sleep(Duration::from_millis(200));
     f.tippen(5 + 250 + 50, 48 + 78 + 21);
     foto("p4_uhr");
     f.tippen(weiter.0, weiter.1);
     bis(|| jahr(kern::zeit::unix()) == vorher + 1, "Uhr gestellt");
+    assert_eq!(vorher, 2031, "Uhr-Schritt zeigte die NTP-Zeit");
     // 5 Fertig
     foto("p4_fertig");
     f.tippen(weiter.0, weiter.1);

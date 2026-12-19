@@ -106,7 +106,10 @@ pub fn lesen(d: &[u8]) -> Result<SkinDatei, &'static str> {
         let ist_aktiv = i16_at(d, o3 + 2)? == 1;
         let off = u32_at(d, o3 + 4)? as usize;
         let (w, h) = (u32_at(d, off)? as i32, u32_at(d, off + 4)? as i32);
-        let roh = d.get(off + 8..off + 8 + (w * h * 3) as usize).ok_or("Bitmap zu kurz")?;
+        // Z19: Masse prüfen – `w * h * 3` lief vorher über, `Bild` bekam zu
+        // wenige Bildpunkte und das Zeichnen las ausserhalb
+        let n = (w >= 0 && h >= 0).then(|| (w as usize).checked_mul(h as usize)?.checked_mul(3)).flatten().ok_or("Bitmap zu gross")?;
+        let roh = (off + 8).checked_add(n).and_then(|e| d.get(off + 8..e)).ok_or("Bitmap zu kurz")?;
         // Bytes wie in der BMP: B, G, R
         let px = roh.chunks_exact(3).map(|c| u32::from(c[2]) << 16 | u32::from(c[1]) << 8 | u32::from(c[0])).collect();
         let bild = Bild { w, h, px };

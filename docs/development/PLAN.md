@@ -3827,6 +3827,63 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `tests/bildbetrachter.rs` (kleines PNG: „1:1“ → 100 %, Wischen
   blättert), `tests/appstore.rs` (Einstellungen nicht schreibbar →
   „not saved“), je 3 × grün.
+- [x] **Z18 Befunde aus dem Review der Desktop-Kernteile (19.12.)** –
+  Review (Subagent, nur gelesen) von shell, tastatur, gesten, notify, wlan,
+  ersteinrichtung, taskmanager, lib: Gesten, Tastatur, WLAN, Task-Manager
+  ohne Befund. Behoben: Ersteinrichtung – der Uhr-Schritt zeigte die beim
+  Start gelesene Zeit und setzte sie beim Weiter (auch ohne Änderung):
+  die eben per WLAN (NTP) gestellte Uhr ging zurück; jetzt liest er beim
+  Betreten neu und setzt nur, wenn man die Zeit geändert hat. Taskleiste –
+  passten nicht alle Fenster, hatten die übrigen keinen Eintrag
+  (minimiert unerreichbar); jetzt wird der letzte Platz „+N“, jeder Tipp
+  holt das nächste verdeckte Fenster (reihum). Akkuanzeige 62 px (das „%“
+  von „100%“ lag unter dem Tastaturknopf). Systemmeldung – Wörter über 38
+  Zeichen (Pfade) werden geteilt, zu viele Zeilen enden mit „..“.
+  Benachrichtigungen – Plätze mit der pid belegt; Plätze beendeter
+  Meldungen werden frei (vorher konnten zwei Meldungen kurz nacheinander
+  auf demselben Platz liegen). Nachweis: Touch-Test
+  `tests/ersteinrichtung.rs` (NTP-Zeit 5.5.2031 vor dem Uhr-Schritt:
+  „Uhr stellen“ ohne Änderung lässt sie stehen, Jahr + 1 → 2032) 3 × grün;
+  `tests/taskleiste_ueberlauf.rs` (9 Fenster: 6 Einträge + „+3“, die drei
+  minimiert, „+N“ holt sie reihum zweimal, nach dem Schliessen zweier
+  wieder 7 Einträge ohne „+N“; Foto `z18_taskleiste_plus.png`);
+  `tests/notify_plaetze.rs` (zwei Meldungen sofort nacheinander, 3 Runden
+  mit Zwangsbeenden: eigene Plätze; der alte Code fiel 2 von 3 Läufen
+  durch); Einheitstest `meldung_bricht_lange_woerter_und_zeilen`.
+- [x] **Z19 Befunde aus dem Review der Kernschicht (19.12.)** – Review
+  (Subagent, nur gelesen) von `esp32/kern/src`. Behoben: 15.2 mit Versatz
+  nahe 0xFFFF_FFFF lief auf 32 Bit über (Panik im Kern = Systemabsturz);
+  65/73 mit riesigen Massen liefen bis 2^62 Mal unter der Weltsperre
+  (System eingefroren) und lasen vor dem Beschnitt – jetzt nur der
+  sichtbare Teil, alle Rechnungen ohne Überlauf; Zwischenablage höchstens
+  4 MiB zusammen und Kopien nur mit Platz im System-Heap; höchstens 4096
+  Knöpfe je Fenster; Pfade mit '\' oder ':' (Ausbruch aus der Einhängung
+  über „..\“ oder ein Laufwerk) abgelehnt; 37.1 mit Zeiger über dem
+  Fenster (x um 1 zu klein); 70.6 setzt erst die Zeit, dann den
+  Schreibschutz (vorher VERWEIGERT, Schutz trotzdem gesetzt), Ortszeit →
+  UTC auch in der Stunde vor der Umstellung; 70.2/70.3 melden bei Fehler
+  die schon geschriebenen Bytes; 70.1 meldet EOF nur am Listenende;
+  75.6 blockierendes Senden in Häppchen mit Prüfung des Programmendes
+  (vorher nicht zu beenden); 68.20 Verkleinern behält den Block; 67 ohne
+  Überlauf; Minimieren-Knopf meldet die Fensterliste sofort; Fenster
+  ziehen mit Skin höher als der Schirm ohne Panik; Skin-Bitmap-Masse
+  geprüft; Update: übergrosse Versionsstellen bleiben an ihrem Platz,
+  SHA-256 genau 64 Hex-Ziffern, kein Warten auf einen laufenden Download
+  im Kern-Abschnitt; Ton-Ring: Schreibstelle per compare_exchange.
+  Nachweis: `kern/tests/kern_grenzen.rs` (15.2, 65/73 in < 1 s, 8 × 1 MiB
+  → ≤ 4 Einträge, 5000 Knöpfe → 4096, 37.1, 68.20, 67, Minimieren) und
+  `kern/tests/netz_senden_abbruch.rs` (Gegenstelle liest nicht →
+  Zwangsbeenden beendet den Sender) je 3 × grün; `tests/datei.rs`
+  erweitert (EOF, „..\“, Laufwerk, 70.6 mit Datum auf geschützter Datei);
+  Einheitstests `riesige_masse_nur_sichtbarer_teil`, Sommerzeit
+  (`utc_aus_lokal`), Versionen und SHA-256. Gegenprobe ohne die Fixes:
+  alle neuen Prüfungen schlagen fehl (Sender „Verwaist“, 5002 Knöpfe,
+  8 Einträge, x 0x4b → 0x4a, Laufwerkspfad gelesen …). Nicht eigens
+  geprüft (kein voller Speicher am PC): Bytezahl bei teilweisem
+  Schreiben.
+  Boards (19.12.): beide mit diesem Stand geflasht (normale Firmware);
+  Start bis „Desktop bereit“ 521 ms (Waveshare) bzw. 509 ms (Guition),
+  kein Autopilot, keine Panik im Startprotokoll.
 
 ## Abweichungen
 

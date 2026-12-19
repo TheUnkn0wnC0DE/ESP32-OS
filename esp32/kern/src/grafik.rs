@@ -161,8 +161,15 @@ impl Zeichner<'_> {
 
     /// Rechteck (Koordinaten wie Zeichenaufrufe) als berührt merken.
     fn merke(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        let r = Clip { x0: x + self.ox, y0: y + self.oy, x1: x + self.ox + w, y1: y + self.oy + h }.schnitt(self.clip);
+        let r = self.sichtbar(x, y, w, h);
         self.beruehrt = self.beruehrt.vereinigung(r);
+    }
+
+    /// Sichtbarer Teil (Pufferkoordinaten) des Rechtecks `x, y, w, h` –
+    /// ohne Überlauf auch bei Werten nahe `i32::MAX` aus C-Programmen.
+    fn sichtbar(&self, x: i32, y: i32, w: i32, h: i32) -> Clip {
+        let (x0, y0) = (x.saturating_add(self.ox), y.saturating_add(self.oy));
+        Clip { x0, y0, x1: x0.saturating_add(w.max(0)), y1: y0.saturating_add(h.max(0)) }.schnitt(self.clip)
     }
 
     #[inline]
@@ -210,7 +217,7 @@ impl Zeichner<'_> {
 
     /// Gefülltes Rechteck, Farbe direkt in RGB565.
     pub fn fuellen565(&mut self, x: i32, y: i32, w: i32, h: i32, c: u16) {
-        let r = Clip { x0: x + self.ox, y0: y + self.oy, x1: x + self.ox + w, y1: y + self.oy + h }.schnitt(self.clip);
+        let r = self.sichtbar(x, y, w, h);
         if r.leer() {
             return;
         }
@@ -280,13 +287,23 @@ impl Zeichner<'_> {
             self.bild565(data, w, h, x, y, schritt + zeilen_extra as usize);
             return;
         }
-        let mut off = 0usize;
-        for yy in 0..h {
-            let z = match data.get(off..off + schritt) {
+        // Z19: nur der sichtbare Teil – vorher liefen die Schleifen über das
+        // ganze Bild (bis 32767 × 32767 aus einem C-Programm, unter der
+        // Weltsperre) und lasen jeden Bildpunkt vor der Clip-Prüfung
+        let r = self.sichtbar(x, y, w, h);
+        if r.leer() {
+            return;
+        }
+        let (ya, ye) = (r.y0 - y.saturating_add(self.oy), r.y1 - y.saturating_add(self.oy));
+        let (xa, xe) = (r.x0 - x.saturating_add(self.ox), r.x1 - x.saturating_add(self.ox));
+        let abstand = schritt as isize + zeilen_extra as isize;
+        for yy in ya..ye {
+            let Some(off) = usize::try_from(yy as isize * abstand).ok() else { continue };
+            let z = match off.checked_add(schritt).and_then(|e| data.get(off..e)) {
                 Some(z) => z,
                 None => return,
             };
-            for xx in 0..w {
+            for xx in xa..xe {
                 let xu = xx as usize;
                 let c = match bpp {
                     1 => pal(usize::from(z[xu / 8] >> (7 - xu % 8) & 1)),
@@ -310,7 +327,6 @@ impl Zeichner<'_> {
                     self.p.px[i] = zu565(c);
                 }
             }
-            off = (off as isize + schritt as isize + zeilen_extra as isize).max(0) as usize;
         }
     }
 
@@ -318,16 +334,16 @@ impl Zeichner<'_> {
     /// Puffer, `abstand` Bytes von Zeile zu Zeile. Wie der allgemeine Weg:
     /// fehlt einer Zeile ein Teil der Daten, endet das Bild dort.
     fn bild565(&mut self, data: &[u8], w: i32, h: i32, x: i32, y: i32, abstand: usize) {
-        let r = Clip { x0: x + self.ox, y0: y + self.oy, x1: x + self.ox + w, y1: y + self.oy + h }.schnitt(self.clip);
+        let r = self.sichtbar(x, y, w, h);
         if r.leer() {
             return;
         }
         let zeile = 2 * w as usize;
-        let links = 2 * (r.x0 - x - self.ox) as usize;
+        let links = 2 * (r.x0 - x.saturating_add(self.ox)) as usize;
         let n = (r.x1 - r.x0) as usize;
         for zy in r.y0..r.y1 {
-            let off = (zy - y - self.oy) as usize * abstand;
-            let Some(z) = data.get(off..off + zeile) else { return };
+            let Some(off) = ((zy - y.saturating_add(self.oy)) as usize).checked_mul(abstand) else { return };
+            let Some(z) = off.checked_add(zeile).and_then(|e| data.get(off..e)) else { return };
             let a = zy as usize * self.p.w + r.x0 as usize;
             for (d, s) in self.p.px[a..a + n].iter_mut().zip(z[links..links + 2 * n].chunks_exact(2)) {
                 *d = u16::from_le_bytes([s[0], s[1]]);
@@ -351,18 +367,24 @@ impl Zeichner<'_> {
         let w = zw.min(qw);
         let h = zh.min(qh);
         self.merke(zx, zy, w, h);
-        for yy in 0..h {
-            let sy = qy + yy;
-            if sy < 0 {
-                continue;
-            }
-            for xx in 0..w {
-                let sx = qx + xx;
-                if sx < 0 {
-                    continue;
+        // Z19: nur der sichtbare Teil des Ziels (vorher bis 2^62 Durchläufe
+        // bei grossen Werten aus einem C-Programm, unter der Weltsperre)
+        let r = self.sichtbar(zx, zy, w, h);
+        if r.leer() {
+            return;
+        }
+        let (ya, ye) = (r.y0 - zy.saturating_add(self.oy), r.y1 - zy.saturating_add(self.oy));
+        let (xa, xe) = (r.x0 - zx.saturating_add(self.ox), r.x1 - zx.saturating_add(self.ox));
+        for yy in ya..ye {
+            let Some(sy) = qy.checked_add(yy).filter(|&s| s >= 0) else { continue };
+            for xx in xa..xe {
+                let Some(sx) = qx.checked_add(xx).filter(|&s| s >= 0) else { continue };
+                // nicht über das Zeilenende in die nächste Zeile der Quelle
+                if sx as usize >= zeile_bytes / 4 {
+                    break;
                 }
-                let o = sy as usize * zeile_bytes + sx as usize * 4;
-                let Some(p) = data.get(o..o + 4) else { continue };
+                let Some(o) = (sy as usize).checked_mul(zeile_bytes).and_then(|o| o.checked_add(sx as usize * 4)) else { continue };
+                let Some(p) = o.checked_add(4).and_then(|e| data.get(o..e)) else { continue };
                 if transparent && p[3] == 0 {
                     continue;
                 }
@@ -445,6 +467,30 @@ mod tests {
         z.bild(&[0xFF; 2 * 4 + 3], 4, 2, 0, 0, 16, &[], 0);
         assert_eq!(&p.px[..4], &[0xFFFF; 4]);
         assert_eq!(&p.px[4..8], &[0; 4]);
+    }
+
+    /// Z19: riesige Masse aus einem C-Programm (Funktion 65/73) – nur der
+    /// sichtbare Teil wird gelesen und gezeichnet, kein Überlauf, schnell.
+    #[test]
+    fn riesige_masse_nur_sichtbarer_teil() {
+        let t = std::time::Instant::now();
+        let mut p = Puffer::neu(8, 4, 0);
+        let mut z = Zeichner::neu(&mut p);
+        // 32-bpp-Quelle 2×2 (weiss), Ziel und Quelle „0x7FFFFFFF“ gross
+        let q = [0xFFu8; 16];
+        z.blit32((1, 1, i32::MAX, i32::MAX), (0, 0, i32::MAX, i32::MAX), &q, 8, false);
+        assert_eq!((z.lesen(1, 1), z.lesen(2, 2), z.lesen(3, 1)), (0xFFFFFF, 0xFFFFFF, 0), "nur die 2×2 Daten");
+        // Ziel am Rand von i32
+        z.blit32((i32::MAX - 1, i32::MAX - 1, i32::MAX, i32::MAX), (0, 0, 2, 2), &q, 8, false);
+        z.blit32((-5, -5, 10, 10), (i32::MAX - 3, i32::MAX - 3, 10, 10), &q, 8, false);
+        // Bild 32767 × 32767 mit 24 bpp, aber nur 4 Zeilen à 3 Byte Daten
+        let mut p = Puffer::neu(8, 4, 0);
+        let mut z = Zeichner::neu(&mut p);
+        z.bild(&[0xFF; 3 * 32767 * 2], 32767, 32767, 0, 0, 24, &[], 0);
+        assert_eq!((z.lesen(7, 1), z.lesen(0, 2)), (0xFFFFFF, 0), "zwei volle Zeilen, dann Ende");
+        z.bild(&[0xFF; 16], i32::MAX, i32::MAX, i32::MAX - 1, 0, 32, &[], 0);
+        z.bild(&[0xFF; 16], 4, 4, 0, 0, 16, &[], i32::MIN);
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
     }
 
     #[test]
