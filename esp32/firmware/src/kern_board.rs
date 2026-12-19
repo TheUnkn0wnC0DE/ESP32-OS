@@ -197,7 +197,14 @@ pub fn pool_anlegen() {
     }
     // SAFETY: reine Abfrage.
     let block = unsafe { sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_SPIRAM) };
-    let groesse = block.saturating_sub(POOL_RESERVE) / 1024 * 1024;
+    let extra_reserve = if desktop::DIREKT_LCD_X_TEST {
+        let bild = desktop::BREITE * desktop::HOEHE * 2;
+        // Platz für native Fenster lassen, ohne den Browser-Pool zu stark zu verkleinern.
+        bild + bild / 2
+    } else {
+        0
+    };
+    let groesse = block.saturating_sub(POOL_RESERVE + extra_reserve) / 1024 * 1024;
     if groesse < POOL_MIN {
         log::warn!("Programm-Pool: PSRAM-Block nur {} KB – ohne Pool", block / 1024);
         return;

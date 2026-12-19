@@ -18,6 +18,8 @@ pub static HELLIGKEIT: AtomicU8 = AtomicU8::new(8);
 /// Bildschirm um 180° gedreht (Y10; Anzeigeschleife liest es über
 /// `Spiel::gedreht`, Touch folgt dort).
 pub static GEDREHT: AtomicBool = AtomicBool::new(false);
+/// Freien PSRAM in der Taskleiste anzeigen.
+pub static TASKLEISTE_SPEICHER: AtomicBool = AtomicBool::new(false);
 /// Lautstärke 0..=10 (Desktop schickt sie an den Synth).
 pub static LAUTSTAERKE: AtomicU8 = AtomicU8::new(6);
 /// Probeton nach dem Ändern der Lautstärke.
@@ -105,6 +107,62 @@ fn speichern(schluessel: &str, wert: &str) -> bool {
     libini::schreiben(DATEI, SEKTION, schluessel, wert)
 }
 
+#[cfg(feature = "esphome-ota")]
+static OTA_PASSWORD: Mutex<Option<Option<String>>> = Mutex::new(None);
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_valid(password: &str) -> bool {
+    (16..=64).contains(&password.len()) && password.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password() -> Result<Option<String>, &'static str> {
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let mut cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if cached.is_none() {
+            let password = match libini::lesen_geprueft(DATEI, SEKTION, "ota_password").map_err(|_| "Could not read OTA settings")? {
+                None => None,
+                Some(password) if password == "off" => None,
+                Some(password) if ota_password_valid(&password) => Some(password),
+                Some(_) => return Err("Invalid stored OTA password"),
+            };
+            kern::kern_abschnitt(|| *cached = Some(password.as_deref().map(str::to_string)));
+        }
+        Ok(cached.as_ref().cloned().flatten())
+    })
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_setzen(password: Option<&str>) -> Result<(), &'static str> {
+    if password.is_some_and(|value| !ota_password_valid(value)) {
+        return Err("OTA password must be 16-64 ASCII letters or digits");
+    }
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let mut cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if speichern("ota_password", password.unwrap_or("off")) {
+            kern::kern_abschnitt(|| *cached = Some(password.map(str::to_string)));
+            Ok(())
+        } else {
+            Err("Could not save OTA password")
+        }
+    })
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_ausfuehren<R>(password: &str, action: impl FnOnce() -> R) -> Option<R> {
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if cached.as_ref().and_then(Option::as_deref) == Some(password) {
+            Some(action())
+        } else {
+            None
+        }
+    })
+}
+
 /// Q2: Ort der Wetter-App (Name, Breite, Länge), `None` ohne Auswahl.
 pub fn wetter_ort() -> Option<crate::wetter::Ort> {
     let name = lesen("wetter_ort")?;
@@ -136,6 +194,7 @@ pub fn laden() {
         HELLIGKEIT.store(h.clamp(1, 10) as u8, Ordering::Relaxed);
     }
     GEDREHT.store(zahl("rotate_180").is_some_and(|d| d != 0), Ordering::Relaxed);
+    TASKLEISTE_SPEICHER.store(zahl("taskbar_memory").is_some_and(|d| d != 0), Ordering::Relaxed);
     if let Some(v) = zahl("volume") {
         LAUTSTAERKE.store(v.clamp(0, 10) as u8, Ordering::Relaxed);
     }
@@ -205,6 +264,11 @@ pub fn helligkeit_setzen(h: u8) -> bool {
 pub fn gedreht_setzen(an: bool) -> bool {
     GEDREHT.store(an, Ordering::Relaxed);
     speichern("rotate_180", if an { "1" } else { "0" })
+}
+
+pub fn taskleiste_speicher_setzen(an: bool) -> bool {
+    TASKLEISTE_SPEICHER.store(an, Ordering::Relaxed);
+    speichern("taskbar_memory", if an { "1" } else { "0" })
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {
@@ -316,46 +380,97 @@ pub struct Bild565 {
     pub px: Vec<u16>,
 }
 
-/// Vorbereitetes Hintergrundbild lesen und auf w×h vergrössern (bilinear,
-/// gleiche Rechnung wie `libimg::skalieren`). M6: direkt in RGB565, ohne
-/// RGBA-Zwischenbilder – vorher hielt `@icon` 800 KB RGBA (mit dem kleinen
-/// RGBA-Bild beim Vergrössern über 1 MB), jetzt 400 KB.
+/// Vorbereitetes Hintergrundbild, beim Zeichnen skaliert und mittig beschnitten.
+pub struct HintergrundBild {
+    bw: u32,
+    bh: u32,
+    w: u32,
+    h: u32,
+    sx: f32,
+    sy: f32,
+    ox: f32,
+    oy: f32,
+    daten: Vec<u8>,
+}
+
+impl HintergrundBild {
+    pub(crate) fn lesen(w: u32, h: u32) -> Option<Self> {
+        if w / 2 == 0 || h / 2 == 0 {
+            return None;
+        }
+        let mut kopf = [0u8; 8];
+        let (c, n) = kern::datei::lesen(HG_DATEI, 0, &mut kopf);
+        if c != kern::datei::OK || n as usize != kopf.len() {
+            return None;
+        }
+        let bw = u32::from_le_bytes(kopf[..4].try_into().ok()?);
+        let bh = u32::from_le_bytes(kopf[4..].try_into().ok()?);
+        let pixel = (bw as usize).checked_mul(bh as usize)?;
+        // Auch nach einem Wechsel zurück zu 640×360 darf der native Cache
+        // (640×400) gelesen werden; ungültige Grössen bleiben begrenzt.
+        let max_pixel = ((w / 2) as usize).checked_mul((h / 2) as usize)?.max(640 * 400);
+        if bw == 0 || bh == 0 || pixel > max_pixel {
+            return None;
+        }
+        let groesse = pixel.checked_mul(2)?.checked_add(8)?;
+        if kern::sys::programm_speicher_groesster_block().is_some_and(|n| n < groesse.saturating_add(4096)) {
+            return None;
+        }
+        let mut daten = vec![0u8; groesse];
+        let (c, n) = kern::datei::lesen(HG_DATEI, 0, &mut daten);
+        if (c != kern::datei::OK && c != kern::datei::EOF) || n as usize != daten.len() || daten[..8] != kopf {
+            return None;
+        }
+        let (crop_w, crop_h) = if bw == w / 2 && bh == h / 2 {
+            (bw as f32, bh as f32)
+        } else if u64::from(bw) * u64::from(h) > u64::from(bh) * u64::from(w) {
+            (bh as f32 * w as f32 / h as f32, bh as f32)
+        } else {
+            (bw as f32, bw as f32 * h as f32 / w as f32)
+        };
+        Some(Self {
+            bw, bh, w, h,
+            sx: crop_w / w as f32,
+            sy: crop_h / h as f32,
+            ox: (bw as f32 - crop_w) / 2.0,
+            oy: (bh as f32 - crop_h) / 2.0,
+            daten,
+        })
+    }
+
+    pub(crate) fn pixel(&self, x: u32, y: u32) -> u16 {
+        let (bw, bh, w, h) = (self.bw, self.bh, self.w, self.h);
+        let klein = |x: u32, y: u32| {
+            let i = 8 + 2 * (y * bw + x) as usize;
+            kern::grafik::von565(u16::from_le_bytes([self.daten[i], self.daten[i + 1]]))
+        };
+        if (bw < 2 || bh < 2) && bw == w / 2 && bh == h / 2 {
+            return kern::grafik::zu565(klein(x * bw / w, y * bh / h));
+        }
+        let fx = ((x as f32 + 0.5) * self.sx + self.ox - 0.5).clamp(0.0, (bw - 1) as f32);
+        let fy = ((y as f32 + 0.5) * self.sy + self.oy - 0.5).clamp(0.0, (bh - 1) as f32);
+        let (x0, y0) = (fx as u32, fy as u32);
+        let (x1, y1) = ((x0 + 1).min(bw - 1), (y0 + 1).min(bh - 1));
+        let (ax, ay) = (fx - x0 as f32, fy - y0 as f32);
+        let (a, b, c, e) = (klein(x0, y0), klein(x1, y0), klein(x0, y1), klein(x1, y1));
+        let mut v = 0u32;
+        for s in 0..3 {
+            let k = |q: u32| (q >> (8 * s) & 255) as f32;
+            let o = k(a) * (1.0 - ax) + k(b) * ax;
+            let u = k(c) * (1.0 - ax) + k(e) * ax;
+            v |= ((o * (1.0 - ay) + u * ay).round() as u32 & 255) << (8 * s);
+        }
+        kern::grafik::zu565(v)
+    }
+}
+
+/// Vorbereitetes Hintergrundbild bilinear auf Bildschirmgrösse vergrössern.
 pub fn hintergrund_lesen(w: u32, h: u32) -> Option<Bild565> {
-    let (bw, bh) = (w / 2, h / 2);
-    let mut d = vec![0u8; 8 + (bw * bh * 2) as usize];
-    let (c, n) = kern::datei::lesen(HG_DATEI, 0, &mut d);
-    if (c != kern::datei::OK && c != kern::datei::EOF) || n as usize != d.len() {
-        return None;
-    }
-    if u32::from_le_bytes(d[0..4].try_into().ok()?) != bw || u32::from_le_bytes(d[4..8].try_into().ok()?) != bh {
-        return None;
-    }
-    let klein = |x: u32, y: u32| {
-        let i = 8 + 2 * (y * bw + x) as usize;
-        kern::grafik::von565(u16::from_le_bytes([d[i], d[i + 1]]))
-    };
-    let (w, h) = (w.max(1), h.max(1));
+    let b = HintergrundBild::lesen(w, h)?;
     let mut px = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         for x in 0..w {
-            if bw < 2 || bh < 2 {
-                px.push(kern::grafik::zu565(klein(x * bw / w, y * bh / h)));
-                continue;
-            }
-            let fx = ((x as f32 + 0.5) * bw as f32 / w as f32 - 0.5).clamp(0.0, (bw - 1) as f32);
-            let fy = ((y as f32 + 0.5) * bh as f32 / h as f32 - 0.5).clamp(0.0, (bh - 1) as f32);
-            let (x0, y0) = (fx as u32, fy as u32);
-            let (x1, y1) = ((x0 + 1).min(bw - 1), (y0 + 1).min(bh - 1));
-            let (ax, ay) = (fx - x0 as f32, fy - y0 as f32);
-            let (a, b, c, e) = (klein(x0, y0), klein(x1, y0), klein(x0, y1), klein(x1, y1));
-            let mut v = 0u32;
-            for s in 0..3 {
-                let k = |q: u32| (q >> (8 * s) & 255) as f32;
-                let o = k(a) * (1.0 - ax) + k(b) * ax;
-                let u = k(c) * (1.0 - ax) + k(e) * ax;
-                v |= ((o * (1.0 - ay) + u * ay).round() as u32 & 255) << (8 * s);
-            }
-            px.push(kern::grafik::zu565(v));
+            px.push(b.pixel(x, y));
         }
     }
     Some(Bild565 { w, h, px })

@@ -8,7 +8,7 @@
 
 use crate::gesten::SCROLL_SCHRITT;
 use crate::pdf::{self, Leinwand, Pdf};
-use crate::shell::LEISTE_H;
+use crate::shell::{LEISTE_H, bildschirm};
 use kern::sprache::t;
 use kern::{datei, sys};
 use kolibri::dekoder::Rgba;
@@ -39,7 +39,8 @@ fn seiten_grenze() -> f64 {
 
 fn bereich() -> (i32, i32) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    (640 - 10 - SPALTE, 360 - LEISTE_H - skin - 5)
+    let (w, h) = bildschirm();
+    (w - 10 - SPALTE, h - LEISTE_H - skin - 5)
 }
 
 struct Zustand {
@@ -226,9 +227,10 @@ fn seite_zeigen(z: &Zustand) {
 
 fn zeichnen(z: &Zustand) {
     let (aw, ah) = bereich();
+    let (sw, sh) = bildschirm();
     sys::neuzeichnen(1);
     let t = titel(z);
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(&t));
+    sys::fenster((sw - 1) as u32, (sh - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(&t));
     sys::titel(&t);
     seite_zeigen(z);
     let x = aw + 4;

@@ -91,3 +91,30 @@ fn strip_pipeline_equals_full_frame_scaled_and_rotated() {
         }
     }
 }
+
+#[test]
+fn native_lcd_x_nearest_strips_match_full_frame() {
+    let (w, h) = (1280, 800);
+    let frame: Vec<u16> = (0..w * h).map(|i| (i ^ (i >> 16)) as u16).collect();
+    for flip in [false, true] {
+        let l = Layout::new(w, h, h, w, flip);
+        let mut expected = vec![0; w * h];
+        let mut panel = vec![0; w * h];
+        let mut chunk = vec![0; CHUNK_PX];
+        let (ox, oy) = l.block_offset(0, h);
+        ppa_model(&frame, w, h, l.scale16, flip, &mut expected, h, ox, oy);
+        for k in 0..l.strips() {
+            let (y0, y1) = l.strip(k);
+            let mut r0 = y0;
+            while r0 < y1 {
+                let r1 = (r0 + l.chunk_rows()).min(y1);
+                let scale = l.cpu_scale();
+                upscale_nearest(&frame[r0 * w..], w, r1 - r0, scale, &mut chunk);
+                let (ox, oy) = l.block_offset(r0, r1);
+                ppa_model(&chunk, w * scale, (r1 - r0) * scale, l.ppa_scale16(), flip, &mut panel, h, ox, oy);
+                r0 = r1;
+            }
+        }
+        assert_eq!(panel, expected, "flip={flip}");
+    }
+}

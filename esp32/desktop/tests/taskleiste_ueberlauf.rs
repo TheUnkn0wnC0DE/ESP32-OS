@@ -87,4 +87,22 @@ fn ueberzaehlige_fenster_ueber_plus_n() {
     kern::zwangsbeenden(pids[8], 2000);
     kern::zwangsbeenden(pids[7], 2000);
     bis(|| knoepfe(leiste) == (7, None), "7 Einträge ohne +N");
+
+    desktop::konfig::AKKU.store(100, std::sync::atomic::Ordering::Relaxed);
+    desktop::konfig::TASKLEISTE_SPEICHER.store(true, std::sync::atomic::Ordering::Relaxed);
+    for &p in &pids[3..7] {
+        assert!(sys::minimieren(1, p) != u32::MAX);
+    }
+    bis(|| pids[3..7].iter().all(|&p| sys::fenster_liste().iter().any(|f| f.pid == p && f.minimiert)), "mit Speicher minimiert");
+    let mut mehr = None;
+    bis(|| {
+        let (n, punkt) = knoepfe(leiste);
+        mehr = punkt.filter(|_| n == 3);
+        mehr.is_some()
+    }, "Speicher, Akku und +N");
+    let mehr = mehr.expect("+N mit Speicheranzeige");
+    for &p in &pids[3..7] {
+        tippen(mehr);
+        bis(|| aktiv() == Some(p), &format!("+N mit Speicheranzeige holt {p}"));
+    }
 }

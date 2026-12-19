@@ -88,7 +88,7 @@ static P: &[ProgrammEintrag] = &[ProgrammEintrag { name: "maler", heap_kb: 256, 
 
 /// Farbe in der Mitte des Fensters im zuletzt zusammengesetzten Bild.
 fn mitte(s: &mut sys::Schirm, i: &mut usize) -> u32 {
-    if let Some(n) = s.aktualisieren() {
+    if let Some(n) = s.aktualisieren().expect("Bildpuffer") {
         *i = n;
     }
     let p = &s.puffer[*i];

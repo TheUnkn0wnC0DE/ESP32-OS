@@ -17,7 +17,7 @@
 //! gelöscht.
 //! Jede Änderung schreibt die Dateiliste ins Systemprotokoll (`DM:`).
 
-use crate::shell::{LEISTE_H, bild_auf, kontextmenue, symbol};
+use crate::shell::{LEISTE_H, bild_auf, bildschirm, kontextmenue, symbol};
 use kern::sprache::t;
 use kern::{datei, sys};
 use kolibri::boxlib::{EditBox, edit_box_draw, edit_box_key, edit_box_mouse, edit_box_set_text};
@@ -548,7 +548,8 @@ pub fn frage(titel: &str, frage: &str, ja: &str) -> bool {
     let (titel, frage, ja) = (titel.to_string(), frage.to_string(), ja.to_string());
     im_faden(move || {
         let (w, h) = (420, 48 + 5 + 110);
-        let (x, y) = ((640 - w) / 2, (360 - LEISTE_H - h) / 2);
+        let (sw, sh) = bildschirm();
+        let (x, y) = ((sw - w) / 2, (sh - LEISTE_H - h) / 2);
         sys::maske(0x07);
         loop {
             match sys::warte_ereignis() {
@@ -675,7 +676,8 @@ impl Zustand {
 
 fn masse() -> (i32, i32) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    (640 - 10, 360 - LEISTE_H - skin - 5)
+    let (w, h) = bildschirm();
+    (w - 10, h - LEISTE_H - skin - 5)
 }
 
 fn sichtbar(h: i32) -> usize {
@@ -684,9 +686,10 @@ fn sichtbar(h: i32) -> usize {
 
 fn zeichnen(z: &mut Zustand) {
     let (w, h) = masse();
+    let (sw, sh) = bildschirm();
     sys::neuzeichnen(1);
     let titel = format!("{} - {}", t("File Manager", "Dateimanager"), z.pfad);
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(&titel));
+    sys::fenster((sw - 1) as u32, (sh - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(&titel));
     // Titel folgt dem Ordner (Funktion 0 übernimmt ihn nur beim ersten Mal)
     sys::titel(&titel);
     // Geräte
@@ -790,6 +793,8 @@ pub(crate) fn startfehler(prog: &str, r: i32) -> String {
     match r {
         -30 => format!("{prog}: {}", t("not enough memory - close other programs", "zu wenig Speicher - andere Programme schliessen")),
         -32 => format!("{prog}: {}", t("too many programs", "zu viele Programme")),
+        r if r == kern::native::INVALID_APP => format!("{prog}: {}", t("invalid or unsupported native app (see log)", "Ungueltige oder nicht unterstuetzte native App (siehe Log)")),
+        r if r == kern::native::UNSUPPORTED => format!("{prog}: {}", t("native apps require ESP32-P4 firmware built with -NativeApps", "Native Apps benoetigen ESP32-P4-Firmware mit -NativeApps")),
         r if r == -(datei::NICHT_GEFUNDEN as i32) => format!("{prog} {}", t("missing", "fehlt")),
         r => format!("{prog}: {} ({})", t("start failed", "Start fehlgeschlagen"), -r),
     }
@@ -810,8 +815,13 @@ fn oeffnen(z: &mut Zustand, e: &Eintrag) {
         }
         None => {
             // Programmdatei? (Name = eingelinktes Programm)
-            if datei::starten(&p, "") < 0 {
-                z.meldung = t("No program for this", "Kein Programm dafür").to_string();
+            let result = datei::starten(&p, "");
+            if result < 0 {
+                z.meldung = if kern::native::ist_app(&p) {
+                    startfehler(&e.name, result)
+                } else {
+                    t("No program for this", "Kein Programm dafür").to_string()
+                };
             }
         }
     }

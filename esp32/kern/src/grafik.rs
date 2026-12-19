@@ -192,6 +192,29 @@ impl Zeichner<'_> {
         self.index(x, y).map_or(0, |i| von565(self.p.px[i]))
     }
 
+    pub fn maske4(&mut self, data: &[u8], x: i32, y: i32, w: usize, h: usize, farbe: u32) {
+        let Some(pixels) = w.checked_mul(h) else { return };
+        if data.len() < pixels.div_ceil(2) { return; }
+        for row in 0..h {
+            for col in 0..w {
+                let offset = row * w + col;
+                let byte = data[offset / 2];
+                let alpha = u32::from(if offset % 2 == 0 { byte >> 4 } else { byte & 15 });
+                if alpha == 0 { continue; }
+                let (px, py) = (x.saturating_add(col as i32), y.saturating_add(row as i32));
+                let Some(index) = self.index(px, py) else { continue };
+                let background = von565(self.p.px[index]);
+                let blend = |shift: u32| -> u32 {
+                    let fg = (farbe >> shift) & 255u32;
+                    let bg = (background >> shift) & 255u32;
+                    ((fg * alpha + bg * (15 - alpha) + 7) / 15) << shift
+                };
+                self.p.px[index] = zu565(blend(16) | blend(8) | blend(0));
+            }
+        }
+        self.merke(x, y, w as i32, h as i32);
+    }
+
     /// Gefülltes Rechteck, Farbe direkt in RGB565.
     pub fn fuellen565(&mut self, x: i32, y: i32, w: i32, h: i32, c: u16) {
         let r = self.sichtbar(x, y, w, h);
@@ -395,6 +418,15 @@ impl Zeichner<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maske4_blends_and_clips() {
+        let mut p = Puffer::neu(2, 1, 0);
+        let mut z = Zeichner::neu(&mut p);
+        z.maske4(&[0x08, 0xf0], -1, 0, 3, 1, 0xff0000);
+        assert_eq!(z.lesen(0, 0), von565(zu565(0x880000)));
+        assert_eq!(z.lesen(1, 0), 0xff0000);
+    }
 
     #[test]
     fn bild_16bpp_zeilen_beschnitten() {

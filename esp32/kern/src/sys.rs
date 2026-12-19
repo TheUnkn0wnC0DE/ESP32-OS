@@ -314,6 +314,10 @@ pub fn pixel(x: i32, y: i32, farbe: u32) {
     mit_fenster(|z| z.pixel(x, y, farbe));
 }
 
+pub fn maske4(data: &[u8], x: i32, y: i32, w: usize, h: usize, farbe: u32) {
+    mit_fenster(|z| z.maske4(data, x, y, w, h, farbe));
+}
+
 /// Funktion 13: `ebx` = x·65536 + Breite, `ecx` = y·65536 + Höhe.
 pub fn rechteck(ebx: u32, ecx: u32, farbe: u32) {
     mit_fenster(|z| z.rechteck(hoch(ebx), hoch(ecx), tief(ebx), tief(ecx), farbe));
@@ -1538,6 +1542,49 @@ pub fn komponieren(ziel: &mut Puffer, immer: bool) -> bool {
     })
 }
 
+/// Compose a snapshot without consuming the display's pending dirty regions.
+/// Returns false if the supplied buffer does not match the screen.
+pub fn foto_in(ziel: &mut Puffer) -> bool {
+    kern_abschnitt(|| {
+        fenster::mit_welt(|w| {
+            if ziel.w != w.w as usize || ziel.h != w.h as usize {
+                return false;
+            }
+            w.komponieren(ziel);
+            true
+        })
+    })
+}
+
+/// Gibt ein vollständiges Bild in Streifen aus, ohne einen Vollbildpuffer
+/// anzulegen. `ausgabe` läuft unter der Welt-Sperre und darf keine
+/// Kernel-Funktionen aufrufen. Bei einem Ausgabefehler bleiben Änderungen
+/// für einen erneuten Versuch vorgemerkt.
+pub fn streifen_ausgeben<E>(
+    streifen: &mut Puffer,
+    mut ausgabe: impl FnMut(usize, &Puffer) -> Result<(), E>,
+) -> Result<bool, E> {
+    kern_abschnitt(|| {
+        fenster::mit_welt(|w| {
+            assert_eq!(streifen.w, w.w as usize, "Streifenbreite");
+            assert!(streifen.h > 0 && streifen.h <= w.h as usize, "Streifenhöhe");
+            if w.schmutz.is_empty() || !w.in_arbeit(crate::zeit::nanos()).is_empty() {
+                return Ok(false);
+            }
+            let hoehe = streifen.h;
+            for y in (0..w.h as usize).step_by(hoehe) {
+                streifen.h = hoehe.min(w.h as usize - y);
+                w.komponieren_streifen(streifen, y);
+                let ergebnis = ausgabe(y, streifen);
+                streifen.h = hoehe;
+                ergebnis?;
+            }
+            w.schmutz.clear();
+            Ok(true)
+        })
+    })
+}
+
 /// Zusammenzusetzende Rechtecke eines Bildes (aktuelle und die des vorigen
 /// Bildes, siehe [`Schirm`]): Rechtecke, die in einem anderen liegen,
 /// entfallen (beim Scrollen kommt dasselbe Feld aus beiden Bildern); ist
@@ -1579,6 +1626,11 @@ pub struct Schirm {
     pub letzte_zeilen: Option<(usize, usize)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchirmFehler {
+    SpeicherVoll,
+}
+
 impl Default for Schirm {
     fn default() -> Schirm {
         Schirm {
@@ -1592,16 +1644,21 @@ impl Default for Schirm {
 }
 
 impl Schirm {
-    /// Nächsten Puffer aktualisieren; liefert seinen Index oder None, wenn
-    /// sich seit den letzten zwei Bildern nichts geändert hat.
-    pub fn aktualisieren(&mut self) -> Option<usize> {
+    /// Nächsten Puffer aktualisieren; None bedeutet, dass sich nichts geändert hat.
+    pub fn aktualisieren(&mut self) -> Result<Option<usize>, SchirmFehler> {
         kern_abschnitt(|| {
             fenster::mit_welt(|w| {
                 let i = self.naechster;
                 let ganz = Clip { x0: 0, y0: 0, x1: w.w, y1: w.h };
+                let neuer_puffer = if self.puffer[i].w != w.w as usize || self.puffer[i].h != w.h as usize {
+                    let grenze = crate::grafik::fenster_grenze(true, prozess::system_frei(), prozess::system_frei_gesamt());
+                    Some(Puffer::versuche(w.w as usize, w.h as usize, 0, grenze).ok_or(SchirmFehler::SpeicherVoll)?)
+                } else {
+                    None
+                };
                 let mut rects = w.schmutz_holen();
-                if self.puffer[i].w != w.w as usize || self.puffer[i].h != w.h as usize {
-                    self.puffer[i] = Puffer::neu(w.w as usize, w.h as usize, 0);
+                if let Some(puffer) = neuer_puffer {
+                    self.puffer[i] = puffer;
                     rects = vec![ganz];
                     self.vorige = vec![ganz];
                 }
@@ -1626,7 +1683,7 @@ impl Schirm {
                     w.markiere(*r);
                 }
                 if rects.is_empty() && self.vorige.is_empty() {
-                    return None;
+                    return Ok(None);
                 }
                 // Gehaltene Bereiche zeigen weiter, was jetzt zu sehen ist:
                 // aus dem angezeigten Puffer (1 - i) übernehmen. Puffer i
@@ -1646,7 +1703,7 @@ impl Schirm {
                 }
                 self.vorige = rects;
                 self.naechster = 1 - i;
-                Some(i)
+                Ok(Some(i))
             })
         })
     }

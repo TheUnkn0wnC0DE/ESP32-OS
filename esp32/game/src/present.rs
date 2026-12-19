@@ -7,7 +7,7 @@
 //!
 //! * Farbe und Tiefe eines Streifens liegen im **internen RAM** (je
 //!   [`STRIP_PX`] Pixel); der Tiefenpuffer verlässt ihn nie.
-//! * **Scharf (Nearest-Neighbor):** Die CPU verdoppelt die Pixel blockweise
+//! * **Scharf (Nearest-Neighbor):** Die CPU vergrößert die Pixel blockweise
 //!   ([`upscale_nearest`], je [`CHUNK_PX`] Pixel, ebenfalls intern); der PPA
 //!   dreht den Block und vergrößert bei 320×180 noch einmal ×2 (bilinear auf
 //!   schon verdoppelten Pixeln – bleibt fast scharf, siehe [`Layout::cpu_scale`]).
@@ -85,11 +85,9 @@ impl Layout {
         (y0, (y0 + r).min(self.h))
     }
 
-    /// Sharp upscaling by the CPU (nearest neighbour): always ×2. The PPA does
-    /// the rest (bilinear; on doubled pixels it stays nearly sharp, even when
-    /// it scales down again as for ×1.25).
+    /// Sharp upscaling by the CPU; native-size output needs no enlargement.
     pub fn cpu_scale(&self) -> usize {
-        2
+        if self.scale16 == 16 { 1 } else { 2 }
     }
 
     /// The remaining factor (sixteenths) the PPA applies to each block.
@@ -519,6 +517,65 @@ mod tests {
                     }
                 }
                 assert!(cols.iter().enumerate().all(|(x, &n)| n == u8::from((15..465).contains(&x))));
+            }
+        }
+    }
+
+    #[test]
+    fn lcd_x_frame_is_centered_in_both_orientations() {
+        for (w, h) in [(640, 360), (320, 180)] {
+            for flip in [false, true] {
+                let l = Layout::new(w, h, 800, 1280, flip);
+                assert_eq!((l.margin_long(), l.margin_short()), (0, 40));
+                let mut cols = vec![0u8; 800];
+                for k in 0..l.strips() {
+                    let (y0, y1) = l.strip(k);
+                    let (x, y) = l.block_offset(y0, y1);
+                    assert_eq!(y, 0);
+                    cols[x..x + l.scaled(y1 - y0)].iter_mut().for_each(|n| *n += 1);
+                }
+                assert!(cols.iter().enumerate().all(|(x, &n)| n == u8::from((40..760).contains(&x))));
+            }
+        }
+    }
+
+    #[test]
+    fn lcd_x_native_frame_covers_the_panel_without_scaling() {
+        for flip in [false, true] {
+            let l = Layout::new(1280, 800, 800, 1280, flip);
+            assert_eq!((l.scale16, l.cpu_scale(), l.ppa_scale16()), (16, 1, 16));
+            assert_eq!((l.margin_long(), l.margin_short()), (0, 0));
+            let mut covered = vec![false; 800];
+            for k in 0..l.strips() {
+                let (y0, y1) = l.strip(k);
+                let (x, y) = l.block_offset(y0, y1);
+                assert_eq!(y, 0);
+                for pixel in &mut covered[x..x + y1 - y0] {
+                    assert!(!*pixel);
+                    *pixel = true;
+                }
+            }
+            assert!(covered.iter().all(|v| *v));
+        }
+    }
+
+    #[test]
+    fn lcd_x_native_rotation_preserves_every_pixel() {
+        let (w, h) = (1280, 800);
+        let src: Vec<u16> = (0..w * h).map(|i| (i ^ (i >> 16)) as u16).collect();
+        for flip in [false, true] {
+            let l = Layout::new(w, h, h, w, flip);
+            let mut out = vec![0u16; w * h];
+            for k in 0..l.strips() {
+                let (y0, y1) = l.strip(k);
+                // SAFETY: out covers the entire panel and src covers the strip.
+                unsafe { super::drehen_skaliert(&src[y0 * w..y1 * w], y1 - y0, out.as_mut_ptr(), y0, &l) };
+            }
+            for y in 0..h {
+                for x in 0..w {
+                    let (px, py) = if flip { (h - 1 - y, x) } else { (y, w - 1 - x) };
+                    assert_eq!(out[py * h + px], src[y * w + x], "flip={flip}, x={x}, y={y}");
+                }
             }
         }
     }

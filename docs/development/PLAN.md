@@ -193,6 +193,22 @@ Planreihenfolge. V3/V4 laufen nebenher (klein).
   STATUS.
   ✔ 21.11.: 640×360 logisch, PPA ×2 scharf; Skin-Faktor 2. Masse in STATUS
   („Bedienmasse“), Fotos `docs/nachweise/d1_board_*.png`.
+- [ ] **LCD-X: native 1280×800** – Anzeige- und Touch-Geometrie sowie die
+  Fenstergrössen mehrerer Desktop-Programme sowie native Render- und
+  Touch-Raster für Pudding-Panik und Würfelwelt am PC vorbereitet; vorhandene
+  Hintergrundbilder bleiben beim Auflösungswechsel nutzbar. Bildschirmfotos
+  in nativer Grösse mit stromweiser PNG-Kodierung und Pixelvergleich am PC
+  getestet. Compositor-Bildpuffer behandeln Speichermangel und setzen nach
+  erfolgreicher Wiederholung ausstehende Änderungen zusammen (PC-Test).
+  Experimenteller Desktop-Build auf `esp32os_a` geflasht und per Rücklesen
+  geprüft: Board-Log bestätigt Start aus `0x20000` und 1280×800; nach 20 s
+  meldet die Speicherwacht rund 2864 KB freien PSRAM (grösster Block 2016 KB,
+  Tiefststand 857 KB). Nutzer bestätigt korrekte Darstellung und Touch sowie
+  den anschliessend selbst gestarteten Spielmodus. Normale Builds bleiben bei
+  640×360, die Spiele sind im Test-Build nicht auf native Auflösung umgestellt.
+  Offen: Stabilität, Speicherbudget, echte Spiel-Renderer
+  einschliesslich Doom/Quake und Board-Messungen von Screenshot-Stapel und
+  -Geschwindigkeit.
 - [x] **D3 Tippen = Klick** – Nachweis: Autopilot-Tipp öffnet Programm, Foto.
   ✔ 21.11.: Gestenerkennung `desktop/src/gesten.rs`; PC `desktop/tests/gesten.rs` (Tippen → Knopf 7 links); Board: Tipp auf Symbol öffnet Info (`docs/nachweise/d7_board_verschoben.png`).
 - [x] **D4 Lang drücken = Rechtsklick/Kontextmenü** – Nachweis: Autopilot,

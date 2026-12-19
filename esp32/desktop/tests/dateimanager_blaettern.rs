@@ -49,7 +49,7 @@ fn ruhiges_bild(s: &mut kern::sys::Schirm) -> Vec<u32> {
     let t = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(15));
-        let i = s.aktualisieren();
+        let i = s.aktualisieren().expect("Bildpuffer");
         let (_, _, px) = sys::foto();
         if let Some(i) = i {
             let teil: Vec<u32> = s.puffer[i].px.iter().map(|&c| kern::grafik::von565(c)).collect();

@@ -4,7 +4,7 @@
 
 use crate::einstellungen::{FELDER, feld_aendern, felder_zu_utc, feld_x, ortszeit_felder};
 use crate::konfig;
-use crate::shell::{LEISTE_H, bild_auf, symbol};
+use crate::shell::{LEISTE_H, bild_auf, bildschirm, symbol};
 use crate::tastatur::{Layout, layout};
 use kern::sprache::{Sprache, aktuell, t};
 use kern::sys;
@@ -46,26 +46,27 @@ fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, an: bool, beschriftung: &str) 
     text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, if an { 0xFFFFFF } else { 0 });
 }
 
-/// Arbeitsbereich 630 × (312 − Kopf − 5); „Weiter“ unten rechts.
 /// Knopf „Zurück“ (links unten, gleiche Höhe wie „Weiter“).
 pub fn zurueck_lage() -> (i32, i32, i32, i32) {
     let (_, y, _, h) = weiter_lage();
     (8, y, 160, h)
 }
-
+/// „Weiter“ unten rechts im Arbeitsbereich.
 pub fn weiter_lage() -> (i32, i32, i32, i32) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    let h = 360 - LEISTE_H - skin - 5;
-    (630 - 8 - 160, h - 8 - 44, 160, 44)
+    let (sw, sh) = bildschirm();
+    let h = sh - LEISTE_H - skin - 5;
+    (sw - 10 - 8 - 160, h - 8 - 44, 160, 44)
 }
 
 fn zeichnen(i: usize, zeit: &[i64; FELDER], logo: &kolibri::dekoder::Rgba, wl: &crate::wlan::Liste) {
     sys::neuzeichnen(1);
     let titel = t("Welcome to ESP32-OS", "Willkommen bei ESP32-OS");
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
+    let (sw, sh) = bildschirm();
+    sys::fenster((sw - 1) as u32, (sh - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
     sys::titel(titel);
     let (wx, wy, ww, wh) = weiter_lage();
-    sys::rechteck(630, (wy + wh + 8) as u32, HG);
+    sys::rechteck((sw - 10) as u32, (wy + wh + 8) as u32, HG);
     text(8, 10, &format!("{} {}/{}", t("Step", "Schritt"), i + 1, SCHRITTE.len()), 0x707070);
     match SCHRITTE[i] {
         Schritt::Sprache => {

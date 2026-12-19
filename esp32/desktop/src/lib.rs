@@ -9,6 +9,7 @@ pub mod pdfbetrachter;
 pub mod bildschirmfoto;
 pub mod dateimanager;
 pub mod einstellungen;
+pub mod ftp;
 pub mod ersteinrichtung;
 pub mod gesten;
 pub mod kalender;
@@ -18,6 +19,7 @@ pub mod midi;
 pub mod minenfeld;
 pub mod ogg;
 pub mod appstore;
+pub mod apps;
 pub mod musik;
 pub mod notizen;
 pub mod paare;
@@ -88,9 +90,13 @@ use pudding_core::app::{FrameData, Perf};
 use pudding_core::audio::AudioCmd;
 use pudding_core::input::Input;
 
-/// Logische Auflösung (quer). Das Panel (1280×720 quer) zeigt sie ×2.
-pub const BREITE: usize = 640;
-pub const HOEHE: usize = 360;
+/// Experimenteller LCD-X-Test; normale Builds behalten 640×360.
+pub const NATIV_LCD_X_TEST: bool = cfg!(feature = "waveshare-lcd-x") && option_env!("ESP32OS_NATIVE_LCD_X").is_some();
+/// Zusätzlich experimentelle Ausgabe direkt in einen LCD-X-Bildspeicher.
+pub const DIREKT_LCD_X_TEST: bool = NATIV_LCD_X_TEST && option_env!("ESP32OS_DIRECT_LCD_X").is_some();
+/// Logische Auflösung (quer).
+pub const BREITE: usize = if NATIV_LCD_X_TEST { 1280 } else { 640 };
+pub const HOEHE: usize = if NATIV_LCD_X_TEST { 800 } else { 360 };
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -173,6 +179,7 @@ pub struct Desktop {
     /// Uhr des Boards beginnt nach dem Neustart bei 0, der Ablauf nicht.
     ap_vorlauf_us: u64,
     schirm: Schirm,
+    schirm_speicherfehler: bool,
     aktuell: Option<usize>,
     unveraendert: bool,
     /// Bildwächter (Q2.2): Das zuletzt gezeigte Bild bestand zu einem grossen
@@ -187,6 +194,11 @@ pub struct Desktop {
 impl Desktop {
     /// `uhr`: Mikrosekunden (Board: esp_timer, PC: Instant).
     pub fn neu(uhr: fn() -> u64) -> Desktop {
+        Self::mit_schirm(uhr, Schirm::default())
+    }
+
+    /// Übernimmt bei Bedarf die vor dem Programm-Pool angelegten Bildpuffer.
+    pub fn mit_schirm(uhr: fn() -> u64, schirm: Schirm) -> Desktop {
         Desktop {
             autopilot: Vec::new(),
             ap_aufraeumen: Vec::new(),
@@ -204,7 +216,8 @@ impl Desktop {
             lautstaerke: None,
             start_us: uhr(),
             ap_vorlauf_us: 0,
-            schirm: Schirm::default(),
+            schirm,
+            schirm_speicherfehler: false,
             aktuell: None,
             unveraendert: false,
             leeres_bild: false,
@@ -535,7 +548,23 @@ impl Spiel for Desktop {
 
     fn bild(&mut self, fd: &mut FrameData, _perf: &Perf) {
         let t0 = (self.uhr)();
-        let neu = self.schirm.aktualisieren();
+        let neu = match self.schirm.aktualisieren() {
+            Ok(neu) => {
+                if self.schirm_speicherfehler {
+                    kern::sys::debug_text("Compositor: Bildspeicher wieder verfügbar\n");
+                    self.schirm_speicherfehler = false;
+                }
+                neu
+            }
+            Err(kern::sys::SchirmFehler::SpeicherVoll) => {
+                if !self.schirm_speicherfehler {
+                    kern::sys::debug_text("Compositor: zu wenig System-Speicher für den Bildpuffer; versuche erneut\n");
+                    self.schirm_speicherfehler = true;
+                }
+                self.unveraendert = true;
+                return;
+            }
+        };
         M_ZEIT.fetch_add(((self.uhr)() - t0) as u32, Relaxed);
         // Q2.2: Vor dem ersten Fenster (Startbild) ist das Bild nur der nackte
         // Kern-Hintergrund – nicht zeigen, das Panel bleibt in der Startfarbe
@@ -686,7 +715,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 33] = [
+const SHELL: [kern::ProgrammEintrag; 34] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -709,7 +738,8 @@ const SHELL: [kern::ProgrammEintrag; 33] = [
     // Start kurz nach dem Hochfahren keinen so grossen PSRAM-Block (U1).
     eintrag!("einstellungen", einstellungen::programm, 6144),
     eintrag!("ersteinrichtung", ersteinrichtung::programm, 512),
-    eintrag!("@screenshot", bildschirmfoto::programm, 4096),
+    // Streaming compression constructs large codec state on the stack.
+    kern::ProgrammEintrag { name: "@screenshot", heap_kb: 4096, stapel_kb: 512, start: bildschirmfoto::programm },
     eintrag!("messung", messung::fenster_kreisen, 128),
     eintrag!("taskmanager", taskmanager::programm, 256),
     eintrag!("notizen", notizen::programm, 1024),
@@ -745,12 +775,14 @@ const SHELL: [kern::ProgrammEintrag; 33] = [
     eintrag!("paare", paare::programm, 512),
     eintrag!("solitaer", solitaer::programm, 128),
     eintrag!("umrechner", umrechner::programm, 128),
+    eintrag!("apps", apps::programm, 512),
 ];
 
 /// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
 #[cfg(target_pointer_width = "32")]
 pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
     SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32],
+    SHELL[33],
     eintrag!("absturz_test", kolibri::absturz_test, 128),
     eintrag!("basic_gui", kolibri::basic_gui, 512),
     eintrag!("boxlib_demo", kolibri::boxlib_demo, 512),
@@ -779,6 +811,7 @@ pub static PROGRAMME: &[kern::ProgrammEintrag] = &SHELL;
 pub fn anwendungen() -> Vec<shell::Anwendung> {
     let a = |programm, titel, titel_de, symbol, auf_desktop| shell::Anwendung { programm, titel, titel_de, symbol, auf_desktop };
     let mut v = vec![a("info", "Info", "Info", 113, true), a("dateimanager", "Files", "Dateien", 0, true), a("einstellungen", "Settings", "Einstellungen", 5, true), a("notizen", "Notes", "Notizen", 9, true), a("rechner", "Calculator", "Rechner", 4, true), a("uhr", "Clock", "Uhr", 119, true), a("kalender", "Calendar", "Kalender", 52, true), a("musik", "Music", "Musik", 65, true), a("wetter", "Weather", "Wetter", 128, true), a("appstore", "App store", "App-Store", 50, false)];
+    v.push(a("apps", "Storage apps", "Apps vom Speicher", 50, false));
     if cfg!(target_pointer_width = "32") {
         v.extend([
             a("browser", "Browser", "Browser", 125, true),

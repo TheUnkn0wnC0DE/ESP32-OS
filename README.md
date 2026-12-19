@@ -33,6 +33,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 | Board | Panel | Flash | Install |
 |---|---|---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (default) | 5" 720×1280 | 32 MB | releases or build from source |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-X | 10.1" 800×1280 | 32 MB |  build from source |
 | Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | release files starting with `guition-` and the web flasher (choose the board); or build from source ([Building](#building)) |
 
 The screenshots and measurements above are from the Waveshare board.
@@ -66,12 +67,17 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 |---|---|
 | Kernel | KolibriOS system functions in Rust, one heap per program, crash isolation with error dialog, compositor with dirty rectangles, two firmware slots with automatic rollback |
 | KolibriOS programs | Original C programs, unchanged: PasswordGen, TinyHashView and the clayer samples; native box_lib, libimg, proc_lib, libini, network |
-| Desktop | Icons, taskbar with Wi-Fi signal and clock, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US), English and German interface, first-run wizard |
+| Desktop | Icons, taskbar with Wi-Fi signal, clock and optional memory indicator, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US), English and German interface, first-run wizard |
 | Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm, timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
 | Wi-Fi 6 | Via the ESP32-C6: scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage) |
 | Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
+
+In Settings → Display, enable **Taskbar memory** to show free system PSRAM
+(`SYS`) and unallocated program-pool space (`POOL`) in MiB. `--` means a
+value is unavailable. The pool figure excludes free space inside running
+programs; fragmentation can prevent an allocation even when the total fits.
 
 ## Limitations
 
@@ -81,7 +87,7 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 - The browser draws rounded corners, shadows and grid columns in a simplified way: no `gap`, no animations (transitions jump to their end state), only the first outer shadow.
 - The image viewer scales large JPEG and PNG photos down while decoding (JPEG by 1/2, 1/4 or 1/8). A 12-megapixel phone photo opens in 5.9 s, a 48-megapixel image in 11.4 s; 39 to 45 % of that is reading the microSD card ([p2g_messung.txt](docs/nachweise/p2_gross/p2g_messung.txt)). Progressive JPEGs need more memory: 12 megapixels open, 48 megapixels are refused. GIF and BMP open up to about 0.85 megapixels.
 - All programs share one address space. A faulty program is stopped and reported, but can still disturb the system.
-- No battery gauge chip and no camera module on the boards; battery level only with an optional voltage divider.
+- No battery gauge chip or camera module is fitted. The LCD-X 10.1" has an onboard battery voltage divider; the default board needs an optional external divider.
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether binaries may be distributed in this combination has not been settled; the source code is not affected.
 - Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
 - Guition: from 1.1 on there are two firmware slots and updates over Wi-Fi (only `guition-esp32os.bin`, SHA-256 check, rollback). Install 1.1 once over USB, because the partition layout changed; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.
@@ -100,6 +106,17 @@ Waveshare ESP32-P4-WIFI6-Touch-LCD-5 ([documentation](https://docs.waveshare.com
 - ES8311 audio codec with speaker, microSD slot, LiPo connector
 
 The desktop is drawn at 640×360 and scaled ×2 to the panel in landscape. A 3D-printable case is in [`esp32/gehaeuse/`](esp32/gehaeuse/).
+
+### Waveshare ESP32-P4-WIFI6-Touch-LCD-X
+
+Waveshare ESP32-P4-WIFI6-Touch-LCD-X ([documentation](https://docs.waveshare.com/ESP32-P4-WIFI6-Touch-LCD-X)):
+
+- ESP32-P4, dual-core RISC-V (360 MHz on chip revision v1.x, 400 MHz on v3.x), 32 MB PSRAM, 32 MB flash, hardware JPEG decoder, 2D accelerator (PPA)
+- ESP32-C6 as Wi-Fi 6 co-processor (SDIO, esp_hosted)
+- 10.1" IPS panel 800×1280 (MIPI-DSI), capacitive touch (GT9271)
+- ES8311 audio codec with speaker, microSD slot, LiPo connector
+
+The desktop is drawn at 640×360 and scaled ×2/x2.22 to the panel in landscape. A 3D-printable desktop stand is in [`Design files for the stand`](esp32/Touch-X_10.1_stand/).  
 
 ### Guition JC4880P443C_I_W
 
@@ -138,6 +155,13 @@ Requirements (Windows, PowerShell): Git, Python 3, [rustup](https://rustup.rs), 
    ```powershell
    powershell -File esp32\firmware\bauen_flashen.ps1 -NurBauen
    ```
+   An experimental Waveshare LCD-X 10.1-inch build is available with
+   `-Board waveshare-lcd-x -Nur esp32os -NurBauen`; desktop and touch have
+   been checked on one board. Standard release images are not compatible.
+   An optional SHT3x-D at I²C address `0x44` on SDA GPIO7 / SCL GPIO8
+   provides indoor readings in Weather, including offline. Power off before
+   wiring; see the firmware README for electrical precautions. Sensor support
+   has not yet been verified on hardware.
    The default profile is for chip revision v1.x. For v3.x set `esp_idf_sdkconfig_defaults` in `esp32/firmware/Cargo.toml` to `sdkconfig.defaults.rev3_x` and run `cargo clean` once. The script maps the repository to drive `O:` for short paths.
 3. Flash (use your COM port):
    ```powershell

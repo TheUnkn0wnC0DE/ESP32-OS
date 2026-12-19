@@ -110,6 +110,16 @@ fn einstellungen_per_touch_und_nach_neustart() {
     assert!(ini(&wurzel).contains("rotate_180=0"));
     f.tippen(drehen.0, drehen.1);
     bis(|| konfig::GEDREHT.load(Relaxed), "wieder gedreht");
+    let taskleiste_speicher = (5 + 330 + 145, 48 + 186 + 24);
+    assert!(!konfig::TASKLEISTE_SPEICHER.load(Relaxed));
+    f.tippen(taskleiste_speicher.0, taskleiste_speicher.1);
+    bis(|| konfig::TASKLEISTE_SPEICHER.load(Relaxed), "Speicheranzeige an");
+    assert!(ini(&wurzel).contains("taskbar_memory=1"));
+    f.tippen(taskleiste_speicher.0, taskleiste_speicher.1);
+    bis(|| !konfig::TASKLEISTE_SPEICHER.load(Relaxed), "Speicheranzeige aus");
+    assert!(ini(&wurzel).contains("taskbar_memory=0"));
+    f.tippen(taskleiste_speicher.0, taskleiste_speicher.1);
+    bis(|| konfig::TASKLEISTE_SPEICHER.load(Relaxed), "Speicheranzeige wieder an");
     foto("p3_anzeige");
     f.tippen(ZURUECK.0, ZURUECK.1);
 
@@ -217,12 +227,14 @@ fn einstellungen_per_touch_und_nach_neustart() {
     // „Neustart“: Werte zurücksetzen und aus der ini laden
     konfig::HELLIGKEIT.store(3, Relaxed);
     konfig::GEDREHT.store(false, Relaxed);
+    konfig::TASKLEISTE_SPEICHER.store(false, Relaxed);
     konfig::LAUTSTAERKE.store(10, Relaxed);
     kern::sprache::setzen(kern::sprache::Sprache::Englisch);
     desktop::tastatur::layout_setzen(desktop::tastatur::Layout::Ch);
     konfig::laden();
     assert_eq!(konfig::HELLIGKEIT.load(Relaxed), 9);
     assert!(konfig::GEDREHT.load(Relaxed), "Drehung aus der ini");
+    assert!(konfig::TASKLEISTE_SPEICHER.load(Relaxed), "Speicheranzeige aus der ini");
     assert_eq!(konfig::LAUTSTAERKE.load(Relaxed), 5);
     assert_eq!(kern::sprache::aktuell(), kern::sprache::Sprache::Deutsch);
     assert_eq!(desktop::tastatur::layout(), desktop::tastatur::Layout::Us);
