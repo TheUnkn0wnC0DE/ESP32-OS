@@ -104,6 +104,9 @@ pub struct Spiel {
     pub st: Stand,
     pub wahl: Option<Wahl>,
     pub zustand: Zustand,
+    /// Nach „Zurück“ räumt das Spiel nicht selbst ab (sonst legte es die
+    /// zurückgenommene Karte sofort wieder hin) – bis zum nächsten Zug.
+    pub abraeumen_ruht: bool,
     verlauf: Vec<Stand>,
     zufall: u32,
 }
@@ -114,6 +117,7 @@ impl Spiel {
             st: Stand { stapel: Vec::new(), ablage: Vec::new(), ziele: Default::default(), spalten: Default::default(), zuege: 0 },
             wahl: None,
             zustand: Zustand::Bereit,
+            abraeumen_ruht: false,
             verlauf: Vec::new(),
             // Saat mischen (benachbarte Saaten geben verschiedene Spiele), nie 0
             zufall: (saat ^ 0x9E37_79B9).wrapping_mul(0x85EB_CA6B).max(1),
@@ -130,6 +134,19 @@ impl Spiel {
             }
         }
         s.st.stapel = karten;
+        s
+    }
+
+    /// Fast gelöstes Spiel (nur Tests): je Farbe eine offene, absteigende
+    /// Spalte (König unten, Ass oben), Stapel und Ablage leer – das Spiel
+    /// räumt gleich selbst ab.
+    pub fn fast_geloest() -> Spiel {
+        let mut s = Spiel::neu(1);
+        s.st = Stand { stapel: Vec::new(), ablage: Vec::new(), ziele: Default::default(), spalten: Default::default(), zuege: 0 };
+        for f in 0..4u8 {
+            s.st.spalten[usize::from(f)] = (0..13).rev().map(|w| (f * 13 + w, true)).collect();
+        }
+        s.zustand = Zustand::Laeuft;
         s
     }
 
@@ -179,6 +196,7 @@ impl Spiel {
     }
 
     fn nach_zug(&mut self) {
+        self.abraeumen_ruht = false;
         self.st.zuege += 1;
         self.zustand = if self.abgelegt() == 52 { Zustand::Gewonnen } else { Zustand::Laeuft };
     }
@@ -273,6 +291,7 @@ impl Spiel {
             Some(st) => {
                 self.st = st;
                 self.wahl = None;
+                self.abraeumen_ruht = true;
                 true
             }
             None => false,
@@ -313,7 +332,7 @@ impl Spiel {
     /// Zum Schluss selbst abräumen: alles offen, Stapel und Ablage leer –
     /// die kleinste passende Karte auf ihren Zielstapel (ein Zug je Aufruf).
     pub fn abraeumen(&mut self) -> bool {
-        if self.zustand == Zustand::Gewonnen || !self.st.stapel.is_empty() || !self.st.ablage.is_empty() || self.st.spalten.iter().flatten().any(|&(_, offen)| !offen) {
+        if self.zustand == Zustand::Gewonnen || self.abraeumen_ruht || !self.st.stapel.is_empty() || !self.st.ablage.is_empty() || self.st.spalten.iter().flatten().any(|&(_, offen)| !offen) {
             return false;
         }
         let beste = (0..7).filter_map(|c| self.st.spalten[c].last().map(|&(k, _)| (wert(k), c))).filter(|&(_, c)| {
@@ -384,6 +403,9 @@ static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
 /// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
 pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Erstes Spiel fast gelöst (`Spiel::fast_geloest`, nur Tests).
+pub static FAST_GELOEST: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// Letzter Stand als Text (siehe `Spiel::text`).
 pub fn zuletzt() -> String {
@@ -576,13 +598,16 @@ pub fn programm() {
     let mut beste = konfig::bestzeit_solitaer();
     let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
     let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x2545_F491 });
+    if FAST_GELOEST.swap(false, core::sync::atomic::Ordering::Relaxed) {
+        s = Spiel::fast_geloest();
+    }
     let mut start: Option<u32> = None;
     let mut ende: Option<u32> = None;
     let sekunden = |start: Option<u32>, ende: Option<u32>| start.map_or(0, |a| ende.unwrap_or_else(sys::zeitzaehler).wrapping_sub(a) / 100);
     sys::maske(0xC000_0027);
     loop {
         // beim Abräumen alle 8 Hundertstel eine Karte
-        let abraeumen = s.zustand == Zustand::Laeuft && s.st.stapel.is_empty() && s.st.ablage.is_empty() && s.st.spalten.iter().flatten().all(|&(_, o)| o);
+        let abraeumen = s.zustand == Zustand::Laeuft && !s.abraeumen_ruht && s.st.stapel.is_empty() && s.st.ablage.is_empty() && s.st.spalten.iter().flatten().all(|&(_, o)| o);
         let geaendert = match sys::warte_ereignis_max(if abraeumen { 8 } else { 50 }) {
             0 => abraeumen && s.abraeumen(),
             1 => {
@@ -764,6 +789,26 @@ mod tests {
         s.st.zuege = 9999;
         s.wahl = Some(Wahl::Spalte(6, 18));
         assert!(s.text().len() <= 64, "{}", s.text());
+    }
+
+    #[test]
+    fn zurueck_beim_abraeumen() {
+        let mut s = Spiel::fast_geloest();
+        assert!(s.abraeumen() && s.abraeumen());
+        assert_eq!(s.abgelegt(), 2);
+        assert!(s.zurueck());
+        assert_eq!(s.abgelegt(), 1);
+        assert!(!s.abraeumen(), "nach Zurück räumt das Spiel nicht gleich wieder ab");
+        assert!(s.zurueck());
+        assert_eq!(s.abgelegt(), 0);
+        // ein eigener Zug: danach räumt es wieder ab
+        assert!(s.bewegen(Wahl::Spalte(0, 12), Ort::Ziel(0)));
+        assert!(!s.abraeumen_ruht);
+        let mut n = 1;
+        while s.abraeumen() {
+            n += 1;
+        }
+        assert_eq!((n, s.zustand), (52, Zustand::Gewonnen));
     }
 
     #[test]

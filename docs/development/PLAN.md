@@ -3715,6 +3715,17 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Update-Slots, +9 KB). Nebenbei: 15 Erwartungsbilder (Desktop, Menü,
   Update-Dialog) waren seit Z1/v1.2 veraltet (Symbol „Malen“, Version) und
   sind jetzt erneuert.
+- [x] **Z13 Solitär: Zurück beim Abräumen** – war am Schluss alles offen,
+  legte das selbsttätige Abräumen eine mit „Zurück“ genommene Karte sofort
+  wieder ab (Zurück wirkte nicht). Jetzt ruht das Abräumen nach „Zurück“
+  bis zum nächsten eigenen Zug. Nachweis: Einheitstest
+  `zurueck_beim_abraeumen` (zweimal zurück bleibt stehen, eigener Zug
+  setzt das Abräumen bis zum Sieg fort), alle 8 Solitär-Tests grün;
+  Touch-Test `tests/solitaer_abraeumen.rs` (Testschalter `FAST_GELOEST`:
+  erstes Spiel fast gelöst) – räumt selbst ab, Tipp auf „Zurück“, 1,5 s
+  bleibt der Stand stehen, oberste Karte zweimal antippen, Abräumen bis
+  „Gewonnen“ – 3 × grün; Gegenprobe ohne den Fix schlägt fehl
+  („Zi 6/6/5/5“ lief weiter).
 
 ## Abweichungen
 
