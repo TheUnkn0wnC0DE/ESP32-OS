@@ -3811,6 +3811,29 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `tests/bildbetrachter.rs` (kleines PNG: „1:1“ → 100 %, Wischen
   blättert), `tests/appstore.rs` (Einstellungen nicht schreibbar →
   „not saved“), je 3 × grün.
+- [x] **Z18 Befunde aus dem Review der Desktop-Kernteile (19.12.)** –
+  Review (Subagent, nur gelesen) von shell, tastatur, gesten, notify, wlan,
+  ersteinrichtung, taskmanager, lib: Gesten, Tastatur, WLAN, Task-Manager
+  ohne Befund. Behoben: Ersteinrichtung – der Uhr-Schritt zeigte die beim
+  Start gelesene Zeit und setzte sie beim Weiter (auch ohne Änderung):
+  die eben per WLAN (NTP) gestellte Uhr ging zurück; jetzt liest er beim
+  Betreten neu und setzt nur, wenn man die Zeit geändert hat. Taskleiste –
+  passten nicht alle Fenster, hatten die übrigen keinen Eintrag
+  (minimiert unerreichbar); jetzt wird der letzte Platz „+N“, jeder Tipp
+  holt das nächste verdeckte Fenster (reihum). Akkuanzeige 62 px (das „%“
+  von „100%“ lag unter dem Tastaturknopf). Systemmeldung – Wörter über 38
+  Zeichen (Pfade) werden geteilt, zu viele Zeilen enden mit „..“.
+  Benachrichtigungen – Plätze mit der pid belegt; Plätze beendeter
+  Meldungen werden frei (vorher konnten zwei Meldungen kurz nacheinander
+  auf demselben Platz liegen). Nachweis: Touch-Test
+  `tests/ersteinrichtung.rs` (NTP-Zeit 5.5.2031 vor dem Uhr-Schritt:
+  „Uhr stellen“ ohne Änderung lässt sie stehen, Jahr + 1 → 2032) 3 × grün;
+  `tests/taskleiste_ueberlauf.rs` (9 Fenster: 6 Einträge + „+3“, die drei
+  minimiert, „+N“ holt sie reihum zweimal, nach dem Schliessen zweier
+  wieder 7 Einträge ohne „+N“; Foto `z18_taskleiste_plus.png`);
+  `tests/notify_plaetze.rs` (zwei Meldungen sofort nacheinander, 3 Runden
+  mit Zwangsbeenden: eigene Plätze; der alte Code fiel 2 von 3 Läufen
+  durch); Einheitstest `meldung_bricht_lange_woerter_und_zeilen`.
 
 ## Abweichungen
 

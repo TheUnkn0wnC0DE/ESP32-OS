@@ -30,6 +30,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   behoben: halbe Kopie bei Fehler, Papierkorb-Herkunft über 64 KB,
   „1:1“ bei kleinen Bildern, Speicherfehler im App-Store, Textbreiten.
   Beide Boards laufen mit dem Stand von Z17.
+- Z18: Fehlersuche in den Desktop-Kernteilen – Ersteinrichtung setzte
+  die NTP-Zeit zurück, Taskleiste „+N“ für überzählige Fenster, Akku
+  „100%“, lange Wörter in Systemmeldungen, Plätze der Benachrichtigungen.
+  Beide Boards laufen mit dem Stand von Z18 (Waveshare 94,2 %, Guition
+  96,2 % des Update-Slots).
 - PR 6: Antwortentwurf gegen den echten Diff geprüft (alle Aussagen
   stimmen), aber **nicht gepostet** – öffentlicher Kommentar im Namen des
   Nutzers mit meinem Wortlaut, wartet auf sein OK.

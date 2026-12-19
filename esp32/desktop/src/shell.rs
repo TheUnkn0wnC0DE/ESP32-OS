@@ -644,6 +644,11 @@ pub fn wlan_stand() -> u32 {
     1 | u32::from(z.verbunden) << 1 | u32::from(z.verbindet) << 2 | u32::from(kern::wlan::balken(z.rssi)) << 3
 }
 const KNOPF_FENSTER: u32 = 100;
+/// Z18: „+N“ – mehr Fenster als Platz; jeder Tipp holt das nächste davon.
+pub const KNOPF_MEHR: u32 = 6;
+
+/// Breite der Akkuanzeige in der Taskleiste.
+const AKKU_W: i32 = 62;
 
 /// Schmalster Eintrag eines Fensters in der Taskleiste (Q2.3).
 const FENSTER_MIN_W: i32 = 56;
@@ -661,7 +666,9 @@ pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
     (START_W + 4 + i as i32 * fw + (fw - 6) / 2, h - LEISTE_H / 2)
 }
 
-fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInfo> {
+/// Zeichnet die Leiste; liefert alle Fenster der Liste und die Slots der
+/// Fenster ohne eigenen Eintrag (hinter „+N“).
+fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
     let bg = farbe(0); // taskbar (dtp)
     let tf = farbe(1); // taskbar_text
     sys::neuzeichnen(1);
@@ -687,12 +694,17 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
     let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
     // WLAN-Anzeige (W6) links davon, wenn es WLAN gibt
     let wlan = wlan_stand();
-    let rechts = 64 + 48 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    // Akku 62 px: Symbol 28 + „100%“ 32 (mit 56 verdeckte der Tastaturknopf
+    // das „%“)
+    let rechts = 64 + 48 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
     // Q2.3: Einträge schmaler, wenn mehr Fenster offen sind (vorher passten
     // bei 640 px nur zwei – ein drittes Fenster war nicht erreichbar)
     let fw = eintrag_breite(w - START_W - rechts, liste.len());
     let platz = ((w - START_W - rechts) / fw).max(0) as usize;
-    for (i, f) in liste.iter().take(platz).enumerate() {
+    // Z18: passen nicht alle, wird der letzte Platz „+N“ (vorher hatten die
+    // übrigen Fenster gar keinen Eintrag – minimiert waren sie verloren)
+    let sichtbar = if liste.len() > platz { platz.saturating_sub(1) } else { platz };
+    for (i, f) in liste.iter().take(sichtbar).enumerate() {
         let x = START_W + 4 + i as i32 * fw;
         let c = if f.aktiv { 0x7887A6 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
         // Knopf nach dem Fenster-Slot, nicht nach der Stelle in der Liste: ein
@@ -703,6 +715,13 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
         let max = ((fw - 14) / 8).max(3) as usize;
         let t: String = if f.titel.chars().count() <= max { f.titel.clone() } else { f.titel.chars().take(max - 2).collect::<String>() + ".." };
         text(x + 6, (LEISTE_H - 16) / 2, &t, tf);
+    }
+    let verdeckt: Vec<usize> = liste.iter().skip(sichtbar).map(|f| f.slot).collect();
+    if !verdeckt.is_empty() && platz > 0 {
+        let x = START_W + 4 + sichtbar as i32 * fw;
+        let c = if liste.iter().skip(sichtbar).any(|f| f.aktiv) { 0x7887A6 } else { 0x4E5A75 };
+        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_MEHR, c);
+        text(x + 6, (LEISTE_H - 16) / 2, &format!("+{}", verdeckt.len()), tf);
     }
     if wlan != 0 {
         let x = w - rechts + 2;
@@ -738,7 +757,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
         text(ax + 28, (LEISTE_H - 16) / 2, &p, tf);
     }
     // Bildschirmtastatur ein/aus
-    let kx = w - rechts + 2 + if akku <= 100 { 56 } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    let kx = w - rechts + 2 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
     sys::knopf((kx as u32) << 16 | 42, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_TASTATUR, 0x4E5A75);
     bild_auf(&symbol(118, 28), kx + 8, 6, |_, _| 0x4E5A75);
     // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto)
@@ -748,7 +767,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> Vec<kern::fenster::FensterInf
     let uhr = format!("{:02}:{:02}", bcd(z & 0xFF), bcd(z >> 8 & 0xFF));
     text(w - 8 * 5 - 12, (LEISTE_H - 16) / 2, &uhr, tf);
     sys::neuzeichnen(2);
-    liste
+    (liste, verdeckt)
 }
 
 /// Taskleiste: immer oben, Arbeitsfläche ohne Leiste.
@@ -760,6 +779,7 @@ pub fn taskbar() {
     // Arbeitsfläche (48.6): maximierte Fenster lassen die Leiste frei
     sys::stil(6, (w - 1) as u32, (y0 - 1) as u32, &mut []);
     let mut liste = Vec::new();
+    let mut verdeckt: Vec<usize> = Vec::new();
     let mut erst = true;
     let mut letzte = (u32::MAX, Vec::new());
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
@@ -778,7 +798,7 @@ pub fn taskbar() {
         );
         match e {
             1 => {
-                liste = leiste_zeichnen(w, y0, eigen);
+                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen);
                 // S1-Messung: Eintrag gezeichnet – wie lange nach der
                 // Änderung der Fensterliste (Log, am Board ausgewertet)
                 let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
@@ -803,6 +823,16 @@ pub fn taskbar() {
                     KNOPF_WLAN => {
                         let _ = kern::datei::starten("/sys/einstellungen", "wifi");
                     }
+                    KNOPF_MEHR => {
+                        // nach dem aktiven der verdeckten Fenster das nächste
+                        // (reihum), sonst das erste
+                        let jetzt = sys::fenster_liste();
+                        let aktiv = verdeckt.iter().position(|&s| jetzt.iter().any(|f| f.slot == s && f.aktiv && !f.minimiert));
+                        let n = verdeckt.len();
+                        if let Some(&slot) = (0..n).map(|k| &verdeckt[(aktiv.map_or(0, |a| a + 1) + k) % n]).find(|&&s| jetzt.iter().any(|f| f.slot == s)) {
+                            sys::minimieren(2, slot as u32);
+                        }
+                    }
                     id if id >= KNOPF_FENSTER => {
                         // aktiv → minimieren, sonst nach vorne – nach dem
                         // Stand von jetzt, nicht dem der letzten Zeichnung
@@ -819,7 +849,7 @@ pub fn taskbar() {
         }
         if stand != letzte {
             letzte = stand;
-            liste = leiste_zeichnen(w, y0, eigen);
+            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen);
         }
     }
 }
@@ -1054,27 +1084,48 @@ pub fn melden(titel: &str, text: &str) {
 }
 
 /// Meldungsdialog (Parameter: „Titel\nText“), OK per Touch.
-pub fn meldung() {
-    let a = kern::argumente();
-    let (titel, inhalt) = a.split_once('\n').unwrap_or((kern::sprache::t("Message", "Meldung"), a.as_str()));
-    let (titel, inhalt) = (titel.to_string(), inhalt.to_string());
-    // Text auf Zeilen zu höchstens 38 Zeichen umbrechen (320 px bei 8×16)
+/// Text einer Meldung auf Zeilen zu höchstens 38 Zeichen (320 px bei 8×16)
+/// umbrechen; Wörter über 38 Zeichen (Pfade, Panikmeldungen) werden hart
+/// geteilt, mehr als `max` Zeilen enden mit „..“ (das Fenster bliebe sonst
+/// nicht im Bild).
+pub fn meldung_zeilen(inhalt: &str, max: usize) -> Vec<String> {
+    const B: usize = 38;
     let mut zeilen: Vec<String> = Vec::new();
     for absatz in inhalt.split('\n') {
         let mut z = String::new();
         for wort in absatz.split(' ') {
-            if z.chars().count() + wort.chars().count() + 1 > 38 && !z.is_empty() {
+            let mut wort: Vec<char> = wort.chars().collect();
+            if z.chars().count() + wort.len() + 1 > B && !z.is_empty() {
                 zeilen.push(std::mem::take(&mut z));
+            }
+            while wort.len() > B {
+                zeilen.push(wort.drain(..B).collect());
             }
             if !z.is_empty() {
                 z.push(' ');
             }
-            z.push_str(wort);
+            z.extend(wort);
         }
         zeilen.push(z);
     }
-    let (w, h) = (400, 140 + zeilen.len() as i32 * 20);
+    if zeilen.len() > max {
+        zeilen.truncate(max);
+        let l = zeilen.last_mut().expect("max >= 1");
+        while l.chars().count() > B - 2 {
+            l.pop();
+        }
+        l.push_str("..");
+    }
+    zeilen
+}
+
+pub fn meldung() {
+    let a = kern::argumente();
+    let (titel, inhalt) = a.split_once('\n').unwrap_or((kern::sprache::t("Message", "Meldung"), a.as_str()));
+    let (titel, inhalt) = (titel.to_string(), inhalt.to_string());
     let (sw, sh) = bildschirm();
+    let zeilen = meldung_zeilen(&inhalt, ((sh - LEISTE_H - 140) / 20).max(1) as usize);
+    let (w, h) = (400, 140 + zeilen.len() as i32 * 20);
     let (x, y) = ((sw - w) / 2, ((sh - LEISTE_H - h) / 2).max(0));
     loop {
         match sys::warte_ereignis() {
@@ -1213,6 +1264,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn meldung_bricht_lange_woerter_und_zeilen() {
+        let pfad = "/sd0/1/ESP32-OS/Programme/ein_sehr_langer_ordnername/noch_einer/programm.kex";
+        let z = meldung_zeilen(&format!("Absturz in {pfad}"), 8);
+        assert!(z.iter().all(|z| z.chars().count() <= 38), "{z:?}");
+        assert_eq!(z.concat().replace(' ', ""), format!("Absturzin{pfad}"));
+        assert_eq!(meldung_zeilen("kurz und gut", 8), ["kurz und gut"]);
+        // Umlaute zählen als ein Zeichen
+        let u = "ä".repeat(40);
+        assert_eq!(meldung_zeilen(&u, 8), ["ä".repeat(38), "ä".repeat(2)]);
+        // zu viele Zeilen: abgeschnitten mit „..“
+        let viel = "zeile\n".repeat(20);
+        let z = meldung_zeilen(&viel, 5);
+        assert_eq!(z.len(), 5);
+        assert_eq!(z[4], "zeile..");
+    }
 
     /// O1: Die beim Bauen zerlegten Symbole stimmen mit dem Streifen überein.
     #[test]

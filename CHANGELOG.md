@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
+- **First-run setup:** the clock step no longer resets the time that Wi-Fi just set; it only sets the clock if you changed it.
+- **Taskbar:** when not all windows fit, the last place shows *+N*; each tap brings up the next hidden window. *100%* battery no longer hides under the keyboard button.
+- **Notifications:** two notifications shown right after each other no longer overlap.
 - **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
 - **Image viewer:** *1:1* now also shows small images at their real size.
 - **App store:** says so when the choice cannot be saved.
