@@ -3,7 +3,9 @@
 //! eine Ziffer aus dem Zahlenblock trägt sie ein (auch Tasten 1–9, 0 oder
 //! Rücktaste löscht, Pfeiltasten bewegen die Auswahl). Widersprüche in
 //! Zeile, Spalte oder Block sind rot, gleiche Ziffern hell markiert.
-//! „Hinweis“ trägt die richtige Ziffer ins gewählte Feld ein.
+//! „Hinweis“ trägt die richtige Ziffer ins gewählte Feld ein. Z39:
+//! „Zurück“ (neben „Löschen“) nimmt die letzten Einträge der Reihe nach
+//! zurück (auch Hinweise und Löschen).
 
 use kern::sprache::t;
 use kern::sys;
@@ -33,6 +35,8 @@ pub const K_LOESCHEN: u32 = 30;
 pub const K_HINWEIS: u32 = 31;
 pub const K_STUFE: u32 = 32;
 pub const K_NEU: u32 = 33;
+/// Z39: Rückgängig (rechte Hälfte der Zeile „Löschen“)
+pub const K_ZURUECK: u32 = 34;
 
 /// Vorgegebene Ziffern je Stufe (Ziel; bei „Schwer“ bleiben es mehr, wenn
 /// sich keine weitere entfernen lässt, ohne dass die Lösung mehrdeutig wird)
@@ -105,6 +109,8 @@ pub struct Spiel {
     pub hinweise: u32,
     pub zustand: Zustand,
     zufall: u32,
+    /// Z39: (Feld, Ziffer vorher) je Änderung, für „Zurück“
+    verlauf: Vec<(usize, u8)>,
 }
 
 impl Spiel {
@@ -118,6 +124,7 @@ impl Spiel {
             hinweise: 0,
             zustand: Zustand::Laeuft,
             zufall: saat.max(1),
+            verlauf: Vec::new(),
         };
         s.erzeugen();
         s
@@ -210,6 +217,7 @@ impl Spiel {
         if self.zustand == Zustand::Geloest || self.vorgabe[i] || self.feld[i] == z || z > 9 {
             return false;
         }
+        self.verlauf.push((i, self.feld[i]));
         self.feld[i] = z;
         if self.frei() == 0 && self.konflikte() == 0 {
             self.zustand = Zustand::Geloest;
@@ -232,6 +240,18 @@ impl Spiel {
         self.auswahl = Some(i);
         self.hinweise += 1;
         self.setzen(self.loesung[i])
+    }
+
+    /// Z39: letzte Änderung zurücknehmen (wählt das Feld aus); gelöst ist
+    /// gelöst.
+    pub fn rueckgaengig(&mut self) -> bool {
+        if self.zustand == Zustand::Geloest {
+            return false;
+        }
+        let Some((i, z)) = self.verlauf.pop() else { return false };
+        self.feld[i] = z;
+        self.auswahl = Some(i);
+        true
     }
 
     /// Auswahl mit den Pfeiltasten bewegen.
@@ -266,6 +286,10 @@ fn knopf_lage(id: u32) -> (i32, i32, i32, i32) {
     if (K_ZIFFER..K_ZIFFER + 9).contains(&id) {
         let n = (id - K_ZIFFER) as i32;
         (SX + n % 3 * (PW + PL), BY + n / 3 * (PH + PL), PW, PH)
+    } else if id == K_LOESCHEN {
+        (KX, BY, KW / 2 - 2, KH)
+    } else if id == K_ZURUECK {
+        (KX + KW / 2 + 2, BY, KW - KW / 2 - 2, KH)
     } else {
         (KX, BY + (id - K_LOESCHEN) as i32 * (KH + KL), KW, KH)
     }
@@ -343,9 +367,10 @@ fn zeichnen(s: &Spiel, sekunden: u32) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some("Sudoku"));
     let stufe = format!("{}: {}", t("Level", "Stufe"), stufe_name(s.stufe));
-    let knoepfe: [(u32, String); 13] = core::array::from_fn(|i| match i {
+    let knoepfe: [(u32, String); 14] = core::array::from_fn(|i| match i {
         0..=8 => (K_ZIFFER + i as u32, ((b'1' + i as u8) as char).to_string()),
         9 => (K_LOESCHEN, t("Erase", "Löschen").to_string()),
+        13 => (K_ZURUECK, t("Undo", "Zurück").to_string()),
         10 => (K_HINWEIS, t("Hint", "Hinweis").to_string()),
         11 => (K_STUFE, stufe.clone()),
         _ => (K_NEU, t("New game", "Neues Spiel").to_string()),
@@ -427,6 +452,7 @@ pub fn programm() {
                 id @ K_ZIFFER..=28 => s.setzen((id - K_ZIFFER + 1) as u8),
                 K_LOESCHEN => s.setzen(0),
                 K_HINWEIS => s.hinweis(),
+                K_ZURUECK => s.rueckgaengig(),
                 id @ (K_STUFE | K_NEU) => {
                     if id == K_STUFE {
                         stufe = (stufe + 1) % 3;
@@ -496,6 +522,27 @@ mod tests {
             // am PC höchstens ~3 ms; das Board ist etwa 20–40-mal langsamer
             assert!(je < std::time::Duration::from_millis(30), "{je:?}");
         }
+    }
+
+    #[test]
+    fn zurueck_der_reihe_nach() {
+        let mut s = Spiel::neu(11, 0);
+        let i = (0..81).find(|&i| !s.vorgabe[i]).unwrap();
+        s.auswahl = Some(i);
+        assert!(s.setzen(3));
+        assert!(s.setzen(4));
+        assert!(s.setzen(0));
+        assert!(s.rueckgaengig());
+        assert_eq!(s.feld[i], 4);
+        assert!(s.rueckgaengig());
+        assert_eq!(s.feld[i], 3);
+        assert!(s.rueckgaengig());
+        assert_eq!(s.feld[i], 0);
+        assert!(!s.rueckgaengig(), "Verlauf leer");
+        // Vorgabe bleibt fest (kein Eintrag im Verlauf)
+        s.auswahl = (0..81).find(|&i| s.vorgabe[i]);
+        assert!(!s.setzen(0));
+        assert!(!s.rueckgaengig());
     }
 
     #[test]

@@ -4258,6 +4258,15 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `p1_kontextmenue`, `p1_ergebnis`. Voller Lauf FEHLER=0; Firmware
   Waveshare 5 914 400, Guition 5 917 664 Bytes.
 
+- [x] **Z39 Sudoku: Zurück (20.12.)** – „Zurück“ neben „Löschen“ (die Zeile
+  ist geteilt) nimmt Einträge der Reihe nach zurück (Ziffern, Löschen,
+  Hinweise) und wählt das Feld aus; Vorgaben bleiben fest, ein gelöstes
+  Rätsel bleibt gelöst. Nachweis: Test `zurueck_der_reihe_nach`, Touch-Test
+  `sudoku_tippen_ziffern_hinweis` erweitert (fünfmal Zurück bis zum
+  Anfangszustand, Bild wie am Anfang, danach ändert Zurück nichts mehr),
+  Bild `sudoku.png`. Voller Lauf FEHLER=0; Firmware Waveshare 5 915 312,
+  Guition 5 918 576 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

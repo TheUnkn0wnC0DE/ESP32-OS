@@ -4,7 +4,7 @@
 //! (neues Rätsel), Bildschirmfoto.
 
 use desktop::gesten::Gesten;
-use desktop::sudoku::{BX, BY, FX, FY, K_HINWEIS, K_LOESCHEN, K_STUFE, K_ZIFFER, ZELLE, feld_mitte, knopf_mitte, zuletzt};
+use desktop::sudoku::{BX, BY, FX, FY, K_HINWEIS, K_LOESCHEN, K_STUFE, K_ZIFFER, K_ZURUECK, ZELLE, feld_mitte, knopf_mitte, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -108,6 +108,20 @@ fn sudoku_tippen_ziffern_hinweis() {
     let (w, h, px) = sys::foto();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("sudoku.png"), &spatz::image::encode_png(w, h, &px));
+    // Z39: Zurück nimmt Taste 7 zurück, dann Taste 0 (der Hinweis ist wieder da)
+    tippen(&mut g, &mut t, knopf_mitte(K_ZURUECK));
+    bis(|| zahl("frei ") == frei, "Zurück: 7 weg");
+    tippen(&mut g, &mut t, knopf_mitte(K_ZURUECK));
+    bis(|| zahl("frei ") == frei - 1 && zahl("Konflikte ") == 0, "Zurück: Hinweis wieder da");
+    // bis zum Anfang: Hinweis, Löschen, Ziffer 5 – dann bleibt alles
+    for _ in 0..3 {
+        tippen(&mut g, &mut t, knopf_mitte(K_ZURUECK));
+    }
+    bis(|| zahl("frei ") == frei, "Zurück bis zum Anfang");
+    assert_eq!(leere_felder().len(), frei, "Bild wie am Anfang");
+    tippen(&mut g, &mut t, knopf_mitte(K_ZURUECK));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(zahl("frei "), frei, "nichts mehr zurückzunehmen: {}", zuletzt());
     // Stufe wechseln → neues Rätsel „Mittel“
     tippen(&mut g, &mut t, knopf_mitte(K_STUFE));
     bis(|| zuletzt().contains("Mittel") && zahl("frei ") > frei, "Stufe Mittel");
