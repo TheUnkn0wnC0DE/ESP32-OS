@@ -37,6 +37,8 @@ pub const TEXT_H: i32 = 172;
 /// Knöpfe oben (x, Breite; y 4, Höhe 40).
 pub const NEU: (i32, i32) = (6, 70);
 pub const SPEICHERN: (i32, i32) = (82, 100);
+/// Z41: „Löschen“ (nur bei einer gespeicherten Notiz, nicht im Schreibmodus)
+pub const LOESCHEN: (i32, i32) = (188, 100);
 pub const KNOPF_Y: i32 = 4;
 pub const KNOPF_H: i32 = 40;
 /// Grösste Datei, die sich bearbeiten lässt; grössere nur lesen (sonst
@@ -48,6 +50,7 @@ const MAX_DATEI: usize = 64 * 1024;
 const K_NEU: u32 = 2;
 const K_SPEICHERN: u32 = 3;
 const K_TEXT: u32 = 4;
+const K_LOESCHEN: u32 = 5;
 const K_EINTRAG: u32 = 100;
 
 const ZEICHEN_B: i32 = 8;
@@ -271,6 +274,13 @@ fn zeichnen(z: &Zustand) {
     knopf(K_SPEICHERN, speichern.0, KNOPF_Y, speichern.1, KNOPF_H, if speicherbar { 0x3A7BD5 } else { 0xD8D8D8 });
     let s = t("Save", "Speichern");
     text(tx(speichern, s), KNOPF_Y + 12, s, if speicherbar { 0xFFFFFF } else { 0x202020 });
+    // Z41: Löschen – zweimal tippen (wie beim Verwerfen), dann Papierkorb
+    if !tipp && z.name.is_some() && !z.nur_lesen {
+        let scharf = z.verwerfen == Some(K_LOESCHEN);
+        knopf(K_LOESCHEN, LOESCHEN.0, KNOPF_Y, LOESCHEN.1, KNOPF_H, if scharf { 0xC03030 } else { 0xD8D8D8 });
+        let s = t("Delete", "Löschen");
+        text(LOESCHEN.0 + 8, KNOPF_Y + 12, s, if scharf { 0xFFFFFF } else { 0x202020 });
+    }
     // Liste (ab `oben`; Wischen blättert) – im Schreibmodus läge sie unter
     // der Tastatur
     for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(if tipp { 0 } else { LISTE_ZEILEN }) {
@@ -332,6 +342,31 @@ fn oeffnen(z: &mut Zustand, name: &str) {
             };
         }
         None => z.status = Some((format!("{} {name}", t("Cannot open", "Nicht zu öffnen:")), 0xB03020)),
+    }
+}
+
+/// Z41: geöffnete Notiz löschen – in den Papierkorb des Geräts (ohne
+/// Papierkorb endgültig), danach eine leere neue Notiz.
+fn loeschen(z: &mut Zustand) {
+    let Some(name) = z.name.clone() else { return };
+    let pfad = verbinden(&z.ordner, &name);
+    let r = match dateimanager::papierkorb_von(&pfad) {
+        Some(korb) => dateimanager::in_papierkorb(&pfad, &korb).map(|_| ()),
+        None => dateimanager::loeschen(&pfad),
+    };
+    match r {
+        Ok(()) => {
+            sys::debug_text(&format!("Notizen: gelöscht {pfad}"));
+            z.name = None;
+            z.text.clear();
+            z.marke = 0;
+            z.geaendert = false;
+            z.crlf = false;
+            z.notizen = notizen_lesen(&z.ordner);
+            z.oben = z.oben.min(z.notizen.len().saturating_sub(LISTE_ZEILEN));
+            z.status = Some((format!("{} {name}", t("Deleted:", "Gelöscht:")), 0x207020));
+        }
+        Err(c) => z.status = Some((format!("{} ({})", t("Delete failed", "Löschen fehlgeschlagen"), dateimanager::fehlertext(c)), 0xB03020)),
     }
 }
 
@@ -510,6 +545,18 @@ pub fn programm() {
                         z.marke = 0;
                         z.geaendert = false;
                         z.status = None;
+                        sys::textfeld_fokus(false);
+                        z.fokus = false;
+                    }
+                    K_LOESCHEN if z.name.is_some() && !z.nur_lesen && z.verwerfen != Some(K_LOESCHEN) => {
+                        z.verwerfen = Some(K_LOESCHEN);
+                        z.status = Some((t("Tap Delete again to delete the note", "Nochmal Löschen tippen zum Löschen").into(), 0xB03020));
+                        sys::textfeld_fokus(false);
+                        z.fokus = false;
+                    }
+                    K_LOESCHEN if z.name.is_some() && !z.nur_lesen => {
+                        z.verwerfen = None;
+                        loeschen(&mut z);
                         sys::textfeld_fokus(false);
                         z.fokus = false;
                     }

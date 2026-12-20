@@ -4276,6 +4276,16 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Bild `p2_diashow` (übrige `p2_*` mit dem neuen Knopf erneuert). Voller
   Lauf FEHLER=0; Firmware Waveshare 5 926 144, Guition 5 929 424 Bytes.
 
+- [x] **Z41 Notizen: Löschen (20.12.)** – Knopf „Löschen“ neben
+  „Speichern“ (nur bei einer gespeicherten Notiz, nicht im Schreibmodus):
+  erster Tipp färbt ihn rot und fragt in der Statuszeile nach, der zweite
+  verschiebt die Notiz in den Papierkorb des Geräts (D4; ohne Papierkorb
+  endgültig), danach eine leere neue Notiz. Nachweis: Touch-Test
+  `notizen_oeffnen_bearbeiten_speichern` erweitert (erster Tipp: Datei
+  bleibt, zweiter: Datei weg und in `ESP32-OS/Papierkorb`, Titel „neu“),
+  Bild `z41_notiz_loeschen` (`a1_*`, `z16_*` mit dem neuen Knopf erneuert).
+  Voller Lauf FEHLER=0; Firmware Waveshare 5 927 760, Guition 5 931 040 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

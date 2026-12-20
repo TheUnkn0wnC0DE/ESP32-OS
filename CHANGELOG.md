@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Notes:** *Delete* moves the open note to the recycle bin (tap twice).
 - **Image Viewer:** slideshow (*Show*): the next picture of the folder every 5 seconds.
 - **Sudoku:** *Undo* takes back entries one by one (digits, erase, hints).
 - **File Manager:** shows the free space of the current device next to the number of objects.

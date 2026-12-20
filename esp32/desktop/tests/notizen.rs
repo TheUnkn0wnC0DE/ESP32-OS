@@ -5,7 +5,7 @@
 //! SD-Karte).
 
 use desktop::gesten::Gesten;
-use desktop::notizen::{FX, FY, LISTE_X, LISTE_Y, NEU, SPEICHERN, TEXT_X, TEXT_Y, ZEILE_H};
+use desktop::notizen::{FX, FY, LISTE_X, LISTE_Y, LOESCHEN, NEU, SPEICHERN, TEXT_X, TEXT_Y, ZEILE_H};
 use desktop::tastatur::{HOEHE, sondertaste, tastenmitte};
 use kern::{KernAlloc, sys};
 use std::path::Path;
@@ -265,4 +265,19 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     f.tippen(kreuz.0, kreuz.1);
     bis(|| !titel().iter().any(|t| t.starts_with("Notes")), "zweites Kreuz schliesst");
     assert_eq!(std::fs::read_to_string(wurzel.join("sd/Notizen/Z2.txt")).unwrap(), "eins\r\nzwei\r\ndrei", "verworfen, Datei wie gespeichert");
+
+    // Z41: Notiz löschen – erst beim zweiten Tipp, dann im Papierkorb der SD
+    std::fs::create_dir_all(wurzel.join("sd/ESP32-OS")).unwrap();
+    assert!(kern::datei::starten("/sys/notizen", "/sd0/1/Notizen/Z1.txt") > 0);
+    bis(|| hat("Notes - Z1.txt"), "Z1 geöffnet");
+    std::thread::sleep(Duration::from_millis(300));
+    f.tippen(AX + LOESCHEN.0 + LOESCHEN.1 / 2, AY + 20);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(wurzel.join("sd/Notizen/Z1.txt").exists(), "erster Tipp löscht nicht");
+    assert!(hat("Notes - Z1.txt"), "noch offen: {:?}", titel());
+    foto("z41_notiz_loeschen");
+    f.tippen(AX + LOESCHEN.0 + LOESCHEN.1 / 2, AY + 20);
+    bis(|| !wurzel.join("sd/Notizen/Z1.txt").exists(), "zweiter Tipp löscht");
+    assert_eq!(std::fs::read_to_string(wurzel.join("sd/ESP32-OS/Papierkorb/Z1.txt")).unwrap(), "Z1", "im Papierkorb");
+    bis(|| hat("Notes - new"), "danach leere neue Notiz");
 }
