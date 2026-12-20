@@ -556,7 +556,7 @@ pub fn programm() {
     let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), innen: innen(), ..Default::default() };
     sys::maske(0x07);
     zeichnen(&z);
-    if kern::argumente().trim() == "ort" || (z.ort.is_none() && !cfg!(feature = "waveshare-lcd-x")) {
+    if kern::argumente().trim() == "ort" || (z.ort.is_none() && z.innen.is_none()) {
         // erste Suche ohne gespeicherten Ort abgebrochen: nichts anzuzeigen,
         // die App endet (Dauertest 26.11.: das leere Fenster blieb offen)
         if !suchen(&mut z) && z.ort.is_none() {
@@ -568,7 +568,7 @@ pub fn programm() {
         zeichnen(&z);
     }
     loop {
-        let ereignis = if cfg!(feature = "waveshare-lcd-x") { sys::warte_ereignis_max(100) } else { sys::warte_ereignis() };
+        let ereignis = sys::warte_ereignis_max(100);
         let aktuell = innen();
         if aktuell != z.innen {
             z.innen = aktuell;

@@ -113,19 +113,6 @@ mod tests {
         assert_eq!(panel_to_raster((240, 399), 480, 800, false, (640, 360)), (320, 180));
     }
 
-    #[test]
-    fn lcd_x_touch_maps_picture_and_black_bars() {
-        for flip in [false, true] {
-            let map = |p| panel_to_raster(p, 800, 1280, flip, (640, 360));
-            let (top, bottom) = if flip { (359, 0) } else { (0, 359) };
-            assert_eq!(map((0, 640)).1, top);
-            assert_eq!(map((40, 640)).1, top);
-            assert_eq!(map((759, 640)).1, bottom);
-            assert_eq!(map((799, 640)).1, bottom);
-            assert_eq!(map((400, 640)).1, if flip { 179 } else { 180 });
-        }
-    }
-
     /// Y10 (Bildschirm um 180° gedreht, beide Boards): Ein Tipp trifft im
     /// gedrehten Bild genau das Feld, das ungedreht am gegenüberliegenden
     /// Panelpunkt läge – auf dem ganzen Panel, auch in den Balken des

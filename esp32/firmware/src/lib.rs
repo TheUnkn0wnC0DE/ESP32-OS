@@ -20,7 +20,6 @@ pub mod jpeg;
 pub mod knopfsuche;
 pub mod kern_board;
 pub mod serial;
-#[cfg(all(feature = "waveshare-lcd-x", not(any(feature = "doom", feature = "quake"))))]
 pub mod sht3x;
 pub mod pipeline;
 pub mod ppa_mess;
@@ -38,10 +37,6 @@ pub mod umzug;
 pub mod update;
 pub mod wlan;
 
-#[cfg(all(feature = "guition", feature = "waveshare-lcd-x"))]
-compile_error!("Select only one board feature");
-#[cfg(all(feature = "waveshare-lcd-x", not(esp_idf_bsp_lcd_type_800_1280_10_1_inch)))]
-compile_error!("--features waveshare-lcd-x needs sdkconfig.defaults.lcd-x and the LCD-X components");
 
 // The `guition` feature and the ESP-IDF settings must match (console and flash
 // size), or the board would stay silent or not boot.

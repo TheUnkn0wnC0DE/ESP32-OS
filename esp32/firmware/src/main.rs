@@ -371,7 +371,6 @@ fn main() {
         }
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
-        desktop::ftp::start("/sdcard", || pudding_fw::speicher::sd_mb() != 0);
         // Extremtest: zu Beginn eines Laufs (nicht beim Wiederaufsetzen nach
         // einem Spiel) ist Doom installiert wie im Ablauf am PC – ein
         // abgebrochener Lauf liess es sonst ausgeblendet zurück (6.12.:
@@ -499,7 +498,6 @@ fn main() {
         }
     };
 
-    #[cfg(all(feature = "waveshare-lcd-x", not(any(feature = "doom", feature = "quake"))))]
     if desktop_start
         && let Err(e) = pudding_fw::sht3x::start(&bus, desktop::wetter::innen_aktualisieren)
     {
@@ -526,7 +524,7 @@ fn main() {
     // --- Display und Ausgabe --------------------------------------------------
     // Q2.2: Panel beim Einschalten in der Farbe des Startbilds (Waveshare),
     // beim Guition schwarz wie die Ränder um das skalierte Bild
-    const _: () = assert!(cfg!(any(feature = "guition", feature = "waveshare-lcd-x")) || pudding_fw::board::BOOT_COLOR == desktop::shell::START_GRUND);
+    const _: () = assert!(cfg!(feature = "guition") || pudding_fw::board::BOOT_COLOR == desktop::shell::START_GRUND);
     let mut disp = Display::new(hex(pudding_fw::board::BOOT_COLOR)).expect("Display");
     let mut pipeline = Pipeline::new().expect("PPA");
     // M4: Programm-Pool erst jetzt (Bildspeicher von Anzeige und Pipeline
