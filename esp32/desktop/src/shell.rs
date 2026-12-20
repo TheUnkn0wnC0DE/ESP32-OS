@@ -1245,6 +1245,19 @@ const BOARD_NAME: &str = "Waveshare ESP32-P4-WIFI6-Touch-LCD-5";
 #[cfg(feature = "guition")]
 const BOARD_NAME: &str = "Guition JC4880P443C_I_W";
 
+/// „Läuft seit 2 h 05 min“ aus Sekunden seit dem Start.
+pub fn laufzeit_text(s: u32) -> String {
+    let (t, h, m) = (s / 86_400, s / 3600 % 24, s / 60 % 60);
+    let wert = if t > 0 {
+        format!("{t} {} {h} h", kern::sprache::t(if t == 1 { "day" } else { "days" }, if t == 1 { "Tag" } else { "Tage" }))
+    } else if h > 0 {
+        format!("{h} h {m:02} min")
+    } else {
+        format!("{m} min")
+    };
+    format!("{} {wert}", kern::sprache::t("Running for", "Läuft seit"))
+}
+
 /// Info-Dialog „Über ESP32-OS“.
 pub fn info() {
     let programme = kern::liste().len();
@@ -1267,6 +1280,8 @@ pub fn info() {
                 for (i, z) in zeilen.iter().enumerate() {
                     text(90, 58 + i as i32 * 20, z, 0x202020);
                 }
+                // Laufzeit seit dem Start (beim Zeichnen bestimmt)
+                text(90, 58 + zeilen.len() as i32 * 20, &laufzeit_text(sys::zeitzaehler() / 100), 0x202020);
                 sys::knopf(320 << 16 | 99, 182 << 16 | 39, 2, 0x3A7AC0);
                 text(320 + 42, 182 + 12, "OK", 0xFFFFFF);
                 sys::neuzeichnen(2);
@@ -1284,6 +1299,17 @@ pub fn info() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn laufzeit() {
+        // Sprache nicht umstellen (gilt für alle Tests im Prozess)
+        let v = kern::sprache::t("Running for", "Läuft seit");
+        let tag = |en, de| kern::sprache::t(en, de);
+        assert_eq!(laufzeit_text(59), format!("{v} 0 min"));
+        assert_eq!(laufzeit_text(7_500), format!("{v} 2 h 05 min"));
+        assert_eq!(laufzeit_text(86_400 + 3 * 3600), format!("{v} 1 {} 3 h", tag("day", "Tag")));
+        assert_eq!(laufzeit_text(3 * 86_400), format!("{v} 3 {} 0 h", tag("days", "Tage")));
+    }
 
     #[test]
     fn hauptmenue_hoechstens_15() {

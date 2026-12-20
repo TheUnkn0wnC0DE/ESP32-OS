@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Info:** the About window shows how long the system has been running.
 - **Calendar:** shows the ISO week number in front of every week.
 - **Calculator:** a small line on the left of the display shows the calculation in progress (for example *12 ×*, after *=* the whole *12 × 3,5 =*).
 - **Browser:** the toolbar is taller (40 instead of 30 pixels), so back, forward, stop, reload and the text buttons are easier to hit with a finger; icons sit centred instead of being stretched.

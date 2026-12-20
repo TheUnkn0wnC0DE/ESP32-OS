@@ -4186,6 +4186,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Bilder `a4_dezember` (49–53), `a4_januar` (53, 1–4), `a4_november`. Voller
   Lauf FEHLER=0; Firmware Waveshare 5 900 752, Guition 5 904 016 Bytes.
 
+- [x] **Z32 Laufzeit im Info-Fenster (20.12.)** – „Läuft seit 2 h 05 min“
+  (ab einem Tag „1 Tag 3 h“) unter den bisherigen Zeilen, beim Zeichnen
+  bestimmt. Nachweis: Test `laufzeit` (Minuten, Stunden, Tage, sprach-
+  neutral geprüft), `d1_info.png`/`.fnv` erneuert („Running for 0 min“). Voller
+  Lauf FEHLER=0; Firmware Waveshare 5 902 736, Guition 5 906 000 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort
