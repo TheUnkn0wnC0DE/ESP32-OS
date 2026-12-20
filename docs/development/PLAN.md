@@ -4310,7 +4310,42 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `z44_rechner_kopiert`. Voller Lauf FEHLER=0; Firmware Waveshare 5 931 680,
   Guition 5 934 944 Bytes.
 
+- [x] **Z45 WLAN-Analyse (Nutzer 20.12.: „wifi und Bluetooth tools … wie
+  meshtastic und espargos“)** – neues Programm „WLAN-Analyse“ (Startmenü),
+  sendet selbst nichts, nutzt nur die Suche des Funkteils (neu
+  `kern::wlan::suchen_alle`: alle Funde, auch versteckte Netze und jeder
+  Zugangspunkt einzeln). Reiter „Kanäle“ (Trapez je Netz über ±2 Kanälen,
+  Höhe in dBm, Tipp: ruhigster der Kanäle 1/6/11 nach Belegung ±4 Kanäle),
+  „Liste“ (Name, Kanal, dBm, Balken, Sicherheit – unsichere rot –, Wi-Fi 6,
+  verbundenes Netz markiert, ▲/▼ ab sieben Netzen), „Verlauf“ (Signal der
+  sechs stärksten über die letzten 40 Suchen, Legende). Suche alle 5 s,
+  Knopf hält an/startet sofort neu. Farben je Netz in der Reihenfolge des
+  ersten Funds. Nachweis: Tests `kanaele_und_tipp`, `verlauf`, Touch-Test
+  `wlananalyse_per_touch` (8 simulierte Funde inkl. versteckt/doppelt,
+  Tipp 1, Liste blättern, ≥ 3 Suchen im Verlauf, Pause: 6 s keine Suche,
+  wieder an: sucht sofort), Bilder `z45_kanaele`, `z45_liste`,
+  `z45_verlauf`. Voller Lauf FEHLER=0; Firmware Waveshare 5 961 008, Guition 5 964 272
+  Bytes.
+- [ ] **Z46 Netzwerk-Werkzeuge (20.12.)** – Ping, Namen auflösen,
+  Geräte im eigenen Netz, offene Ports eines eigenen Geräts, Geschwindigkeit.
+- [ ] **Z47 Meshtastic mit LoRa-Modul (Nutzer 20.12.: „LoRa-Modul an
+  Stiftleiste“)** – Planung, Pins, Modul und Protokoll in
+  `docs/development/LORA.md`. Schritte: (a) Protokoll am PC (Kopf,
+  AES-CTR mit Standardschlüssel, Kanal-Hash 0x08, Protobuf Data/User/
+  Position, Weiterleiten, Sendezeit 10 %), (b) SX1262-Treiber gegen eine
+  SPI-Nachbildung, (c) App „Meshtastic“ (Nachrichten, Knoten), (d) Funk am
+  Board – erst mit dem Modul (Nutzer kauft es).
+
 ## Abweichungen
+
+- **Z45 (20.12.): Meshtastic, ESPARGOS, Bluetooth nicht möglich.** Meshtastic
+  braucht ein LoRa-Funkteil (SX1262), das keines der Boards hat; ESPARGOS
+  ist ein Antennenfeld aus mehreren ESP32 mit CSI-Daten, die der C6 mit
+  seiner Werks-Firmware nicht an den P4 weitergibt; Bluetooth ginge nur mit
+  neuer C6-Firmware (C6 wird nicht geflasht) und ist im Auftrag Nicht-Ziel.
+  Ersatz: WLAN-Analyse (Z45) und Netzwerk-Werkzeuge; ein Meshtastic-Client
+  über WLAN (HTTP-API eines vorhandenen Geräts) nur, wenn der Nutzer ein
+  Gerät hat (gefragt).
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort
   lässt sich ein Abruf am Board nicht abbrechen: esp_http_client wertet

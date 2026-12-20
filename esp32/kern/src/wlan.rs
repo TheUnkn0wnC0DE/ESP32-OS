@@ -274,13 +274,7 @@ pub fn verbunden_mit() -> Option<String> {
 /// Läuft gerade ein Verbindungsaufbau, wird erst dessen Ende abgewartet
 /// (höchstens 15 s) – der Funkteil lehnt eine Suche währenddessen ab.
 fn suchen_innen() -> Result<Vec<Netz>, i32> {
-    let t = treiber().ok_or(-1)?;
-    let start = std::time::Instant::now();
-    while zustand().verbindet && start.elapsed() < std::time::Duration::from_secs(15) {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-    let _b = crate::kern_abschnitt(|| BETRIEB.lock().unwrap_or_else(|e| e.into_inner()));
-    let mut n = t.suchen()?;
+    let mut n = suchen_roh()?;
     n.retain(|x| !x.ssid.is_empty());
     n.sort_by(|a, b| b.rssi.cmp(&a.rssi));
     let mut gesehen: Vec<String> = Vec::new();
@@ -614,7 +608,25 @@ impl Treiber for Simulation {
     }
 }
 
+/// Alle Funde des Funkteils, ungefiltert (auch versteckte Netze und jeder
+/// Zugangspunkt einzeln) – für die WLAN-Analyse (Z45).
+fn suchen_roh() -> Result<Vec<Netz>, i32> {
+    let t = treiber().ok_or(-1)?;
+    let start = std::time::Instant::now();
+    while zustand().verbindet && start.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let _b = crate::kern_abschnitt(|| BETRIEB.lock().unwrap_or_else(|e| e.into_inner()));
+    t.suchen()
+}
+
 // ---- Öffentliche Einstiege: geschützt (Zwangsbeenden, A6)
+
+/// [`suchen_roh`] im geschützten Abschnitt: alle Funde, nicht nach Namen
+/// zusammengefasst (Z45 WLAN-Analyse).
+pub fn suchen_alle() -> Result<Vec<Netz>, i32> {
+    crate::geschuetzt(|| suchen_roh())
+}
 
 /// [`suchen_innen`] im geschützten Abschnitt (`BETRIEB` und Treiber).
 pub fn suchen() -> Result<Vec<Netz>, i32> {

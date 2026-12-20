@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Wi-Fi analyzer (new):** channel graph with the best channel, list with signal and security, signal history; passive (scan only).
 - **Calculator:** tapping the display copies the number to the clipboard.
 - **Number Slide:** *Undo move* takes back the last move.
 - **Weather:** shows the time of the measurement ("As of 14:30").

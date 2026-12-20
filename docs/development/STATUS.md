@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 20.12. – Z23 bis Z44 gepusht (JavaScript-Anbindung, UI-Runde 4)
+## 20.12. – Z23 bis Z45 gepusht (JavaScript-Anbindung, UI-Runde 4)
 
 - Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`
   gepusht, beide Boards mit normaler Z24-Firmware (Desktop bereit nach
@@ -38,9 +38,10 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - Z38: Dateimanager zeigt den freien Speicher des Geräts; Z39: Sudoku „Zurück“;
   Z40: Diashow im Bildbetrachter; Z41: Notizen „Löschen“ (Papierkorb);
   Z42: Wetter zeigt den Stand der Messung; Z43: Zahlenschieber „Zug zurück“;
-  Z44: Rechner kopiert das Ergebnis per Tipp. Nächster Punkt (Nutzer 20.12.):
-  WLAN-Analyse und Netzwerk-Werkzeuge (Meshtastic/ESPARGOS/Bluetooth gehen
-  ohne LoRa bzw. C6-Firmware nicht; Meshtastic-Client nur mit Gerät).
+  Z44: Rechner kopiert das Ergebnis per Tipp; Z45: WLAN-Analyse (neu).
+  Offen: Z46 Netzwerk-Werkzeuge, Z47 Meshtastic mit LoRa-Modul (Nutzer
+  kauft ein SX1262-Modul für die Stiftleiste; Plan in `LORA.md`). Am Board
+  prüfen: Akkuspannung laut Schaltplan an GPIO20 (BAT_ADC).
 - Hinweis: beim Flashen baut `bauen_flashen.ps1 -Nur alle` neu – während
   des Flashens keine Quellen ändern (einmal so passiert, Guition hatte
   kurz einen nicht committeten Stand; danach mit Z29 neu geflasht).
