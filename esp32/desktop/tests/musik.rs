@@ -165,4 +165,26 @@ fn musik_spielt_pause_weiter_naechster() {
     std::thread::sleep(Duration::from_millis(300));
     let (rms, _) = messen(&m, 200);
     assert!(rms < 1.0, "danach still: RMS {rms:.1}");
+
+    // Z33: „Wdh. alle“ – nach dem letzten Titel wieder der erste
+    f.knopf(musik::K_WIEDERHOLEN);
+    bis(5, || musik::modi() == (false, 1), "Wiederholen: alle");
+    let (x, y) = titel_mitte(1);
+    f.tippen(FX + 5 + x, FY + 48 + y);
+    bis(10, || zustand().0 == "Testton 2.mp3" && zustand().1, "Titel 2 spielt");
+    bis(15, || zustand().0 == "Testton 1.mp3" && zustand().1, "nach dem letzten wieder Titel 1");
+    // „Wdh. Titel“ – Titel 1 beginnt nach seinem Ende von vorn
+    f.knopf(musik::K_WIEDERHOLEN);
+    bis(5, || musik::modi() == (false, 2), "Wiederholen: Titel");
+    bis(15, || zustand().2 >= 6, "Titel 1 kurz vor dem Ende");
+    bis(10, || zustand().0 == "Testton 1.mp3" && zustand().1 && zustand().2 <= 1, "Titel 1 von vorn");
+    // Zufall an (jeder Titel einmal); Bildschirmfoto mit beiden Schaltern
+    f.knopf(musik::K_ZUFALL);
+    bis(5, || musik::modi() == (true, 2), "Zufall an");
+    foto("a5_zufall");
+    f.knopf(musik::K_WIEDERHOLEN);
+    f.knopf(musik::K_ZUFALL);
+    bis(5, || musik::modi() == (false, 0), "beides wieder aus");
+    f.knopf(musik::K_SPIELEN);
+    bis(10, || !zustand().1, "Pause am Schluss");
 }

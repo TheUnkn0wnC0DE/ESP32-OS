@@ -4192,6 +4192,19 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   neutral geprüft), `d1_info.png`/`.fnv` erneuert („Running for 0 min“). Voller
   Lauf FEHLER=0; Firmware Waveshare 5 902 736, Guition 5 906 000 Bytes.
 
+- [x] **Z33 Musik: Zufall und Wiederholen (20.12.)** – zwei Schalter unter
+  den grossen Knöpfen: „Zufall“ mischt die Reihenfolge (laufender Titel
+  vorn, jeder Titel genau einmal; nach dem letzten mit „Wdh. alle“ neu
+  gemischt), „Wdh.“ schaltet aus → alle → Titel. Vor/Zurück folgen der
+  Reihenfolge und laufen um; das Ende eines Titels folgt ihr (ohne
+  Wiederholen endet die Wiedergabe nach dem letzten). Meldungen stehen
+  mit Titeln unter den Schaltern. Nachweis: Test `reihenfolge`
+  (Nachbarn, Umlauf, Mischen ist Permutation mit laufendem Titel vorn);
+  Touch-Test `musik_spielt_pause_weiter_naechster` erweitert: „Wdh. alle“
+  spielt nach Titel 2 wieder Titel 1, „Wdh. Titel“ beginnt Titel 1 von
+  vorn, Zufall an/aus über die Schalter; Bild `a5_zufall`. Voller Lauf
+  FEHLER=0; Firmware Waveshare 5 907 536, Guition 5 910 800 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

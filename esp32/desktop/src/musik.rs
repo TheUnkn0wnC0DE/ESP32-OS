@@ -4,7 +4,8 @@
 //!
 //! Links die MP3-Dateien des Ordners, rechts Titel, Zeit, Fortschritt und
 //! grosse Knöpfe: zurück, Pause/Weiter, nächster. Nach dem Ende eines Titels
-//! kommt der nächste. Dekodiert wird mit `nanomp3` (Port von minimp3) aus
+//! kommt der nächste. Darunter zwei Schalter: „Zufall“ (gemischte
+//! Reihenfolge, jeder Titel einmal) und „Wdh.“ (aus / alle / Titel). Dekodiert wird mit `nanomp3` (Port von minimp3) aus
 //! der Datei in Stücken (nie ganz im Speicher), umgerechnet auf die
 //! Abtastrate des Tons ([`kern::ton::RATE`]), Lautstärke aus den
 //! Einstellungen.
@@ -38,12 +39,53 @@ const RW: i32 = 288;
 pub const K_ZURUECK: u32 = 2;
 pub const K_SPIELEN: u32 = 3;
 pub const K_NAECHSTER: u32 = 4;
+pub const K_ZUFALL: u32 = 5;
+pub const K_WIEDERHOLEN: u32 = 6;
 pub const K_TITEL: u32 = 100;
 
 /// Zustand für Tests und das Board-Log: Titel, spielt, Sekunde.
 static TITEL: crate::Textmerker = crate::Textmerker::neu();
 static SPIELT: AtomicBool = AtomicBool::new(false);
 static SEKUNDE: AtomicU32 = AtomicU32::new(0);
+
+/// Zufall an und Wiederholen (0 aus, 1 alle, 2 Titel) – für Tests.
+static MODI: AtomicU32 = AtomicU32::new(0);
+
+/// (Zufall, Wiederholen) zuletzt gezeichnet.
+pub fn modi() -> (bool, u8) {
+    let m = MODI.load(Relaxed);
+    (m & 0x100 != 0, (m & 0xFF) as u8)
+}
+
+/// Nachbar von Titel `i` in der Reihenfolge `reihe` (`d` = +1 nächster,
+/// −1 voriger); am Ende nur mit `umlauf` wieder von vorn.
+pub fn nachbar(reihe: &[usize], i: usize, d: isize, umlauf: bool) -> Option<usize> {
+    let n = reihe.len() as isize;
+    let p = reihe.iter().position(|&x| x == i)? as isize + d;
+    if (0..n).contains(&p) {
+        Some(reihe[p as usize])
+    } else if umlauf && n > 0 {
+        Some(reihe[p.rem_euclid(n) as usize])
+    } else {
+        None
+    }
+}
+
+/// Gemischte Reihenfolge von `n` Titeln, `erster` vorn (läuft gerade).
+pub fn mischen(n: usize, erster: Option<usize>, mut saat: u32) -> Vec<usize> {
+    let mut v: Vec<usize> = (0..n).filter(|&i| Some(i) != erster).collect();
+    saat = saat.max(1);
+    for k in (1..v.len()).rev() {
+        saat ^= saat << 13;
+        saat ^= saat >> 17;
+        saat ^= saat << 5;
+        v.swap(k, saat as usize % (k + 1));
+    }
+    if let Some(e) = erster.filter(|&e| e < n) {
+        v.insert(0, e);
+    }
+    v
+}
 
 /// (Titel, spielt, Position in Sekunden) zuletzt angezeigt.
 pub fn zustand() -> (String, bool, u32) {
@@ -56,6 +98,8 @@ pub fn knopf_lage(k: u32) -> (i32, i32, i32, i32) {
         K_ZURUECK => (RX, 120, 88, 64),
         K_SPIELEN => (RX + 96, 120, 96, 64),
         K_NAECHSTER => (RX + 200, 120, 88, 64),
+        K_ZUFALL => (RX, 190, 140, 36),
+        K_WIEDERHOLEN => (RX + 148, 190, 140, 36),
         _ => (0, 0, 0, 0),
     }
 }
@@ -498,6 +542,16 @@ struct Zustand {
     /// zuletzt gezeigte Sekunde (nur bei Änderung neu zeichnen)
     gezeigt: Option<u32>,
     oben: usize,
+    /// Zufall: gemischte Reihenfolge (None = der Reihe nach)
+    zufall: Option<Vec<usize>>,
+    /// Wiederholen: 0 aus, 1 alle, 2 Titel
+    wdh: u8,
+}
+
+impl Zustand {
+    fn reihe(&self) -> Vec<usize> {
+        self.zufall.clone().unwrap_or_else(|| (0..self.titel.len()).collect())
+    }
 }
 
 fn text(x: i32, y: i32, s: &str, farbe: u32, mal: u32) {
@@ -555,6 +609,22 @@ fn zeichnen(z: &mut Zustand) {
     knopf(K_ZURUECK, "|<", 0xC9D6EA, 0x202020);
     knopf(K_SPIELEN, if z.spielt { "||" } else { ">" }, 0x3A7BD5, 0xFFFFFF);
     knopf(K_NAECHSTER, ">|", 0xC9D6EA, 0x202020);
+    if !z.titel.is_empty() {
+        let schalter = |k: u32, s: &str, an: bool| {
+            let (x, y, w, h) = knopf_lage(k);
+            sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, k, if an { 0x3A7BD5 } else { 0xE4E9F2 });
+            let b = s.chars().count() as i32 * 8;
+            text(x + (w - b) / 2, y + (h - 16) / 2, s, if an { 0xFFFFFF } else { 0x202020 }, 1);
+        };
+        schalter(K_ZUFALL, kern::sprache::t("Shuffle", "Zufall"), z.zufall.is_some());
+        let w = match z.wdh {
+            1 => kern::sprache::t("Repeat all", "Wdh. alle"),
+            2 => kern::sprache::t("Repeat one", "Wdh. Titel"),
+            _ => kern::sprache::t("Repeat off", "Wdh. aus"),
+        };
+        schalter(K_WIEDERHOLEN, w, z.wdh != 0);
+    }
+    MODI.store(u32::from(z.zufall.is_some()) << 8 | u32::from(z.wdh), Relaxed);
     z.gezeigt = None;
     anzeige_zeichnen(z);
     sys::neuzeichnen(2);
@@ -591,9 +661,14 @@ fn anzeige_zeichnen(z: &mut Zustand) {
     sys::rechteck((RX as u32) << 16 | RW as u32, 94 << 16 | 16, 0xA0A0A0);
     sys::rechteck(((RX + 1) as u32) << 16 | (RW - 2) as u32, 95 << 16 | 14, 0xE0E0E0);
     sys::rechteck(((RX + 1) as u32) << 16 | ((RW - 2) * anteil / 1000) as u32, 95 << 16 | 14, 0x3A7BD5);
-    sys::rechteck((RX as u32) << 16 | RW as u32, 196 << 16 | 40, 0xF4F4F4);
+    // Meldung unter den Schaltern (mit Titeln), sonst an deren Stelle
+    if z.titel.is_empty() {
+        sys::rechteck((RX as u32) << 16 | RW as u32, 190 << 16 | 64, 0xF4F4F4);
+    } else {
+        sys::rechteck((RX as u32) << 16 | RW as u32, 230 << 16 | 22, 0xF4F4F4);
+    }
     if let Some(m) = &z.meldung {
-        text(RX, 200, &kurz(m, 36), 0xB03020, 1);
+        text(RX, if z.titel.is_empty() { 200 } else { 233 }, &kurz(m, 36), 0xB03020, 1);
     } else if z.titel.is_empty() {
         // zwei Zeilen: in einer war der Ordner abgeschnitten (Rundgang 1.0.4)
         // Q2.3: seit Ogg war die deutsche Zeile 41 Zeichen lang und am Rand
@@ -645,7 +720,7 @@ pub fn programm() {
         (arg.clone(), None)
     };
     let titel = titel_lesen(&ordner);
-    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, oben: 0 };
+    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, oben: 0, zufall: None, wdh: 0 };
     if !z.ton_ok {
         z.meldung = Some(kern::sprache::t("Sound is in use by another program", "Ton wird von einem anderen Programm benutzt").into());
     }
@@ -685,15 +760,27 @@ pub fn programm() {
                         }
                         zeichnen(&mut z);
                     }
+                    K_ZUFALL if n > 0 => {
+                        z.zufall = if z.zufall.is_some() { None } else { Some(mischen(n, z.aktuell, sys::zeitzaehler())) };
+                        sys::debug_text(&format!("Musik: Zufall {}", if z.zufall.is_some() { "an" } else { "aus" }));
+                        zeichnen(&mut z);
+                    }
+                    K_WIEDERHOLEN if n > 0 => {
+                        z.wdh = (z.wdh + 1) % 3;
+                        sys::debug_text(&format!("Musik: Wiederholen {}", z.wdh));
+                        zeichnen(&mut z);
+                    }
                     K_NAECHSTER | K_ZURUECK if n > 0 && z.ton_ok => {
                         let i = z.aktuell.unwrap_or(0);
+                        let reihe = z.reihe();
                         // zurück: nach 3 s an den Anfang des Titels, sonst voriger
+                        // (in der Reihenfolge, auch gemischt; Knöpfe laufen um)
                         let neu = if id == K_NAECHSTER {
-                            (i + 1) % n
+                            nachbar(&reihe, i, 1, true).unwrap_or(i)
                         } else if z.wiedergabe.as_ref().is_some_and(|w| w.sekunde() >= 3) {
                             i
                         } else {
-                            (i + n - 1) % n
+                            nachbar(&reihe, i, -1, true).unwrap_or(i)
                         };
                         sys::debug_text(&format!("Musik: {} → {}", if id == K_NAECHSTER { "nächster" } else { "zurück" }, z.titel[neu]));
                         starten(&mut z, neu);
@@ -726,8 +813,28 @@ pub fn programm() {
                 let n = z.titel.len();
                 let i = z.aktuell.unwrap_or(0);
                 sys::debug_text(&format!("Musik: Ende von {}", z.titel[i]));
-                if i + 1 < n {
-                    starten(&mut z, i + 1);
+                // Wiederholen: Titel → derselbe; alle → nach dem letzten
+                // wieder der erste (gemischt: neu gemischt)
+                let folgt = if z.wdh == 2 {
+                    Some(i)
+                } else {
+                    let reihe = z.reihe();
+                    let f = nachbar(&reihe, i, 1, false);
+                    if f.is_none() && z.wdh == 1 && n > 0 {
+                        if z.zufall.is_some() {
+                            let neu = mischen(n, None, sys::zeitzaehler());
+                            let erster = neu[0];
+                            z.zufall = Some(neu);
+                            Some(erster)
+                        } else {
+                            Some(reihe[0])
+                        }
+                    } else {
+                        f
+                    }
+                };
+                if let Some(f) = folgt {
+                    starten(&mut z, f);
                 } else {
                     z.spielt = false;
                     z.wiedergabe = None;
@@ -749,6 +856,26 @@ pub fn programm() {
 
 #[cfg(test)]
 mod tests {
+    /// Zufall und Wiederholen: Reihenfolge und Nachbarn.
+    #[test]
+    fn reihenfolge() {
+        let r = [2, 0, 3, 1];
+        assert_eq!(super::nachbar(&r, 0, 1, false), Some(3));
+        assert_eq!(super::nachbar(&r, 1, 1, false), None, "Ende ohne Umlauf");
+        assert_eq!(super::nachbar(&r, 1, 1, true), Some(2));
+        assert_eq!(super::nachbar(&r, 2, -1, true), Some(1));
+        assert_eq!(super::nachbar(&r, 9, 1, true), None, "unbekannter Titel");
+        for saat in [1, 7, 12345, u32::MAX] {
+            let m = super::mischen(6, Some(4), saat);
+            assert_eq!(m[0], 4, "laufender Titel vorn");
+            let mut s = m.clone();
+            s.sort_unstable();
+            assert_eq!(s, vec![0, 1, 2, 3, 4, 5], "jeder Titel genau einmal");
+        }
+        assert_ne!(super::mischen(8, None, 1), (0..8).collect::<Vec<_>>(), "gemischt");
+        assert_eq!(super::mischen(0, None, 3), Vec::<usize>::new());
+    }
+
     /// Länge aus Bitrate und Grösse: 32 kbit/s, 31 824 Byte → 7 s (7,96);
     /// 48 kbit/s, 36 000 Byte → 6 s.
     #[test]
