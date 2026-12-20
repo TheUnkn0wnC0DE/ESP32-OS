@@ -66,6 +66,8 @@ fn deutsch_und_us_tastatur_aus_den_einstellungen() {
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     kern::datei::einhaengen("/sys", &wurzel);
     // @start liest die Einstellungen und startet Symbole, Taskleiste, Tastatur
+    // Z50: ohne Widgets (keine Symbole → Platz, sie zeigten die echte Uhrzeit)
+    desktop::widgets::AN.store(0, core::sync::atomic::Ordering::Relaxed);
     kern::starte_name("@start").unwrap();
     bis(|| kern::sprache::aktuell() == kern::sprache::Sprache::Deutsch, "Sprache aus der ini");
     assert_eq!(layout(), Layout::Us, "Layout aus der ini");

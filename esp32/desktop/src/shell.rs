@@ -467,7 +467,11 @@ pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Gru
     Grund::Verlauf(VERLAEUFE[i].2, VERLAEUFE[i].3)
 }
 
-fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
+/// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
+const WIDGET_KNOPF: u32 = 200;
+
+/// Desktop zeichnen; true = die Widget-Spalte hatte Platz (Z50).
+fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -> bool {
     use kern::grafik::zu565;
     let t0 = sys::zeit_ns();
     // Ganzer Desktop erst im eigenen Puffer (RGB565 wie der Fensterpuffer),
@@ -543,6 +547,23 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
         t_misch += z2 - z1;
         t_text += sys::zeit_ns() - z2;
     }
+    // Z50: Widgets rechts neben den Symbolen, wenn dort Platz ist
+    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
+    let spalten = (n + zeilen - 1) / zeilen;
+    let widgets_da = match crate::widgets::spalte_x(w, 8 + spalten * ZELLE_W) {
+        Some(x0) => {
+            let r = crate::widgets::RAND;
+            let lagen = crate::widgets::kacheln(stand, r, h - LEISTE_H - 2 * r);
+            let mut z = kern::grafik::Zeichner::neu(&mut p);
+            crate::widgets::zeichnen(&mut z, x0, 0, stand, &lagen);
+            for &(k, y, kh) in &lagen {
+                let i = crate::widgets::ALLE.iter().position(|&a| a == k).unwrap_or(0) as u32;
+                knoepfe.push(((x0 as u32) << 16 | (crate::widgets::BREITE - 1) as u32, (y as u32) << 16 | (kh - 1) as u32, 0x4000_0000 | (WIDGET_KNOPF + i)));
+            }
+            true
+        }
+        None => false,
+    };
     let z_aus = sys::zeit_ns();
     let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
     sys::neuzeichnen(1);
@@ -562,6 +583,27 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
         t_text / 1_000_000,
         (sys::zeit_ns() - z_aus) / 1_000_000
     ));
+    widgets_da
+}
+
+/// Z50: Bildschirm-Mitte der Widget-Kachel `k` (Lage wie beim Zeichnen);
+/// `None` ohne Platz oder wenn sie aus ist – für Tests und den Autopiloten.
+pub fn widget_mitte(k: crate::widgets::Kachel) -> Option<(i32, i32)> {
+    let (w, h) = bildschirm();
+    let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
+    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
+    let x0 = crate::widgets::spalte_x(w, 8 + (n + zeilen - 1) / zeilen * ZELLE_W)?;
+    let r = crate::widgets::RAND;
+    let (_, y, kh) = crate::widgets::kacheln(&crate::widgets::stand(), r, h - LEISTE_H - 2 * r).into_iter().find(|l| l.0 == k)?;
+    Some((x0 + crate::widgets::BREITE / 2, y + kh / 2))
+}
+
+/// Z50: Programm einer Widget-Kachel starten (Akku: Einstellungen, Seite Akku).
+fn widget_starten(k: crate::widgets::Kachel) {
+    let (p, arg) = k.programm();
+    if arg.is_empty() || kern::datei::starten(&format!("/sys/{p}"), arg) < 0 {
+        starten(p);
+    }
 }
 
 /// Bildschirm-Mitte des Desktop-Symbols von `programm` – für Tests und den
@@ -581,8 +623,25 @@ pub fn icon() {
     let mut erst = true;
     // Hintergrund nur neu berechnen, wenn er sich geändert hat
     let mut bild: Option<(crate::konfig::Hintergrund, Grund)> = None;
+    // Z50: Stand der Widgets; jede Sekunde prüfen, bei Änderung neu zeichnen
+    let mut stand = crate::widgets::stand();
+    let mut widgets_da = false;
     loop {
-        match sys::warte_ereignis() {
+        match sys::warte_ereignis_max(100) {
+            0 => {
+                if widgets_da || crate::widgets::AN.load(R) != stand.an {
+                    if widgets_da {
+                        let _ = crate::widgets::wetter_holen_wenn_faellig();
+                    }
+                    let s = crate::widgets::stand();
+                    if s != stand {
+                        stand = s;
+                        if let Some((_, b)) = &bild {
+                            widgets_da = icon_zeichnen(w, h, b, &stand);
+                        }
+                    }
+                }
+            }
             1 => {
                 let hg = crate::konfig::hintergrund();
                 if bild.as_ref().is_none_or(|(k, _)| *k != hg) {
@@ -592,7 +651,8 @@ pub fn icon() {
                     bild = Some((hg, b));
                 }
                 if let Some((_, b)) = &bild {
-                    icon_zeichnen(w, h, b);
+                    stand = crate::widgets::stand();
+                    widgets_da = icon_zeichnen(w, h, b, &stand);
                 }
                 if erst {
                     sys::fensterebene(2, u32::MAX, (-2i32) as u32);
@@ -603,7 +663,9 @@ pub fn icon() {
                 let k = sys::knopf_id();
                 let (id, rechts) = (k >> 8, k & 2 != 0);
                 let liste: Vec<Anwendung> = anwendungen().into_iter().filter(|a| a.auf_desktop).collect();
-                if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
+                if let Some(&k) = id.checked_sub(WIDGET_KNOPF).and_then(|i| crate::widgets::ALLE.get(i as usize)) {
+                    widget_starten(k);
+                } else if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
                     if rechts {
                         // Langer Druck (Rechtsklick): Kontextmenü
                         let m = sys::maus(0);

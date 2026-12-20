@@ -4387,7 +4387,7 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
 - [ ] **Z49 Mehr Platz für die Firmware** – Waveshare-App-Partition zu 96 %
   voll (32 MB Flash); Partitionstabelle prüfen, ohne Spielstände/Daten zu
   verlieren.
-- [ ] **Z50 Widgets auf dem Desktop** – Kachelspalte (232 px) rechts
+- [x] **Z50 Widgets auf dem Desktop** – Kachelspalte (232 px) rechts
   neben den Symbolen, nur wenn dort Platz ist (Guition 800×480, Waveshare
   1280×720; nicht im 640×360-Testbild): Uhr mit Datum, Wetter (Symbol,
   Temperatur, Ort, „Stand“; `@icon` holt es alle 30 min, nach Fehler nach
@@ -4398,6 +4398,19 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Einstellungen (Akku). Einstellungen → Anzeige → „Widgets:“ je Kachel
   an/aus. Ladezustand („lädt“) nicht anzeigbar: STAT des Ladechips geht
   nur an einen Testpunkt (Abweichung). Test `widgets_per_touch` (800×480).
+  Umgesetzt (`desktop/src/widgets.rs`, `shell.rs`, Einstellungen Anzeige;
+  Wettersymbol der App über `symbol_mit` geteilt). Nachweis: Test
+  `widgets_per_touch` grün – Bilder z50_widgets (14:35, „Sunday, December
+  20“, −2° Schnee Bern „As of 14:30“, Akku 76 %, Wecker 06:45),
+  z50_akku_seite (Tipp auf Akku öffnet Einstellungen/Akku), Tipp auf die
+  Uhr öffnet die Uhr, z50_einstellungen (Schalter „Widgets:“),
+  z50_ohne_wetter (Wetter aus, Akku rückt nach, `widgets=13` gespeichert);
+  4 Einheitentests. Tests mit wenigen Symbolen (gesten, sprache) schalten
+  die Widgets aus (echte Uhrzeit im Bild). Voller Lauf FEHLER=0 (Desktop
+  64 Bit nach dem Abbruch an `gesten` vollständig wiederholt, 177 ok).
+  Board: Waveshare 6 009 632 Bytes (96,5 %), Guition 6 006 928 (98,6 % von
+  6 094 848 – Z49 wird dringend); beide gebootet, Desktop bereit 521/515
+  ms, `@icon` zeichnet in 70/67 ms, 0 panic.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

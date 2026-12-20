@@ -95,6 +95,21 @@ fn zahl(schluessel: &str) -> Option<i64> {
     lesen(schluessel)?.trim().parse().ok()
 }
 
+/// Z50: Werte der Widgets (z. B. letzter Wetterstand) speichern/lesen.
+pub fn widget_speichern(schluessel: &str, wert: &str) -> bool {
+    speichern(schluessel, wert)
+}
+
+pub fn widget_lesen(schluessel: &str) -> Option<String> {
+    lesen(schluessel)
+}
+
+/// Z50: eingeschaltete Widgets (Bits, siehe `widgets::Kachel::bit`).
+pub fn widgets_setzen(bits: u8) -> bool {
+    crate::widgets::AN.store(bits & 0x0F, Ordering::Relaxed);
+    speichern("widgets", &(bits & 0x0F).to_string())
+}
+
 /// D3: im App-Store entfernte Programme speichern.
 pub fn ausgeblendet_speichern(wert: &str) -> bool {
     speichern("hidden_apps", wert)
@@ -115,7 +130,9 @@ pub fn wetter_ort() -> Option<crate::wetter::Ort> {
 
 /// Q2: Ort der Wetter-App speichern.
 pub fn wetter_ort_setzen(o: &crate::wetter::Ort) -> bool {
-    speichern("wetter_ort", &o.name) && speichern("wetter_lat", &format!("{:.4}", o.lat)) && speichern("wetter_lon", &format!("{:.4}", o.lon))
+    let ok = speichern("wetter_ort", &o.name) && speichern("wetter_lat", &format!("{:.4}", o.lat)) && speichern("wetter_lon", &format!("{:.4}", o.lon));
+    crate::widgets::ort_geaendert();
+    ok
 }
 
 /// Gespeicherte Einstellungen übernehmen (Standard: Englisch, Layout CH,
@@ -154,6 +171,10 @@ pub fn laden() {
     {
         let an = zahl("alarm_on").is_some_and(|a| a != 0);
         WECKER.store(h * 60 + m | u32::from(an) << 16, Ordering::Relaxed);
+    }
+    // Z50: Widgets (Standard: alle an)
+    if let Some(b) = zahl("widgets") {
+        crate::widgets::AN.store((b & 0x0F) as u8, Ordering::Relaxed);
     }
     // Internetzeit (W3b), Standard an
     kern::zeit::ntp_an_setzen(zahl("ntp").is_none_or(|n| n != 0));

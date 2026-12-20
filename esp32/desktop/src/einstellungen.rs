@@ -39,6 +39,12 @@ pub const WLAN: u32 = 110;
 pub const WLAN_ZEILEN: usize = 4;
 /// System (U1): nach Updates suchen, installieren.
 pub const UPDATE_SUCHEN: u32 = 160;
+/// Z50: Widgets an/aus (170 + Index in `widgets::ALLE`).
+pub const WIDGET: u32 = 170;
+/// Lage des Widget-Schalters `i` auf der Seite Anzeige (x, y, w, h).
+pub fn widget_knopf_lage(i: usize) -> (i32, i32, i32, i32) {
+    (110 + i as i32 * 128, 224, 120, 36)
+}
 pub const UPDATE_INSTALLIEREN: u32 = 161;
 
 const HG: u32 = 0xF0F0F0;
@@ -222,7 +228,15 @@ fn zeichnen(z: &Zustand) {
             // auf dem Kopf im Gehäuse); gilt sofort, auch in Doom und Quake
             let an = konfig::GEDREHT.load(Relaxed);
             let a = if an { t("Rotate screen 180 degrees: on", "Bildschirm um 180 Grad drehen: an") } else { t("Rotate screen 180 degrees: off", "Bildschirm um 180 Grad drehen: aus") };
-            knopf(DREHEN, 20, 186, 420, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            knopf(DREHEN, 20, 176, 420, 40, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            // Z50: Widgets auf dem Desktop einzeln an/aus
+            text(20, 234, "Widgets:", 0x202020);
+            let bits = crate::widgets::AN.load(Relaxed);
+            for (i, k) in crate::widgets::ALLE.iter().enumerate() {
+                let (x, y, kw, kh) = widget_knopf_lage(i);
+                let an = bits & k.bit() != 0;
+                knopf(WIDGET + i as u32, x, y, kw, kh, if an { BLAU } else { 0xD8D8D8 }, k.name(), if an { 0xFFFFFF } else { 0 });
+            }
         }
         Seite::Ton => {
             text(20, 70, t("Volume (a test tone plays on change)", "Lautstärke (Probeton beim Ändern)"), 0x202020);
@@ -231,9 +245,8 @@ fn zeichnen(z: &Zustand) {
         Seite::Akku => match konfig::AKKU.load(Relaxed) {
             255 => {
                 text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
-                text(20, 100, t("The board charges the battery but has no", "Die Platine lädt den Akku, misst die"), 0x505050);
-                text(20, 120, t("voltage measurement. A voltage divider at", "Spannung aber nicht. Dafür braucht es"), 0x505050);
-                text(20, 140, t("GPIO 21 is required (see README).", "einen Spannungsteiler an GPIO 21 (README)."), 0x505050);
+                text(20, 100, t("This board charges the battery but does", "Diese Platine lädt den Akku, misst die"), 0x505050);
+                text(20, 120, t("not measure its voltage.", "Spannung aber nicht."), 0x505050);
             }
             p => {
                 text(20, 70, &format!("{}: {p} %", t("Battery level", "Akkustand")), 0x202020);
@@ -484,6 +497,10 @@ pub fn programm() {
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
+                    id if (WIDGET..WIDGET + crate::widgets::ALLE.len() as u32).contains(&id) => {
+                        let b = crate::widgets::ALLE[(id - WIDGET) as usize].bit();
+                        z.meldung = gespeichert(konfig::widgets_setzen(crate::widgets::AN.load(Relaxed) ^ b));
+                    }
                     TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
                     LAYOUT => {
                         let neu = match crate::tastatur::layout() {

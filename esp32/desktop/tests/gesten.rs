@@ -190,6 +190,9 @@ fn wischen_blaettert_liste_und_kontextmenue() {
 
     // D4: langer Druck auf ein Desktop-Symbol → Kontextmenü → „Öffnen“
     desktop::shell::anwendungen_setzen(&[desktop::shell::Anwendung { programm: "info", titel: "Info", titel_de: "Info", symbol: 113, auf_desktop: true }]);
+    // Z50: ohne Widgets (sie zeigen die echte Uhrzeit, das Bild wird per
+    // Prüfsumme verglichen)
+    desktop::widgets::AN.store(0, core::sync::atomic::Ordering::Relaxed);
     let icon = kern::starte_name("@icon").unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let mut s = vec![(0, AUF(50, 40))];

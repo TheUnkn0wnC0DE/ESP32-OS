@@ -1,0 +1,147 @@
+//! Z50-Nachweis (PC, 800×480 wie das Guition quer): Widgets auf dem
+//! Desktop – Uhr mit Datum, Wetter (letzter Stand aus der Konfiguration),
+//! Akku, Wecker. Per Touch: Uhr-Kachel öffnet die Uhr, Akku-Kachel die
+//! Einstellungen (Seite Akku); dort unter Anzeige → Widgets das Wetter
+//! ausschalten – die Kachel verschwindet, der Akku rückt nach oben, die
+//! Wahl steht in der Konfiguration.
+
+use core::sync::atomic::Ordering::Relaxed;
+use desktop::einstellungen::{WIDGET, widget_knopf_lage};
+use desktop::gesten::Gesten;
+use desktop::widgets::{self, Kachel};
+use kern::{KernAlloc, sys};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+#[global_allocator]
+static A: KernAlloc = KernAlloc;
+
+fn bis(mut f: impl FnMut() -> bool, was: &str) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < Duration::from_secs(10), "Zeitüberschreitung: {was}; Fenster {:?}", sys::fenster_liste().iter().map(|w| w.titel.clone()).collect::<Vec<_>>());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+struct Finger {
+    g: Gesten,
+    t: u64,
+}
+
+impl Finger {
+    fn tippen(&mut self, (x, y): (i32, i32)) {
+        let mut d = 0;
+        while d <= 80 {
+            self.g.schritt(self.t + d, [Some((x, y)), None]);
+            d += 50;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.t += 130;
+        self.g.schritt(self.t, [None, None]);
+        std::thread::sleep(Duration::from_millis(60));
+        self.t += 100;
+        self.g.schritt(self.t, [None, None]);
+        self.t += 600;
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn foto(name: &str) {
+    std::thread::sleep(Duration::from_millis(300));
+    let (w, h, px) = sys::foto();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
+    desktop::bild_schreiben(&dir.join(format!("{name}.png")), &spatz::image::encode_png(w, h, &px));
+}
+
+fn offen(titel: &str) -> bool {
+    sys::fenster_liste().iter().any(|w| w.titel == titel)
+}
+
+/// Bildschirm-Mitte des Knopfs `id` im Fenster `titel`.
+fn knopf(titel: &str, id: u32) -> (i32, i32) {
+    kern::kern_abschnitt(|| {
+        kern::fenster::mit_welt(|w| {
+            let s = w.fenster_liste().into_iter().find(|f| f.titel == titel).unwrap_or_else(|| panic!("Fenster {titel}")).slot;
+            let fe = w.slots[s].as_ref().unwrap().fenster.as_ref().unwrap();
+            let k = fe.knoepfe.iter().find(|k| k.id == id).unwrap_or_else(|| panic!("Knopf {id} in {titel}"));
+            (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
+        })
+    })
+}
+
+fn schliessen(f: &mut Finger, titel: &str) {
+    f.tippen(knopf(titel, 1));
+    bis(|| !offen(titel), titel);
+}
+
+#[test]
+fn widgets_per_touch() {
+    let wurzel = std::env::temp_dir().join(format!("esp32os_z50_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&wurzel);
+    std::fs::create_dir_all(wurzel.join("settings")).unwrap();
+    // Wetter-Ort und letzter Wetterstand wie nach einem Abruf, Wecker an
+    std::fs::write(
+        wurzel.join("settings/esp32os.ini"),
+        "[system]\nsetup=1\nwetter_ort=Bern\nwetter_lat=46.9480\nwetter_lon=7.4474\nwidget_weather=-2.4;71;14:30\nalarm=06:45\nalarm_on=1\n",
+    )
+    .unwrap();
+    kern::init(&kern::PC, desktop::PROGRAMME);
+    kern::fenster::bildschirm(800, 480);
+    kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
+    kern::datei::einhaengen("/sys", &wurzel);
+    kern::datei::einhaengen("/rd/1", &wurzel);
+    // Feste Uhrzeit (Sonntag, 20.12.2026 14:35:05 Ortszeit), Akku 76 %
+    kern::zeit::zone_setzen(3600, true);
+    kern::zeit::unix_setzen(kern::zeit::utc_aus_lokal(kern::zeit::tage_aus_datum(2026, 12, 20) * 86_400 + 14 * 3600 + 35 * 60 + 5));
+    desktop::konfig::AKKU.store(76, Relaxed);
+    desktop::shell::anwendungen_setzen(&desktop::anwendungen());
+    kern::starte_name("@start").unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+
+    // alle vier Kacheln da, mit den Werten von oben
+    let s = widgets::stand();
+    assert_eq!(s.akku, Some(76));
+    assert_eq!(s.wecker, Some(6 * 60 + 45));
+    assert_eq!(s.ort.as_deref(), Some("Bern"));
+    assert_eq!(s.wetter.as_ref().map(|w| (w.code, w.stand.as_str())), Some((71, "14:30")));
+    for k in widgets::ALLE {
+        assert!(desktop::shell::widget_mitte(k).is_some(), "Kachel {k:?}");
+    }
+    foto("z50_widgets");
+
+    // Uhr-Kachel → Uhr
+    let mut f = Finger { g: Gesten::default(), t: 1000 };
+    f.tippen(desktop::shell::widget_mitte(Kachel::Uhr).unwrap());
+    bis(|| offen("Clock"), "Uhr offen");
+    schliessen(&mut f, "Clock");
+
+    // Akku-Kachel → Einstellungen, Seite Akku
+    f.tippen(desktop::shell::widget_mitte(Kachel::Akku).unwrap());
+    bis(|| offen("Settings"), "Einstellungen offen");
+    std::thread::sleep(Duration::from_millis(400));
+    foto("z50_akku_seite");
+    // zurück, Anzeige, Widget „Wetter“ aus
+    f.tippen(knopf("Settings", desktop::einstellungen::ZURUECK));
+    f.tippen(knopf("Settings", desktop::einstellungen::KACHEL));
+    std::thread::sleep(Duration::from_millis(300));
+    // Schalter liegt unter „Drehen“ und über der Meldungszeile
+    let (_, y_drehen) = knopf("Settings", desktop::einstellungen::DREHEN);
+    let (x, y) = knopf("Settings", WIDGET + 1);
+    assert!(y > y_drehen + 20 && x > 100, "{x} {y}");
+    assert_eq!(widget_knopf_lage(1).1, 224);
+    f.tippen((x, y));
+    bis(|| widgets::AN.load(Relaxed) & Kachel::Wetter.bit() == 0, "Wetter-Widget aus");
+    foto("z50_einstellungen");
+    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    assert!(ini.contains("widgets=13"), "{ini}");
+    schliessen(&mut f, "Settings");
+
+    // Desktop ohne Wetter-Kachel, Akku rückt nach oben
+    bis(|| desktop::shell::widget_mitte(Kachel::Wetter).is_none(), "Wetter-Kachel weg");
+    let (_, y_uhr) = desktop::shell::widget_mitte(Kachel::Uhr).unwrap();
+    let (_, y_akku) = desktop::shell::widget_mitte(Kachel::Akku).unwrap();
+    assert!(y_akku - y_uhr < 112, "Akku direkt unter der Uhr: {y_uhr} {y_akku}");
+    std::thread::sleep(Duration::from_millis(1500));
+    foto("z50_ohne_wetter");
+}

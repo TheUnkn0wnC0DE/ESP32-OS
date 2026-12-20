@@ -34,6 +34,7 @@ pub mod tastatur;
 pub mod uhr;
 pub mod vier;
 pub mod wetter;
+pub mod widgets;
 pub mod zahlenschieber;
 
 /// Test- und Erwartungsbild schreiben (Tests): unter Windows hält zuweilen

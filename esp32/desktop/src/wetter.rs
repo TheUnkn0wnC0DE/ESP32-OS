@@ -339,50 +339,68 @@ fn rechteck(x: i32, y: i32, w: i32, h: i32, c: u32) {
     }
 }
 
-fn kreis(cx: i32, cy: i32, r: i32, c: u32) {
-    for dy in -r..=r {
-        let dx = ((r * r - dy * dy) as f64).sqrt() as i32;
-        rechteck(cx - dx, cy + dy, 2 * dx + 1, 1, c);
+/// Wettersymbol in einem Quadrat der Grösse `g`.
+fn symbol(x: i32, y: i32, g: i32, code: u32) {
+    symbol_mit(x, y, g, code, &mut |x, y, w, h, c| rechteck(x, y, w, h, c));
+}
+
+/// Zeichnet über eine Rechteck-Funktion (`x, y, w, h, Farbe`).
+struct Maler<'a>(&'a mut dyn FnMut(i32, i32, i32, i32, u32));
+
+impl Maler<'_> {
+    fn rechteck(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
+        if w > 0 && h > 0 {
+            (self.0)(x, y, w, h, c);
+        }
+    }
+
+    fn kreis(&mut self, cx: i32, cy: i32, r: i32, c: u32) {
+        for dy in -r..=r {
+            let dx = ((r * r - dy * dy) as f64).sqrt() as i32;
+            self.rechteck(cx - dx, cy + dy, 2 * dx + 1, 1, c);
+        }
+    }
+
+    fn wolke(&mut self, x: i32, y: i32, g: i32, c: u32) {
+        self.kreis(x + g * 3 / 8, y + g / 2, g / 4, c);
+        self.kreis(x + g * 5 / 8, y + g * 2 / 5, g * 3 / 10, c);
+        self.rechteck(x + g / 8, y + g / 2, g * 3 / 4, g / 4, c);
     }
 }
 
-fn wolke(x: i32, y: i32, g: i32, c: u32) {
-    kreis(x + g * 3 / 8, y + g / 2, g / 4, c);
-    kreis(x + g * 5 / 8, y + g * 2 / 5, g * 3 / 10, c);
-    rechteck(x + g / 8, y + g / 2, g * 3 / 4, g / 4, c);
-}
-
-/// Wettersymbol in einem Quadrat der Grösse `g`.
-fn symbol(x: i32, y: i32, g: i32, code: u32) {
+/// Wettersymbol über eine eigene Rechteck-Funktion – auch für das Widget
+/// auf dem Desktop (Z50), das in einen Puffer zeichnet.
+pub(crate) fn symbol_mit(x: i32, y: i32, g: i32, code: u32, r: &mut dyn FnMut(i32, i32, i32, i32, u32)) {
+    let mut m = Maler(r);
     let a = art(code);
     let sonne = 0xF2B705;
     let grau = if matches!(a, Art::Gewitter | Art::Regen) { 0x7A8494 } else { 0xA9B4C2 };
     match a {
-        Art::Klar => kreis(x + g / 2, y + g / 2, g * 3 / 10, sonne),
+        Art::Klar => m.kreis(x + g / 2, y + g / 2, g * 3 / 10, sonne),
         Art::Wolkig => {
-            kreis(x + g * 2 / 3, y + g / 3, g / 4, sonne);
-            wolke(x, y + g / 8, g, grau);
+            m.kreis(x + g * 2 / 3, y + g / 3, g / 4, sonne);
+            m.wolke(x, y + g / 8, g, grau);
         }
-        Art::Bedeckt => wolke(x, y, g, grau),
+        Art::Bedeckt => m.wolke(x, y, g, grau),
         Art::Nebel => {
             for i in 0..3 {
-                rechteck(x + g / 8, y + g / 4 + i * g / 5, g * 3 / 4, (g / 12).max(2), 0x9AA4B0);
+                m.rechteck(x + g / 8, y + g / 4 + i * g / 5, g * 3 / 4, (g / 12).max(2), 0x9AA4B0);
             }
         }
         Art::Niesel | Art::Regen | Art::Schnee | Art::Gewitter => {
-            wolke(x, y - g / 8, g, grau);
+            m.wolke(x, y - g / 8, g, grau);
             let n = if a == Art::Niesel { 2 } else { 3 };
             for i in 0..n {
                 let px = x + g / 4 + i * g / 4;
                 let py = y + g * 3 / 4;
                 match a {
-                    Art::Schnee => kreis(px, py, (g / 16).max(2), 0x8FB8E0),
+                    Art::Schnee => m.kreis(px, py, (g / 16).max(2), 0x8FB8E0),
                     Art::Gewitter if i == 1 => {
                         for k in 0..(g / 5).max(3) {
-                            rechteck(px - k / 2, py - g / 10 + k, (g / 16).max(2), 1, sonne);
+                            m.rechteck(px - k / 2, py - g / 10 + k, (g / 16).max(2), 1, sonne);
                         }
                     }
-                    _ => rechteck(px, py - g / 16, (g / 24).max(2), (g / 6).max(3), 0x3A7AC0),
+                    _ => m.rechteck(px, py - g / 16, (g / 24).max(2), (g / 6).max(3), 0x3A7AC0),
                 }
             }
         }
@@ -478,6 +496,7 @@ fn laden(z: &mut Zustand) {
     match kern::abruf::text(&wetter_url(&o)) {
         Ok((200, s)) => match wetter_lesen(&s) {
             Some(w) => {
+                crate::widgets::wetter_merken(&w);
                 z.wetter = Some(w);
                 z.meldung = None;
             }

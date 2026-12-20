@@ -56,7 +56,7 @@ pub fn knopf_mitte(k: u32) -> (i32, i32) {
     (x + w / 2, y + h / 2)
 }
 
-const MONATE: [(&str, &str); 12] = [
+pub(crate) const MONATE: [(&str, &str); 12] = [
     ("January", "Januar"),
     ("February", "Februar"),
     ("March", "März"),
