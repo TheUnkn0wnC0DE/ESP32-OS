@@ -40,7 +40,6 @@ pub const WLAN_ZEILEN: usize = 4;
 /// System (U1): nach Updates suchen, installieren.
 pub const UPDATE_SUCHEN: u32 = 160;
 pub const UPDATE_INSTALLIEREN: u32 = 161;
-pub const FTP: u32 = 162;
 
 const HG: u32 = 0xF0F0F0;
 const BLAU: u32 = 0x3A7AC0;
@@ -231,9 +230,16 @@ fn zeichnen(z: &Zustand) {
         }
         Seite::Akku => match konfig::AKKU.load(Relaxed) {
             255 => {
-                text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
-                text(20, 100, t("Check the battery and board configuration.", "Akku und Platinenkonfiguration prüfen."), 0x505050);
-                text(20, 120, t("Some boards need a voltage divider (README).", "Manche Platinen brauchen einen Spannungsteiler (README)."), 0x505050);
+                if cfg!(feature = "waveshare-lcd-x") {
+                    text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
+                    text(20, 100, t("Check the battery and board configuration.", "Akku und Platinenkonfiguration prüfen."), 0x505050);
+                    text(20, 120, t("Some boards need a voltage divider (README).", "Manche Platinen brauchen einen Spannungsteiler (README)."), 0x505050);
+                } else {
+                    text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
+                    text(20, 100, t("The board charges the battery but has no", "Die Platine lädt den Akku, misst die"), 0x505050);
+                    text(20, 120, t("voltage measurement. A voltage divider at", "Spannung aber nicht. Dafür braucht es"), 0x505050);
+                    text(20, 140, t("GPIO 21 is required (see README).", "einen Spannungsteiler an GPIO 21 (README)."), 0x505050);
+                }
             }
             p => {
                 text(20, 70, &format!("{}: {p} %", t("Battery level", "Akkustand")), 0x202020);
@@ -319,21 +325,6 @@ fn zeichnen(z: &Zustand) {
                     _ => text(20, y + 26, t("not available", "nicht verfügbar"), 0x808080),
                 }
             }
-            let an = crate::ftp::ENABLED.load(Relaxed);
-            knopf(FTP, 20, 214, 200, 42, if an { BLAU } else { 0xD8D8D8 },
-                if an { t("FTP: on", "FTP: an") } else { t("FTP: off", "FTP: aus") }, if an { 0xFFFFFF } else { 0 });
-            let status = match crate::ftp::STATUS.load(Relaxed) {
-                crate::ftp::READY => {
-                    let [a, b, c, d] = kern::wlan::zustand().ip;
-                    format!("ftp://{a}.{b}.{c}.{d}:21")
-                }
-                crate::ftp::WAITING => t("Waiting for Wi-Fi", "Warte auf WLAN").to_string(),
-                crate::ftp::NO_CARD => t("No SD card", "Keine SD-Karte").to_string(),
-                crate::ftp::ERROR => t("FTP error; see log", "FTP-Fehler; siehe Log").to_string(),
-                _ => String::new(),
-            };
-            text(235, 214, &status, 0x202020);
-            text(235, 234, t("Anonymous read/write; trusted Wi-Fi only.", "Anonym lesen/schreiben; nur vertrautes WLAN."), 0xB03030);
         }
         Seite::Energie => {
             text(20, 60, t("Screen off after (no touch):", "Bildschirm aus nach (ohne Berührung):"), 0x202020);
@@ -439,7 +430,6 @@ pub fn programm() {
         let e = match z.seite {
             Seite::Zeit => sys::warte_ereignis_max(100),
             Seite::Wlan => sys::warte_ereignis_max(50),
-            Seite::Speicher => sys::warte_ereignis_max(100),
             _ => sys::warte_ereignis(),
         };
         match e {
@@ -495,10 +485,6 @@ pub fn programm() {
                         z.meldung = gespeichert(ok);
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
-                    FTP if z.seite == Seite::Speicher => {
-                        let an = !crate::ftp::ENABLED.load(Relaxed);
-                        crate::ftp::ENABLED.store(an, Relaxed);
-                    }
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
                     TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
                     LAYOUT => {

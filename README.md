@@ -153,10 +153,6 @@ Requirements (Windows, PowerShell): Git, Python 3, [rustup](https://rustup.rs), 
    An experimental Waveshare LCD-X 10.1-inch build is available with
    `-Board waveshare-lcd-x -Nur esp32os -NurBauen`; desktop and touch have
    been checked on one board. Standard release images are not compatible.
-   An optional SHT3x-D at I²C address `0x44` on SDA GPIO7 / SCL GPIO8
-   provides indoor readings in Weather, including offline. Power off before
-   wiring; see the firmware README for electrical precautions. Sensor support
-   has not yet been verified on hardware.
    The default profile is for chip revision v1.x. For v3.x set `esp_idf_sdkconfig_defaults` in `esp32/firmware/Cargo.toml` to `sdkconfig.defaults.rev3_x` and run `cargo clean` once. The script maps the repository to drive `O:` for short paths.
 3. Flash (use your COM port):
    ```powershell

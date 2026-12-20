@@ -371,7 +371,6 @@ fn main() {
         }
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
-        desktop::ftp::start("/sdcard", || pudding_fw::speicher::sd_mb() != 0);
         // Extremtest: zu Beginn eines Laufs (nicht beim Wiederaufsetzen nach
         // einem Spiel) ist Doom installiert wie im Ablauf am PC – ein
         // abgebrochener Lauf liess es sonst ausgeblendet zurück (6.12.:
@@ -498,13 +497,6 @@ fn main() {
             None
         }
     };
-
-    #[cfg(all(feature = "waveshare-lcd-x", not(any(feature = "doom", feature = "quake"))))]
-    if desktop_start
-        && let Err(e) = pudding_fw::sht3x::start(&bus, desktop::wetter::innen_aktualisieren)
-    {
-        log::error!("SHT3x setup: {e}");
-    }
 
     // --- Akku (nur, wenn der Spannungsteiler eingetragen ist) ---------------
     let mut battery = BATTERY.and_then(|b| battery::Battery::new(&b).inspect_err(|e| log::error!("Akku: {e}")).ok());

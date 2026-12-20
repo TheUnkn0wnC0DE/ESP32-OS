@@ -52,18 +52,9 @@ pub struct Device {
 }
 
 impl Device {
-    pub fn try_write(&self, data: &[u8]) -> Result<(), EspError> {
-        // SAFETY: Puffer gültig für die Dauer des (blockierenden) Aufrufs.
-        esp!(unsafe { sys::i2c_master_transmit(self.handle, data.as_ptr(), data.len(), TIMEOUT_MS) })
-    }
-
-    pub fn read(&self, data: &mut [u8]) -> Result<(), EspError> {
-        // SAFETY: Puffer gültig für die Dauer des (blockierenden) Aufrufs.
-        esp!(unsafe { sys::i2c_master_receive(self.handle, data.as_mut_ptr(), data.len(), TIMEOUT_MS) })
-    }
-
     pub fn write(&self, data: &[u8]) -> bool {
-        self.try_write(data).is_ok()
+        // SAFETY: Puffer gültig für die Dauer des (blockierenden) Aufrufs.
+        esp!(unsafe { sys::i2c_master_transmit(self.handle, data.as_ptr(), data.len(), TIMEOUT_MS) }).is_ok()
     }
 
     pub fn write_read(&self, w: &[u8], r: &mut [u8]) -> bool {

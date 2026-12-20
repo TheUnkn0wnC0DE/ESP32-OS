@@ -46,21 +46,4 @@ level is estimated from voltage, not measured by a fuel gauge; verify the
 reading against a multimeter. A plausible voltage alone does not prove that a
 battery is connected.
 
-An optional SHT3x-D sensor at I²C address `0x44` can share the LCD-X bus
-(SDA GPIO7, SCL GPIO8). Power it at the voltage required by the module and
-ensure its I²C signals are 3.3 V compatible. Switch off power before wiring
-unless the hardware explicitly supports hot-plugging. Weather shows indoor
-temperature and humidity without Wi-Fi or a configured location; it detects
-the sensor and retries after disconnection. Sensor operation is not yet
-verified on hardware.
-
-For anonymous FTP access to the SD card, connect to Wi-Fi and enable FTP in
-Settings → Storage. Connect an FTP client to the displayed address on port
-21 using username `anonymous` (any password). Active and passive FTP modes
-are supported. FTP is off
-after every reboot. It supports one client at a time; files can be read,
-uploaded, renamed and deleted. Disabling FTP interrupts active transfers.
-FTP is unencrypted and anyone on the network can modify or delete SD-card
-files: use it only on a trusted network, and turn it off afterwards.
-
 `-Release` refuses Wi-Fi test credentials and development switches and checks the finished images. Flash layout: `partitions.csv`. Serial tools: `seriell_log.py` (log), `bildschirmfoto.py` (framebuffer screenshots); further helpers are in `werkzeuge/`.

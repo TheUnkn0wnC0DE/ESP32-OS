@@ -20,8 +20,6 @@ pub mod jpeg;
 pub mod knopfsuche;
 pub mod kern_board;
 pub mod serial;
-#[cfg(all(feature = "waveshare-lcd-x", not(any(feature = "doom", feature = "quake"))))]
-pub mod sht3x;
 pub mod pipeline;
 pub mod ppa_mess;
 pub mod slots;

@@ -8,8 +8,6 @@
 
 use kern::sprache::t;
 use kern::sys;
-use pudding_core::sht3x::Measurement;
-use std::sync::Mutex;
 
 const FX: i32 = 20;
 const FY: i32 = 8;
@@ -20,16 +18,6 @@ const K_ORT: u32 = 2;
 const K_NEU: u32 = 3;
 const K_ZURUECK: u32 = 4;
 const K_TREFFER: u32 = 10;
-
-static INNEN: Mutex<Option<Measurement>> = Mutex::new(None);
-
-pub fn innen_aktualisieren(messung: Option<Measurement>) {
-    kern::kern_abschnitt(|| *INNEN.lock().unwrap_or_else(|e| e.into_inner()) = messung);
-}
-
-fn innen() -> Option<Measurement> {
-    kern::kern_abschnitt(|| *INNEN.lock().unwrap_or_else(|e| e.into_inner()))
-}
 
 // ------------------------------------------------------------ JSON (klein)
 
@@ -409,7 +397,6 @@ struct Zustand {
     meldung: Option<String>,
     /// Ortssuche: Treffer zum Antippen
     treffer: Vec<Ort>,
-    innen: Option<Measurement>,
 }
 
 fn temp(v: f64) -> String {
@@ -458,14 +445,9 @@ fn zeichnen(z: &Zustand) {
             text(x + (sw - mm.chars().count() as i32 * 8) / 2, y + 70, &mm, 0x404040, false);
         }
     }
-    if let Some(m) = z.innen {
-        text(330, 54, &format!("{}: {:.1} °C", t("Indoor", "Innen"), m.temperature_centi_c as f32 / 100.0), 0x202020, false);
-        text(330, 78, &format!("{}: {:.1} %", t("Humidity", "Feuchte"), m.humidity_centi_percent as f32 / 100.0), 0x606060, false);
-    }
     if let Some(m) = &z.meldung {
         let n: String = m.chars().take(((w - 24) / 8) as usize).collect();
-        let y = if z.wetter.is_some() { 136 } else if z.innen.is_some() { 110 } else { 44 };
-        text(12, y, &n, 0xB03020, false);
+        text(12, if z.wetter.is_some() { 136 } else { 44 }, &n, 0xB03020, false);
     }
     knopf(K_ORT, w - 236, 4, 110, 32, if z.ort.is_some() { t("Place", "Ort") } else { t("Choose place", "Ort wählen") });
     knopf(K_NEU, w - 120, 4, 110, 32, t("Refresh", "Neu laden"));
@@ -553,10 +535,10 @@ fn ort_aus_argument(a: &str) -> Option<Ort> {
 /// Programm „wetter“ (Argument „ort“: gleich die Ortssuche, „zeigen:…“ siehe
 /// [`ort_aus_argument`], sonst der Ort aus den Einstellungen).
 pub fn programm() {
-    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), innen: innen(), ..Default::default() };
+    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), ..Default::default() };
     sys::maske(0x07);
     zeichnen(&z);
-    if kern::argumente().trim() == "ort" || (z.ort.is_none() && !cfg!(feature = "waveshare-lcd-x")) {
+    if kern::argumente().trim() == "ort" || z.ort.is_none() {
         // erste Suche ohne gespeicherten Ort abgebrochen: nichts anzuzeigen,
         // die App endet (Dauertest 26.11.: das leere Fenster blieb offen)
         if !suchen(&mut z) && z.ort.is_none() {
@@ -568,15 +550,7 @@ pub fn programm() {
         zeichnen(&z);
     }
     loop {
-        let ereignis = if cfg!(feature = "waveshare-lcd-x") { sys::warte_ereignis_max(100) } else { sys::warte_ereignis() };
-        let aktuell = innen();
-        if aktuell != z.innen {
-            z.innen = aktuell;
-            if ereignis != 1 {
-                zeichnen(&z);
-            }
-        }
-        match ereignis {
+        match sys::warte_ereignis() {
             1 => zeichnen(&z),
             3 => {
                 let id = sys::knopf_id() >> 8;
