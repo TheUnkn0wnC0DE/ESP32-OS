@@ -178,7 +178,7 @@ fn y_dbm(r: i32, ph: i32) -> i32 {
 }
 
 fn kuerzen(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n.saturating_sub(1)).chain(['…']).collect() }
+    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n.saturating_sub(2)).chain("..".chars()).collect() }
 }
 
 /// Raster mit dBm-Beschriftung links.

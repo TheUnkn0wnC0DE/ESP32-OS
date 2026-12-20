@@ -26,6 +26,7 @@ pub mod schlange;
 pub mod solitaer;
 pub mod umrechner;
 pub mod wlananalyse;
+pub mod netzwerk;
 pub mod shell;
 pub mod taskmanager;
 pub mod sudoku;
@@ -706,7 +707,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 34] = [
+const SHELL: [kern::ProgrammEintrag; 35] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -767,12 +768,14 @@ const SHELL: [kern::ProgrammEintrag; 34] = [
     eintrag!("umrechner", umrechner::programm, 128),
     // Z45: WLAN-Analyse (Netzliste und Verlauf von höchstens 32 Netzen)
     eintrag!("wlananalyse", wlananalyse::programm, 256),
+    // Z46: Netzwerk-Werkzeuge (Ergebnislisten klein)
+    eintrag!("netzwerk", netzwerk::programm, 256),
 ];
 
 /// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
 #[cfg(target_pointer_width = "32")]
 pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
-    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33],
+    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34],
     eintrag!("absturz_test", kolibri::absturz_test, 128),
     eintrag!("basic_gui", kolibri::basic_gui, 512),
     eintrag!("boxlib_demo", kolibri::boxlib_demo, 512),
@@ -819,7 +822,7 @@ pub fn anwendungen() -> Vec<shell::Anwendung> {
     // Z1/Z2 (18.12.): Malen mit Desktop-Symbol (im Startmenü hinten, bei
     // vollem Hauptmenü unter „Mehr Programme“), Zahlenschieber und Minenfeld
     // (Z3) bei den Spielen
-    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 33, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Vier in einer Reihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false)]);
+    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 33, false), a("netzwerk", "Network tools", "Netzwerk-Werkzeuge", 33, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Vier in einer Reihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false)]);
     // Spiele (S0, Auftrag 13.8): je ein Desktop-Symbol, im Startmenü im
     // Ordner „Spiele...“; Start per Neustart ins Spiel (alter Launcher weg)
     v.extend([

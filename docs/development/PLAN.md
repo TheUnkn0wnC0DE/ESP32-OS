@@ -4339,8 +4339,32 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Guition-Port wurde vor dem Aufspielen abgebrochen. Voller Lauf FEHLER=0;
   Firmware Waveshare 5 961 024, Guition 5 964 288 Bytes (Waveshare-App-Partition
   6 225 920 Bytes: 96 % belegt – vor grösseren Teilen wie Z47 prüfen).
-- [ ] **Z46 Netzwerk-Werkzeuge (20.12.)** – Ping, Namen auflösen,
+- [x] **Z46 Netzwerk-Werkzeuge (20.12.)** – Ping, Namen auflösen,
   Geräte im eigenen Netz, offene Ports eines eigenen Geräts, Geschwindigkeit.
+  Entwurf: neues Programm `netzwerk` („Netzwerk-Werkzeuge“), Reiter
+  „Info“ (IP, Maske, Gateway, DNS, MAC, Netz, Signal, Kanal; Internet
+  erreichbar? = TCP 1.1.1.1:443 mit Zeit), „Ping“ (Ziel per Namensdialog,
+  Standard Gateway; Name → IP über `kern::netz::aufloesen`; 10 Versuche
+  TCP-Verbindungszeit auf Port 80, „abgelehnt“ zählt als erreichbar;
+  min/Mittel/max, Verlust), „Geräte“ (eigenes /24: TCP 80 mit kurzer
+  Wartezeit, abgelehnt = Gerät da; Fortschritt; gefundene Geräte dann
+  Ports 22/443/445/8080 prüfen), „Ports“ (Liste üblicher Ports eines
+  Ziels). Geräte- und Portsuche nur für private Adressen (10/8,
+  172.16/12, 192.168/16, 127/8, 169.254/16) – keine fremden Rechner.
+  lwIP-Aufrufe in `kern::geschuetzt`. Testhaken: Zusatzport und
+  Suchbereich (127.0.0.x am PC, nie das echte Netz im Test).
+  Abweichung: echter ICMP-Ping geht über `std::net` nicht (bräuchte
+  `esp_ping` in der Firmware) – TCP-Verbindungszeit als Ersatz, so
+  beschriftet. Geschwindigkeit: gibt es als „Download-Test“ (`netz_laden`).
+  Umgesetzt wie entworfen; Nachweis: Test `auswertung_und_privat`,
+  Touch-Test `netzwerk_per_touch` (eigener Dienst auf 127.0.0.1: Ping
+  10/10, Gerätesuche 127.0.0.1–3 findet genau 127.0.0.1, Antippen → Ports
+  mit dem eigenen Port offen), Bilder `z46_info`, `z46_ping`,
+  `z46_geraete`, `z46_ports`. Dabei: „…“ und „ “ fehlen in der
+  Systemschrift (Kästchen) – in WLAN-Analyse, Netzwerk und „Vier in einer
+  Reihe“ durch „...“ ersetzt. Firmware-Bau fand `AtomicU64` (RISC-V-32
+  hat keine 64-Bit-Atomics) – Testhaken auf zwei `AtomicU32`. Voller Lauf
+  FEHLER=0; Firmware Waveshare 5 978 768, Guition 5 982 032 Bytes.
 - [ ] **Z47 Meshtastic mit LoRa-Modul (Nutzer 20.12.: „LoRa-Modul an
   Stiftleiste“)** – Planung, Pins, Modul und Protokoll in
   `docs/development/LORA.md`. Schritte: (a) Protokoll am PC (Kopf,
@@ -4348,6 +4372,22 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Position, Weiterleiten, Sendezeit 10 %), (b) SX1262-Treiber gegen eine
   SPI-Nachbildung, (c) App „Meshtastic“ (Nachrichten, Knoten), (d) Funk am
   Board – erst mit dem Modul (Nutzer kauft es).
+
+- [ ] **Z48 Akkuanzeige Waveshare (20.12.)** – laut Schaltplan BAT
+  (Akku direkt) → 200 kΩ/100 kΩ (Faktor 3,0, immer angeschlossen) →
+  GPIO20 (BAT_ADC); `BATTERY` je Board (Waveshare an, Guition aus), am
+  Board mit Akku nachmessen.
+- [ ] **Z49 Mehr Platz für die Firmware** – Waveshare-App-Partition zu 96 %
+  voll (32 MB Flash); Partitionstabelle prüfen, ohne Spielstände/Daten zu
+  verlieren.
+- Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
+  Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
+  (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
+  **dunkles Design**, **Suche im Startmenü** und zuletzt benutzte
+  Programme, **Wake-on-LAN**, **Nachrichtenleser (RSS)**, **Termine im
+  Kalender** mit Erinnerung, **Dateien über WLAN** (Browser am PC/Handy),
+  **Meshtastic als Beta** (Z47, ohne Modul am PC getestet), **Schach**.
+  Nicht gewünscht: Stimmgerät, Lautstärkemesser.
 
 ## Abweichungen
 

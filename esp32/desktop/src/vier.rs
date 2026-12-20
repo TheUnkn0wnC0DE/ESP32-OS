@@ -304,7 +304,7 @@ fn leiste_zeichnen(s: &Spiel, du: u32, computer: u32) {
     text(SX + 146, BY + 2, &format!("{} {computer}", t("Computer", "Computer")), 0x10202F);
     let (z, f) = match s.zustand {
         Zustand::DuDran => (t("Your turn: tap a column", "Du bist dran: Spalte antippen"), 0x34414E),
-        Zustand::ComputerDran => (t("Computer is thinking …", "Computer denkt nach …"), 0x34414E),
+        Zustand::ComputerDran => (t("Computer is thinking ...", "Computer denkt nach ..."), 0x34414E),
         Zustand::Gewonnen => (t("You won!", "Du hast gewonnen!"), 0x2E9E6F),
         Zustand::Verloren => (t("The computer won.", "Der Computer hat gewonnen."), 0xC62828),
         Zustand::Unentschieden => (t("Draw – board full.", "Unentschieden."), 0x34414E),
