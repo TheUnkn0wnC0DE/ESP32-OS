@@ -438,6 +438,13 @@ fn main() {
                 ]
             }
         });
+        desktop::shell::taskleisten_speicher_quelle_setzen(|| {
+            use esp_idf_svc::sys;
+            // SAFETY: reine Abfrage der Heap-Verwaltung.
+            let system = unsafe { sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM) };
+            let pool = pudding_fw::kern_board::pool_stand().map(|(frei, _, _)| frei * 1024);
+            (system, pool)
+        });
         desktop::shell::haken_setzen(desktop::shell::Haken {
             neustart: || {
                 log::info!("Neustart (Startmenü)");

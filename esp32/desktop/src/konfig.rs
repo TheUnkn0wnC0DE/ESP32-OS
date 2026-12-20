@@ -18,6 +18,8 @@ pub static HELLIGKEIT: AtomicU8 = AtomicU8::new(8);
 /// Bildschirm um 180° gedreht (Y10; Anzeigeschleife liest es über
 /// `Spiel::gedreht`, Touch folgt dort).
 pub static GEDREHT: AtomicBool = AtomicBool::new(false);
+/// Freien PSRAM in der Taskleiste anzeigen.
+pub static TASKLEISTE_SPEICHER: AtomicBool = AtomicBool::new(false);
 /// Lautstärke 0..=10 (Desktop schickt sie an den Synth).
 pub static LAUTSTAERKE: AtomicU8 = AtomicU8::new(6);
 /// Probeton nach dem Ändern der Lautstärke.
@@ -136,6 +138,7 @@ pub fn laden() {
         HELLIGKEIT.store(h.clamp(1, 10) as u8, Ordering::Relaxed);
     }
     GEDREHT.store(zahl("rotate_180").is_some_and(|d| d != 0), Ordering::Relaxed);
+    TASKLEISTE_SPEICHER.store(zahl("taskbar_memory").is_some_and(|d| d != 0), Ordering::Relaxed);
     if let Some(v) = zahl("volume") {
         LAUTSTAERKE.store(v.clamp(0, 10) as u8, Ordering::Relaxed);
     }
@@ -205,6 +208,11 @@ pub fn helligkeit_setzen(h: u8) -> bool {
 pub fn gedreht_setzen(an: bool) -> bool {
     GEDREHT.store(an, Ordering::Relaxed);
     speichern("rotate_180", if an { "1" } else { "0" })
+}
+
+pub fn taskleiste_speicher_setzen(an: bool) -> bool {
+    TASKLEISTE_SPEICHER.store(an, Ordering::Relaxed);
+    speichern("taskbar_memory", if an { "1" } else { "0" })
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {

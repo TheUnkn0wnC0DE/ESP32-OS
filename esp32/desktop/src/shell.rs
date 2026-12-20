@@ -633,6 +633,36 @@ const KNOPF_UHR: u32 = 4;
 const KNOPF_WLAN: u32 = 5;
 /// Breite der WLAN-Anzeige (Knopf 36 px, Vorschlag 4: vorher 32).
 const WLAN_W: i32 = 40;
+const SPEICHER_W: i32 = 88;
+
+pub type TaskleistenSpeicherQuelle = fn() -> (usize, Option<usize>);
+static TASKLEISTEN_SPEICHER_QUELLE: std::sync::OnceLock<TaskleistenSpeicherQuelle> = std::sync::OnceLock::new();
+
+pub fn taskleisten_speicher_quelle_setzen(f: TaskleistenSpeicherQuelle) {
+    let _ = TASKLEISTEN_SPEICHER_QUELLE.set(f);
+}
+
+type SpeicherStand = Option<(Option<usize>, Option<usize>)>;
+
+fn speicher_zehntel(bytes: usize) -> usize {
+    const MB: usize = 1024 * 1024;
+    bytes / MB * 10 + (bytes % MB) * 10 / MB
+}
+
+fn speicher_text(name: &str, zehntel_mb: Option<usize>) -> String {
+    match zehntel_mb {
+        Some(n) => format!("{name} {}.{}M", n / 10, n % 10),
+        None => format!("{name} --"),
+    }
+}
+
+fn speicher_zeichnen(x: i32, system: Option<usize>, pool: Option<usize>) {
+    let bg = farbe(0);
+    let tf = farbe(1);
+    sys::rechteck((x as u32) << 16 | SPEICHER_W as u32, 1 << 16 | (LEISTE_H - 1) as u32, bg);
+    text(x + 2, 4, &speicher_text("SYS", system), tf);
+    text(x + 2, 23, &speicher_text("POOL", pool), tf);
+}
 
 /// WLAN-Zustand für die Taskleiste: 0 = kein WLAN, sonst Bit 0 = vorhanden,
 /// 1 = verbunden, 2 = verbindet, 3..5 = Balken.
@@ -662,7 +692,8 @@ fn eintrag_breite(frei: i32, anzahl: usize) -> i32 {
 /// Autopilot; ohne Akku, mit WLAN-Anzeige wie am Board).
 pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
     let (w, h) = bildschirm();
-    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W), anzahl);
+    let speicher = if crate::konfig::TASKLEISTE_SPEICHER.load(core::sync::atomic::Ordering::Relaxed) { SPEICHER_W } else { 0 };
+    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W + speicher), anzahl);
     (START_W + 4 + i as i32 * fw + (fw - 6) / 2, h - LEISTE_H / 2)
 }
 
@@ -670,7 +701,7 @@ pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
 /// Fenster ohne eigenen Eintrag (hinter „+N“).
 /// `symbole`: schon entpackte 20-px-Programmsymbole (Index, Bild) im Heap
 /// der Taskleiste – höchstens eines je Programm.
-fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
+fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, speicher: SpeicherStand) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
     let bg = farbe(0); // taskbar (dtp)
     let tf = farbe(1); // taskbar_text
     sys::neuzeichnen(1);
@@ -705,7 +736,8 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
     let wlan = wlan_stand();
     // Akku 62 px: Symbol 28 + „100%“ 32 (mit 56 verdeckte der Tastaturknopf
     // das „%“)
-    let rechts = 64 + 48 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    let speicher_breite = if speicher.is_some() { SPEICHER_W } else { 0 };
+    let rechts = 64 + 48 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 } + speicher_breite;
     // Q2.3: Einträge schmaler, wenn mehr Fenster offen sind (vorher passten
     // bei 640 px nur zwei – ein drittes Fenster war nicht erreichbar)
     let fw = eintrag_breite(w - START_W - rechts, liste.len());
@@ -763,8 +795,11 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_MEHR, c);
         text(x + 6, (LEISTE_H - 16) / 2, &format!("+{}", verdeckt.len()), tf);
     }
+    if let Some((system, pool)) = speicher {
+        speicher_zeichnen(w - rechts, system, pool);
+    }
     if wlan != 0 {
-        let x = w - rechts + 2;
+        let x = w - rechts + speicher_breite + 2;
         sys::knopf((x as u32) << 16 | (WLAN_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_WLAN | 0x4000_0000, 0);
         let (verbunden, verbindet, balken) = (wlan & 2 != 0, wlan & 4 != 0, (wlan >> 3 & 7) as u8);
         for i in 0..4u8 {
@@ -787,7 +822,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         }
     }
     if akku <= 100 {
-        let ax = w - rechts + 4 + if wlan != 0 { WLAN_W } else { 0 };
+        let ax = w - rechts + speicher_breite + 4 + if wlan != 0 { WLAN_W } else { 0 };
         let c = if akku < 20 { 0xE04040 } else { 0x60D070 };
         sys::rechteck((ax as u32) << 16 | 22, 16 << 16 | 14, 0xD0D0D0);
         sys::rechteck(((ax + 22) as u32) << 16 | 2, 20 << 16 | 6, 0xD0D0D0);
@@ -797,7 +832,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         text(ax + 28, (LEISTE_H - 16) / 2, &p, tf);
     }
     // Bildschirmtastatur ein/aus
-    let kx = w - rechts + 2 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
+    let kx = w - rechts + speicher_breite + 2 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
     sys::knopf((kx as u32) << 16 | 42, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_TASTATUR, 0x4E5A75);
     bild_auf(&symbol(118, 28), kx + 8, 6, |_, _| 0x4E5A75);
     // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto, Tipp = Kalender)
@@ -821,14 +856,33 @@ pub fn taskbar() {
     let mut liste = Vec::new();
     let mut verdeckt: Vec<usize> = Vec::new();
     let mut erst = true;
-    let mut letzte = (u32::MAX, Vec::new());
+    let mut letzte = (u32::MAX, Vec::new(), false);
     let mut symbole: Vec<(usize, Rgba)> = Vec::new();
+    let mut speicher: SpeicherStand = None;
+    let mut letzter_speicher: SpeicherStand = None;
+    let mut speicher_zeit = None;
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
     sys::fensterliste_beobachten();
     loop {
         let e = sys::warte_ereignis_max(50);
         // Wecker der Uhr (A3) – klingelt auch, wenn die Uhr nicht offen ist
         crate::uhr::wecker_pruefen();
+        if crate::konfig::TASKLEISTE_SPEICHER.load(core::sync::atomic::Ordering::Relaxed) {
+            let jetzt = sys::zeit_ns() / 1_000_000_000;
+            if speicher_zeit.is_none_or(|vorher| jetzt.saturating_sub(vorher) >= 1) {
+                speicher = Some(match TASKLEISTEN_SPEICHER_QUELLE.get() {
+                    Some(quelle) => {
+                        let (system, pool) = kern::kern_abschnitt(quelle);
+                        (Some(speicher_zehntel(system)), pool.map(speicher_zehntel))
+                    }
+                    None => (None, None),
+                });
+                speicher_zeit = Some(jetzt);
+            }
+        } else {
+            speicher = None;
+            speicher_zeit = None;
+        }
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
@@ -836,10 +890,11 @@ pub fn taskbar() {
             // nicht, welches Fenster aktiv ist (nach einem Wechsel galt das
             // vorige noch als aktiv, sein Eintrag minimierte statt nach vorn)
             sys::fenster_liste().iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
+            speicher.is_some(),
         );
         match e {
             1 => {
-                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
+                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole, speicher);
                 // S1-Messung: Eintrag gezeichnet – wie lange nach der
                 // Änderung der Fensterliste (Log, am Board ausgewertet)
                 let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
@@ -901,8 +956,18 @@ pub fn taskbar() {
         }
         if stand != letzte {
             letzte = stand;
-            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
+            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole, speicher);
+        } else if speicher != letzter_speicher
+            && let Some((system, pool)) = speicher
+        {
+            let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
+            let wlan = wlan_stand();
+            let rechts = 64 + 48 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 } + SPEICHER_W;
+            sys::neuzeichnen(3);
+            speicher_zeichnen(w - rechts, system, pool);
+            sys::neuzeichnen(2);
         }
+        letzter_speicher = speicher;
     }
 }
 

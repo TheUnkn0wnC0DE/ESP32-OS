@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Taskbar:** Settings → Display can show free system PSRAM and free program-pool space, updated once per second.
 - **Network tools (new):** network info and internet check, TCP ping, device search and port check in your own network.
 - **Wi-Fi analyzer (new):** channel graph with the best channel, list with signal and security, signal history; passive (scan only).
 - **Calculator:** tapping the display copies the number to the clipboard.
