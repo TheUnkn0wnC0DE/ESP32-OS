@@ -16,6 +16,8 @@
 //! Ohne Papierkorb (SD ohne Ordner ESP32-OS) wird wie bisher endgültig
 //! gelöscht.
 //! Jede Änderung schreibt die Dateiliste ins Systemprotokoll (`DM:`).
+//! Z38: oben neben der Zahl der Objekte steht der freie Speicher des Geräts
+//! (bei jedem Neulesen bestimmt, nicht bei jedem Zeichnen).
 
 use crate::shell::{LEISTE_H, bild_auf, kontextmenue, symbol};
 use kern::sprache::t;
@@ -618,6 +620,15 @@ struct Zustand {
     /// S2: oberste sichtbare Zeile beim letzten Zeichnen der Liste (deren
     /// Knöpfe werden beim Blättern entfernt)
     gezeichnet_oben: usize,
+    /// Z38: freier Speicher des Geräts beim letzten Neulesen
+    frei: Option<u64>,
+}
+
+/// Z38: Infozeile oben rechts zuletzt gezeichnet (Tests).
+static INFO: crate::Textmerker = crate::Textmerker::neu();
+
+pub fn info_zeile() -> String {
+    INFO.holen()
 }
 
 impl Zustand {
@@ -635,6 +646,8 @@ impl Zustand {
             }
         }
         self.oben = self.oben.min(self.liste.len().saturating_sub(1));
+        // freier Speicher des Geräts (im Papierkorb: des Geräts darunter)
+        self.frei = self.geraete.iter().find(|g| liegt_in(&self.pfad, &g.pfad)).and_then(|g| datei::speicherplatz(&g.pfad)).map(|(_, f)| f);
         protokoll(&self.pfad, &self.liste);
     }
 
@@ -726,14 +739,19 @@ fn zeichnen(z: &mut Zustand) {
     }
     let info = if z.meldung.is_empty() {
         match ab {
-            0 => format!("{} {}", z.liste.len(), t("objects", "Objekte")),
+            0 => match z.frei {
+                Some(f) => format!("{} {}, {} {}", z.liste.len(), t("objects", "Objekte"), crate::einstellungen::mb(f), t("free", "frei")),
+                None => format!("{} {}", z.liste.len(), t("objects", "Objekte")),
+            },
             n => format!("{}: {n}", t("Clipboard", "Ablage")),
         }
     } else {
         z.meldung.clone()
     };
     let ix = x0 + if ab > 0 { 330 } else { 224 };
-    text(ix, 15, &kuerzen(&info, ((w - ix - 4) / 8).max(0) as usize), 0x404040);
+    let info = kuerzen(&info, ((w - ix - 4) / 8).max(0) as usize);
+    text(ix, 15, &info, 0x404040);
+    INFO.setzen(&info);
     liste_zeichnen(z);
     sys::neuzeichnen(2);
 }
@@ -1015,6 +1033,7 @@ pub fn programm() {
         symbole: Vec::new(),
         gemischt: Vec::new(),
         gezeichnet_oben: 0,
+        frei: None,
     };
     z.oeffne_ordner(start);
     sys::maske(0x27);

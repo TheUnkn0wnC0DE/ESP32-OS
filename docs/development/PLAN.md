@@ -4248,6 +4248,16 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   „Rekord“ und gewinnt dasselbe Spiel danach langsamer (Bestzeit und ini
   bleiben). Voller Lauf FEHLER=0; Firmware Waveshare 5 914 000, Guition 5 917 152 Bytes.
 
+- [x] **Z38 Dateimanager: freier Speicher (20.12.)** – oben neben der Zahl
+  der Objekte steht der freie Speicher des Geräts („3 objects, 14.8 GB
+  free“, Format wie Einstellungen → Speicher), bestimmt bei jedem Neulesen
+  (Ordnerwechsel, jede Änderung), nicht bei jedem Zeichnen; ohne Angabe
+  des Geräts wie bisher nur die Zahl. Nachweis: Touch-Test
+  `dateimanager_per_touch` mit festen Werten je Gerät (SD „14.8 GB free“,
+  nach Tipp auf „Internal“ „0 objects, 3072 KB free“), Bilder `p1_liste`,
+  `p1_kontextmenue`, `p1_ergebnis`. Voller Lauf FEHLER=0; Firmware
+  Waveshare 5 914 400, Guition 5 917 664 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

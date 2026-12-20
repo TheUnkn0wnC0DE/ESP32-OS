@@ -170,7 +170,7 @@ pub fn felder_zu_utc(z: &[i64; FELDER]) -> i64 {
     utc
 }
 
-fn mb(b: u64) -> String {
+pub(crate) fn mb(b: u64) -> String {
     match b {
         b if b >= 10 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
         b if b >= 10 << 20 => format!("{} MB", b >> 20),

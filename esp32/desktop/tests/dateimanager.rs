@@ -172,11 +172,14 @@ fn dateimanager_per_touch() {
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     kern::datei::einhaengen("/sd0/1", &sd);
     kern::datei::einhaengen("/rd/1", &intern);
+    // Z38: Speicherplatz kommt am Board aus FatFs; hier feste Werte je Gerät
+    kern::datei::speicher_info_setzen(|p| Some(if p.ends_with("sd") { (32 << 30, 15_892_000_000) } else { (8 << 20, 3 << 20) }));
     for p in ["@taskbar", "@tastatur", "dateimanager"] {
         kern::starte_name(p).unwrap();
     }
     bis(|| titel() == "File Manager - /sd0/1", "Start auf der SD-Karte");
     std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(desktop::dateimanager::info_zeile(), "3 objects, 14.8 GB free", "Z38: freier Speicher der SD-Karte");
     foto("p1_liste");
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
@@ -185,12 +188,20 @@ fn dateimanager_per_touch() {
     bis(|| titel() == "File Manager - /sd0/1/ordner", "Ordner geöffnet");
     f.tippen(HOCH.0, HOCH.1);
     bis(|| titel() == "File Manager - /sd0/1", "Hoch");
+    // Z38: anderes Gerät – dessen freier Speicher
+    let (gx, gy) = geraet(1);
+    f.tippen(gx, gy);
+    bis(|| desktop::dateimanager::info_zeile() == "0 objects, 3072 KB free", "Z38: freier Speicher intern");
+    let (gx, gy) = geraet(0);
+    f.tippen(gx, gy);
+    bis(|| titel() == "File Manager - /sd0/1", "zurück auf die SD-Karte");
 
     // Kopieren SD → intern
     menue(&mut f, 2, 1, Some("p1_kontextmenue"));
     let (gx, gy) = geraet(1);
     f.tippen(gx, gy);
     bis(|| titel() == "File Manager - /rd/1", "Gerät intern");
+    bis(|| desktop::dateimanager::info_zeile() == "Clipboard: 1", "Ablage statt Objekte");
     f.tippen(EINFUEGEN.0, EINFUEGEN.1);
     bis(|| intern.join("notiz.txt").exists(), "kopiert");
     assert_eq!(std::fs::read(intern.join("notiz.txt")).unwrap(), b"Hallo vom Dateimanager");
