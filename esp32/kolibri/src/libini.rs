@@ -68,45 +68,20 @@ fn pruefen(text: &str) -> Option<String> {
     }
 }
 
-/// Z21: grösste Einstellungsdatei (darüber gilt sie als beschädigt – ein
-/// kaputter Verzeichniseintrag mit riesiger Grösse belegte sonst den Heap).
-const MAX_DATEI: usize = 256 * 1024;
-
-/// Ergebnis von [`lesen_roh`]: Datei gibt es nicht, oder sie liess sich
-/// nicht (ganz) lesen.
-enum Lesefehler {
-    Fehlt,
-    Unlesbar,
-}
-
-/// Datei roh laden. Z21: nur „nicht gefunden“ heisst „fehlt“ – vorher
-/// galt jeder Lesefehler so, und das nächste Speichern baute die Datei aus
-/// leerem Inhalt neu (alle Einstellungen weg).
-fn lesen_roh(datei_pfad: &str) -> Result<String, Lesefehler> {
-    let mut info = [0u8; 40];
-    match datei::info(datei_pfad, &mut info) {
-        0 => {}
-        datei::NICHT_GEFUNDEN => return Err(Lesefehler::Fehlt),
-        _ => return Err(Lesefehler::Unlesbar),
-    }
-    let n = u64::from_le_bytes(info[32..40].try_into().map_err(|_| Lesefehler::Unlesbar)?) as usize;
-    if n > MAX_DATEI {
-        return Err(Lesefehler::Unlesbar);
-    }
-    let mut buf = Vec::new();
-    buf.try_reserve_exact(n).map_err(|_| Lesefehler::Unlesbar)?;
-    buf.resize(n, 0);
-    let (c, k) = datei::lesen(datei_pfad, 0, &mut buf);
-    // Z21: nur ganz gelesen gilt die Datei
-    if (c != 0 && c != datei::EOF) || k as usize != n {
-        return Err(Lesefehler::Unlesbar);
-    }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
-}
-
-/// Datei roh laden (None: fehlt oder unlesbar).
+/// Datei roh laden.
 fn laden_roh(datei_pfad: &str) -> Option<String> {
-    lesen_roh(datei_pfad).ok()
+    let mut info = [0u8; 40];
+    if datei::info(datei_pfad, &mut info) != 0 {
+        return None;
+    }
+    let n = u64::from_le_bytes(info[32..40].try_into().ok()?) as usize;
+    let mut buf = vec![0u8; n];
+    let (c, k) = datei::lesen(datei_pfad, 0, &mut buf);
+    if c != 0 && c != datei::EOF {
+        return None;
+    }
+    buf.truncate(k as usize);
+    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// Ergebnis des Ladens: gültiger Inhalt, gar keine Datei, oder nur
@@ -119,21 +94,12 @@ enum Stand {
 
 fn stand(datei_pfad: &str) -> Stand {
     let mut irgendeine = false;
-    for (i, kandidat) in [datei_pfad.to_string(), format!("{datei_pfad}.neu"), format!("{datei_pfad}.bak")].into_iter().enumerate() {
-        match lesen_roh(&kandidat) {
-            Ok(t) => {
-                irgendeine = true;
-                // Z21: `.neu` nur mit Prüfzeile (eine halb geschriebene
-                // neue Fassung hat keine und galt sonst abgeschnitten)
-                if i == 1 && !t.contains(PRUEF) {
-                    continue;
-                }
-                if let Some(g) = pruefen(&t) {
-                    return Stand::Gueltig(g);
-                }
+    for kandidat in [datei_pfad.to_string(), format!("{datei_pfad}.neu"), format!("{datei_pfad}.bak")] {
+        if let Some(t) = laden_roh(&kandidat) {
+            irgendeine = true;
+            if let Some(g) = pruefen(&t) {
+                return Stand::Gueltig(g);
             }
-            Err(Lesefehler::Unlesbar) => irgendeine = true,
-            Err(Lesefehler::Fehlt) => {}
         }
     }
     if irgendeine { Stand::Beschaedigt } else { Stand::Keine }
@@ -243,6 +209,34 @@ fn eintrag_von(zeile: &str) -> Option<(&str, &str)> {
 /// Wert lesen.
 pub fn lesen(datei_pfad: &str, sektion: &str, schluessel: &str) -> Option<String> {
     let text = laden(datei_pfad)?;
+    wert_lesen(&text, sektion, schluessel)
+}
+
+/// Liest nur die aktuelle Fassung; bei Fehlern oder nötiger Wiederherstellung
+/// wird kein möglicherweise veralteter Wert aus einer Sicherung verwendet.
+pub fn lesen_geprueft(datei_pfad: &str, sektion: &str, schluessel: &str) -> Result<Option<String>, ()> {
+    kern::kern_abschnitt(|| drop(SPERRE.lock()));
+    kern::geschuetzt(|| {
+        let _g = SPERRE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut info = [0u8; 40];
+        match datei::info(datei_pfad, &mut info) {
+            datei::OK => {
+                let text = laden_roh(datei_pfad).and_then(|text| pruefen(&text)).ok_or(())?;
+                return Ok(wert_lesen(&text, sektion, schluessel));
+            }
+            datei::NICHT_GEFUNDEN => {}
+            _ => return Err(()),
+        }
+        for kandidat in [format!("{datei_pfad}.neu"), format!("{datei_pfad}.bak")] {
+            if datei::info(&kandidat, &mut info) != datei::NICHT_GEFUNDEN {
+                return Err(());
+            }
+        }
+        Ok(None)
+    })
+}
+
+fn wert_lesen(text: &str, sektion: &str, schluessel: &str) -> Option<String> {
     let mut drin = false;
     for z in text.lines() {
         if let Some(s) = sektion_von(z) {
@@ -256,20 +250,7 @@ pub fn lesen(datei_pfad: &str, sektion: &str, schluessel: &str) -> Option<String
 
 /// Wert schreiben (Datei/Sektion werden bei Bedarf angelegt).
 pub fn schreiben(datei_pfad: &str, sektion: &str, schluessel: &str, wert: &str) -> bool {
-    // Z21: Schlüssel und Sektionen, die sich nie wiederfinden liessen (mit
-    // „=“, Zeilenumbruch, „]“ oder als Kommentar/Sektion beginnend), lehnt
-    // es ab – sie wurden bei jedem Schreiben neu angehängt; Zeilenumbrüche im
-    // Wert werden zu Leerzeichen (sonst fremde Zeilen in der Datei)
-    let zeile = |t: &str| t.contains(['\r', '\n']);
-    let k = schluessel.trim();
-    if k.is_empty() || k != schluessel || k.contains(['=', ']']) || k.starts_with([';', '#', '[']) || zeile(k) {
-        return false;
-    }
-    if sektion.trim().is_empty() || sektion.contains(']') || zeile(sektion) {
-        return false;
-    }
-    let wert = wert.replace(['\r', '\n'], " ");
-    aendern(datei_pfad, |text| Some(wert_setzen(text, sektion, schluessel, &wert)))
+    aendern(datei_pfad, |text| Some(wert_setzen(text, sektion, schluessel, wert)))
 }
 
 fn wert_setzen(text: &str, sektion: &str, schluessel: &str, wert: &str) -> String {

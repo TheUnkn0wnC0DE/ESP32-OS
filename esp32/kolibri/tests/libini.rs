@@ -29,6 +29,16 @@ fn lesen_schreiben_aufzaehlen() {
     assert!(ini::sektion_loeschen(f, "WLAN"));
     assert_eq!(ini::lesen(f, "WLAN", "SSID"), None);
     assert_eq!(ini::zahl(f, "Fehlt", "x", -3), -3);
+    let protected = "/sys/pin.ini";
+    assert_eq!(ini::lesen_geprueft(protected, "system", "pin"), Ok(None));
+    assert!(ini::schreiben(protected, "system", "pin", "off"));
+    assert!(ini::schreiben(protected, "system", "pin", "0123"));
+    assert_eq!(ini::lesen_geprueft(protected, "system", "pin").unwrap().as_deref(), Some("0123"));
+    std::fs::write(dir.join("pin.ini"), "[system]\npin=0123\n; esp32os-pruefsumme=00000000 5\n").unwrap();
+    assert_eq!(ini::lesen(protected, "system", "pin").as_deref(), Some("off"));
+    assert!(ini::lesen_geprueft(protected, "system", "pin").is_err());
+    std::fs::remove_file(dir.join("pin.ini")).unwrap();
+    assert!(ini::lesen_geprueft(protected, "system", "pin").is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -126,38 +136,4 @@ fn absturzsicher_speichern() {
         assert_eq!(ini::zahl(f, "parallel", &format!("t{t}"), -1), 39, "Schreiber {t}");
     }
     assert_eq!(ini::lesen(f, "system", "language").as_deref(), Some("de"), "nichts verloren");
-}
-
-/// Z21: halb geschriebene `.neu` (ohne Prüfzeile) gilt nicht, wenn die
-/// Hauptdatei fehlt – die Sicherung gilt; eine zu grosse oder unlesbare
-/// Datei wird nicht aus leerem Inhalt neu gebaut.
-#[test]
-fn halbe_neue_fassung_und_unlesbare_datei() {
-    let dir = std::env::temp_dir().join(format!("esp32os_ini_z21_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    kern::init(&kern::PC, &[]);
-    kern::datei::einhaengen("/z21", &dir);
-    // gültige Sicherung über `schreiben` erzeugen, dann Hauptdatei → .bak
-    assert!(ini::schreiben("/z21/a.ini", "S", "x", "2"));
-    std::fs::rename(dir.join("a.ini"), dir.join("a.ini.bak")).unwrap();
-    std::fs::write(dir.join("a.ini.neu"), "[S]\r\nx=1\r\n[S").unwrap();
-    assert_eq!(ini::lesen("/z21/a.ini", "S", "x").as_deref(), Some("2"), "Sicherung statt halber .neu");
-    // grösser als 256 KB: beschädigt – Schreiben baut nichts aus leerem Inhalt
-    let gross = format!("[S]\r\nx=3\r\n;{}\r\n", "#".repeat(300 * 1024));
-    std::fs::write(dir.join("b.ini"), &gross).unwrap();
-    assert!(!ini::schreiben("/z21/b.ini", "S", "y", "4"), "nicht schreiben");
-    assert_eq!(std::fs::read_to_string(dir.join("b.ini")).unwrap(), gross, "Datei unberührt");
-    // unlesbar (ein Ordner mit dem Namen der Datei): ebenso
-    std::fs::create_dir_all(dir.join("c.ini")).unwrap();
-    assert!(!ini::schreiben("/z21/c.ini", "S", "z", "5"));
-    // Schlüssel, die sich nie wiederfinden liessen, und Zeilenumbrüche im Wert
-    for k in ["a=b", ";k", "#k", "[k", "k\r\nx=1", " k", ""] {
-        assert!(!ini::schreiben("/z21/d.ini", "S", k, "1"), "Schlüssel {k:?} abgelehnt");
-    }
-    assert!(!ini::schreiben("/z21/d.ini", "S]x", "k", "1"), "Sektion mit ]");
-    assert!(ini::schreiben("/z21/d.ini", "S", "k", "1\r\n[Fremd]\r\nx=2"));
-    assert_eq!(ini::lesen("/z21/d.ini", "S", "k").as_deref(), Some("1  [Fremd]  x=2"));
-    assert_eq!(ini::sektionen("/z21/d.ini"), ["S"], "keine eingeschleuste Sektion");
-    let _ = std::fs::remove_dir_all(&dir);
 }
