@@ -154,7 +154,7 @@ impl Spiel {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
-/// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
+/// Feste Saat für das nächste Spiel (nur Tests; 0 = nach der Uhr).
 pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// Letzter Stand als Text („offen 12, Fahnen 1, Laeuft“) – Tests/Board-Log.
@@ -249,7 +249,7 @@ fn leiste_zeichnen(s: &Spiel, sekunden: u32, beste: u32, rekord: bool) {
     if beste > 0 {
         text(SX, BY + 59, &format!("{} {beste} s", t("Best", "Bestzeit")), 0x50606F, false);
     }
-    ZULETZT.setzen(&format!("offen {}, Fahnen {}, Zeit {sekunden}, Beste {beste}, {:?}", s.offene(), s.fahnen(), s.zustand));
+    ZULETZT.setzen(&format!("offen {}, Fahnen {}, Zeit {sekunden}, Beste {beste}, {:?}{}", s.offene(), s.fahnen(), s.zustand, if rekord { ", Rekord" } else { "" }));
 }
 
 fn zeichnen(s: &Spiel, fahnenmodus: bool, sekunden: u32, beste: u32, rekord: bool) {
@@ -295,7 +295,8 @@ pub fn programm() {
                     zeichnen(&s, fahnenmodus, sekunden(start, ende), beste, rekord);
                 }
                 K_NEU => {
-                    s = Spiel::neu(sys::zeitzaehler() ^ s.zufall);
+                    let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
+                    s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ s.zufall });
                     (start, ende) = (None, None);
                     rekord = false;
                     zeichnen(&s, fahnenmodus, 0, beste, rekord);

@@ -87,6 +87,42 @@ pub fn mischen(n: usize, erster: Option<usize>, mut saat: u32) -> Vec<usize> {
     v
 }
 
+/// Was nach dem Ende von Titel `i` kommt.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Weiter {
+    Titel(usize),
+    /// „Wdh. alle“ mit Zufall am Ende der Reihe: neu mischen
+    NeuMischen,
+    Ende,
+}
+
+/// Z37: nach dem Ende von `i` in `reihe`. `kurz`: der Titel lief unter
+/// einer Sekunde (defekt/leer) – dann nie wiederholen, nur weiter bis zum
+/// Ende der Reihe (sonst endlos dieselbe kaputte Datei).
+pub fn nach_ende(reihe: &[usize], i: usize, wdh: u8, zufall: bool, kurz: bool) -> Weiter {
+    let f = nachbar(reihe, i, 1, false);
+    if kurz {
+        return f.map_or(Weiter::Ende, Weiter::Titel);
+    }
+    match (wdh, f) {
+        (2, _) => Weiter::Titel(i),
+        (_, Some(f)) => Weiter::Titel(f),
+        (1, None) if zufall => Weiter::NeuMischen,
+        (1, None) => reihe.first().map_or(Weiter::Ende, |&e| Weiter::Titel(e)),
+        _ => Weiter::Ende,
+    }
+}
+
+/// Neu gemischt nach dem letzten Titel `letzter`: der kommt nicht gleich
+/// wieder (bei mindestens zwei Titeln).
+pub fn neu_mischen(n: usize, letzter: usize, saat: u32) -> Vec<usize> {
+    let mut v = mischen(n, None, saat);
+    if n >= 2 && v[0] == letzter {
+        v.swap(0, n - 1);
+    }
+    v
+}
+
 /// (Titel, spielt, Position in Sekunden) zuletzt angezeigt.
 pub fn zustand() -> (String, bool, u32) {
     (TITEL.holen(), SPIELT.load(Relaxed), SEKUNDE.load(Relaxed))
@@ -546,6 +582,8 @@ struct Zustand {
     zufall: Option<Vec<usize>>,
     /// Wiederholen: 0 aus, 1 alle, 2 Titel
     wdh: u8,
+    /// Zeitzähler beim Start des Titels (kurz gelaufen → nicht wiederholen)
+    gestartet: u32,
 }
 
 impl Zustand {
@@ -686,6 +724,7 @@ fn starten(z: &mut Zustand, i: usize) {
     z.wiedergabe = None;
     z.aktuell = Some(i);
     z.meldung = None;
+    z.gestartet = sys::zeitzaehler();
     let p = pfad(&z.ordner, &z.titel[i]);
     match Wiedergabe::oeffnen(&p) {
         Ok(w) => {
@@ -720,7 +759,7 @@ pub fn programm() {
         (arg.clone(), None)
     };
     let titel = titel_lesen(&ordner);
-    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, oben: 0, zufall: None, wdh: 0 };
+    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, oben: 0, zufall: None, wdh: 0, gestartet: 0 };
     if !z.ton_ok {
         z.meldung = Some(kern::sprache::t("Sound is in use by another program", "Ton wird von einem anderen Programm benutzt").into());
     }
@@ -746,7 +785,9 @@ pub fn programm() {
                     }
                     K_SPIELEN if n > 0 && z.ton_ok => {
                         if z.wiedergabe.is_none() {
-                            let i = z.aktuell.unwrap_or(0);
+                            // noch nichts gespielt: erster der Reihenfolge
+                            // (gemischt: der zuerst gemischte)
+                            let i = z.aktuell.unwrap_or_else(|| z.reihe().first().copied().unwrap_or(0));
                             starten(&mut z, i);
                         } else if z.spielt {
                             if let Some(w) = z.wiedergabe.as_mut() {
@@ -771,11 +812,14 @@ pub fn programm() {
                         zeichnen(&mut z);
                     }
                     K_NAECHSTER | K_ZURUECK if n > 0 && z.ton_ok => {
-                        let i = z.aktuell.unwrap_or(0);
                         let reihe = z.reihe();
+                        let i = z.aktuell.unwrap_or(reihe[0]);
                         // zurück: nach 3 s an den Anfang des Titels, sonst voriger
-                        // (in der Reihenfolge, auch gemischt; Knöpfe laufen um)
-                        let neu = if id == K_NAECHSTER {
+                        // (in der Reihenfolge, auch gemischt; Knöpfe laufen um);
+                        // noch nichts gespielt: der erste der Reihenfolge
+                        let neu = if z.aktuell.is_none() {
+                            reihe[0]
+                        } else if id == K_NAECHSTER {
                             nachbar(&reihe, i, 1, true).unwrap_or(i)
                         } else if z.wiedergabe.as_ref().is_some_and(|w| w.sekunde() >= 3) {
                             i
@@ -787,7 +831,13 @@ pub fn programm() {
                         zeichnen(&mut z);
                     }
                     k if k >= K_TITEL && ((k - K_TITEL) as usize) < n && z.ton_ok => {
-                        starten(&mut z, (k - K_TITEL) as usize);
+                        let i = (k - K_TITEL) as usize;
+                        // gemischt: ab dem gewählten Titel neu mischen, damit
+                        // danach jeder andere genau einmal kommt
+                        if z.zufall.is_some() {
+                            z.zufall = Some(mischen(n, Some(i), sys::zeitzaehler()));
+                        }
+                        starten(&mut z, i);
                         zeichnen(&mut z);
                     }
                     _ => {}
@@ -814,25 +864,22 @@ pub fn programm() {
                 let i = z.aktuell.unwrap_or(0);
                 sys::debug_text(&format!("Musik: Ende von {}", z.titel[i]));
                 // Wiederholen: Titel → derselbe; alle → nach dem letzten
-                // wieder der erste (gemischt: neu gemischt)
-                let folgt = if z.wdh == 2 {
-                    Some(i)
-                } else {
-                    let reihe = z.reihe();
-                    let f = nachbar(&reihe, i, 1, false);
-                    if f.is_none() && z.wdh == 1 && n > 0 {
-                        if z.zufall.is_some() {
-                            let neu = mischen(n, None, sys::zeitzaehler());
-                            let erster = neu[0];
-                            z.zufall = Some(neu);
-                            Some(erster)
-                        } else {
-                            Some(reihe[0])
-                        }
-                    } else {
-                        f
+                // wieder der erste (gemischt: neu gemischt); unter 1 s
+                // gelaufen (defekt) → nie wiederholen
+                let kurz = sys::zeitzaehler().wrapping_sub(z.gestartet) < 100;
+                let folgt = match nach_ende(&z.reihe(), i, z.wdh, z.zufall.is_some(), kurz) {
+                    Weiter::Titel(f) => Some(f),
+                    Weiter::NeuMischen => {
+                        let neu = neu_mischen(n, i, sys::zeitzaehler());
+                        let erster = neu[0];
+                        z.zufall = Some(neu);
+                        Some(erster)
                     }
+                    Weiter::Ende => None,
                 };
+                if kurz {
+                    sys::debug_text(&format!("Musik: {} unter 1 s – nicht wiederholt", z.titel[i]));
+                }
                 if let Some(f) = folgt {
                     starten(&mut z, f);
                 } else {
@@ -874,6 +921,33 @@ mod tests {
         }
         assert_ne!(super::mischen(8, None, 1), (0..8).collect::<Vec<_>>(), "gemischt");
         assert_eq!(super::mischen(0, None, 3), Vec::<usize>::new());
+    }
+
+    /// Z37: Ende eines Titels – Wiederholen, Neu-Mischen, defekte Titel.
+    #[test]
+    fn nach_dem_ende() {
+        use super::{Weiter, nach_ende, neu_mischen};
+        let r = [2, 0, 1];
+        assert_eq!(nach_ende(&r, 2, 0, false, false), Weiter::Titel(0));
+        assert_eq!(nach_ende(&r, 1, 0, false, false), Weiter::Ende, "ohne Wdh. Schluss");
+        assert_eq!(nach_ende(&r, 1, 1, false, false), Weiter::Titel(2), "Wdh. alle: wieder vorn");
+        assert_eq!(nach_ende(&r, 1, 1, true, false), Weiter::NeuMischen);
+        assert_eq!(nach_ende(&r, 0, 2, false, false), Weiter::Titel(0), "Wdh. Titel");
+        // unter 1 s gelaufen: nicht wiederholen, am Ende Schluss
+        assert_eq!(nach_ende(&r, 0, 2, false, true), Weiter::Titel(1));
+        assert_eq!(nach_ende(&r, 1, 1, true, true), Weiter::Ende);
+        assert_eq!(nach_ende(&r, 1, 2, false, true), Weiter::Ende);
+        // neu gemischt: der eben gelaufene Titel kommt nicht gleich wieder
+        for saat in 1..200 {
+            for n in 2..6 {
+                let v = neu_mischen(n, saat as usize % n, saat);
+                assert_ne!(v[0], saat as usize % n, "Saat {saat}, n {n}");
+                let mut s = v.clone();
+                s.sort_unstable();
+                assert_eq!(s, (0..n).collect::<Vec<_>>());
+            }
+        }
+        assert_eq!(neu_mischen(1, 0, 5), vec![0]);
     }
 
     /// Länge aus Bitrate und Grösse: 32 kbit/s, 31 824 Byte → 7 s (7,96);

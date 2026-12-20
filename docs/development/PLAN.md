@@ -4232,6 +4232,22 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   alle sechs Seiten; Laufzeit auf 12 s, einzeln und im Gesamtlauf grün. Voller
   Lauf FEHLER=0; Firmware Waveshare 5 910 576, Guition 5 913 712 Bytes.
 
+- [x] **Z37 Befunde aus dem Review von Z29–Z36 (20.12.)** – Review-Subagent
+  (nur Diff gegen PLAN und Abschnitt 9): nichts Hohes, behoben:
+  Musik – mit Zufall vor dem ersten Titel startet „Spielen“/„Vor“ beim
+  ersten der Reihenfolge (vorher Titel 0, dahinter Gemischtes übersprungen),
+  Antippen eines Titels mischt ab ihm neu; „Wdh. alle“ mit Zufall mischt
+  so, dass der eben gelaufene Titel nicht gleich wieder kommt; ein Titel
+  unter 1 s (defekt) wird nie wiederholt (vorher endlos). Info – Laufzeit
+  aus `zeit_ns` (u64; die u32-Hundertstel liefen nach 497 Tagen über).
+  Uhr-Tipp – Kalender am Programm erkannt, nicht am Titel (nach
+  Sprachwechsel öffnete sich ein zweiter). Tests: `nach_dem_ende`
+  (Wiederholen, Neu-Mischen, defekte Titel), `laufzeit` mit 600 Tagen,
+  `bildschirmfoto_per_uhr_und_menue` mit Sprachwechsel vor dem zweiten
+  Tipp (weiter genau ein Kalender), `minenfeld_gewinnen_bestzeit` prüft
+  „Rekord“ und gewinnt dasselbe Spiel danach langsamer (Bestzeit und ini
+  bleiben). Voller Lauf FEHLER=0; Firmware Waveshare 5 914 000, Guition 5 917 152 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

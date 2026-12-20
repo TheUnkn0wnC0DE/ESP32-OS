@@ -120,13 +120,16 @@ fn bildschirmfoto_per_uhr_und_menue() {
     std::fs::copy(&zweites, ziel).unwrap();
 
     // Z35: kurzer Tipp auf die Uhr → Kalender
-    let kalender = || sys::fenster_liste().into_iter().filter(|w| w.titel == "Calendar").collect::<Vec<_>>();
+    let kalender = || sys::fenster_liste().into_iter().filter(|w| w.titel == "Calendar" || w.titel == "Kalender").collect::<Vec<_>>();
     f.tippen(640 - 30, 360 - 24);
     bis(|| kalender().len() == 1, "Kalender über die Uhr");
     assert_eq!(dateien(&ordner).len(), 2, "kurzer Tipp macht kein Bildschirmfoto");
     // minimiert, dann wieder Tipp auf die Uhr: derselbe Kalender kommt nach vorne
     sys::minimieren(0, kalender()[0].slot as u32);
     bis(|| kalender().first().is_some_and(|w| w.minimiert), "Kalender minimiert");
+    // Z37: Sprache gewechselt – das Fenster heisst noch „Calendar“, wird
+    // aber am Programm erkannt (kein zweiter Kalender)
+    kern::sprache::setzen(kern::sprache::Sprache::Deutsch);
     f.tippen(640 - 30, 360 - 24);
     bis(|| kalender().first().is_some_and(|w| !w.minimiert && w.aktiv), "Kalender wieder vorne");
     std::thread::sleep(Duration::from_millis(500));

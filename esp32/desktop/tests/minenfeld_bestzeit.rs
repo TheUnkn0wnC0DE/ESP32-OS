@@ -1,6 +1,7 @@
 //! Z34: Minenfeld per Touch gewinnen (feste Saat, alle Felder ohne Mine
 //! antippen) – die Bestzeit steht danach in der Leiste und in den
-//! Einstellungen (`best_minefield`) und bleibt nach „Neues Spiel“.
+//! Einstellungen (`best_minefield`) und bleibt nach „Neues Spiel“. Z37:
+//! dasselbe Spiel langsamer gewonnen ändert die Bestzeit nicht.
 
 use desktop::gesten::Gesten;
 use desktop::minenfeld::{FX, FY, K_NEU, SPALTEN, Spiel, ZEILEN, feld_mitte, knopf_mitte, zuletzt};
@@ -55,27 +56,32 @@ fn minenfeld_gewinnen_bestzeit() {
     kern::starte_name("minenfeld").unwrap();
     bis(|| zuletzt().contains("Bereit"), "Spiel offen");
     assert!(zuletzt().contains("Beste 0"), "noch keine Bestzeit: {}", zuletzt());
-    // Gleiches Spiel nebenher: weiss, wo die Minen liegen
-    let mut modell = Spiel::neu(SAAT);
+    // Gleiches Spiel nebenher (in `gewinnen`): weiss, wo die Minen liegen
     let mut g = Gesten::default();
     let mut t = 1000u64;
-    let mut tipp = |modell: &mut Spiel, x: usize, y: usize| {
+    let tipp = |g: &mut Gesten, t: &mut u64, modell: &mut Spiel, x: usize, y: usize| {
         let vorher = modell.offene();
         assert!(modell.aufdecken(x, y));
         let (px, py) = feld_mitte(x, y);
-        tippen(&mut g, &mut t, AX + px, AY + py);
+        tippen(g, t, AX + px, AY + py);
         let soll = format!("offen {}", modell.offene());
         bis(|| zuletzt().starts_with(&soll), &format!("Feld ({x}, {y}) offen ({vorher} → {})", modell.offene()));
     };
-    tipp(&mut modell, 7, 4);
-    for y in 0..ZEILEN {
-        for x in 0..SPALTEN {
-            if !modell.mine[y][x] && !modell.offen[y][x] {
-                tipp(&mut modell, x, y);
+    let gewinnen = |g: &mut Gesten, t: &mut u64, pause_ms: u64| {
+        let mut modell = Spiel::neu(SAAT);
+        tipp(g, t, &mut modell, 7, 4);
+        std::thread::sleep(Duration::from_millis(pause_ms));
+        for y in 0..ZEILEN {
+            for x in 0..SPALTEN {
+                if !modell.mine[y][x] && !modell.offen[y][x] {
+                    tipp(g, t, &mut modell, x, y);
+                }
             }
         }
-    }
+    };
+    gewinnen(&mut g, &mut t, 0);
     bis(|| zuletzt().contains("Gewonnen"), "gewonnen");
+    assert!(zuletzt().ends_with(", Rekord"), "neue Bestzeit gemeldet: {}", zuletzt());
     // Z36: alle Minen mit Fahne
     assert!(zuletzt().contains(&format!("Fahnen {}", desktop::minenfeld::MINEN)), "Fahnen auf allen Minen: {}", zuletzt());
     let beste: u32 = zuletzt().split(", ").find_map(|s| s.strip_prefix("Beste ")).and_then(|n| n.parse().ok()).unwrap();
@@ -86,9 +92,18 @@ fn minenfeld_gewinnen_bestzeit() {
     let (w, h, px) = sys::foto();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("minenfeld_bestzeit.png"), &spatz::image::encode_png(w, h, &px));
-    // Neues Spiel: Bestzeit bleibt stehen
+    // Neues Spiel (dieselbe Saat): Bestzeit bleibt stehen
+    desktop::minenfeld::SAAT.store(SAAT, core::sync::atomic::Ordering::Relaxed);
     let (x, y) = knopf_mitte(K_NEU);
     tippen(&mut g, &mut t, AX + x, AY + y);
     bis(|| zuletzt().contains("Bereit") && zuletzt().contains(&format!("Beste {beste}")), "neues Spiel mit Bestzeit");
-    eprintln!("Minenfeld: {}", zuletzt());
+    // Z37: langsamer gewonnen – Bestzeit und ini unverändert, kein „Rekord“
+    gewinnen(&mut g, &mut t, u64::from(beste) * 1000 + 2000);
+    bis(|| zuletzt().contains("Gewonnen"), "zweites Spiel gewonnen");
+    let z = zuletzt();
+    assert!(z.contains(&format!("Beste {beste}")) && !z.contains("Rekord"), "langsamer: Bestzeit bleibt {beste}: {z}");
+    let zeit: u32 = z.split(", ").find_map(|s| s.strip_prefix("Zeit ")).and_then(|n| n.parse().ok()).unwrap();
+    assert!(zeit > beste, "zweites Spiel langsamer: {zeit} s");
+    assert!(ini().contains(&format!("best_minefield={beste}")), "ini unverändert");
+    eprintln!("Minenfeld: {z}");
 }

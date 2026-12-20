@@ -862,8 +862,10 @@ pub fn taskbar() {
                     KNOPF_UHR if rechts => starten("@screenshot"),
                     // kurzer Tipp: Kalender – ist er schon offen, nach vorne
                     KNOPF_UHR => {
-                        let titel = kern::sprache::t("Calendar", "Kalender");
-                        match sys::fenster_liste().into_iter().find(|f| f.titel == titel) {
+                        // am Programm erkannt, nicht am Titel (der hängt an
+                        // der Sprache beim letzten Zeichnen)
+                        let pids: Vec<u32> = kern::liste().into_iter().filter(|p| p.name == "kalender" && !p.endet).map(|p| p.pid).collect();
+                        match sys::fenster_liste().into_iter().find(|f| pids.contains(&f.pid)) {
                             Some(f) => {
                                 sys::minimieren(2, f.slot as u32);
                             }
@@ -1255,7 +1257,7 @@ const BOARD_NAME: &str = "Waveshare ESP32-P4-WIFI6-Touch-LCD-5";
 const BOARD_NAME: &str = "Guition JC4880P443C_I_W";
 
 /// „Läuft seit 2 h 05 min“ aus Sekunden seit dem Start.
-pub fn laufzeit_text(s: u32) -> String {
+pub fn laufzeit_text(s: u64) -> String {
     let (t, h, m) = (s / 86_400, s / 3600 % 24, s / 60 % 60);
     let wert = if t > 0 {
         format!("{t} {} {h} h", kern::sprache::t(if t == 1 { "day" } else { "days" }, if t == 1 { "Tag" } else { "Tage" }))
@@ -1290,7 +1292,7 @@ pub fn info() {
                     text(90, 58 + i as i32 * 20, z, 0x202020);
                 }
                 // Laufzeit seit dem Start (beim Zeichnen bestimmt)
-                text(90, 58 + zeilen.len() as i32 * 20, &laufzeit_text(sys::zeitzaehler() / 100), 0x202020);
+                text(90, 58 + zeilen.len() as i32 * 20, &laufzeit_text(sys::zeit_ns() / 1_000_000_000), 0x202020);
                 sys::knopf(320 << 16 | 99, 182 << 16 | 39, 2, 0x3A7AC0);
                 text(320 + 42, 182 + 12, "OK", 0xFFFFFF);
                 sys::neuzeichnen(2);
@@ -1318,6 +1320,8 @@ mod tests {
         assert_eq!(laufzeit_text(7_500), format!("{v} 2 h 05 min"));
         assert_eq!(laufzeit_text(86_400 + 3 * 3600), format!("{v} 1 {} 3 h", tag("day", "Tag")));
         assert_eq!(laufzeit_text(3 * 86_400), format!("{v} 3 {} 0 h", tag("days", "Tage")));
+        // Z37: über 497 Tage (u32-Hundertstel liefen dort über)
+        assert_eq!(laufzeit_text(600 * 86_400 + 7_500), format!("{v} 600 {} 2 h", tag("days", "Tage")));
     }
 
     #[test]
