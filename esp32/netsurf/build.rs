@@ -382,7 +382,9 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     // event.c und text.c als geprüfte Kopien (B8: Zeichen der
     // Bildschirmtastatur als Unicode, Textfeld in UTF-8)
     g.f(event_kopie(q, aus)).f(text_kopie(q, aus));
-    for f in "fill.c bitmap.c user.c window.c scroll.c osk.c".split_whitespace() {
+    // bitmap.c als geprüfte Kopie (Z27: Symbole mittig in höheren Knöpfen)
+    g.f(fbtk_bild_kopie(q, aus));
+    for f in "fill.c user.c window.c scroll.c osk.c".split_whitespace() {
         g.f(fe.join("fbtk").join(f));
     }
     g.f(c("getopt.c"));
@@ -715,6 +717,8 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              \t{\n\t\tconst char *grenze = getenv(\"NS_CACHE_GRENZE\");\n\
              \t\tif (grenze != NULL && grenze[0] != '\\0')\n\
              \t\t\tnsoption_set_int(memory_cache_size, atoi(grenze));\n\t}\n\
+             \t/* ESP32-OS (Z27): Werkzeugleiste 40 px (Tippflaechen, vorher 30) */\n\
+             \tnsoption_set_int(fb_toolbar_size, 40);\n\
              \t/* ESP32-OS (B4): Datenordner, Cookie-Dateien */\n\
              \tns_daten_optionen();\n",
         ),
@@ -1515,6 +1519,37 @@ fn event_kopie(q: &Path, ziel: &Path) -> PathBuf {
             "fbtk_keycode_to_ucs4(int code, fbtk_modifier_type mods)\n{\n\tint ucs4 = -1;\n\n\
              \t/* ESP32-OS (B8): schon Unicode (Bildschirmtastatur) */\n\
              \tif (code >= 0x10000)\n\t\treturn code - 0x10000;\n",
+        )],
+    )
+}
+
+/// `frontends/framebuffer/fbtk/bitmap.c` als geprüfte Kopie (Z27): Die
+/// Werkzeugleiste ist 40 statt 30 px hoch (Vorschlag 15: grössere
+/// Tippflächen). Ein Bild wurde auf die ganze Knopffläche gestreckt – jetzt
+/// steht es in Originalgrösse mittig darin (Fläche gleich gross wie das Bild:
+/// unverändert, z. B. Rollbalkenpfeile).
+fn fbtk_bild_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    kopie_mit(
+        q,
+        ziel,
+        "frontends/framebuffer/fbtk/bitmap.c",
+        "fbtk_bitmap.c",
+        &[(
+            "\t/* plot the image */\n\tnsfb_plot_bitmap(nsfb,\n\t\t\t &rect,\n",
+            "\t/* ESP32-OS (Z27): Bild in Originalgrösse mittig, nicht gestreckt */\n\
+             \t{\n\
+             \t\tint bw = widget->u.bitmap.bitmap->width;\n\
+             \t\tint bh = widget->u.bitmap.bitmap->height;\n\
+             \t\tif (rect.x1 - rect.x0 > bw) {\n\
+             \t\t\trect.x0 += (rect.x1 - rect.x0 - bw) / 2;\n\
+             \t\t\trect.x1 = rect.x0 + bw;\n\
+             \t\t}\n\
+             \t\tif (rect.y1 - rect.y0 > bh) {\n\
+             \t\t\trect.y0 += (rect.y1 - rect.y0 - bh) / 2;\n\
+             \t\t\trect.y1 = rect.y0 + bh;\n\
+             \t\t}\n\
+             \t}\n\n\
+             \t/* plot the image */\n\tnsfb_plot_bitmap(nsfb,\n\t\t\t &rect,\n",
         )],
     )
 }

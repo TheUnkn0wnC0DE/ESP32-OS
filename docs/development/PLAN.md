@@ -4132,6 +4132,24 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `alle_tests.sh`: FEHLER=0. Firmware Waveshare 5 896 832, Guition
   5 900 096 Bytes.
 
+- [x] **Z27 Browser-Werkzeugleiste 40 px (Vorschlag 15, 20.12.)** – die
+  Leiste war mit 30 px die kleinste Tippfläche im System (Symbole 22–26 px
+  hoch). Jetzt `fb_toolbar_size` 40 (gesetzt nach `nsoption_commandline`),
+  Knöpfe damit 36 px hoch. `fbtk/bitmap.c` als geprüfte Kopie
+  (`fbtk_bitmap.c`): ein Bild wurde bisher auf die ganze Knopffläche
+  gestreckt, jetzt steht es in Originalgrösse mittig (gleich grosse
+  Flächen wie Rollbalkenpfeile unverändert). Text in Knöpfen und
+  Adressleiste war schon senkrecht mittig (interne Schrift). Die
+  Seitenfläche beginnt bei y 40 statt 30: PC-Tests mit Seitenkoordinaten
+  um 10 px verschoben (Tipps, Pixelprüfungen, Menüzeilen, Bildausschnitt
+  ohne Leiste 42 statt 32, Maske der Adresszeile y 3–37).
+  Nachweis: erster Lauf nach der Änderung: 4 Tests rot (bilder_jpeg_png,
+  zwei Formular-Auswahllisten, lesezeichen_verlauf_adressleiste – alle
+  mit festen Koordinaten), nach dem Verschieben 74/74 grün;
+  `b1_pc_seite`, `b8_pc_tabs` (Leiste 40 px, Symbole mittig)). Voller Lauf FEHLER=0
+  (netsurf 64 Bit 74, i686 84). Firmware Waveshare 5 896 960, Guition
+  5 900 096 Bytes, ohne Warnungen in den geänderten Dateien.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

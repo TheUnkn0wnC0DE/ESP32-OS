@@ -1517,8 +1517,8 @@ setTimeout(() => console.log('lebt', n > 0, q.value.length >= 0, t.value.length 
         };
         let mut schritte = Vec::new();
         let mut t = 1200;
-        // Ziele: Adressleiste, Textfeld (Seite ab y 30: 30–70), mehrzeilig (70–130)
-        let ziele = [(300, 15, false), (100, 50, false), (100, 100, true)];
+        // Ziele: Adressleiste, Textfeld (Seite ab y 40: 40–80), mehrzeilig (80–140)
+        let ziele = [(300, 15, false), (100, 60, false), (100, 110, true)];
         for runde in 0..60 {
             let (x, y, enter) = ziele[runde % 3];
             schritte.push(format!("{t}:{x}:{y}"));
@@ -1619,10 +1619,10 @@ setTimeout(() => f.submit(), 3000);
                     .into(),
             )
         });
-        // Seite ab y 30 (Werkzeugleiste): q 30–70, k 70–110, t ab 110
-        // (NetSurf nimmt die Höhe aus rows: 37), Link 147–187. Tippen ohne Antippen (Fokus vom Skript), Eingabe,
+        // Seite ab y 40 (Werkzeugleiste): q 40–80, k 80–120, t ab 120
+        // (NetSurf nimmt die Höhe aus rows: 37), Link 157–197. Tippen ohne Antippen (Fokus vom Skript), Eingabe,
         // „z“ ersetzt die Auswahl, Link antippen, Kästchen antippen.
-        assert!(c_umgebung("NS_TEST_EINGABE", "1000:T:abc\\n;1600:T:z\\n;2200:100:167;2600:20:90"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1000:T:abc\\n;1600:T:z\\n;2200:100:177;2600:20:100"));
         let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 4500, true).expect("Bild");
         assert_eq!(r, 0, "Frontend endet normal");
         let k = js_konsole(true);
@@ -1797,9 +1797,9 @@ s.addEventListener('change', () => console.log('auswahl change', s.value, s.sele
 setTimeout(() => { s.value = '3'; console.log('gesetzt', s.value, s.selectedIndex, s.options[2].selected); }, 300);
 setTimeout(() => { s.selectedIndex = 2; console.log('index', s.value); }, 1800);
 </script></body></html>"#;
-        // Liste ab y 30: Menü öffnet darunter, Einträge bei y 69/88/108
+        // Liste ab y 40: Menü öffnet darunter, Einträge bei y 79/98/118
         // (Bild beim Erkunden). „eins“ wählen, später Menü offen lassen.
-        assert!(c_umgebung("NS_TEST_EINGABE", "1000:50:42;1400:40:69;2200:50:42"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1000:50:52;1400:40:79;2200:50:52"));
         let (r, bild) = lauf_mit(&data_url(html), 800, 480, 2700, true).expect("Bild");
         assert_eq!(r, 0, "Frontend endet normal");
         let k = js_konsole(true);
@@ -1810,8 +1810,8 @@ setTimeout(() => { s.selectedIndex = 2; console.log('index', s.value); }, 1800);
         // Menü offen: die markierte Zeile (blau) ist „drei“ (vom Skript), nicht „eins“
         let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         let blau = |c: u32| (c & 0xFF) > 0xC0 && ((c >> 16) & 0xFF) < 0xA0;
-        assert!(blau(px(150, 108)), "„drei“ markiert: {:06x}", px(150, 108));
-        assert!(!blau(px(150, 69)), "„eins“ nicht markiert: {:06x}", px(150, 69));
+        assert!(blau(px(150, 118)), "„drei“ markiert: {:06x}", px(150, 118));
+        assert!(!blau(px(150, 79)), "„eins“ nicht markiert: {:06x}", px(150, 79));
     }
 
     /// Z25: Auswahlliste in einem Formular nach einem Neu-Layout – NetSurf
@@ -1851,7 +1851,7 @@ setTimeout(() => {
 setTimeout(() => { s.value = '4'; console.log('wert', s.value, s.options.length); }, 1300);
 </script></body></html>"#;
         // Menü öffnen, nachdem beide Neu-Layouts durch sind
-        assert!(c_umgebung("NS_TEST_EINGABE", "1700:50:42"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1700:50:52"));
         let (r, bild) = lauf_mit(&data_url(html), 800, 480, 2200, true).expect("Bild");
         assert_eq!(r, 0, "Frontend endet normal");
         let k = js_konsole(true);
@@ -1860,11 +1860,11 @@ setTimeout(() => { s.value = '4'; console.log('wert', s.value, s.options.length)
         let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         let dunkel = |c: u32| ((c >> 16) & 0xFF) < 0x60 && ((c >> 8) & 0xFF) < 0x60 && (c & 0xFF) < 0x60;
         let zeile = |y0: usize, y1: usize| (y0..y1).flat_map(|y| (8..190).map(move |x| (x, y))).filter(|&(x, y)| dunkel(px(x, y))).count();
-        let baender: Vec<usize> = (0..12).map(|i| zeile(50 + i * 10, 60 + i * 10)).collect();
-        println!("dunkle Punkte je 10 Zeilen ab y 50: {baender:?}");
-        // drei Zeilen Text im Menü (y 60–115), darunter nichts mehr
-        assert!(zeile(60, 117) > 0, "Menü mit drei Zeilen: {baender:?}");
-        assert_eq!(zeile(122, 175), 0, "keine weiteren Zeilen im Menü: {baender:?}");
+        let baender: Vec<usize> = (0..12).map(|i| zeile(60 + i * 10, 70 + i * 10)).collect();
+        println!("dunkle Punkte je 10 Zeilen ab y 60: {baender:?}");
+        // drei Zeilen Text im Menü (y 70–125), darunter nichts mehr
+        assert!(zeile(70, 127) > 0, "Menü mit drei Zeilen: {baender:?}");
+        assert_eq!(zeile(132, 185), 0, "keine weiteren Zeilen im Menü: {baender:?}");
     }
 
     /// Z25 (Review): Auch eine ausgeblendete Auswahlliste eines Formulars
@@ -1902,7 +1902,7 @@ setTimeout(() => { document.getElementById('t').innerHTML = ''; s.style.display 
 setTimeout(() => { console.log('sichtbar', s.value, s.options.length, document.getElementById('t').options.length); }, 2100);
 </script></body></html>"#;
         // Menü öffnen, nachdem die Liste eingeblendet ist
-        assert!(c_umgebung("NS_TEST_EINGABE", "2300:50:42"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "2300:50:52"));
         let (r, bild) = lauf_mit(&data_url(html), 800, 480, 2800, true).expect("Bild");
         assert_eq!(r, 0, "Frontend endet normal");
         let k = js_konsole(true);
@@ -1911,12 +1911,12 @@ setTimeout(() => { console.log('sichtbar', s.value, s.options.length, document.g
         let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         let dunkel = |c: u32| ((c >> 16) & 0xFF) < 0x60 && ((c >> 8) & 0xFF) < 0x60 && (c & 0xFF) < 0x60;
         let zeile = |y0: usize, y1: usize| (y0..y1).flat_map(|y| (8..190).map(move |x| (x, y))).filter(|&(x, y)| dunkel(px(x, y))).count();
-        let baender: Vec<usize> = (0..14).map(|i| zeile(50 + i * 10, 60 + i * 10)).collect();
-        println!("dunkle Punkte je 10 Zeilen ab y 50: {baender:?}");
-        // Menü unter der Liste (wie javascript_auswahl): drei Zeilen y 60–117,
+        let baender: Vec<usize> = (0..14).map(|i| zeile(60 + i * 10, 70 + i * 10)).collect();
+        println!("dunkle Punkte je 10 Zeilen ab y 60: {baender:?}");
+        // Menü unter der Liste (wie javascript_auswahl): drei Zeilen y 70–127,
         // darunter nichts (die zweite Liste steht tiefer)
-        assert!(zeile(60, 117) > 0, "Menü mit Zeilen: {baender:?}");
-        assert_eq!(zeile(122, 175), 0, "keine weiteren Zeilen im Menü: {baender:?}");
+        assert!(zeile(70, 127) > 0, "Menü mit Zeilen: {baender:?}");
+        assert_eq!(zeile(132, 185), 0, "keine weiteren Zeilen im Menü: {baender:?}");
     }
 
     /// Z25: Grundfunktionen prüfen die Art des Knotens – Attribute an einem
@@ -2249,7 +2249,7 @@ setTimeout(() => {
 }, 300);
 </script></body></html>"#;
         // Menü nach dem Neu-Layout öffnen: zwei Zeilen, die zweite markiert
-        assert!(c_umgebung("NS_TEST_EINGABE", "1400:50:42"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1400:50:52"));
         let (r, bild) = lauf_mit(&data_url(html), 800, 480, 1900, true).expect("Bild");
         assert_eq!(r, 0, "Frontend endet normal");
         let k = js_konsole(true);
@@ -2257,9 +2257,9 @@ setTimeout(() => {
         assert!(k.contains("log: ersetzt b 2\n"), "{k}");
         let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         let blau = |c: u32| (c & 0xFF) > 0xC0 && ((c >> 16) & 0xFF) < 0xA0;
-        assert!(blau(px(150, 88)), "„B“ markiert: {:06x}", px(150, 88));
-        assert!(!blau(px(150, 69)), "„A“ nicht markiert: {:06x}", px(150, 69));
-        assert!(!blau(px(150, 108)), "keine markierte dritte Zeile: {:06x}", px(150, 108));
+        assert!(blau(px(150, 98)), "„B“ markiert: {:06x}", px(150, 98));
+        assert!(!blau(px(150, 79)), "„A“ nicht markiert: {:06x}", px(150, 79));
+        assert!(!blau(px(150, 118)), "keine markierte dritte Zeile: {:06x}", px(150, 118));
     }
 
     /// B7: localStorage dauerhaft je Herkunft – Seite 1 schreibt und geht
@@ -2673,8 +2673,8 @@ setTimeout(() => {
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         // ohne Werkzeugleiste (die Adresszeile zeigt den lokalen Pfad)
-        let oben = 32 * bild.breite as usize;
-        std::fs::write(dir.join("b2_pc_startseite.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 32, &bild.px[oben..])).unwrap();
+        let oben = 42 * bild.breite as usize;
+        std::fs::write(dir.join("b2_pc_startseite.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 42, &bild.px[oben..])).unwrap();
         // Kopfbalken (#3a6ea5) und weisses Suchfeld mit blauem Rand
         let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x3a_6ea5).count();
         assert!(blau > 800 * 40, "Kopf/Rahmen blau: {blau}");
@@ -3162,7 +3162,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
                 format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}", html.len())
             }
         });
-        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:100"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:110"));
         let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 3500, false).expect("Bild");
         assert_eq!(r, 0);
         let dl = ordner.join("Downloads");
@@ -3787,7 +3787,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         // Adresse von C tippen – Liste (300,15)
         let schritte = [
             "1000:238:15".to_string(),
-            "1500:150:160".to_string(),
+            "1500:150:170".to_string(),
             "2500:600:15".to_string(),
             format!("2800:T:http://127.0.0.1:{port}/c\\n"),
             // zweite Eingabe gleich danach: die Leiste muss wieder leer sein
@@ -3802,8 +3802,8 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         // ohne Werkzeugleiste (die Adresszeile kann lokale Pfade zeigen)
-        let oben = 32 * bild.breite as usize;
-        std::fs::write(dir.join("b4_pc_liste.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 32, &bild.px[oben..])).unwrap();
+        let oben = 42 * bild.breite as usize;
+        std::fs::write(dir.join("b4_pc_liste.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 42, &bild.px[oben..])).unwrap();
         let a = anfragen.lock().unwrap().clone();
         println!("Anfragen {a:?}");
         let liste = std::fs::read_to_string(ordner.join("liste.html")).expect("liste.html");
@@ -3861,12 +3861,12 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         ressourcen();
         assert!(c_umgebung("NS_DATEN_ORDNER", &ordner));
         // „Liste“ antippen, dann das erste Lesezeichen (Seite A)
-        assert!(c_umgebung("NS_TEST_EINGABE", "1000:300:15;2500:300:157"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1000:300:15;2500:300:167"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/c"), 800, 480, 4000, false).expect("Bild");
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
-        let oben = 32 * bild.breite as usize;
-        std::fs::write(dir.join("b4_pc_aus_liste.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 32, &bild.px[oben..])).unwrap();
+        let oben = 42 * bild.breite as usize;
+        std::fs::write(dir.join("b4_pc_aus_liste.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 42, &bild.px[oben..])).unwrap();
         let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
         assert!(gruen >= 200 * 100 * 9 / 10, "Seite A aus der Liste geöffnet: grün {gruen}");
     }
@@ -3887,7 +3887,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
     fn ohne_adresse(bild: &Bild) -> Vec<u8> {
         let mut px = bild.px.clone();
         let b = bild.breite as usize;
-        for y in 3..27.min(bild.hoehe as usize) {
+        for y in 3..37.min(bild.hoehe as usize) {
             for x in 334..(b.saturating_sub(92)) {
                 px[y * b + x] = 0xFF_FFFF;
             }
@@ -3931,8 +3931,8 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("b5_pc_gescrollt.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
-        // Seitenbereich beginnt unter der Werkzeugleiste (y = 30)
-        assert_eq!(b5_farbe(&bild, 100, 40), 0x00_FF00, "oben grün (300 px gescrollt)");
+        // Seitenbereich beginnt unter der Werkzeugleiste (y = 40)
+        assert_eq!(b5_farbe(&bild, 100, 50), 0x00_FF00, "oben grün (300 px gescrollt)");
         assert_eq!(b5_farbe(&bild, 100, 340), 0x00_00FF, "darunter blau");
     }
 
@@ -4011,8 +4011,8 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
             }
         });
         tastatur_meldungen();
-        // Feld (Seite 0..300 × 0..40, unter der Werkzeugleiste ab y 30)
-        assert!(c_umgebung("NS_TEST_EINGABE", "1000:100:50;1400:T:abc\\n"));
+        // Feld (Seite 0..300 × 0..40, unter der Werkzeugleiste ab y 40)
+        assert!(c_umgebung("NS_TEST_EINGABE", "1000:100:60;1400:T:abc\\n"));
         let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 3000, false).expect("Bild");
         assert_eq!(r, 0);
         let a = anfragen.lock().unwrap().clone();
@@ -4020,7 +4020,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         println!("Anfragen {a:?}\nTastatur {m:?}");
         assert!(a.iter().any(|p| p == "/suche?q=abc"), "Formular abgeschickt: {a:?}");
         let an = m.iter().find(|e| e.0).expect("Fokus an gemeldet");
-        assert!(an.2 >= 30 && an.2 <= 30 + 45 && an.3 > 0, "Lage im Feld: {an:?}");
+        assert!(an.2 >= 40 && an.2 <= 40 + 45 && an.3 > 0, "Lage im Feld: {an:?}");
         assert!(m.iter().any(|e| !e.0), "Fokus wieder abgegeben: {m:?}");
     }
 
@@ -4078,17 +4078,17 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
             let p = bild.px[y * bild.breite as usize + x];
             ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF)
         };
-        // Seite ab y = 30; JPEG halb so gross: rotes Feld (8..32), blaues
+        // Seite ab y = 40; JPEG halb so gross: rotes Feld (8..32), blaues
         // (64..88), Sonne um (246, 57)
-        let (r0, g0, b0) = rgb(20, 30 + 20);
+        let (r0, g0, b0) = rgb(20, 40 + 20);
         assert!(r0 > 180 && g0 < 80 && b0 < 80, "rotes Feld im JPEG: {:?}", (r0, g0, b0));
-        let (r1, g1, b1) = rgb(76, 30 + 20);
+        let (r1, g1, b1) = rgb(76, 40 + 20);
         assert!(b1 > 180 && r1 < 80 && g1 < 100, "blaues Feld im JPEG: {:?}", (r1, g1, b1));
-        let (r2, g2, b2) = rgb(246, 30 + 57);
+        let (r2, g2, b2) = rgb(246, 40 + 57);
         assert!(r2 > 200 && g2 > 160 && b2 < 120, "Sonne im JPEG: {:?}", (r2, g2, b2));
-        // PNG darunter (ab y = 270): Ecke durchsichtig → Grün, Rechteck blau
-        assert_eq!(rgb(4, 274), (0, 255, 0), "Hintergrund scheint durchs PNG");
-        let (r3, g3, b3) = rgb(50, 270 + 40);
+        // PNG darunter (ab y = 280): Ecke durchsichtig → Grün, Rechteck blau
+        assert_eq!(rgb(4, 284), (0, 255, 0), "Hintergrund scheint durchs PNG");
+        let (r3, g3, b3) = rgb(50, 280 + 40);
         assert!(b3 > 180 && r3 < 100, "blaues Rechteck im PNG: {:?}", (r3, g3, b3));
     }
 
@@ -4194,7 +4194,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert!(hoechst <= 2 && spitze <= 2 * 640 * 480 * 4, "nur sichtbare Bilder dekodiert: {hoechst} Bitmaps, {spitze} Byte");
         assert!(verworfen >= 3, "unsichtbare Bilder verworfen: {verworfen}");
         // das zuletzt gezeigte Bild (b5) ist richtig gezeichnet: rotes Feld
-        let p = bild.px[(30 + 20) * bild.breite + 20];
+        let p = bild.px[(40 + 20) * bild.breite + 20];
         let (r0, g0, b0) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
         assert!(r0 > 180 && g0 < 80 && b0 < 80, "rotes Feld im zuletzt gezeigten Bild: {:?}", (r0, g0, b0));
     }
@@ -4322,8 +4322,8 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         }
         let _z = Zuruecksetzen;
         let seite = data_url("<html><body style='margin:0;font-size:32px'><p style='margin:0'>Erste Zeile</p><p style='margin:0'>Hallo Welt Ablage</p></body></html>");
-        // Zeile ab y = 30 (unter der Werkzeugleiste), von links über den Text
-        assert!(c_umgebung("NS_TEST_EINGABE", "600:314:-23;800:D:5:82:700:82"));
+        // Zeile ab y = 40 (unter der Werkzeugleiste), von links über den Text
+        assert!(c_umgebung("NS_TEST_EINGABE", "600:314:-23;800:D:5:92:700:92"));
         let (r, _bild) = lauf_mit(&seite, 800, 480, 2000, false).expect("Bild");
         assert_eq!(r, 0);
         let t = ablage_inhalt();
@@ -4378,7 +4378,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         });
         let farbe = |bild: &Bild, x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         // Link, dann „Tabs 2“ (rechts in der Werkzeugleiste), zweite Zeile
-        assert!(c_umgebung("NS_TEST_EINGABE", "1500:100:100;3000:770:15;3600:200:115"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1500:100:110;3000:770:15;3600:200:125"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 5000, false).expect("Bild");
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
@@ -4464,7 +4464,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         });
         // Link zweimal antippen: test.bin und test (2).bin; dann der Link auf
         // die Datei, deren Übertragung abbricht (B-Review: halbe Datei weg)
-        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:100;2500:100:100;3800:100:250"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:110;2500:100:110;3800:100:260"));
         let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 5500, false).expect("Bild");
         assert_eq!(r, 0);
         let dl = ordner.join("Downloads");
@@ -4759,7 +4759,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         let farbe = |bild: &Bild, x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
         // Link (neuer Tab lädt 3 s), „Tabs 2“, „X“ der ersten Zeile (der neue
         // Tab), dann Formularfeld antippen und tippen, weiterlaufen lassen
-        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:100;1800:770:15;2400:754:83;3200:100:255;3500:T:abc"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:110;1800:770:15;2400:754:93;3200:100:265;3500:T:abc"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 6000, false).expect("Bild");
         assert_eq!(r, 0, "Browser endet normal");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
