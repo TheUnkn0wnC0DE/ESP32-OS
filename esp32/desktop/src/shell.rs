@@ -781,11 +781,8 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_MEHR, c);
         text(x + 6, (LEISTE_H - 16) / 2, &format!("+{}", verdeckt.len()), tf);
     }
-    if let Some((system, pool)) = speicher {
-        speicher_zeichnen(w - rechts, system, pool);
-    }
     if wlan != 0 {
-        let x = w - rechts + speicher_breite + 2;
+        let x = w - rechts + 2;
         sys::knopf((x as u32) << 16 | (WLAN_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_WLAN | 0x4000_0000, 0);
         let (verbunden, verbindet, balken) = (wlan & 2 != 0, wlan & 4 != 0, (wlan >> 3 & 7) as u8);
         for i in 0..4u8 {
@@ -808,7 +805,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         }
     }
     if akku <= 100 {
-        let ax = w - rechts + speicher_breite + 4 + if wlan != 0 { WLAN_W } else { 0 };
+        let ax = w - rechts + 4 + if wlan != 0 { WLAN_W } else { 0 };
         let c = if akku < 20 { 0xE04040 } else { 0x60D070 };
         sys::rechteck((ax as u32) << 16 | 22, 16 << 16 | 14, 0xD0D0D0);
         sys::rechteck(((ax + 22) as u32) << 16 | 2, 20 << 16 | 6, 0xD0D0D0);
