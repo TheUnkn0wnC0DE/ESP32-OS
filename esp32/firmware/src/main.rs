@@ -1014,7 +1014,12 @@ fn main() {
             battery_t += 1;
             if battery_t % 110 == 1 {
                 // ~alle 2 s
-                rahmen.akku(b.read_mv().and_then(pudding_core::battery::percent));
+                let mv = b.read_mv();
+                // ~jede Minute ins Log (Z48: Nachweis am Board)
+                if battery_t % 3300 == 1 {
+                    log::info!("Akku: {mv:?} mV, {:?} %", mv.and_then(pudding_core::battery::percent));
+                }
+                rahmen.akku(mv.and_then(pudding_core::battery::percent));
             }
         }
 

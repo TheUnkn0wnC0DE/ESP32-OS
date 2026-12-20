@@ -4373,13 +4373,31 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   SPI-Nachbildung, (c) App „Meshtastic“ (Nachrichten, Knoten), (d) Funk am
   Board – erst mit dem Modul (Nutzer kauft es).
 
-- [ ] **Z48 Akkuanzeige Waveshare (20.12.)** – laut Schaltplan BAT
+- [x] **Z48 Akkuanzeige Waveshare (20.12.)** – laut Schaltplan BAT
   (Akku direkt) → 200 kΩ/100 kΩ (Faktor 3,0, immer angeschlossen) →
   GPIO20 (BAT_ADC); `BATTERY` je Board (Waveshare an, Guition aus), am
-  Board mit Akku nachmessen.
+  Board mit Akku nachmessen. Umgesetzt (`board/waveshare.rs`,
+  `board/guition.rs`; der alte Vorschlag „eigener Teiler an GPIO21“
+  entfällt); die Firmware schreibt den Wert jede Minute ins Log. Nachweis
+  am Waveshare (Akku dran, USB): „Akku: Some(4200) mV, Some(100) %“ nach
+  3 s und „4203 mV“ nach 21 s (Ladeschluss 4,2 V). Anzeige in der
+  Taskleiste wie im Test `p5_leiste_akku`. Firmware Waveshare 5 984 896
+  Bytes (96,1 % der App-Partition), Guition 5 982 432 (98,2 % von
+  6 094 848 – auch dort knapp, Z49).
 - [ ] **Z49 Mehr Platz für die Firmware** – Waveshare-App-Partition zu 96 %
   voll (32 MB Flash); Partitionstabelle prüfen, ohne Spielstände/Daten zu
   verlieren.
+- [ ] **Z50 Widgets auf dem Desktop** – Kachelspalte (232 px) rechts
+  neben den Symbolen, nur wenn dort Platz ist (Guition 800×480, Waveshare
+  1280×720; nicht im 640×360-Testbild): Uhr mit Datum, Wetter (Symbol,
+  Temperatur, Ort, „Stand“; `@icon` holt es alle 30 min, nach Fehler nach
+  5 min, nur mit WLAN und Ort; letzter Stand in der Konfiguration, auch
+  von der Wetter-App), Akku (nur wenn gemessen), nächster Wecker (nur wenn
+  an). Gezeichnet in den Desktop-Puffer (kein Flackern), `@icon` prüft jede
+  Sekunde und zeichnet bei Änderung neu. Tipp öffnet Uhr/Wetter/
+  Einstellungen (Akku). Einstellungen → Anzeige → „Widgets:“ je Kachel
+  an/aus. Ladezustand („lädt“) nicht anzeigbar: STAT des Ladechips geht
+  nur an einen Testpunkt (Abweichung). Test `widgets_per_touch` (800×480).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

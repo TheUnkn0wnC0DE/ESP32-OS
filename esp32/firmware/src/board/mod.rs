@@ -72,12 +72,5 @@ pub struct BatterySense {
     pub divider: f32,
 }
 
-/// Vorschlag (siehe README, „Akkuanzeige“): GPIO 21 = Leisten-Pin 15,
-/// ADC1 Kanal 5; Akku+ → 200 kΩ → Pin 15 → 100 kΩ → GND (Pin 13),
-/// 100 nF parallel zu den 100 kΩ. Bei 4,2 V liegen am Pin 1,4 V.
-pub const BATTERY_SUGGESTED: BatterySense = BatterySense { gpio: 21, divider: 3.0 };
-
-/// Akkuanzeige – **aus**, bis der Spannungsteiler eingelötet ist. Danach:
-/// `Some(BATTERY_SUGGESTED)` (und `divider` ggf. mit einem Multimeter
-/// nachjustieren: 3,0 × gemessene Akkuspannung ÷ angezeigte Spannung).
-pub const BATTERY: Option<BatterySense> = None;
+// Akkuanzeige: `BATTERY` steht je Board in `waveshare.rs` / `guition.rs`
+// (Z48: das Waveshare misst den Akku selbst an GPIO 20).
