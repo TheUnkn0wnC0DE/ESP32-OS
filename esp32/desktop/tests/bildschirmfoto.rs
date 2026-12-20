@@ -1,6 +1,7 @@
 //! P6-Nachweis (PC): Bildschirmfoto per langem Druck auf die Uhr der
 //! Taskleiste und über das Startmenü – PNG im Ordner Screenshots der
-//! SD-Karte, gelesen und mit dem Bildschirm verglichen.
+//! SD-Karte, gelesen und mit dem Bildschirm verglichen. Z35: ein kurzer
+//! Tipp auf die Uhr öffnet den Kalender (offen: nach vorne, kein zweiter).
 
 use desktop::gesten::Gesten;
 use kern::{KernAlloc, sys};
@@ -117,4 +118,17 @@ fn bildschirmfoto_per_uhr_und_menue() {
     assert!(v[0].px[(my as usize + 60) * 640 + 100] & 0xFF_FFFF != 0xF4F4F4, "Menü nicht im Bild");
     let ziel = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet/p6_screenshot.png");
     std::fs::copy(&zweites, ziel).unwrap();
+
+    // Z35: kurzer Tipp auf die Uhr → Kalender
+    let kalender = || sys::fenster_liste().into_iter().filter(|w| w.titel == "Calendar").collect::<Vec<_>>();
+    f.tippen(640 - 30, 360 - 24);
+    bis(|| kalender().len() == 1, "Kalender über die Uhr");
+    assert_eq!(dateien(&ordner).len(), 2, "kurzer Tipp macht kein Bildschirmfoto");
+    // minimiert, dann wieder Tipp auf die Uhr: derselbe Kalender kommt nach vorne
+    sys::minimieren(0, kalender()[0].slot as u32);
+    bis(|| kalender().first().is_some_and(|w| w.minimiert), "Kalender minimiert");
+    f.tippen(640 - 30, 360 - 24);
+    bis(|| kalender().first().is_some_and(|w| !w.minimiert && w.aktiv), "Kalender wieder vorne");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kalender().len(), 1, "kein zweiter Kalender");
 }

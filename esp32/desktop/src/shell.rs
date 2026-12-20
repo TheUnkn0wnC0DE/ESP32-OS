@@ -627,7 +627,7 @@ const START_W: i32 = 112;
 const FENSTER_W: i32 = 132;
 const KNOPF_START: u32 = 2;
 const KNOPF_TASTATUR: u32 = 3;
-/// Uhr: langer Druck = Bildschirmfoto (P6).
+/// Uhr: langer Druck = Bildschirmfoto (P6), kurzer Tipp = Kalender (Z35).
 const KNOPF_UHR: u32 = 4;
 /// WLAN-Anzeige (W6): öffnet Einstellungen → WLAN.
 const KNOPF_WLAN: u32 = 5;
@@ -800,7 +800,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
     let kx = w - rechts + 2 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
     sys::knopf((kx as u32) << 16 | 42, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_TASTATUR, 0x4E5A75);
     bild_auf(&symbol(118, 28), kx + 8, 6, |_, _| 0x4E5A75);
-    // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto)
+    // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto, Tipp = Kalender)
     sys::knopf(((w - 8 * 5 - 16) as u32) << 16 | (8 * 5 + 14) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_UHR | 0x4000_0000, 0);
     let z = sys::uhrzeit();
     let bcd = |v: u32| (v >> 4) * 10 + (v & 15);
@@ -860,7 +860,16 @@ pub fn taskbar() {
                     KNOPF_TASTATUR => sys::tastatur_umschalten(),
                     // langer Druck auf die Uhr = Bildschirmfoto
                     KNOPF_UHR if rechts => starten("@screenshot"),
-                    KNOPF_UHR => {}
+                    // kurzer Tipp: Kalender – ist er schon offen, nach vorne
+                    KNOPF_UHR => {
+                        let titel = kern::sprache::t("Calendar", "Kalender");
+                        match sys::fenster_liste().into_iter().find(|f| f.titel == titel) {
+                            Some(f) => {
+                                sys::minimieren(2, f.slot as u32);
+                            }
+                            None => starten("kalender"),
+                        }
+                    }
                     KNOPF_WLAN => {
                         let _ = kern::datei::starten("/sys/einstellungen", "wifi");
                     }

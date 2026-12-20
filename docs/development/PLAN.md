@@ -4215,6 +4215,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   engere Zeilenhöhe der Leiste. Voller Lauf FEHLER=0; Firmware
   Waveshare 5 908 912, Guition 5 912 176 Bytes.
 
+- [x] **Z35 Uhr der Taskleiste öffnet den Kalender (20.12.)** – kurzer
+  Tipp auf die Uhr startet den Kalender; ist er schon offen (auch
+  minimiert), kommt dasselbe Fenster nach vorne. Langer Druck bleibt
+  Bildschirmfoto (P6). Nachweis: Touch-Test `bildschirmfoto_per_uhr_und_menue`
+  erweitert (Tipp → ein Kalender, kein Bildschirmfoto; minimiert, Tipp →
+  wieder vorne und aktiv, weiter genau ein Kalender). Voller Lauf FEHLER=0;
+  Firmware Waveshare 5 910 448, Guition 5 913 712 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

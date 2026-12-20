@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Taskbar:** tapping the clock opens the calendar (or brings it to the front).
 - **Mine Field:** remembers the best time of a won game.
 - **Music:** *Shuffle* plays the titles in a mixed order (each once), *Repeat* switches between off, all titles and the current title.
 - **Info:** the About window shows how long the system has been running.
