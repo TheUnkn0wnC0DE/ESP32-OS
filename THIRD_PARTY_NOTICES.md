@@ -60,6 +60,8 @@ check and are compiled into the firmware.
 | **ESP-IDF v5.5.5** | esp-idf-sys (Cargo build) | Espressif Systems | Apache-2.0 (components with their own licenses) |
 | **esp_hosted 3.1.0**, **esp_wifi_remote 1.6.5** | `esp32/firmware/werkzeuge/komponenten_holen.py`, ESP component manager | Espressif Systems | Apache-2.0 |
 | **nanomp3 0.2.0**, **nanomp3-core 0.2.0** (MP3 decoder of the music player, a Rust port of minimp3) | Cargo (`Cargo.lock`) | Robert B. Langer; minimp3: lieff (CC0-1.0) | MIT OR Apache-2.0 |
+| **md-5**, **sha2**, **digest**, **crypto-common**, **block-buffer**, **generic-array**, **typenum**, **cpufeatures** (ESPHome OTA and dependencies; versions in Cargo lockfiles) | Cargo (`Cargo.lock`) | See each included upstream license text | MIT option where dual-licensed; `LICENSES/MIT-ota-*.txt` |
+| **subtle** 2.6.1 (ESPHome OTA) | Cargo (`Cargo.lock`) | Isis Agora Lovecruft; Henry de Valence | BSD-3-Clause; [`LICENSES/BSD-3-Clause-subtle.txt`](LICENSES/BSD-3-Clause-subtle.txt) |
 | Rust crates (esp-idf-svc, esp-idf-hal, esp-idf-sys, log, …) | Cargo (`Cargo.lock`) | their authors | mostly MIT OR Apache-2.0 – see each crate |
 
 ## Game data (never contained, never distributed)
