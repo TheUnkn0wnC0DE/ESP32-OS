@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 20.12. – Z23/Z24/Z25 gepusht (Z25 JavaScript-Anbindung)
+## 20.12. – Z23 bis Z27 gepusht (JavaScript-Anbindung, UI-Runde 4)
 
 - Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`
   gepusht, beide Boards mit normaler Z24-Firmware (Desktop bereit nach
@@ -19,8 +19,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   (Auswahlliste in einem Formular bekam beim Neu-Layout ihre Optionen
   doppelt), Review-Befunde behoben, voller Lauf FEHLER=0. Nachweis in
   PLAN Z25; beide Boards danach mit normaler Z25-Firmware.
-- Danach offen: UI-Vorschläge 4/11 Taskleiste, 5 Malen-Werkzeugleiste,
-  10 Schreibmodus Notizen, 15 Browser-Werkzeugleiste.
+- Z26: UI-Vorschläge 5 (Malen), 10 (Schreibmodus Notizen), 4/11
+  (Taskleiste); Z27: Vorschlag 15 (Browser-Werkzeugleiste 40 px). Damit
+  sind alle Vorschläge der UI-Durchsicht umgesetzt oder begründet nicht
+  (Sudoku 28 px, siehe Z23). Beide Boards mit Z27-Firmware.
+- Offen: N1 (Cookie-Fix veröffentlichen, spätestens 23.12.).
 
 ## 19.12. (21:40) – Übergabe: Z22 gepusht, Z23 fertig aber nicht committet
 

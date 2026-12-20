@@ -4146,9 +4146,22 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Nachweis: erster Lauf nach der Änderung: 4 Tests rot (bilder_jpeg_png,
   zwei Formular-Auswahllisten, lesezeichen_verlauf_adressleiste – alle
   mit festen Koordinaten), nach dem Verschieben 74/74 grün;
-  `b1_pc_seite`, `b8_pc_tabs` (Leiste 40 px, Symbole mittig)). Voller Lauf FEHLER=0
+  `b1_pc_seite`, `b8_pc_tabs` (Leiste 40 px, Symbole mittig). Voller Lauf FEHLER=0
   (netsurf 64 Bit 74, i686 84). Firmware Waveshare 5 896 960, Guition
   5 900 096 Bytes, ohne Warnungen in den geänderten Dateien.
+
+- [x] **Z28 Review-Befunde zu Z26/Z27 (20.12.)** – Review-Subagent über
+  den Diff 4d5e686..f58c26e: kein hoher Befund. Behoben: (1) Notizen-
+  Schreibmodus nur mit dem eigenen Textfokus (vorher genügte das eigene
+  `fokus`: nahm der Browser den Fokus, sprang Notizen im Hintergrund in
+  den Schreibmodus); (2) Tastendruck nach einem Moduswechsel zeichnet das
+  ganze Fenster statt nur den Text (sonst gemischtes Bild); (3) nach
+  Ereignis 1 auch die Feldlage melden. Test-Hilfe `leistenpunkte` misst
+  in der Mitte der Meldungsleiste (y 50, vorher die Randzeile 40).
+  Bewusst nicht: Zwischenspeicher für die 20-px-Symbole der Taskleiste
+  (nur Rechenzeit beim Neuzeichnen schmaler Einträge, kein Speicherzuwachs).
+  Nachweis: `tests/notizen.rs` und die Meldungsleisten-Tests grün; voller
+  Lauf `alle_tests.sh` FEHLER=0; Firmware beider Boards gebaut.
 
 ## Abweichungen
 

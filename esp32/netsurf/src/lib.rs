@@ -3315,9 +3315,9 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
     }
 
     /// Q2.4: Punkte der Farbe `farbe` in der Zeile der Meldungsleiste
-    /// (Werkzeugleiste bis y 30, Leiste 30–50).
+    /// (Werkzeugleiste bis y 40, Leiste 40–60).
     fn leistenpunkte(bild: &Bild, farbe: u32) -> usize {
-        let y = 40usize;
+        let y = 50usize;
         bild.px[y * bild.breite as usize..(y + 1) * bild.breite as usize].iter().filter(|&&p| p & 0xFF_FFFF == farbe).count()
     }
 

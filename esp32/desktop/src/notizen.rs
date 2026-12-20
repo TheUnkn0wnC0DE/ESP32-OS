@@ -100,8 +100,10 @@ fn erste_zeile(z: &Zustand, marke_zeile: usize) -> usize {
 
 /// Schreibmodus: eigener Textfokus und die Tastatur ist zu sehen (nach
 /// „Weg“ wieder die volle Ansicht – das Ausblenden zeichnet das Fenster neu).
+/// Review Z26: nur mit dem eigenen Textfokus – nimmt ein anderes Programm
+/// ihn (Adressleiste im Browser), gilt hier wieder die volle Ansicht.
 fn schreibmodus(z: &Zustand) -> bool {
-    z.fokus && sys::tastatur_soll().0
+    z.fokus && sys::textfeld_mit_fokus().is_some_and(|t| Some(t) == kern::eigene_tid()) && sys::tastatur_soll().0
 }
 
 /// Textbereich: (y, Höhe, sichtbare Zeilen) je nach Modus.
@@ -444,7 +446,14 @@ pub fn programm() {
                 zeichnen(&z);
                 feld_melden(&z);
             }
-            1 => zeichnen(&z),
+            1 => {
+                // Review Z26: Lage des Felds auch hier – fällt ein
+                // Moduswechsel auf ein Neuzeichnen, sähe Ereignis 0 ihn nicht
+                zeichnen(&z);
+                if z.fokus {
+                    feld_melden(&z);
+                }
+            }
             2 => {
                 let mut neu = false;
                 // Titel (*), Speichern-Knopf und Meldung ändern sich nur
@@ -459,7 +468,9 @@ pub fn programm() {
                     neu |= taste(&mut z, c);
                 }
                 if neu {
-                    if vorher == (z.geaendert, z.status.clone()) {
+                    // Review Z26: Modus inzwischen gewechselt (Taskleiste) –
+                    // ganzes Fenster, sonst stünde der Text im alten Rahmen
+                    if vorher == (z.geaendert, z.status.clone()) && schreibmodus(&z) == z.modus.get() {
                         text_zeichnen(&z);
                     } else {
                         zeichnen(&z);
