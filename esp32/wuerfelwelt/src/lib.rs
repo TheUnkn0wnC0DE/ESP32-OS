@@ -24,7 +24,7 @@ use spatz::color::Color;
 use spatz::math::{Mat4, Vec3, cos, floor, sin};
 use spatz::render::{Camera, DrawList, DrawMode, DrawParams, Mesh, MeshId, MeshStore};
 use spieler::{Absicht, Spieler};
-use steuerung::{SLOTS, Steuerung, slot_rechteck};
+use steuerung::{SLOTS, Steuerung, slot_rechteck_mit};
 use welt::{ABSCHNITT, Block, GX, GZ, NX, NY, NZ, Seite, Treffer, WASSER, Welt, abschnitt_index};
 
 pub const W: usize = 640;
@@ -52,6 +52,7 @@ struct Partikel {
 }
 
 pub struct Wuerfelwelt {
+    groesse: (usize, usize),
     welt: Welt,
     store: MeshStore,
     /// Je Abschnitt: 6 Richtungsnetze, durchscheinend, leuchtend.
@@ -137,6 +138,15 @@ pub fn stand_gueltig(bytes: &[u8]) -> bool {
 impl Wuerfelwelt {
     /// Neue Welt oder gespeicherter Stand (Bytes aus `speichern`).
     pub fn neu(spielstand: Option<&[u8]>) -> Self {
+        Self::mit_groesse(spielstand, W, H)
+    }
+
+    /// Neue Welt mit 1280×800-Szene und entsprechend positionierter Steuerung.
+    pub fn neu_nativ(spielstand: Option<&[u8]>) -> Self {
+        Self::mit_groesse(spielstand, 1280, 800)
+    }
+
+    fn mit_groesse(spielstand: Option<&[u8]>, w: usize, h: usize) -> Self {
         let geladen = spielstand.and_then(Welt::laden);
         let (welt, rest) = match geladen {
             Some((w, rest)) => (w, Some(rest)),
@@ -151,6 +161,7 @@ impl Wuerfelwelt {
         let meer_boden = store.add(boden);
         let meer = store.add(oben);
         let mut s = Self {
+            groesse: (w, h),
             spieler: Spieler::new(Vec3::ZERO),
             welt,
             store,
@@ -158,7 +169,7 @@ impl Wuerfelwelt {
             meer,
             meer_boden,
             list: DrawList::new(),
-            st: Steuerung::new(),
+            st: Steuerung::mit_groesse(w as i32, h as i32),
             zeit: 0.32,
             auswahl: 2,
             ziel: None,
@@ -378,10 +389,12 @@ impl Spiel for Wuerfelwelt {
     }
 
     fn render_size(&self) -> (usize, usize) {
-        (W, H)
+        self.groesse
     }
 
     fn bild(&mut self, fd: &mut FrameData, _perf: &Perf) {
+        let (w, h) = self.groesse;
+        let himmel_massstab = h as f32 / H as f32;
         let cam = self.kamera();
         let env = himmel::umgebung(self.zeit);
         let auge = cam.position;
@@ -424,7 +437,7 @@ impl Spiel for Wuerfelwelt {
         for p in &self.partikel {
             self.list.sprite(p.pos, 0.14, p.farbe);
         }
-        fd.szene_beginnen(&cam, &env, W, H, &self.store, &self.list);
+        fd.szene_beginnen(&cam, &env, w, h, &self.store, &self.list);
 
         // Umriss des Zielblocks und Himmelskörper (Bildpunkte vorab).
         let umriss = self.ziel.and_then(|t| umriss_linien(fd, t.pos));
@@ -454,7 +467,7 @@ impl Spiel for Wuerfelwelt {
                 continue;
             }
             if let Some((x, y, _)) = fd.projizieren(auge + dir * 100.0) {
-                scheiben.push((x, y, r, farbe, (staerke * 32.0) as u32));
+                scheiben.push((x, y, r * himmel_massstab, farbe, (staerke * 32.0) as u32));
             }
         }
 
@@ -469,22 +482,22 @@ impl Spiel for Wuerfelwelt {
                 c.mix_disc(x, y, r, hex(farbe), a);
             }
             for &(x, y, a) in &sterne {
-                c.mix_disc(x, y, 1.3, hex(0xFFFFFF), a.min(32));
+                c.mix_disc(x, y, 1.3 * himmel_massstab, hex(0xFFFFFF), a.min(32));
             }
             if unter_wasser {
-                mix_rect(c, 0, 0, W as i32, H as i32, hex(0x1A4A9A), 14);
+                mix_rect(c, 0, 0, w as i32, h as i32, hex(0x1A4A9A), 14);
             }
             if let Some(l) = &umriss {
                 for &(a, b) in l {
                     linie(c, a, b, hex(0x101014), 1.3);
                 }
             }
-            fadenkreuz(c, abbau);
-            leiste(c, auswahl);
+            fadenkreuz(c, abbau, w, h);
+            leiste(c, auswahl, w, h);
             if name_t > 0.0 {
                 let a = (name_t / 0.4).min(1.0);
-                mix_rect(c, 250, 288, 140, 20, hex(0x101018), (a * 20.0) as u32);
-                c.text_centered(320, 293, LEISTE[auswahl].name(), hex(0xFFFFFF), hex(0x000000), 1);
+                mix_rect(c, w as i32 / 2 - 70, h as i32 - 72, 140, 20, hex(0x101018), (a * 20.0) as u32);
+                c.text_centered(w as i32 / 2, h as i32 - 67, LEISTE[auswahl].name(), hex(0xFFFFFF), hex(0x000000), 1);
             }
             st.zeichne(c);
         });
@@ -555,8 +568,8 @@ fn linie(c: &mut Canvas, a: (f32, f32), b: (f32, f32), farbe: u16, dicke: f32) {
     c.fill_poly(&[(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)], farbe);
 }
 
-fn fadenkreuz(c: &mut Canvas, abbau: f32) {
-    let (x, y) = (W as i32 / 2, H as i32 / 2);
+fn fadenkreuz(c: &mut Canvas, abbau: f32, w: usize, h: usize) {
+    let (x, y) = (w as i32 / 2, h as i32 / 2);
     let dunkel = hex(0x000000);
     let weiss = hex(0xFFFFFF);
     mix_rect(c, x - 9, y - 2, 18, 4, dunkel, 12);
@@ -582,9 +595,9 @@ pub fn wuerfel_symbol(c: &mut Canvas, cx: f32, cy: f32, a: f32, b: Block) {
     c.fill_poly(&[(cx + a, cy - h), (cx, cy), (cx, cy + a), (cx + a, cy + h)], k(s, 0.64));
 }
 
-fn leiste(c: &mut Canvas, auswahl: usize) {
+fn leiste(c: &mut Canvas, auswahl: usize, w: usize, h: usize) {
     for (i, &b) in LEISTE.iter().enumerate() {
-        let (x, y, w, h) = slot_rechteck(i);
+        let (x, y, w, h) = slot_rechteck_mit(i, w as i32, h as i32);
         let an = i == auswahl;
         mix_rect(c, x, y, w, h, hex(0x101018), if an { 24 } else { 18 });
         wuerfel_symbol(c, (x + w / 2) as f32, (y + h / 2 + 1) as f32, 10.0, b);
@@ -633,6 +646,8 @@ mod tests {
     #[test]
     fn startet_auf_der_insel_und_zeichnet() {
         let mut w = Wuerfelwelt::neu(None);
+        assert_eq!(w.render_size(), (640, 360));
+        assert_eq!(w.touch_raster(), (640, 360));
         for _ in 0..60 {
             w.update(&Input::default(), DT);
         }
@@ -643,8 +658,70 @@ mod tests {
     }
 
     #[test]
+    fn native_szene_wird_in_streifen_und_vollbild_gleich_gezeichnet() {
+        use pudding_core::present::Layout;
+        use pudding_core::render::{Scratch, Target};
+
+        let mut welt = Wuerfelwelt::neu_nativ(None);
+        assert_eq!(welt.render_size(), (1280, 800));
+        assert_eq!(welt.touch_raster(), (1280, 800));
+        let mut fd = FrameData::new();
+        welt.bild(&mut fd, &Perf::default());
+        assert!(fd.prims() > 200);
+        let (w, h) = welt.render_size();
+        let mut referenz = alloc::vec![0; w * h];
+        let mut bild = alloc::vec![0; w * h];
+        let mut tiefe = alloc::vec![0; w * h];
+        let mut scratch = Scratch::default();
+        fd.render_band(&mut scratch, &mut Target::new(&mut referenz, &mut tiefe, w, h));
+        let layout = Layout::new(w, h, h, w, false);
+        for k in 0..layout.strips() {
+            let (y0, y1) = layout.strip(k);
+            let mut ziel = Target { color: &mut bild[y0 * w..y1 * w], depth: &mut tiefe[y0 * w..y1 * w], w, h, row0: y0 };
+            fd.render_band(&mut scratch, &mut ziel);
+        }
+        assert_eq!(bild, referenz);
+        assert_eq!(bild[(h / 2) * w + w / 2], hex(0xFFFFFF), "Fadenkreuz in der Bildschirmmitte");
+        let (x, y, _, _) = slot_rechteck_mit(2, w as i32, h as i32);
+        assert_eq!(bild[y as usize * w + x as usize], hex(0xFFFFFF), "ausgewähltes Feld an der Touchposition");
+        assert!(bild.iter().any(|&p| p != bild[0]));
+    }
+
+    #[test]
+    fn nativer_wasserfilter_deckt_den_ganzen_bildschirm() {
+        use pudding_core::render::{Scratch, Target};
+
+        let mut welt = Wuerfelwelt::neu_nativ(None);
+        welt.spieler.pos = Vec3::new(0.5, 11.6, 0.5);
+        assert_eq!(welt.welt.block(0, 13, 0), Block::Wasser);
+        let mut fd = FrameData::new();
+        let mut scratch = Scratch::default();
+        let mut unter_wasser = alloc::vec![0; 1280 * 800];
+        let mut ohne_filter = alloc::vec![0; 1280 * 800];
+        let mut tiefe = alloc::vec![0; 1280 * 800];
+        welt.bild(&mut fd, &Perf::default());
+        fd.render_band(&mut scratch, &mut Target::new(&mut unter_wasser, &mut tiefe, 1280, 800));
+        assert!(welt.welt.setzen(0, 13, 0, Block::Luft));
+        welt.bild(&mut fd, &Perf::default());
+        fd.render_band(&mut scratch, &mut Target::new(&mut ohne_filter, &mut tiefe, 1280, 800));
+        for (x, y) in [(200, 100), (1000, 100), (200, 600), (1000, 600)] {
+            assert_ne!(unter_wasser[y * 1280 + x], ohne_filter[y * 1280 + x], "Wasserfilter bei ({x}, {y})");
+        }
+    }
+
+    #[test]
     fn setzen_abbauen_und_speichern() {
-        let mut w = Wuerfelwelt::neu(None);
+        setzen_abbauen_und_speichern_mit(Wuerfelwelt::neu(None));
+    }
+
+    #[test]
+    fn nativ_setzen_abbauen_und_speichern() {
+        setzen_abbauen_und_speichern_mit(Wuerfelwelt::neu_nativ(None));
+    }
+
+    fn setzen_abbauen_und_speichern_mit(mut w: Wuerfelwelt) {
+        let (breite, hoehe) = w.render_size();
+        let aktion = |x: u16, y: u16| Input::touch_at(x + (breite - W) as u16, y + (hoehe - H) as u16);
         for _ in 0..60 {
             w.update(&Input::default(), DT);
         }
@@ -653,29 +730,30 @@ mod tests {
         w.update(&Input::default(), DT);
         let boden = w.ziel.expect("Boden im Blick");
         // Ziegel wählen und setzen.
-        let (x, y, ww, hh) = slot_rechteck(3);
+        let (x, y, ww, hh) = slot_rechteck_mit(3, breite as i32, hoehe as i32);
         w.update(&Input::touch_at((x + ww / 2) as u16, (y + hh / 2) as u16), DT);
         w.update(&Input::default(), DT);
-        w.update(&Input::touch_at(590, 214), DT);
+        w.update(&aktion(590, 214), DT);
         w.update(&Input::default(), DT);
         let p = [boden.pos[0] + boden.normale[0], boden.pos[1] + boden.normale[1], boden.pos[2] + boden.normale[2]];
         assert_eq!(w.welt.block(p[0], p[1], p[2]), Block::Ziegel, "gesetzt");
         // Abbauen halten (Ziegel: 0,9 s), danach loslassen.
         for _ in 0..52 {
-            w.update(&Input::touch_at(520, 262), DT);
+            w.update(&aktion(520, 262), DT);
         }
         w.update(&Input::default(), DT);
         assert_eq!(w.welt.block(p[0], p[1], p[2]), Block::Luft, "abgebaut");
         assert!(w.welt.block(boden.pos[0], boden.pos[1], boden.pos[2]).fest(), "Boden noch da");
         // Nochmal setzen, speichern, laden.
-        w.update(&Input::touch_at(590, 214), DT);
+        w.update(&aktion(590, 214), DT);
         w.update(&Input::default(), DT);
         assert_eq!(w.welt.block(p[0], p[1], p[2]), Block::Ziegel);
         w.beenden();
         let bytes = w.speichern().expect("Spielstand");
-        let v = Wuerfelwelt::neu(Some(&bytes));
-        assert_eq!(v.welt.block(p[0], p[1], p[2]), Block::Ziegel);
-        assert!((v.spieler.pos.x - w.spieler.pos.x).abs() < 1e-4, "Position geladen");
-        assert_eq!(v.auswahl, 3);
+        for v in [Wuerfelwelt::neu(Some(&bytes)), Wuerfelwelt::neu_nativ(Some(&bytes))] {
+            assert_eq!(v.welt.block(p[0], p[1], p[2]), Block::Ziegel);
+            assert!((v.spieler.pos.x - w.spieler.pos.x).abs() < 1e-4, "Position geladen");
+            assert_eq!(v.auswahl, 3);
+        }
     }
 }

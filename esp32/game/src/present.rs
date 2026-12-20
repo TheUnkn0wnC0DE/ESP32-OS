@@ -89,7 +89,7 @@ impl Layout {
     /// the rest (bilinear; on doubled pixels it stays nearly sharp, even when
     /// it scales down again as for ×1.25).
     pub fn cpu_scale(&self) -> usize {
-        2
+        if self.scale16 == 16 { 1 } else { 2 }
     }
 
     /// The remaining factor (sixteenths) the PPA applies to each block.

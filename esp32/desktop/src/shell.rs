@@ -445,18 +445,25 @@ pub fn fuellend(b: &Rgba, w: u32, h: u32) -> Rgba {
 }
 
 /// Hintergrund des Desktops: Verlauf (zeilenweise gezeichnet, ohne Puffer)
-/// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`,
-/// Bildschirmgrösse). Fehlt das Bild → blauer Verlauf.
+/// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`).
+/// Fehlt das Bild → blauer Verlauf.
 pub enum Grund {
     Verlauf(u32, u32),
     Bild(crate::konfig::Bild565),
+    GrossesBild(crate::konfig::HintergrundBild),
 }
 
 pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Grund {
     use crate::konfig::{Hintergrund, VERLAEUFE};
     let i = match hg {
-        Hintergrund::Bild(p) => match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
-            Some(b) => return Grund::Bild(b),
+        // Keep the expanded cache on the existing screens; larger screens
+        // must not retain a full-size image in the service's limited heap.
+        Hintergrund::Bild(p) => match if w as i64 * h as i64 <= 640 * 360 {
+            crate::konfig::hintergrund_lesen(w as u32, h as u32).map(Grund::Bild)
+        } else {
+            crate::konfig::HintergrundBild::lesen(w as u32, h as u32).map(Grund::GrossesBild)
+        } {
+            Some(b) => return b,
             None => {
                 sys::debug_text(&format!("Hintergrund {p}: vorbereitetes Bild fehlt\n"));
                 0
@@ -470,86 +477,97 @@ pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Gru
 fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
     use kern::grafik::zu565;
     let t0 = sys::zeit_ns();
-    // Ganzer Desktop erst im eigenen Puffer (RGB565 wie der Fensterpuffer),
-    // dann in einem Aufruf ins Fenster (O1): jeder Zeichenaufruf wartet sonst
-    // auf die Kernsperre, die der Compositor oft hält – am Board 923 ms für
-    // Grund, Symbole und Beschriftung. Gleiche Rechnung wie die Aufrufe
-    // (Rechteck, Funktion 65 mit 32 bpp, Funktion 4), also gleiche Bildpunkte.
+    // Streifen begrenzen den temporären Speicher auch bei grossen Bildschirmen.
     let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
-    let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
-    match grund {
-        Grund::Verlauf(oben, unten) => {
-            for y in 0..bh {
-                let c = zu565(verlauf(*oben, *unten, y as i32, h));
-                p.px[y * bw..(y + 1) * bw].fill(c);
-            }
-        }
-        Grund::Bild(b) => {
-            let n = bw.min(b.w as usize);
-            for y in 0..bh.min(b.h as usize) {
-                p.px[y * bw..y * bw + n].copy_from_slice(&b.px[y * b.w as usize..y * b.w as usize + n]);
-            }
-        }
-    }
-    let t_grund = sys::zeit_ns() - t0;
-    let (mut t_sym, mut t_misch, mut t_text) = (0u64, 0u64, 0u64);
     let hg_farbe = |x: i32, y: i32| match grund {
         Grund::Verlauf(oben, unten) => verlauf(*oben, *unten, y, h),
         Grund::Bild(b) => kern::grafik::von565(b.px[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]),
+        Grund::GrossesBild(b) => kern::grafik::von565(b.pixel(x.clamp(0, w - 1) as u32, y.clamp(0, h - 1) as u32)),
     };
     let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
-    let mut knoepfe = Vec::new();
-    for (i, a) in anwendungen().iter().filter(|a| a.auf_desktop).enumerate() {
-        let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
-        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
-        knoepfe.push(((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (10 + i as u32)));
-        let z0 = sys::zeit_ns();
-        let s = symbol(a.symbol, SYM);
-        let z1 = sys::zeit_ns();
-        // Alpha über den bekannten Untergrund mischen (wie bild_auf)
-        let (sx, sy) = (x + (ZELLE_W - SYM as i32) / 2, y + 4);
-        for yy in 0..s.h as i32 {
-            for xx in 0..s.w as i32 {
-                let (px, py) = (sx + xx, sy + yy);
-                if px < 0 || py < 0 || px >= w || py >= h {
-                    continue;
-                }
-                let q = s.px[(yy as u32 * s.w + xx as u32) as usize];
-                let al = q >> 24;
-                let u = hg_farbe(px, py);
-                let k = |sh: u32| ((q >> sh & 255) * al + (u >> sh & 255) * (255 - al)) / 255;
-                p.px[py as usize * bw + px as usize] = zu565(k(16) << 16 | k(8) << 8 | k(0));
-            }
-        }
-        let z2 = sys::zeit_ns();
-        // Beschriftung mit Schatten (wie text_schatten, Schrift 8×16 UTF-8)
-        let t: String = a.name().chars().take(13).collect();
-        let tw = 8 * t.chars().count() as i32;
-        let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, t.chars().count());
-        let mut z = kern::grafik::Zeichner::neu(&mut p);
-        for (dx, farbe) in [(1, 0x101010), (0, 0xFF_FFFF)] {
-            let c = zu565(farbe);
-            kern::schrift::zeichnen(
-                &zeichen,
-                kern::schrift::Kodierung::Utf8,
-                1,
-                x + (ZELLE_W - tw) / 2 + dx,
-                y + 8 + SYM as i32 + dx,
-                &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
-                None,
-            );
-        }
-        t_sym += z1 - z0;
-        t_misch += z2 - z1;
-        t_text += sys::zeit_ns() - z2;
-    }
-    let z_aus = sys::zeit_ns();
-    let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let apps: Vec<_> = anwendungen().into_iter().filter(|a| a.auf_desktop).collect();
+    let (mut t_grund, mut t_sym, mut t_misch, mut t_text, mut t_aus) = (0u64, 0u64, 0u64, 0u64, 0u64);
     sys::neuzeichnen(1);
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
-    sys::palettenbild(&roh, (bw as u32) << 16 | bh as u32, 0, 16, &[], 0);
-    for (kx, ky, id) in knoepfe {
-        sys::knopf(kx, ky, id, 0);
+    for y0 in (0..bh).step_by(64) {
+        let rows = (bh - y0).min(64);
+        let mut p = kern::grafik::Puffer::neu(bw, rows, 0);
+        let z_grund = sys::zeit_ns();
+        match grund {
+            Grund::Verlauf(oben, unten) => {
+                for y in 0..rows {
+                    let c = zu565(verlauf(*oben, *unten, (y0 + y) as i32, h));
+                    p.px[y * bw..(y + 1) * bw].fill(c);
+                }
+            }
+            Grund::Bild(b) => {
+                let n = bw.min(b.w as usize);
+                for y in 0..rows.min((b.h as usize).saturating_sub(y0)) {
+                    p.px[y * bw..y * bw + n].copy_from_slice(&b.px[(y0 + y) * b.w as usize..(y0 + y) * b.w as usize + n]);
+                }
+            }
+            Grund::GrossesBild(b) => {
+                for y in 0..rows {
+                    for x in 0..bw {
+                        p.px[y * bw + x] = b.pixel(x as u32, (y0 + y) as u32);
+                    }
+                }
+            }
+        }
+        t_grund += sys::zeit_ns() - z_grund;
+        for (i, a) in apps.iter().enumerate() {
+            let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
+            let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
+            if y + ZELLE_H <= y0 as i32 || y >= (y0 + rows) as i32 {
+                continue;
+            }
+            let z0 = sys::zeit_ns();
+            let s = symbol(a.symbol, SYM);
+            let z1 = sys::zeit_ns();
+            let (sx, sy) = (x + (ZELLE_W - SYM as i32) / 2, y + 4);
+            for yy in 0..s.h as i32 {
+                for xx in 0..s.w as i32 {
+                    let (px, py) = (sx + xx, sy + yy);
+                    if px < 0 || px >= w || py < y0 as i32 || py >= (y0 + rows) as i32 {
+                        continue;
+                    }
+                    let q = s.px[(yy as u32 * s.w + xx as u32) as usize];
+                    let al = q >> 24;
+                    let u = hg_farbe(px, py);
+                    let k = |sh: u32| ((q >> sh & 255) * al + (u >> sh & 255) * (255 - al)) / 255;
+                    p.px[(py as usize - y0) * bw + px as usize] = zu565(k(16) << 16 | k(8) << 8 | k(0));
+                }
+            }
+            let z2 = sys::zeit_ns();
+            let t: String = a.name().chars().take(13).collect();
+            let tw = 8 * t.chars().count() as i32;
+            let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, t.chars().count());
+            let mut z = kern::grafik::Zeichner::neu(&mut p);
+            for (dx, farbe) in [(1, 0x101010), (0, 0xFF_FFFF)] {
+                let c = zu565(farbe);
+                kern::schrift::zeichnen(
+                    &zeichen,
+                    kern::schrift::Kodierung::Utf8,
+                    1,
+                    x + (ZELLE_W - tw) / 2 + dx,
+                    y + 8 + SYM as i32 + dx - y0 as i32,
+                    &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
+                    None,
+                );
+            }
+            t_sym += z1 - z0;
+            t_misch += z2 - z1;
+            t_text += sys::zeit_ns() - z2;
+        }
+        let z_aus = sys::zeit_ns();
+        let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
+        sys::palettenbild(&roh, (bw as u32) << 16 | rows as u32, y0 as u32, 16, &[], 0);
+        t_aus += sys::zeit_ns() - z_aus;
+    }
+    for (i, _) in apps.iter().enumerate() {
+        let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
+        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
+        sys::knopf((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (10 + i as u32), 0);
     }
     sys::neuzeichnen(2);
     ICON_GEZEICHNET.store(true, core::sync::atomic::Ordering::Relaxed);
@@ -560,7 +578,7 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund) {
         t_sym / 1_000_000,
         t_misch / 1_000_000,
         t_text / 1_000_000,
-        (sys::zeit_ns() - z_aus) / 1_000_000
+        t_aus / 1_000_000
     ));
 }
 
@@ -763,8 +781,11 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_MEHR, c);
         text(x + 6, (LEISTE_H - 16) / 2, &format!("+{}", verdeckt.len()), tf);
     }
+    if let Some((system, pool)) = speicher {
+        speicher_zeichnen(w - rechts, system, pool);
+    }
     if wlan != 0 {
-        let x = w - rechts + 2;
+        let x = w - rechts + speicher_breite + 2;
         sys::knopf((x as u32) << 16 | (WLAN_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_WLAN | 0x4000_0000, 0);
         let (verbunden, verbindet, balken) = (wlan & 2 != 0, wlan & 4 != 0, (wlan >> 3 & 7) as u8);
         for i in 0..4u8 {
@@ -787,7 +808,7 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>
         }
     }
     if akku <= 100 {
-        let ax = w - rechts + 4 + if wlan != 0 { WLAN_W } else { 0 };
+        let ax = w - rechts + speicher_breite + 4 + if wlan != 0 { WLAN_W } else { 0 };
         let c = if akku < 20 { 0xE04040 } else { 0x60D070 };
         sys::rechteck((ax as u32) << 16 | 22, 16 << 16 | 14, 0xD0D0D0);
         sys::rechteck(((ax + 22) as u32) << 16 | 2, 20 << 16 | 6, 0xD0D0D0);
@@ -837,6 +858,7 @@ pub fn taskbar() {
             // vorige noch als aktiv, sein Eintrag minimierte statt nach vorn)
             sys::fenster_liste().iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
         );
+        let leiste_status = stand.0;
         match e {
             1 => {
                 (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);

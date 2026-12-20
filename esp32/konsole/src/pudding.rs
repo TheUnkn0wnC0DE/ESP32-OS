@@ -6,7 +6,7 @@ use crate::{Spiel, SpielId, Wechsel};
 use alloc::vec::Vec;
 use pudding_core::app::{App, FrameData, Perf};
 use pudding_core::audio::AudioCmd;
-use pudding_core::gfx::{H, W};
+use pudding_core::gfx::{logical_h, logical_w};
 use pudding_core::input::Input;
 use pudding_core::save::SaveData;
 
@@ -28,7 +28,7 @@ impl Spiel for App {
     }
 
     fn touch_raster(&self) -> (u16, u16) {
-        (W as u16, H as u16)
+        (logical_w() as u16, logical_h() as u16)
     }
 
     fn bild(&mut self, fd: &mut FrameData, perf: &Perf) {

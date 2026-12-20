@@ -1,4 +1,4 @@
-//! Touch-Steuerung (640×360): links schwebender Steuerknüppel (laufen),
+//! Touch-Steuerung (640×360 oder 1280×800): links schwebender Steuerknüppel (laufen),
 //! rechts wischen = umsehen; Knöpfe rechts unten im Bogen: Springen
 //! (doppelt tippen = Fliegen an/aus), Abbauen (halten), Setzen (tippen);
 //! beim Fliegen zusätzlich Sinken. Unten die Blockleiste zum Antippen.
@@ -11,7 +11,6 @@ fn laenge(x: f32, y: f32) -> f32 {
     sqrt(x * x + y * y)
 }
 
-const MITTE_X: f32 = 320.0;
 const STICK_R: f32 = 50.0;
 /// Radiant je Bildpunkt Wischen.
 const BLICK_JE_PX: f32 = 0.0058;
@@ -21,12 +20,20 @@ const SLOT_ABSTAND: i32 = 2;
 pub const LEISTE_Y: i32 = 318;
 
 pub fn leiste_x0() -> i32 {
-    320 - (SLOTS as i32 * (SLOT + SLOT_ABSTAND) - SLOT_ABSTAND) / 2
+    leiste_x0_mit(super::W as i32)
+}
+
+fn leiste_x0_mit(w: i32) -> i32 {
+    w / 2 - (SLOTS as i32 * (SLOT + SLOT_ABSTAND) - SLOT_ABSTAND) / 2
 }
 
 /// Rechteck des Felds `i` der Blockleiste.
 pub fn slot_rechteck(i: usize) -> (i32, i32, i32, i32) {
-    (leiste_x0() + i as i32 * (SLOT + SLOT_ABSTAND), LEISTE_Y, SLOT, SLOT)
+    slot_rechteck_mit(i, super::W as i32, super::H as i32)
+}
+
+pub(crate) fn slot_rechteck_mit(i: usize, w: i32, h: i32) -> (i32, i32, i32, i32) {
+    (leiste_x0_mit(w) + i as i32 * (SLOT + SLOT_ABSTAND), h - (super::H as i32 - LEISTE_Y), SLOT, SLOT)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +90,8 @@ pub struct Eingabe {
 }
 
 pub struct Steuerung {
+    w: i32,
+    h: i32,
     finger: [Option<Finger>; MAX_TOUCH],
     stick: (f32, f32),
     /// Zeit seit dem letzten Druck auf Springen (Doppeltipp = Fliegen).
@@ -98,11 +107,20 @@ impl Default for Steuerung {
 
 impl Steuerung {
     pub fn new() -> Self {
-        Self { finger: [None; MAX_TOUCH], stick: (0.0, 0.0), seit_sprung: 9.0, fliegt: false }
+        Self::mit_groesse(super::W as i32, super::H as i32)
+    }
+
+    pub(crate) fn mit_groesse(w: i32, h: i32) -> Self {
+        Self { w, h, finger: [None; MAX_TOUCH], stick: (0.0, 0.0), seit_sprung: 9.0, fliegt: false }
+    }
+
+    fn knopf_lage(&self, d: &KnopfDef) -> KnopfDef {
+        KnopfDef { k: d.k, x: d.x + (self.w - super::W as i32) as f32, y: d.y + (self.h - super::H as i32) as f32, r: d.r }
     }
 
     fn treffer(&self, x: f32, y: f32) -> Option<Rolle> {
         for d in &KNOEPFE {
+            let d = self.knopf_lage(d);
             if d.k == Knopf::Sinken && !self.fliegt {
                 continue;
             }
@@ -110,7 +128,8 @@ impl Steuerung {
                 return Some(Rolle::Knopf(d.k));
             }
         }
-        let (x0, y0) = (leiste_x0() as f32, LEISTE_Y as f32);
+        let (x0, y0, _, _) = slot_rechteck_mit(0, self.w, self.h);
+        let (x0, y0) = (x0 as f32, y0 as f32);
         let breite = (SLOTS as i32 * (SLOT + SLOT_ABSTAND)) as f32;
         if x >= x0 - 4.0 && x < x0 + breite + 4.0 && y >= y0 - 6.0 {
             return Some(Rolle::Leiste);
@@ -118,8 +137,8 @@ impl Steuerung {
         None
     }
 
-    fn slot_bei(x: f32) -> usize {
-        (((x - leiste_x0() as f32) / (SLOT + SLOT_ABSTAND) as f32).max(0.0) as usize).min(SLOTS - 1)
+    fn slot_bei(&self, x: f32) -> usize {
+        (((x - leiste_x0_mit(self.w) as f32) / (SLOT + SLOT_ABSTAND) as f32).max(0.0) as usize).min(SLOTS - 1)
     }
 
     pub fn update(&mut self, input: &Input, dt: f32) -> Eingabe {
@@ -185,11 +204,11 @@ impl Steuerung {
                             Rolle::Knopf(Knopf::Setzen)
                         }
                         Some(Rolle::Leiste) => {
-                            e.slot = Some(Self::slot_bei(x));
+                            e.slot = Some(self.slot_bei(x));
                             Rolle::Leiste
                         }
                         Some(r) => r,
-                        None if x < MITTE_X => Rolle::Stick { x0: x, y0: y },
+                        None if x < self.w as f32 / 2.0 => Rolle::Stick { x0: x, y0: y },
                         None => Rolle::Blick,
                     };
                     Finger { x, y, rolle }
@@ -223,6 +242,7 @@ impl Steuerung {
     /// Knöpfe und Knüppel zeichnen.
     pub fn zeichne(&self, c: &mut Canvas) {
         for d in &KNOEPFE {
+            let d = self.knopf_lage(d);
             if d.k == Knopf::Sinken && !self.fliegt {
                 continue;
             }
@@ -235,7 +255,7 @@ impl Steuerung {
             c.mix_disc(d.x, d.y, d.r, if an { farbe } else { hex(0x0C0C12) }, if an { 18 } else { 18 });
             c.mix_ring(d.x, d.y, d.r, 2.0, farbe, if an { 32 } else { 22 });
             let f = if an { hex(0x101014) } else { farbe };
-            symbol(c, d, f, self.fliegt);
+            symbol(c, &d, f, self.fliegt);
         }
         match self.finger.iter().flatten().find_map(|f| match f.rolle {
             Rolle::Stick { x0, y0 } => Some((x0, y0, f.x, f.y)),
@@ -250,8 +270,9 @@ impl Steuerung {
                 c.mix_disc(x0 + vx * k, y0 + vy * k, 20.0, hex(0xFFFFFF), 14);
             }
             None => {
-                c.mix_ring(110.0, 250.0, STICK_R, 2.0, hex(0xFFFFFF), 6);
-                c.mix_disc(110.0, 250.0, 18.0, hex(0xFFFFFF), 5);
+                let y = (self.h - (super::H as i32 - 250)) as f32;
+                c.mix_ring(110.0, y, STICK_R, 2.0, hex(0xFFFFFF), 6);
+                c.mix_disc(110.0, y, 18.0, hex(0xFFFFFF), 5);
             }
         }
     }
@@ -331,5 +352,28 @@ mod tests {
         let (x, y, w, h) = slot_rechteck(4);
         let e = s.update(&Input::touch_at((x + w / 2) as u16, (y + h / 2) as u16), DT);
         assert_eq!(e.slot, Some(4));
+    }
+
+    #[test]
+    fn native_touch_uses_repositioned_controls() {
+        let mut s = Steuerung::mit_groesse(1280, 800);
+        let mut pixels = alloc::vec![0; 1280 * 800];
+        s.zeichne(&mut Canvas::new(&mut pixels, 1280, 800));
+        for (x, y) in [(1230, 654), (1160, 702), (1230, 740)] {
+            assert_ne!(pixels[y * 1280 + x], 0, "button is not drawn at its touch position");
+        }
+        let (x, y, w, h) = slot_rechteck_mit(4, 1280, 800);
+        assert_eq!(s.update(&Input::touch_at((x + w / 2) as u16, (y + h / 2) as u16), DT).slot, Some(4));
+        s.update(&Input::default(), DT);
+        assert!(s.update(&Input::touch_at(1230, 654), DT).setzen);
+        s.update(&Input::default(), DT);
+        assert!(s.update(&Input::touch_at(1160, 702), DT).abbauen);
+        s.update(&Input::default(), DT);
+        assert!(s.update(&Input::touch_at(1230, 740), DT).springen);
+        s.update(&Input::default(), DT);
+        let zwei = |a, b| Input { held: 0, touch: [Some(a), Some(b)] };
+        s.update(&zwei((120, 680), (800, 300)), DT);
+        let e = s.update(&zwei((120, 630), (820, 290)), DT);
+        assert!(e.vor > 0.9 && e.yaw < 0.0 && e.pitch > 0.0);
     }
 }

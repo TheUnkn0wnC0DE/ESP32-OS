@@ -155,7 +155,8 @@ pub fn zlib(d: &[u8]) -> Vec<u8> {
     v
 }
 
-fn crc32(d: &[u8]) -> u32 {
+/// CRC-32 used by PNG chunks.
+pub fn crc32(d: &[u8]) -> u32 {
     let mut c = 0xFFFF_FFFFu32;
     for &x in d {
         c ^= u32::from(x);

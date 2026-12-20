@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Native resolution:** desktop windows and compositor use the native board resolution with fallible display buffers and unchanged 640×360 layout behavior.
 - **Network tools (new):** network info and internet check, TCP ping, device search and port check in your own network.
 - **Wi-Fi analyzer (new):** channel graph with the best channel, list with signal and security, signal history; passive (scan only).
 - **Calculator:** tapping the display copies the number to the clipboard.

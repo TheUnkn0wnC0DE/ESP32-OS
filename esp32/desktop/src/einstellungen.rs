@@ -8,7 +8,7 @@
 //! Alles wird sofort in `/sys/settings/esp32os.ini` gespeichert (`konfig`).
 
 use crate::konfig::{self, Hintergrund, VERLAEUFE};
-use crate::shell::{LEISTE_H, bild_auf, symbol};
+use crate::shell::{LEISTE_H, bild_auf, bildschirm, symbol};
 use core::sync::atomic::Ordering::Relaxed;
 use kern::sprache::{Sprache, t};
 use kern::{sys, zeit};
@@ -192,10 +192,11 @@ fn regler(wert: u8, min: u8, max: u8, y: i32) {
 
 fn zeichnen(z: &Zustand) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    let (w, h) = (630, 360 - LEISTE_H - skin - 5);
+    let (sw, sh) = bildschirm();
+    let (w, h) = (sw - 10, sh - LEISTE_H - skin - 5);
     sys::neuzeichnen(1);
     let titel = t("Settings", "Einstellungen");
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
+    sys::fenster((sw - 1) as u32, (sh - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
     sys::titel(titel);
     sys::rechteck(w as u32, h as u32, HG);
     if z.seite != Seite::Start {
@@ -222,7 +223,7 @@ fn zeichnen(z: &Zustand) {
             // auf dem Kopf im Gehäuse); gilt sofort, auch in Doom und Quake
             let an = konfig::GEDREHT.load(Relaxed);
             let a = if an { t("Rotate screen 180 degrees: on", "Bildschirm um 180 Grad drehen: an") } else { t("Rotate screen 180 degrees: off", "Bildschirm um 180 Grad drehen: aus") };
-            knopf(DREHEN, 20, 186, 420, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            knopf(DREHEN, 20, 186, 300, 48, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
         }
         Seite::Ton => {
             text(20, 70, t("Volume (a test tone plays on change)", "Lautstärke (Probeton beim Ändern)"), 0x202020);

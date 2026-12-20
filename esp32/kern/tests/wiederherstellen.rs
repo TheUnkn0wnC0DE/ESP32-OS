@@ -60,7 +60,7 @@ static P: &[ProgrammEintrag] = &[
 
 fn vergleiche(schirm: &mut Schirm, was: &str) {
     for _ in 0..2 {
-        if let Some(i) = schirm.aktualisieren() {
+        if let Some(i) = schirm.aktualisieren().expect("Bildpuffer") {
             let (_, _, voll) = sys::foto();
             let teil: Vec<u32> = schirm.puffer[i].px.iter().map(|&c| kern::grafik::von565(c)).collect();
             assert!(teil == voll, "Teilbild weicht vom Vollbild ab: {was}");

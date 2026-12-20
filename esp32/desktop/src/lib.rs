@@ -109,9 +109,13 @@ use pudding_core::app::{FrameData, Perf};
 use pudding_core::audio::AudioCmd;
 use pudding_core::input::Input;
 
-/// Logische Auflösung (quer). Das Panel (1280×720 quer) zeigt sie ×2.
-pub const BREITE: usize = 640;
-pub const HOEHE: usize = 360;
+/// Experimenteller LCD-X-Test; normale Builds behalten 640×360.
+pub const NATIV_LCD_X_TEST: bool = cfg!(feature = "waveshare-lcd-x") && option_env!("ESP32OS_NATIVE_LCD_X").is_some();
+/// Zusätzlich experimentelle Ausgabe direkt in einen LCD-X-Bildspeicher.
+pub const DIREKT_LCD_X_TEST: bool = NATIV_LCD_X_TEST && option_env!("ESP32OS_DIRECT_LCD_X").is_some();
+/// Logische Auflösung (quer).
+pub const BREITE: usize = if NATIV_LCD_X_TEST { 1280 } else { 640 };
+pub const HOEHE: usize = if NATIV_LCD_X_TEST { 800 } else { 360 };
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -194,6 +198,7 @@ pub struct Desktop {
     /// Uhr des Boards beginnt nach dem Neustart bei 0, der Ablauf nicht.
     ap_vorlauf_us: u64,
     schirm: Schirm,
+    schirm_speicherfehler: bool,
     aktuell: Option<usize>,
     unveraendert: bool,
     /// Bildwächter (Q2.2): Das zuletzt gezeigte Bild bestand zu einem grossen
@@ -208,6 +213,11 @@ pub struct Desktop {
 impl Desktop {
     /// `uhr`: Mikrosekunden (Board: esp_timer, PC: Instant).
     pub fn neu(uhr: fn() -> u64) -> Desktop {
+        Self::mit_schirm(uhr, Schirm::default())
+    }
+
+    /// Übernimmt bei Bedarf die vor dem Programm-Pool angelegten Bildpuffer.
+    pub fn mit_schirm(uhr: fn() -> u64, schirm: Schirm) -> Desktop {
         Desktop {
             autopilot: Vec::new(),
             ap_aufraeumen: Vec::new(),
@@ -225,7 +235,8 @@ impl Desktop {
             lautstaerke: None,
             start_us: uhr(),
             ap_vorlauf_us: 0,
-            schirm: Schirm::default(),
+            schirm,
+            schirm_speicherfehler: false,
             aktuell: None,
             unveraendert: false,
             leeres_bild: false,
@@ -556,7 +567,23 @@ impl Spiel for Desktop {
 
     fn bild(&mut self, fd: &mut FrameData, _perf: &Perf) {
         let t0 = (self.uhr)();
-        let neu = self.schirm.aktualisieren();
+        let neu = match self.schirm.aktualisieren() {
+            Ok(neu) => {
+                if self.schirm_speicherfehler {
+                    kern::sys::debug_text("Compositor: Bildspeicher wieder verfügbar\n");
+                    self.schirm_speicherfehler = false;
+                }
+                neu
+            }
+            Err(kern::sys::SchirmFehler::SpeicherVoll) => {
+                if !self.schirm_speicherfehler {
+                    kern::sys::debug_text("Compositor: zu wenig System-Speicher für den Bildpuffer; versuche erneut\n");
+                    self.schirm_speicherfehler = true;
+                }
+                self.unveraendert = true;
+                return;
+            }
+        };
         M_ZEIT.fetch_add(((self.uhr)() - t0) as u32, Relaxed);
         // Q2.2: Vor dem ersten Fenster (Startbild) ist das Bild nur der nackte
         // Kern-Hintergrund – nicht zeigen, das Panel bleibt in der Startfarbe
@@ -730,7 +757,8 @@ const SHELL: [kern::ProgrammEintrag; 35] = [
     // Start kurz nach dem Hochfahren keinen so grossen PSRAM-Block (U1).
     eintrag!("einstellungen", einstellungen::programm, 6144),
     eintrag!("ersteinrichtung", ersteinrichtung::programm, 512),
-    eintrag!("@screenshot", bildschirmfoto::programm, 4096),
+    // Streaming compression constructs large codec state on the stack.
+    kern::ProgrammEintrag { name: "@screenshot", heap_kb: 4096, stapel_kb: 512, start: bildschirmfoto::programm },
     eintrag!("messung", messung::fenster_kreisen, 128),
     eintrag!("taskmanager", taskmanager::programm, 256),
     eintrag!("notizen", notizen::programm, 1024),
