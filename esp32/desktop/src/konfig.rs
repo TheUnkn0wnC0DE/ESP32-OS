@@ -241,6 +241,15 @@ pub fn bestwert_paare_setzen(zuege: u32) -> bool {
     speichern("best_pairs", &zuege.to_string())
 }
 
+/// Z34: kürzeste Zeit (Sekunden) im Minenfeld (0 = noch keine).
+pub fn bestzeit_minenfeld() -> u32 {
+    zahl("best_minefield").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)
+}
+
+pub fn bestzeit_minenfeld_setzen(sekunden: u32) -> bool {
+    speichern("best_minefield", &sekunden.to_string())
+}
+
 /// Z11: kürzeste Zeit (Sekunden) bei „Solitär“ (0 = noch keine).
 pub fn bestzeit_solitaer() -> u32 {
     zahl("best_solitaire").map_or(0, |v| v.clamp(0, u32::MAX as i64) as u32)

@@ -3,7 +3,8 @@
 //! von selbst), lange halten setzt oder entfernt eine Fahne. Für den Finger
 //! gibt es zusätzlich den Schalter „Tippen: Fahne“. Der erste Tipp ist immer
 //! sicher (die Minen werden erst danach verteilt, nicht um diese Stelle).
-//! Gewonnen ist, wenn alle Felder ohne Mine offen sind.
+//! Gewonnen ist, wenn alle Felder ohne Mine offen sind. Die kürzeste
+//! Spielzeit bleibt als Bestzeit in den Einstellungen (`best_minefield`).
 
 use kern::sprache::t;
 use kern::sys;
@@ -149,6 +150,9 @@ impl Spiel {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
+/// Feste Saat für das erste Spiel (nur Tests; 0 = nach der Uhr).
+pub static SAAT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Letzter Stand als Text („offen 12, Fahnen 1, Laeuft“) – Tests/Board-Log.
 pub fn zuletzt() -> String {
     ZULETZT.holen()
@@ -224,21 +228,27 @@ fn brett_zeichnen(s: &Spiel) {
     }
 }
 
-fn leiste_zeichnen(s: &Spiel, sekunden: u32) {
+/// Seitenleiste: Minen, Zeit, Zustand, Bestzeit (`beste` 0 = keine;
+/// `rekord`: dieses Spiel hat sie eben aufgestellt).
+fn leiste_zeichnen(s: &Spiel, sekunden: u32, beste: u32, rekord: bool) {
     rechteck(SX, BY, SW, 76, 0xE8EAEE);
     text(SX, BY + 2, &format!("{} {}", t("Mines", "Minen"), MINEN as i32 - s.fahnen() as i32), 0x10202F, false);
-    text(SX, BY + 22, &format!("{} {sekunden} s", t("Time", "Zeit")), 0x10202F, false);
+    text(SX, BY + 21, &format!("{} {sekunden} s", t("Time", "Zeit")), 0x10202F, false);
     let (z, f) = match s.zustand {
+        Zustand::Gewonnen if rekord => (t("New best time!", "Neue Bestzeit!"), 0x2E9E6F),
         Zustand::Gewonnen => (t("You won!", "Gewonnen!"), 0x2E9E6F),
         Zustand::Verloren => (t("Boom!", "Bumm!"), 0xC62828),
         Zustand::Bereit => (t("Tap a field", "Feld antippen"), 0x34414E),
         Zustand::Laeuft => (t("Hold = flag", "Halten = Fahne"), 0x34414E),
     };
-    text(SX, BY + 44, z, f, false);
-    ZULETZT.setzen(&format!("offen {}, Fahnen {}, Zeit {sekunden}, {:?}", s.offene(), s.fahnen(), s.zustand));
+    text(SX, BY + 40, z, f, false);
+    if beste > 0 {
+        text(SX, BY + 59, &format!("{} {beste} s", t("Best", "Bestzeit")), 0x50606F, false);
+    }
+    ZULETZT.setzen(&format!("offen {}, Fahnen {}, Zeit {sekunden}, Beste {beste}, {:?}", s.offene(), s.fahnen(), s.zustand));
 }
 
-fn zeichnen(s: &Spiel, fahnenmodus: bool, sekunden: u32) {
+fn zeichnen(s: &Spiel, fahnenmodus: bool, sekunden: u32, beste: u32, rekord: bool) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some(t("Mine Field", "Minenfeld")));
     for (id, y, name, an) in [
@@ -249,14 +259,17 @@ fn zeichnen(s: &Spiel, fahnenmodus: bool, sekunden: u32) {
         text(SX + (SW - name.chars().count() as i32 * 8) / 2, y + (KNOPF_H - 16) / 2, name, if an { 0xFFFFFF } else { 0x202020 }, false);
     }
     brett_zeichnen(s);
-    leiste_zeichnen(s, sekunden);
+    leiste_zeichnen(s, sekunden, beste, rekord);
     sys::neuzeichnen(2);
 }
 
 /// Programm „minenfeld“.
 pub fn programm() {
-    let mut s = Spiel::neu(sys::zeitzaehler() ^ 0x5851_F42D);
+    let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
+    let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x5851_F42D });
     let mut fahnenmodus = false;
+    let mut beste = crate::konfig::bestzeit_minenfeld();
+    let mut rekord = false;
     // Spielzeit: Start beim ersten Aufdecken, steht am Spielende
     let mut start: Option<u32> = None;
     let mut ende: Option<u32> = None;
@@ -266,21 +279,22 @@ pub fn programm() {
         match sys::warte_ereignis_max(50) {
             0 => {
                 if start.is_some() && ende.is_none() {
-                    leiste_zeichnen(&s, sekunden(start, ende));
+                    leiste_zeichnen(&s, sekunden(start, ende), beste, rekord);
                 }
             }
-            1 => zeichnen(&s, fahnenmodus, sekunden(start, ende)),
+            1 => zeichnen(&s, fahnenmodus, sekunden(start, ende), beste, rekord),
             2 => while sys::taste() & 0xFF != 1 {},
             3 => match sys::knopf_id() >> 8 {
                 1 => return,
                 K_MODUS => {
                     fahnenmodus = !fahnenmodus;
-                    zeichnen(&s, fahnenmodus, sekunden(start, ende));
+                    zeichnen(&s, fahnenmodus, sekunden(start, ende), beste, rekord);
                 }
                 K_NEU => {
                     s = Spiel::neu(sys::zeitzaehler() ^ s.zufall);
                     (start, ende) = (None, None);
-                    zeichnen(&s, fahnenmodus, 0);
+                    rekord = false;
+                    zeichnen(&s, fahnenmodus, 0, beste, rekord);
                 }
                 _ => {}
             },
@@ -302,6 +316,15 @@ pub fn programm() {
                 }
                 if matches!(s.zustand, Zustand::Gewonnen | Zustand::Verloren) && ende.is_none() {
                     ende = Some(sys::zeitzaehler());
+                    // Bestzeit (mindestens 1 s – 0 heisst „noch keine“)
+                    let zeit = sekunden(start, ende).max(1);
+                    if s.zustand == Zustand::Gewonnen && (beste == 0 || zeit < beste) {
+                        beste = zeit;
+                        rekord = true;
+                        if !crate::konfig::bestzeit_minenfeld_setzen(beste) {
+                            sys::debug_text("Minenfeld: Bestzeit nicht gespeichert");
+                        }
+                    }
                 }
                 // Fahne: nur dieses Feld; Aufdecken kann eine Fläche öffnen
                 if rechts || fahnenmodus {
@@ -309,7 +332,7 @@ pub fn programm() {
                 } else {
                     brett_zeichnen(&s);
                 }
-                leiste_zeichnen(&s, sekunden(start, ende));
+                leiste_zeichnen(&s, sekunden(start, ende), beste, rekord);
                 sys::debug_text(&format!("Minenfeld: ({x}, {y}) {} → {}", if rechts || fahnenmodus { "Fahne" } else { "auf" }, zuletzt()));
             }
             _ => {}

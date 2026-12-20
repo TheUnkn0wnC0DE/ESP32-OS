@@ -4205,6 +4205,16 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   vorn, Zufall an/aus über die Schalter; Bild `a5_zufall`. Voller Lauf
   FEHLER=0; Firmware Waveshare 5 907 536, Guition 5 910 800 Bytes.
 
+- [x] **Z34 Minenfeld: Bestzeit (20.12.)** – die kürzeste Zeit eines
+  gewonnenen Spiels bleibt in den Einstellungen (`best_minefield`,
+  mindestens 1 s) und steht als „Bestzeit 42 s“ in der Leiste; ein neuer
+  Rekord zeigt „Neue Bestzeit!“. Nachweis: Touch-Test
+  `minenfeld_gewinnen_bestzeit` (feste Saat, alle Felder ohne Mine
+  angetippt → gewonnen, Wert in der ini, bleibt nach „Neues Spiel“),
+  Bild `minenfeld_bestzeit.png`; `minenfeld.png` unverändert bis auf die
+  engere Zeilenhöhe der Leiste. Voller Lauf FEHLER=0; Firmware
+  Waveshare 5 908 912, Guition 5 912 176 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort
