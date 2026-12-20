@@ -278,12 +278,15 @@ fn leiste_zeichnen(l: &Leinwand) {
         let x = FARBE_X + i as i32 * FARBE_SCHRITT;
         sys::knopf((x as u32) << 16 | (FARBE_W - 1) as u32, (LEISTE_Y as u32) << 16 | (LEISTE_H - 1) as u32, K_FARBE + i as u32, f);
         if i == l.farbe && !l.radierer {
-            rahmen(x + 6, LEISTE_Y + 7, FARBE_W - 12, LEISTE_H - 14, if f == 0x000000 { 0xFFFFFF } else { 0x000000 });
+            // gewählte Farbe: kräftiger Rahmen um das ganze Feld (blau,
+            // innen eine helle bzw. dunkle Linie, damit er auf jeder Farbe
+            // sichtbar ist)
+            rahmen(x, LEISTE_Y, FARBE_W - 1, LEISTE_H - 1, 0x1F5FBF);
+            rahmen(x + 2, LEISTE_Y + 2, FARBE_W - 5, LEISTE_H - 5, if f == 0xFFFFFF || f == 0xFDD835 { 0x202020 } else { 0xFFFFFF });
         }
     }
-    let staerke = [t("Thin", "Dünn"), t("Medium", "Mittel"), t("Thick", "Dick")][l.staerke];
     let knoepfe = [
-        (K_STAERKE, staerke, false),
+        (K_STAERKE, "", false),
         (K_RADIERER, t("Eraser", "Gummi"), l.radierer),
         (K_FUELLEN, t("Fill", "Füllen"), l.fuellen),
         (K_ZURUECK, t("Undo", "Zurück"), false),
@@ -293,6 +296,20 @@ fn leiste_zeichnen(l: &Leinwand) {
     for (id, name, an) in knoepfe {
         let x = KNOPF_X + (id - K_STAERKE) as i32 * KNOPF_SCHRITT;
         sys::knopf((x as u32) << 16 | (KNOPF_W - 1) as u32, (LEISTE_Y as u32) << 16 | (LEISTE_H - 1) as u32, id, if an { 0x3A7BD5 } else { 0xFFFFFF });
+        if id == K_STAERKE {
+            // Strichstärke als Musterstrich in Dicke und Farbe des Pinsels
+            // (Radierer: grau) – zeigt den Zustand statt eines Worts
+            let d = (STAERKEN[l.staerke] * 2).min(LEISTE_H - 12);
+            let f = if l.radierer { 0x9AA4B2 } else { FARBEN[l.farbe] };
+            let (sx, sw) = (x + 9, KNOPF_W - 19);
+            let sy = LEISTE_Y + (LEISTE_H - 1 - d) / 2;
+            if f == 0xFFFFFF {
+                // weiss auf weissem Knopf: dünner grauer Rand
+                sys::rechteck(((sx - 1) as u32) << 16 | (sw + 2) as u32, ((sy - 1) as u32) << 16 | (d + 2) as u32, 0x9AA4B2);
+            }
+            sys::rechteck((sx as u32) << 16 | sw as u32, (sy as u32) << 16 | d as u32, f);
+            continue;
+        }
         let breite = name.chars().count() as i32 * 8;
         text(x + (KNOPF_W - breite) / 2, LEISTE_Y + (LEISTE_H - 16) / 2, name, if an { 0xFFFFFF } else { 0x202020 });
     }

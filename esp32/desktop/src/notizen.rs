@@ -4,7 +4,9 @@
 //! eine leere Notiz, „Speichern“ schreibt sie (Name aus der ersten Zeile,
 //! vorhandene Dateien werden nicht überschrieben, ausser es ist dieselbe
 //! Notiz). Antippen des Textes öffnet die Bildschirmtastatur (Textfeld-Fokus
-//! samt Lage der Zeile mit der Schreibmarke, die sie nicht verdeckt). Tasten: Zeichen (auch
+//! samt Lage der Zeile mit der Schreibmarke, die sie nicht verdeckt). Solange
+//! sie offen ist, gilt der Schreibmodus: drei Textzeilen oben, die Liste
+//! entfällt, „Neu“/„Speichern“ klein daneben. Tasten: Zeichen (auch
 //! Umlaute), Rücktaste, Eingabe, Pfeil links/rechts.
 //!
 //! Ordner: Argument des Programms (Ordner oder Datei, die geöffnet wird –
@@ -52,6 +54,17 @@ const ZEICHEN_B: i32 = 8;
 const ZEILE_T: i32 = 18;
 const SPALTEN: usize = ((TEXT_W - 12) / ZEICHEN_B) as usize;
 const ZEILEN_T: usize = ((TEXT_H - 8) / ZEILE_T) as usize;
+
+/// Schreibmodus (Bildschirmtastatur offen): Sie bedeckt das Fenster ab
+/// Arbeitsbereich-y ≈ 73. Der Text rückt nach oben und zeigt drei Zeilen
+/// (die Schreibmarke in der untersten) statt einer; die Liste entfällt,
+/// „Neu“ und „Speichern“ stehen klein links daneben.
+pub const TEXT_Y_TIPP: i32 = 4;
+pub const TEXT_H_TIPP: i32 = 66;
+const ZEILEN_TIPP: usize = ((TEXT_H_TIPP - 8) / ZEILE_T) as usize;
+/// Knöpfe im Schreibmodus (x, Breite), gleiche Höhe wie sonst
+pub const NEU_TIPP: (i32, i32) = (6, 60);
+pub const SPEICHERN_TIPP: (i32, i32) = (70, 88);
 const LISTE_ZEILEN: usize = ((LISTE_ENDE - LISTE_Y) / ZEILE_H) as usize;
 
 struct Zustand {
@@ -74,12 +87,26 @@ struct Zustand {
     crlf: bool,
     /// Ungespeichertes verwerfen: erst beim zweiten Antippen desselben Knopfs
     verwerfen: Option<u32>,
+    /// zuletzt gezeichnet im Schreibmodus? (Ein- und Ausblenden der Tastatur
+    /// – „Weg“, Taskleiste – meldet sich nicht beim Programm.)
+    modus: std::cell::Cell<bool>,
 }
 
 /// Erste sichtbare Zeile: mit Tastatur die Zeile der Schreibmarke, sonst so,
 /// dass sie die letzte sichtbare ist.
 fn erste_zeile(z: &Zustand, marke_zeile: usize) -> usize {
-    if z.fokus { marke_zeile } else { marke_zeile.saturating_sub(ZEILEN_T - 1) }
+    marke_zeile.saturating_sub(lage(z).2 - 1)
+}
+
+/// Schreibmodus: eigener Textfokus und die Tastatur ist zu sehen (nach
+/// „Weg“ wieder die volle Ansicht – das Ausblenden zeichnet das Fenster neu).
+fn schreibmodus(z: &Zustand) -> bool {
+    z.fokus && sys::tastatur_soll().0
+}
+
+/// Textbereich: (y, Höhe, sichtbare Zeilen) je nach Modus.
+fn lage(z: &Zustand) -> (i32, i32, usize) {
+    if schreibmodus(z) { (TEXT_Y_TIPP, TEXT_H_TIPP, ZEILEN_TIPP) } else { (TEXT_Y, TEXT_H, ZEILEN_T) }
 }
 
 fn t(en: &'static str, de: &'static str) -> &'static str {
@@ -206,13 +233,19 @@ fn marke_y(z: &Zustand) -> i32 {
     let z_anfang = zeilen(&z.text);
     let marke_zeile = z_anfang.iter().rposition(|&a| a <= z.marke).unwrap_or(0);
     let erste = erste_zeile(z, marke_zeile);
-    TEXT_Y + 4 + (marke_zeile - erste) as i32 * ZEILE_T
+    lage(z).0 + 4 + (marke_zeile - erste) as i32 * ZEILE_T
 }
 
 /// Lage des Textfelds für die Bildschirmtastatur: die Zeile der
 /// Schreibmarke – die Tastatur verdeckt sie nicht.
+/// Im Schreibmodus der ganze (niedrige) Textbereich: Die Tastatur steht
+/// dann fest darunter und springt nicht mit der Schreibmarke.
 fn feld_melden(z: &Zustand) {
-    sys::textfeld_lage(TEXT_X, marke_y(z) - 2, TEXT_W, ZEILE_T + 2);
+    if schreibmodus(z) {
+        sys::textfeld_lage(TEXT_X, TEXT_Y_TIPP, TEXT_W, TEXT_H_TIPP);
+    } else {
+        sys::textfeld_lage(TEXT_X, marke_y(z) - 2, TEXT_W, ZEILE_T + 2);
+    }
 }
 
 fn zeichnen(z: &Zustand) {
@@ -224,26 +257,35 @@ fn zeichnen(z: &Zustand) {
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF2F0EA, 0, Some(&titel));
     // Funktion 0 setzt den Titel nur beim Anlegen (71.1 danach)
     sys::titel(&titel);
-    knopf(K_NEU, NEU.0, KNOPF_Y, NEU.1, KNOPF_H, 0xD8D8D8);
-    text(NEU.0 + 8, KNOPF_Y + 12, t("New", "Neu"), 0x202020);
+    let tipp = schreibmodus(z);
+    z.modus.set(tipp);
+    let (neu, speichern) = if tipp { (NEU_TIPP, SPEICHERN_TIPP) } else { (NEU, SPEICHERN) };
+    // Beschriftung: normal mit Rand links, im Schreibmodus mittig
+    let tx = |(x, w): (i32, i32), s: &str| if tipp { x + (w - s.chars().count() as i32 * ZEICHEN_B) / 2 } else { x + 8 };
+    knopf(K_NEU, neu.0, KNOPF_Y, neu.1, KNOPF_H, 0xD8D8D8);
+    let s = t("New", "Neu");
+    text(tx(neu, s), KNOPF_Y + 12, s, 0x202020);
     let speicherbar = z.geaendert && !z.nur_lesen;
-    knopf(K_SPEICHERN, SPEICHERN.0, KNOPF_Y, SPEICHERN.1, KNOPF_H, if speicherbar { 0x3A7BD5 } else { 0xD8D8D8 });
-    text(SPEICHERN.0 + 8, KNOPF_Y + 12, t("Save", "Speichern"), if speicherbar { 0xFFFFFF } else { 0x202020 });
-    // Liste (ab `oben`; Wischen blättert)
-    for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN) {
+    knopf(K_SPEICHERN, speichern.0, KNOPF_Y, speichern.1, KNOPF_H, if speicherbar { 0x3A7BD5 } else { 0xD8D8D8 });
+    let s = t("Save", "Speichern");
+    text(tx(speichern, s), KNOPF_Y + 12, s, if speicherbar { 0xFFFFFF } else { 0x202020 });
+    // Liste (ab `oben`; Wischen blättert) – im Schreibmodus läge sie unter
+    // der Tastatur
+    for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(if tipp { 0 } else { LISTE_ZEILEN }) {
         let y = LISTE_Y + (i - z.oben) as i32 * ZEILE_H;
         let gewaehlt = z.name.as_deref() == Some(n.as_str());
         knopf(K_EINTRAG + i as u32, LISTE_X, y, LISTE_W, ZEILE_H - 3, if gewaehlt { 0xCFE0F5 } else { 0xFFFFFF });
         let kurz: String = n.trim_end_matches(".txt").chars().take(17).collect();
         text(LISTE_X + 6, y + (ZEILE_H - 3 - 16) / 2, &kurz, 0x202020);
     }
-    if z.notizen.is_empty() {
+    if z.notizen.is_empty() && !tipp {
         text(LISTE_X + 4, LISTE_Y + 6, t("(no notes)", "(keine Notizen)"), 0x808080);
     }
     // Textbereich (als Knopf: Antippen öffnet die Tastatur)
-    knopf(K_TEXT | 0x4000_0000, TEXT_X, TEXT_Y, TEXT_W, TEXT_H, 0xFFFFFF);
+    let (ty, th, _) = lage(z);
+    knopf(K_TEXT | 0x4000_0000, TEXT_X, ty, TEXT_W, th, 0xFFFFFF);
     text_zeichnen(z);
-    if let Some((s, f)) = &z.status {
+    if let Some((s, f)) = z.status.as_ref().filter(|_| !tipp) {
         let s: String = s.chars().take((TEXT_W / ZEICHEN_B) as usize).collect();
         text(TEXT_X, TEXT_Y + TEXT_H + 8, &s, *f);
     }
@@ -254,15 +296,16 @@ fn zeichnen(z: &Zustand) {
 /// Tastendruck das ganze Fenster neu: am Board 174 725 px je Bild, 15,9
 /// Bilder/s bei schnellem Tippen).
 fn text_zeichnen(z: &Zustand) {
-    sys::rechteck((TEXT_X as u32) << 16 | TEXT_W as u32, (TEXT_Y as u32) << 16 | TEXT_H as u32, 0xFFFFFF);
+    let (ty, th, n) = lage(z);
+    sys::rechteck((TEXT_X as u32) << 16 | TEXT_W as u32, (ty as u32) << 16 | th as u32, 0xFFFFFF);
     let z_anfang = zeilen(&z.text);
     // Zeile der Schreibmarke sichtbar halten
     let marke_zeile = z_anfang.iter().rposition(|&a| a <= z.marke).unwrap_or(0);
     let erste = erste_zeile(z, marke_zeile);
-    for (j, &a) in z_anfang.iter().enumerate().skip(erste).take(ZEILEN_T) {
+    for (j, &a) in z_anfang.iter().enumerate().skip(erste).take(n) {
         let ende = z_anfang.get(j + 1).copied().unwrap_or(z.text.len());
         let s: String = z.text[a..ende].iter().filter(|&&c| c != '\n').collect();
-        let y = TEXT_Y + 4 + (j - erste) as i32 * ZEILE_T;
+        let y = ty + 4 + (j - erste) as i32 * ZEILE_T;
         text(TEXT_X + 6, y, &s, 0x101010);
         if j == marke_zeile {
             let spalte = z.text[a..z.marke].iter().filter(|&&c| c != '\n').count() as i32;
@@ -385,7 +428,7 @@ pub fn programm() {
     } else {
         (standard_ordner(), None)
     };
-    let mut z = Zustand { notizen: notizen_lesen(&ordner), ordner, name: None, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None };
+    let mut z = Zustand { notizen: notizen_lesen(&ordner), ordner, name: None, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None, modus: std::cell::Cell::new(false) };
     // Ereignisse: Neuzeichnen, Tasten, Knöpfe, Maus (Wischen = Scrollen)
     sys::maske(0x27);
     if let Some(n) = datei_name {
@@ -393,7 +436,14 @@ pub fn programm() {
     }
     sys::debug_text(&format!("Notizen: Ordner {}, {} Notizen", z.ordner, z.notizen.len()));
     loop {
-        match sys::warte_ereignis() {
+        // Mit Textfokus alle 0,2 s nachsehen, ob die Tastatur noch so steht
+        // wie gezeichnet (Schreibmodus an/aus)
+        let e = if z.fokus { sys::warte_ereignis_max(20) } else { sys::warte_ereignis() };
+        match e {
+            0 if schreibmodus(&z) != z.modus.get() => {
+                zeichnen(&z);
+                feld_melden(&z);
+            }
             1 => zeichnen(&z),
             2 => {
                 let mut neu = false;

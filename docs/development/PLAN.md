@@ -4102,6 +4102,36 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Waveshare 5 896 032, Guition 5 899 312 Bytes. Voller Lauf
   `alle_tests.sh`: FEHLER=0 (netsurf 64 Bit 74, i686 84 Tests).
 
+- [x] **Z26 UI-Runde 4: Malen, Notizen-Schreibmodus, Taskleiste (20.12.)** –
+  die drei offenen Vorschläge aus der UI-Durchsicht (5, 10, 4/11).
+  Malen (5): die gewählte Farbe hat einen kräftigen blauen Rahmen um das
+  ganze Feld (vorher ein kleines Quadrat innen); der Stärke-Knopf zeigt
+  statt „Mittel“ einen Musterstrich in Dicke und Farbe des Pinsels
+  (Radierer grau). Notizen (10): solange die Bildschirmtastatur offen ist,
+  gilt ein Schreibmodus – Text oben mit drei Zeilen (vorher nur die Zeile
+  der Schreibmarke), keine Liste, „Neu“/„Speichern“ klein links; als Feld
+  meldet das Programm den ganzen Textbereich, die Tastatur steht fest
+  darunter. Nach „Weg“ (oder über die Taskleiste) kommt die volle Ansicht
+  zurück: mit Textfokus prüft das Programm alle 0,2 s, ob die Tastatur
+  noch so steht wie gezeichnet (das Ein-/Ausblenden meldet sich nicht).
+  Taskleiste (4/11): WLAN-Knopf 36 statt 32 px; schmale Einträge (unter
+  80 px, ab etwa 7 Fenstern) zeigen das Programmsymbol (20 px, im eigenen
+  Heap) und die ersten Buchstaben statt „Cal..“/„Cal..“; der aktive
+  Eintrag ist heller (0x7E93C0) mit weissem Streifen unten, minimierte
+  haben gedämpfte Schrift.
+  Nachweis: `malen.png`, `malen_fuellen.png` (Rahmen, Musterstrich rot
+  bzw. blau); `a1_getippt` (beide Zeilen über der Tastatur, Test prüft:
+  Tastatur beginnt nicht über dem gemeldeten Textbereich),
+  `a1_tastatur_weg` (neu: nach „Weg“ wieder Liste und volle Ansicht –
+  ohne die Prüfung alle 0,2 s blieb der Schreibmodus stehen und der Tipp
+  in den Text ging ins Leere: „Zeitüberschreitung: Tastatur nach erneutem
+  Antippen wieder da“); `z18_taskleiste_plus` (Symbole + 2 Buchstaben),
+  `w3_liste` (aktiver Eintrag mit Streifen, WLAN-Anzeige). Übrige
+  geänderte Bilder (144) nur in der Taskleiste bzw. Uhr/Zeit geändert,
+  per Pixelvergleich geprüft, Stichproben angesehen. Voller Lauf
+  `alle_tests.sh`: FEHLER=0. Firmware Waveshare 5 896 832, Guition
+  5 900 096 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

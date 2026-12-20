@@ -146,6 +146,13 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     std::thread::sleep(Duration::from_millis(300));
     tippe_text(&mut f, "Hallo Welt\nZeile 2");
     bis(|| hat("Notes - new *"), "Text geändert");
+    // Schreibmodus: beide Zeilen über der Tastatur (vorher nur die mit
+    // der Schreibmarke), die Tastatur steht unter dem Textbereich
+    let unten = match sys::tastatur_soll().1 {
+        Some(c) => c.y1,
+        None => panic!("Lage des Textbereichs"),
+    };
+    assert!(tastatur_oben() >= unten, "Tastatur ab y {} verdeckt den Textbereich bis {unten}", tastatur_oben());
     foto("a1_getippt");
 
     // „Weg“ blendet die Tastatur aus; erneutes Antippen des Textes zeigt
@@ -153,6 +160,9 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     let (wx, wy) = sondertaste("weg", 640);
     f.tippen(wx, tastatur_oben() + wy);
     bis(|| !sys::tastatur_soll().0, "Tastatur weg");
+    // ohne Tastatur wieder die volle Ansicht (Liste, Text ab TEXT_Y)
+    std::thread::sleep(Duration::from_millis(400));
+    foto("a1_tastatur_weg");
     f.tippen(AX + TEXT_X + 200, AY + TEXT_Y + 60);
     bis(|| sys::tastatur_soll().0, "Tastatur nach erneutem Antippen wieder da");
     std::thread::sleep(Duration::from_millis(300));

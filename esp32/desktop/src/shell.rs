@@ -631,8 +631,8 @@ const KNOPF_TASTATUR: u32 = 3;
 const KNOPF_UHR: u32 = 4;
 /// WLAN-Anzeige (W6): öffnet Einstellungen → WLAN.
 const KNOPF_WLAN: u32 = 5;
-/// Breite der WLAN-Anzeige.
-const WLAN_W: i32 = 36;
+/// Breite der WLAN-Anzeige (Knopf 36 px, Vorschlag 4: vorher 32).
+const WLAN_W: i32 = 40;
 
 /// WLAN-Zustand für die Taskleiste: 0 = kein WLAN, sonst Bit 0 = vorhanden,
 /// 1 = verbunden, 2 = verbindet, 3..5 = Balken.
@@ -689,6 +689,13 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterIn
     let mut liste: Vec<_> =
         sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@') && !menue.contains(&f.pid)).collect();
     liste.sort_by_key(|f| (f.pid, f.tid));
+    // Symbol je Programm (schmale Einträge zeigen es statt langer Titel)
+    let programme = kern::liste();
+    let anw = anwendungen();
+    let symbol_von = |pid: u32| {
+        let name = programme.iter().find(|p| p.pid == pid).map(|p| p.name)?;
+        anw.iter().find(|a| a.programm == name).map(|a| a.symbol)
+    };
     // Akkustand (nur wenn die Firmware misst, siehe board.rs) links neben
     // dem Tastaturknopf
     let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
@@ -706,15 +713,40 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterIn
     let sichtbar = if liste.len() > platz { platz.saturating_sub(1) } else { platz };
     for (i, f) in liste.iter().take(sichtbar).enumerate() {
         let x = START_W + 4 + i as i32 * fw;
-        let c = if f.aktiv { 0x7887A6 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
+        // Vorschlag 11: aktiv deutlich heller mit weissem Streifen unten,
+        // minimiert mit gedämpfter Schrift
+        let c = if f.aktiv { 0x7E93C0 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
         // Knopf nach dem Fenster-Slot, nicht nach der Stelle in der Liste: ein
         // Tipp während des Neuzeichnens trifft sonst bei gleichzeitig
         // geschlossenem Fenster das nächste (Review Q2, Befund 6)
         sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + f.slot as u32, c);
-        // Q1: zu lange Titel mit „..“ statt hart abgeschnitten
-        let max = ((fw - 14) / 8).max(3) as usize;
-        let t: String = if f.titel.chars().count() <= max { f.titel.clone() } else { f.titel.chars().take(max - 2).collect::<String>() + ".." };
-        text(x + 6, (LEISTE_H - 16) / 2, &t, tf);
+        if f.aktiv {
+            sys::rechteck(((x + 2) as u32) << 16 | (fw - 9) as u32, ((LEISTE_H - 7) as u32) << 16 | 2, 0xFFFFFF);
+        }
+        let farbe = if f.minimiert && !f.aktiv { 0xA0A8B8 } else { tf };
+        // Vorschlag 4: schmale Einträge (viele Fenster) mit Programmsymbol
+        // und den ersten Buchstaben – „Cal..“ und „Cal..“ waren nicht zu
+        // unterscheiden
+        let mut tx = x + 6;
+        if fw < 80 {
+            if let Some(s) = symbol_von(f.pid) {
+                // eigener Heap: kein weiterer Eintrag im gemeinsamen
+                // Zwischenspeicher je Programm (System-Heap)
+                bild_auf(&symbol_eigen(s, 20), x + 4, (LEISTE_H - 20) / 2, |_, _| c);
+                tx = x + 26;
+            }
+        }
+        // Q1: zu lange Titel mit „..“ statt hart abgeschnitten (neben dem
+        // Symbol nur die ersten Buchstaben, ohne „..“)
+        let max = ((x + fw - 8 - tx) / 8).max(1) as usize;
+        let t: String = if f.titel.chars().count() <= max {
+            f.titel.clone()
+        } else if tx > x + 6 || max < 3 {
+            f.titel.chars().take(max).collect()
+        } else {
+            f.titel.chars().take(max - 2).collect::<String>() + ".."
+        };
+        text(tx, (LEISTE_H - 16) / 2, &t, farbe);
     }
     let verdeckt: Vec<usize> = liste.iter().skip(sichtbar).map(|f| f.slot).collect();
     if !verdeckt.is_empty() && platz > 0 {
@@ -736,13 +768,13 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterIn
             } else {
                 0x6A7488
             };
-            sys::rechteck(((x + 6 + i32::from(i) * 6) as u32) << 16 | 4, ((32 - bh) as u32) << 16 | bh as u32, c);
+            sys::rechteck(((x + 8 + i32::from(i) * 6) as u32) << 16 | 4, ((32 - bh) as u32) << 16 | bh as u32, c);
         }
         if !verbunden && !verbindet {
             // getrennt: kleines rotes Kreuz
             for d in 0..7 {
-                sys::rechteck(((x + 22 + d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
-                sys::rechteck(((x + 28 - d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
+                sys::rechteck(((x + 24 + d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
+                sys::rechteck(((x + 30 - d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
             }
         }
     }
