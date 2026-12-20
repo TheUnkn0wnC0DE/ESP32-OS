@@ -4163,6 +4163,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Nachweis: `tests/notizen.rs` und die Meldungsleisten-Tests grün; voller
   Lauf `alle_tests.sh` FEHLER=0; Firmware beider Boards gebaut.
 
+- [x] **Z29 Rechner zeigt die laufende Rechnung (20.12.)** – links in der
+  Anzeige steht klein die ausstehende Rechenart („12 ×“), nach „=“ die
+  ganze Rechnung („12 × 3,5 =“) bis zur nächsten Taste; bei Fehler nichts;
+  nur wenn sie neben die Zahl passt. Nachweis: Test `vorgang_zeile`
+  (Rechenart, zweite Zahl, „=“, neue Zahl, Division durch 0, Wechsel der
+  Rechenart), `a2_rechner.png` zeigt „12 × 3,5 =“ neben „42“. Voller Lauf
+  FEHLER=0; Firmware Waveshare 5 898 688, Guition 5 901 840 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

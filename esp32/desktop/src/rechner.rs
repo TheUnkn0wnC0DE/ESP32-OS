@@ -2,7 +2,8 @@
 //! Taschenrechner: Eingabe von links nach rechts („12 × 3,5 =“ → 42),
 //! Komma als Dezimalzeichen, C löscht alles, ← die letzte Ziffer. Grosse
 //! Tasten für den Finger; Tasten der Tastatur (Ziffern, + - * /, Komma oder
-//! Punkt, Eingabe, Rücktaste) gehen auch.
+//! Punkt, Eingabe, Rücktaste) gehen auch. Links in der Anzeige steht klein
+//! die laufende Rechnung („12 ×“, nach „=“ „12 × 3,5 =“).
 
 use kern::sys;
 
@@ -53,6 +54,18 @@ pub struct Rechner {
     fehler: bool,
     /// Eingabe stammt aus „%“: die nächste Ziffer beginnt eine neue Zahl
     ersetzen: bool,
+    /// zuletzt mit „=“ gerechnet („12 × 3,5 =“), bis zur nächsten Taste
+    gerechnet: String,
+}
+
+/// Rechenzeichen wie auf den Tasten.
+fn zeichen(op: char) -> &'static str {
+    match op {
+        '*' => "×",
+        '/' => "÷",
+        '-' => "-",
+        _ => "+",
+    }
 }
 
 fn als_zahl(s: &str) -> f64 {
@@ -96,6 +109,18 @@ impl Rechner {
         if self.eingabe.is_empty() { formatieren(self.anzeige) } else { self.eingabe.clone() }
     }
 
+    /// Laufende Rechnung für die kleine Zeile links: ausstehende Rechenart
+    /// („12 ×“), nach „=“ die ganze Rechnung, sonst leer.
+    pub fn vorgang(&self) -> String {
+        if self.fehler {
+            return String::new();
+        }
+        match self.op {
+            Some(o) => format!("{} {}", formatieren(self.wert), zeichen(o)),
+            None => self.gerechnet.clone(),
+        }
+    }
+
     fn rechnen(&mut self) {
         let b = if self.eingabe.is_empty() { self.anzeige } else { als_zahl(&self.eingabe) };
         let r = match self.op {
@@ -129,6 +154,7 @@ impl Rechner {
         if self.fehler && c != 'C' {
             return;
         }
+        self.gerechnet.clear();
         match c {
             '0'..='9' => {
                 if std::mem::take(&mut self.ersetzen) {
@@ -163,8 +189,15 @@ impl Rechner {
                 self.op = Some(c);
             }
             '=' => {
+                let vorher = self.op.map(|o| {
+                    let b = if self.eingabe.is_empty() { formatieren(self.anzeige) } else { self.eingabe.clone() };
+                    format!("{} {} {b} =", formatieren(self.wert), zeichen(o))
+                });
                 self.rechnen();
                 self.op = None;
+                if !self.fehler {
+                    self.gerechnet = vorher.unwrap_or_default();
+                }
             }
             '%' => {
                 // ohne eigene Zahl nach einer Rechenart oder zum zweiten Mal:
@@ -253,6 +286,12 @@ fn anzeige_zeichnen(r: &Rechner) {
     // rechtsbündig, grosse Schrift (16 px je Zeichen)
     let breite = s.chars().count() as i32 * 16;
     text(x + w - 8 - breite, y + (h - 32) / 2, &s, if r.fehler { 0xB03020 } else { 0x101010 }, true);
+    // laufende Rechnung klein links, nur wenn sie neben die Zahl passt
+    let v = r.vorgang();
+    let vb = v.chars().count() as i32 * 8;
+    if !v.is_empty() && 6 + vb + 12 + breite + 8 <= w {
+        text(x + 6, y + (h - 16) / 2, &v, 0x6A7484, false);
+    }
 }
 
 /// Programm „rechner“.
@@ -304,6 +343,34 @@ mod tests {
             r.taste(c);
         }
         r.anzeige()
+    }
+
+    /// Laufende Rechnung in der kleinen Zeile.
+    #[test]
+    fn vorgang_zeile() {
+        let mut r = Rechner::default();
+        for c in "12*".chars() {
+            r.taste(c);
+        }
+        assert_eq!(r.vorgang(), "12 ×");
+        for c in "3,5".chars() {
+            r.taste(c);
+        }
+        assert_eq!(r.vorgang(), "12 ×", "während der zweiten Zahl");
+        r.taste('=');
+        assert_eq!((r.anzeige().as_str(), r.vorgang().as_str()), ("42", "12 × 3,5 ="));
+        r.taste('5');
+        assert_eq!(r.vorgang(), "", "neue Zahl: Rechnung weg");
+        let mut r = Rechner::default();
+        for c in "1/0=".chars() {
+            r.taste(c);
+        }
+        assert_eq!(r.vorgang(), "", "bei Fehler nichts");
+        let mut r = Rechner::default();
+        for c in "5+-".chars() {
+            r.taste(c);
+        }
+        assert_eq!(r.vorgang(), "5 -", "Rechenart gewechselt");
     }
 
     #[test]

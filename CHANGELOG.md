@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Calculator:** a small line on the left of the display shows the calculation in progress (for example *12 ×*, after *=* the whole *12 × 3,5 =*).
 - **Browser:** the toolbar is taller (40 instead of 30 pixels), so back, forward, stop, reload and the text buttons are easier to hit with a finger; icons sit centred instead of being stretched.
 - **Look:** Paint marks the chosen colour with a strong frame and shows the brush size as a sample stroke; Notes shows several lines above the on-screen keyboard while typing (list and buttons step aside until the keyboard is hidden); the taskbar marks the active window with a white bar, dims minimised ones, gives many open windows their program icon and has a larger Wi-Fi button.
 - **Browser, JavaScript:** more robust script support – dropdowns in a form no longer show their options twice after a page changes itself (also hidden ones shown later); long promise chains run in slices so the page stays responsive and endless ones no longer freeze the browser; pages that change the text encoding while loading, replace options of a list or reinsert removed elements keep working; site storage (`localStorage`) is tied to the site's origin inside the file.
