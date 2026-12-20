@@ -4,6 +4,8 @@
 //! Tasten für den Finger; Tasten der Tastatur (Ziffern, + - * /, Komma oder
 //! Punkt, Eingabe, Rücktaste) gehen auch. Links in der Anzeige steht klein
 //! die laufende Rechnung („12 ×“, nach „=“ „12 × 3,5 =“).
+//! Z44: Ein Tipp auf die Anzeige kopiert die Zahl in die Zwischenablage
+//! (links steht kurz „Kopiert“).
 
 use kern::sys;
 
@@ -32,6 +34,8 @@ pub const TASTEN: [[(&str, char); 4]; 5] = [
 ];
 
 const K_TASTE: u32 = 10;
+/// Z44: unsichtbarer Knopf über der Anzeige
+const K_ANZEIGE: u32 = 2;
 
 /// Zuletzt angezeigter Text (für Tests und das Board-Log).
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
@@ -259,6 +263,8 @@ pub fn tastenmitte(c: char) -> Option<(i32, i32)> {
 fn zeichnen(r: &Rechner) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some(kern::sprache::t("Calculator", "Rechner")));
+    let (x, y, w, h) = ANZEIGE;
+    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_ANZEIGE | 0x4000_0000, 0);
     anzeige_zeichnen(r);
     for (zi, reihe) in TASTEN.iter().enumerate() {
         for (si, (beschriftung, c)) in reihe.iter().enumerate() {
@@ -320,6 +326,20 @@ pub fn programm() {
                 let id = sys::knopf_id() >> 8;
                 if id == 1 {
                     return;
+                }
+                if id == K_ANZEIGE && !r.fehler {
+                    let s = r.anzeige();
+                    sys::ablage_text_setzen(&s);
+                    sys::debug_text(&format!("Rechner: kopiert {s}"));
+                    anzeige_zeichnen(&r);
+                    let (x, y, w, h) = ANZEIGE;
+                    let k = kern::sprache::t("Copied", "Kopiert");
+                    let zahl_x = x + w - 8 - s.chars().count() as i32 * 16;
+                    if 6 + k.chars().count() as i32 * 8 + 12 + s.chars().count() as i32 * 16 + 8 <= w {
+                        // laufende Rechnung links durch den Hinweis ersetzen
+                        sys::rechteck((x as u32) << 16 | (zahl_x - x - 4) as u32, (y as u32) << 16 | h as u32, 0xFFFFFF);
+                        text(x + 6, y + (h - 16) / 2, k, 0x2E9E6F, false);
+                    }
                 }
                 if let Some(i) = id.checked_sub(K_TASTE).filter(|&i| i < 20) {
                     let c = TASTEN[i as usize / 4][i as usize % 4].1;

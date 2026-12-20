@@ -4302,6 +4302,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   vorher samt Feld, zweiter Tipp ändert nichts), Bild `zahlenschieber.png`.
   Voller Lauf FEHLER=0; Firmware Waveshare 5 930 752, Guition 5 934 032 Bytes.
 
+- [x] **Z44 Rechner: Ergebnis kopieren (20.12.)** – ein Tipp auf die
+  Anzeige kopiert die Zahl in die Zwischenablage (unsichtbarer Knopf über
+  der Anzeige); links steht dann grün „Kopiert“ statt der laufenden
+  Rechnung. Bei „Fehler“ wird nichts kopiert. Nachweis: Touch-Test
+  `rechner_12_mal_3_5` erweitert (Tipp → Zwischenablage „205“), Bild
+  `z44_rechner_kopiert`. Voller Lauf FEHLER=0; Firmware Waveshare 5 931 680,
+  Guition 5 934 944 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort
