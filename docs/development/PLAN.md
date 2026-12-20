@@ -4178,6 +4178,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (Bild unverändert). Voller Lauf FEHLER=0 (auch Lecktest
   i686); Firmware Waveshare 5 898 944, Guition 5 902 096 Bytes.
 
+- [x] **Z31 Kalenderwochen im Kalender (20.12.)** – links eine Spalte
+  „KW“/„Wk“ mit der ISO-8601-Woche je Zeile (Woche ab Montag, Woche 1
+  enthält den ersten Donnerstag); Tageszellen 48 statt 54 px breit (nur
+  Anzeige, keine Tippflächen). Nachweis: Test `kalenderwochen`
+  (20./21.12.2026 = 51/52, 1.1.2027 = 53, 30.12.2024 = 1, 3.1.2021 = 53),
+  Bilder `a4_dezember` (49–53), `a4_januar` (53, 1–4), `a4_november`. Voller
+  Lauf FEHLER=0; Firmware Waveshare 5 900 752, Guition 5 904 016 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

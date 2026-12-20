@@ -2,7 +2,8 @@
 //! heute hervorgehoben, Wochenende grau. Monat wechseln: nach links/oben
 //! wischen = nächster Monat, nach rechts/unten = voriger (ein Wechsel je
 //! Wischbewegung), oder die Knöpfe „<“ und „>“; der Monatsname springt
-//! zurück auf heute.
+//! zurück auf heute. Links steht die Kalenderwoche (ISO 8601: Woche ab
+//! Montag, Woche 1 enthält den ersten Donnerstag des Jahres).
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use kern::sys;
@@ -22,9 +23,12 @@ pub const K_HEUTE: u32 = 4;
 const KOPF_Y: i32 = 6;
 const KOPF_H: i32 = 36;
 const TAGE_Y: i32 = 48;
-pub const RASTER_X: i32 = 6;
+/// Spalte der Kalenderwochen links vom Raster
+const KW_X: i32 = 4;
+const KW_W: i32 = 36;
+pub const RASTER_X: i32 = 44;
 pub const RASTER_Y: i32 = 70;
-pub const ZELLE_W: i32 = 54;
+pub const ZELLE_W: i32 = 48;
 pub const ZELLE_H: i32 = 30;
 
 /// Angezeigter Monat (Jahr · 12 + Monat − 1) – für Tests und das Board-Log.
@@ -80,6 +84,14 @@ pub fn erster_spalte(j: i64, m: u32) -> u32 {
     (kern::zeit::wochentag(kern::zeit::tage_aus_datum(j, m, 1)) + 6) % 7
 }
 
+/// Kalenderwoche nach ISO 8601 des Tages `tage` (Tage seit 1970).
+pub fn kalenderwoche(tage: i64) -> u32 {
+    // Donnerstag derselben Woche bestimmt das Jahr der Woche
+    let donnerstag = tage - i64::from((kern::zeit::wochentag(tage) + 6) % 7) + 3;
+    let (j, _, _) = kern::zeit::datum_aus_tagen(donnerstag);
+    ((donnerstag - kern::zeit::tage_aus_datum(j, 1, 1)) / 7 + 1) as u32
+}
+
 /// Monat verschieben.
 fn verschieben(j: i64, m: u32, d: i32) -> (i64, u32) {
     let i = j * 12 + i64::from(m) - 1 + i64::from(d);
@@ -121,6 +133,16 @@ fn zeichnen(j: i64, m: u32) {
     }
     let heute = heute();
     let erster = erster_spalte(j, m) as i32;
+    // Kalenderwochen: Kopf und je Zeile die Woche ihres Montags
+    text_mittig(KW_X, KW_W, TAGE_Y, kern::sprache::t("Wk", "KW"), 0x7A8AA6, 1);
+    let tag1 = kern::zeit::tage_aus_datum(j, m, 1);
+    let zeilen = (erster + tage_im_monat(j, m) as i32 - 1) / 7 + 1;
+    for ze in 0..zeilen {
+        let montag = tag1 - i64::from(erster) + i64::from(ze) * 7;
+        let y = RASTER_Y + ze * ZELLE_H;
+        sys::rechteck(((KW_X + 2) as u32) << 16 | (KW_W - 4) as u32, ((y + 3) as u32) << 16 | (ZELLE_H - 6) as u32, 0xE4E9F2);
+        text_mittig(KW_X, KW_W, y + (ZELLE_H - 16) / 2, &kalenderwoche(montag).to_string(), 0x5A6A86, 1);
+    }
     for d in 1..=tage_im_monat(j, m) as i32 {
         let p = erster + d - 1;
         let (sp, ze) = (p % 7, p / 7);
@@ -222,5 +244,18 @@ mod tests {
         assert_eq!(verschieben(2026, 12, 1), (2027, 1));
         assert_eq!(verschieben(2026, 1, -1), (2025, 12));
         assert_eq!(verschieben(2026, 11, -13), (2025, 10));
+    }
+
+    /// ISO-Kalenderwochen an den Jahresgrenzen.
+    #[test]
+    fn kalenderwochen() {
+        let kw = |j, m, d| kalenderwoche(kern::zeit::tage_aus_datum(j, m, d));
+        assert_eq!(kw(2026, 12, 20), 51, "Sonntag 20.12.2026");
+        assert_eq!(kw(2026, 12, 21), 52);
+        assert_eq!(kw(2026, 1, 1), 1, "Do 1.1.2026");
+        assert_eq!(kw(2027, 1, 1), 53, "Fr 1.1.2027 gehört zu KW 53/2026");
+        assert_eq!(kw(2027, 1, 4), 1);
+        assert_eq!(kw(2024, 12, 30), 1, "Mo 30.12.2024 ist KW 1/2025");
+        assert_eq!(kw(2021, 1, 3), 53, "So 3.1.2021: KW 53/2020");
     }
 }

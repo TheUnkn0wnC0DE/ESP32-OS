@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Calendar:** shows the ISO week number in front of every week.
 - **Calculator:** a small line on the left of the display shows the calculation in progress (for example *12 ×*, after *=* the whole *12 × 3,5 =*).
 - **Browser:** the toolbar is taller (40 instead of 30 pixels), so back, forward, stop, reload and the text buttons are easier to hit with a finger; icons sit centred instead of being stretched.
 - **Look:** Paint marks the chosen colour with a strong frame and shows the brush size as a sample stroke; Notes shows several lines above the on-screen keyboard while typing (list and buttons step aside until the keyboard is hidden); the taskbar marks the active window with a white bar, dims minimised ones, gives many open windows their program icon and has a larger Wi-Fi button.
