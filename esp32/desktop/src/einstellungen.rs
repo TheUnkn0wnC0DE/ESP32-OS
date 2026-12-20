@@ -230,16 +230,10 @@ fn zeichnen(z: &Zustand) {
         }
         Seite::Akku => match konfig::AKKU.load(Relaxed) {
             255 => {
-                if cfg!(feature = "waveshare-lcd-x") {
-                    text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
-                    text(20, 100, t("Check the battery and board configuration.", "Akku und Platinenkonfiguration prüfen."), 0x505050);
-                    text(20, 120, t("Some boards need a voltage divider (README).", "Manche Platinen brauchen einen Spannungsteiler (README)."), 0x505050);
-                } else {
-                    text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
-                    text(20, 100, t("The board charges the battery but has no", "Die Platine lädt den Akku, misst die"), 0x505050);
-                    text(20, 120, t("voltage measurement. A voltage divider at", "Spannung aber nicht. Dafür braucht es"), 0x505050);
-                    text(20, 140, t("GPIO 21 is required (see README).", "einen Spannungsteiler an GPIO 21 (README)."), 0x505050);
-                }
+                text(20, 70, t("Battery level: not measurable", "Akkustand: nicht messbar"), 0x202020);
+                text(20, 100, t("The board charges the battery but has no", "Die Platine lädt den Akku, misst die"), 0x505050);
+                text(20, 120, t("voltage measurement. A voltage divider at", "Spannung aber nicht. Dafür braucht es"), 0x505050);
+                text(20, 140, t("GPIO 21 is required (see README).", "einen Spannungsteiler an GPIO 21 (README)."), 0x505050);
             }
             p => {
                 text(20, 70, &format!("{}: {p} %", t("Battery level", "Akkustand")), 0x202020);

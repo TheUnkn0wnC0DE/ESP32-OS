@@ -32,18 +32,16 @@ Build and flash for Waveshare on Windows (PowerShell):
 ```powershell
 powershell -File esp32\firmware\bauen_flashen.ps1 -NurBauen              # build all images
 powershell -File esp32\firmware\bauen_flashen.ps1 -Nur esp32os -Port COM3 # build and flash the OS only
-powershell -File esp32\firmware\bauen_flashen.ps1 -Board waveshare-lcd-x -Nur esp32os -NurBauen # experimental 10.1-inch OS
 powershell -File esp32\firmware\release_paket.ps1 -Version 1.0           # release package into release\
 ```
 
-The experimental LCD-X 10.1-inch build uses the Waveshare BSP and JD9365
-800×1280 panel, with its own build directory. Desktop display and touch have
-been checked on one board; other functionality remains unverified. Default
-OTA and app-store downloads are disabled. The normal release images and
-previously installed images for other boards must not be used on it.
-Its onboard 200 kΩ / 100 kΩ divider connects the battery to GPIO20. Battery
-level is estimated from voltage, not measured by a fuel gauge; verify the
-reading against a multimeter. A plausible voltage alone does not prove that a
-battery is connected.
+For anonymous FTP access to the SD card, connect to Wi-Fi and enable FTP in
+Settings → Storage. Connect an FTP client to the displayed address on port
+21 using username `anonymous` (any password). Active and passive FTP modes
+are supported. FTP is off after every reboot. It supports one client at a
+time; files can be read, uploaded, renamed and deleted. Disabling FTP
+interrupts active transfers. FTP is unencrypted and anyone on the network can
+modify or delete SD-card files: use it only on a trusted network, and turn it
+off afterwards.
 
 `-Release` refuses Wi-Fi test credentials and development switches and checks the finished images. Flash layout: `partitions.csv`. Serial tools: `seriell_log.py` (log), `bildschirmfoto.py` (framebuffer screenshots); further helpers are in `werkzeuge/`.

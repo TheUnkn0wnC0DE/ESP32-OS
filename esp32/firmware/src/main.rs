@@ -518,7 +518,7 @@ fn main() {
     // --- Display und Ausgabe --------------------------------------------------
     // Q2.2: Panel beim Einschalten in der Farbe des Startbilds (Waveshare),
     // beim Guition schwarz wie die Ränder um das skalierte Bild
-    const _: () = assert!(cfg!(any(feature = "guition", feature = "waveshare-lcd-x")) || pudding_fw::board::BOOT_COLOR == desktop::shell::START_GRUND);
+    const _: () = assert!(cfg!(feature = "guition") || pudding_fw::board::BOOT_COLOR == desktop::shell::START_GRUND);
     let mut disp = Display::new(hex(pudding_fw::board::BOOT_COLOR)).expect("Display");
     let mut pipeline = Pipeline::new().expect("PPA");
     // M4: Programm-Pool erst jetzt (Bildspeicher von Anzeige und Pipeline
