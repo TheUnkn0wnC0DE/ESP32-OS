@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Browser:** leaving or closing the browser stops its downloads in the background; a page whose fetch cannot start shows an error instead of loading forever; sites with many cookies and forms with unusual field names work; history and cookies are saved during browsing (not only when closing) and survive a full storage; a script in a frame that runs out of memory no longer reloads the frame; at most 5 tabs also for links that open a new window; downloads stop at 1 GB or when their tab is closed; copying very long text no longer closes the browser; servers that send extremely slowly or are unreachable no longer hold up the other images of a page.
 - **On-screen keyboard:** after hiding it with *Hide*, tapping the text field again brings it back (Notes, text fields such as Rename, the console).
 - **Look:** the date and time values in Settings stand in framed fields; Solitaire's German undo button now says *Rückgängig*.
 - **Look:** scroll buttons show drawn arrows instead of small text characters; the task manager has taller rows and a readable disabled *End program* button; folders in the start menu show an arrow; Mine Field, Four in a Row, Music and the App store have clearer text, buttons and status markers.

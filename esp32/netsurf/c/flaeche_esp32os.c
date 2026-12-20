@@ -734,5 +734,12 @@ int ns_esp32os_main(const char *url)
 	snprintf(hoehe, sizeof hoehe, "%d", h);
 	/* ohne Adresse: Startseite mit Suchfeld (netsurf/res, B2) */
 	argv[10] = (char *)(url != NULL && url[0] != '\0' ? url : "resource:welcome.html");
-	return netsurf_fb_main(11, argv);
+	{
+		int r = netsurf_fb_main(11, argv);
+		/* Z24: noch laufende Abrufe gehören jetzt niemandem mehr (NetSurf
+		 * fragt nach fetcher_quit nicht mehr ab): gleich verwerfen statt
+		 * bis zum nächsten Browserstart Verbindungen und PSRAM zu halten */
+		ns_transport_neue_sitzung();
+		return r;
+	}
 }

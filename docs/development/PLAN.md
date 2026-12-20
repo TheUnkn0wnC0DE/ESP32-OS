@@ -4026,9 +4026,52 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   nicht neu aufgebaut, „+N“ sofort gelesen); der Test wartet jetzt darauf,
   5 Einzelläufe davor grün. Firmware Waveshare 5 887 136, Guition
   5 890 416 Bytes.
+- [x] **Z24 Befunde aus dem Review der Browser-Anbindung (19./20.12.)** –
+  18 Befunde zu c/abruf.c, c/transport_esp.c, c/transport_pc.c,
+  c/ohne_js.c, c/tabs.c, c/download.c, c/lesezeichen.c, src/lib.rs, alle
+  behoben: Iframe sprengt die JS-Grenze → nur sein JavaScript aus, kein
+  Neuladen des Iframe-Fensters (1); nach dem Ende des Browsers die Abrufe
+  der Sitzung verwerfen (2); abgebrochene Abrufe nicht mehr starten (3),
+  Startfehler meldet einen Fehler statt endlos „Lädt …“ (9); POST ohne
+  Körperkopie nicht absenden (4); Cookie-Zeile höchstens 8000 Zeichen,
+  Sendepuffer 16 KB (5); Verlauf und Cookies atomar über „.neu“ und nach
+  dem Laden höchstens jede Minute gesichert (6); Mindestrate beim Lesen
+  (4 KB je 60 s Lesezeit) und eben unerreichbare Rechner (DNS/TCP, gleicher
+  Port) 10 s sofort abgelehnt (7); mitten im Chunk geschlossene Antwort
+  gilt als Fehler (8); kein „fertig“ nach Abbruch (10); HTML-Menge je
+  Adresse (8 Einträge) (11); multipart-Teilkopf stückweise, Namen maskiert
+  (12); `NS_DATEN_ORDNER` ohne `--daten=` gelöscht (13); Zwischenablage
+  höchstens 256 KB mit Heap-Prüfung, Kern `sys::ablage_text_laenge` (14);
+  höchstens 5 Tabs auch für target=_blank/window.open – NetSurf öffnet den
+  Link dann im eigenen Tab (15); Downloads höchstens 1 GB, Abbruch beim
+  Schliessen des Tabs, Grund bleibt stehen (16); `next` nach dem
+  Verarbeiten neu gelesen (17); Zeiger vor dem Freigeben genullt (18).
+  Review-Subagent über den Diff: 1 mittlerer Befund (voller Speicher –
+  abgeschnittene .neu-Datei hätte die gute ersetzt; jetzt nur mit
+  Zeilenende am Schluss und 16 KB frei, `esp32os_fat_info`) und 6 kleine
+  (Leck bei ganz weggekürzter Cookie-Zeile, schnelles Scheitern auch nach
+  TLS-Fehler, Knopf „Ohne JS“ beim Iframe, Kommentar Tab-Grenze,
+  Zwischenablage-Länge nach der Umwandlung, doppeltes Löschen beim
+  Download), alle behoben. Nachweis: neue Tests in src/lib.rs
+  (abruf_startfehler_meldet_fehler, cookie_zeile_begrenzt,
+  multipart_namen, iframe_js_speicher_ohne_neuladen,
+  html_menge_je_adresse, ablage_begrenzt, tabs_grenze_blank,
+  download_grenze, daten_zwischendurch_gesichert, daten_voll_alte_bleibt),
+  64 Bit und i686 grün; 12 Gegenproben (Fix entfernt → Test scheitert)
+  alle wie erwartet. Nur am Board (2, 7, 8, 18): Firmware baut ohne
+  Warnungen, Waveshare 5 892 368, Guition 5 895 520 Bytes. Voller Lauf
+  `alle_tests.sh`: FEHLER=0 (netsurf 64 Bit 63, i686 73 Tests).
 
 ## Abweichungen
 
+- **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort
+  lässt sich ein Abruf am Board nicht abbrechen: esp_http_client wertet
+  die Rückgabe seines Ereignis-Handlers nicht aus, und
+  `esp_http_client_cancel_request` baut nur eine neue Verbindung auf.
+  Ein Server, der Kopfzeilen mit weniger als 20 s Abstand tröpfelt, hält
+  einen Arbeiter weiter fest. Ersatz: Mindestrate in der Lesephase und
+  sofortiges Scheitern bei eben unerreichbaren Rechnern; eine feste
+  Gesamtfrist wurde verworfen, weil sie grosse Downloads abbräche.
 - **C2 WLAN 6 gestrichen (19.12.):** Der Nutzer will keine eigene
   C6-Firmware („Nein das lassen wir weg“). Der C6 behält die
   Werks-Firmware; das vorbereitete Projekt `esp32/c6_firmware` bleibt nur

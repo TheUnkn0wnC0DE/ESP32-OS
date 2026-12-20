@@ -568,6 +568,8 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              struct gui_window *ns_tab_aktiv(void);\n\
              struct browser_window *ns_tab_bw(void);\n\
              void ns_tab_neu(struct gui_window *gw);\n\
+             int ns_tab_voll(void);\n\
+             void ns_cookies_speichern(void);\n\
              void ns_tab_weg(struct gui_window *gw);\n\
              int ns_tabs_klick(fbtk_widget_t *widget, fbtk_callback_info *cbi);\n\
              #define NS_TABS_BREITE 60\n\
@@ -593,6 +595,14 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
         (
             "\t\t\twidget = gw->close;\n\t\t\tx = (xdir == 1) ? xpos : xpos - stop_image_g.width;\n\t\t\ty = padding;\n\t\t\tw = stop_image_g.width;\n",
             "\t\t\twidget = gw->close;\n\t\t\tx = (xdir == 1) ? xpos : xpos - NS_TABS_BREITE;\n\t\t\ty = padding;\n\t\t\tw = NS_TABS_BREITE;\n",
+        ),
+        // Z24: Tab-Grenze für jedes neue Fenster (c/tabs.c ns_tab_voll);
+        // das erste Fenster entsteht immer
+        (
+            "\tgw = calloc(1, sizeof(struct gui_window));\n\n\tif (gw == NULL)\n\t\treturn NULL;\n",
+            "\t/* ESP32-OS (Z24): höchstens 5 Tabs, auch für target=_blank/window.open */\n\
+             \tif (ns_tab_voll())\n\t\treturn NULL;\n\n\
+             \tgw = calloc(1, sizeof(struct gui_window));\n\n\tif (gw == NULL)\n\t\treturn NULL;\n",
         ),
         (
             "\t/* Add it to the window list */\n\tgui_window_add_to_window_list(gw);\n",
@@ -821,7 +831,7 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
             "\t/* ESP32-OS (B4): Verlauf und Lesezeichen speichern */\n\
              \tns_daten_ende();\n\
              \tns_ende_schritt(\"Verlauf und Lesezeichen gespeichert\");\n\
-             \turldb_save_cookies(nsoption_charp(cookie_jar));\n\
+             \tns_cookies_speichern();\n\
              \tns_ende_schritt(\"Cookies gespeichert\");\n\n\tframebuffer_finalise();\n",
         ),
         // Extremtest 7.12.: Schliessen beim Laden dauerte Sekunden – jeder

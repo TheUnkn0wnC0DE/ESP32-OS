@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <stdint.h>
 #ifdef _WIN32
 #include <direct.h>
 #endif
@@ -33,6 +34,7 @@
 #include "netsurf/browser_window.h"
 #include "netsurf/content.h"
 #include "netsurf/url_db.h"
+#include "netsurf/cookie_db.h"
 #include "content/hlcache.h"
 #include "desktop/browser_private.h"
 #include "desktop/hotlist.h"
@@ -105,6 +107,104 @@ const char *ns_download_ordner(void)
 	return dl;
 }
 
+/* Z24: Datei atomar ersetzen. Erst „<ziel>.neu“ ganz schreiben, dann die
+ * alte Datei weg und umbenennen (FAT ersetzt beim Umbenennen nicht). Strom
+ * weg beim Schreiben: die alte Datei bleibt; zwischen Löschen und
+ * Umbenennen: beim Start gilt „.neu“ (wiederherstellen). */
+static void neu_pfad(char *neu, size_t n, const char *ziel)
+{
+	snprintf(neu, n, "%s.neu", ziel);
+}
+
+/* Freier Platz auf dem Datenträger von `pfad` in Bytes (UINT64_MAX =
+ * unbekannt); Tests setzen NS_TEST_PLATZ_FREI */
+#ifdef ESP_PLATFORM
+int esp32os_fat_info(const char *ort, uint64_t *gesamt, uint64_t *frei); /* firmware, sdkarte.c */
+#endif
+static uint64_t platz_frei(const char *pfad)
+{
+	const char *e = getenv("NS_TEST_PLATZ_FREI");
+	if (e != NULL && e[0] != '\0')
+		return strtoull(e, NULL, 10);
+#ifdef ESP_PLATFORM
+	{
+		/* Einhängepunkt: erster Pfadteil („/daten“, „/sd“) */
+		char ort[32];
+		const char *sl = pfad[0] == '/' ? strchr(pfad + 1, '/') : NULL;
+		uint64_t gesamt = 0, frei = 0;
+		size_t l = sl != NULL ? (size_t)(sl - pfad) : strlen(pfad);
+		if (l == 0 || l >= sizeof ort)
+			return UINT64_MAX;
+		memcpy(ort, pfad, l);
+		ort[l] = '\0';
+		return esp32os_fat_info(ort, &gesamt, &frei) == 0 ? frei : UINT64_MAX;
+	}
+#else
+	/* PC (Tests): unbekannt, nur NS_TEST_PLATZ_FREI */
+	(void)pfad;
+	return UINT64_MAX;
+#endif
+}
+
+/* Review Z24: NetSurf prüft beim Schreiben keine Fehler – bei vollem
+ * Speicher wäre die .neu-Datei abgeschnitten, aber nicht leer. Ganz gilt
+ * sie nur, wenn sie mit einem Zeilenende schliesst und danach noch
+ * PLATZ_RESERVE frei ist. */
+#define PLATZ_RESERVE (16u * 1024u)
+static bool ganz_geschrieben(const char *neu)
+{
+	FILE *f;
+	int c = EOF;
+	if (platz_frei(neu) < PLATZ_RESERVE)
+		return false;
+	f = fopen(neu, "rb");
+	if (f == NULL)
+		return false;
+	if (fseek(f, -1, SEEK_END) == 0)
+		c = fgetc(f);
+	fclose(f);
+	return c == '\n';
+}
+
+static void ersetzen(const char *ziel)
+{
+	char neu[280];
+	struct stat st;
+	neu_pfad(neu, sizeof neu, ziel);
+	if (stat(neu, &st) != 0 || st.st_size == 0 || !ganz_geschrieben(neu)) {
+		MELDEN("%s nicht ersetzt (Speicher voll oder unvollständig)", ziel);
+		remove(neu);
+		return;
+	}
+	remove(ziel);
+	if (rename(neu, ziel) != 0)
+		MELDEN("%s nicht ersetzt (errno %d)", ziel, errno);
+}
+
+static void wiederherstellen(const char *ziel)
+{
+	char neu[280];
+	struct stat st;
+	neu_pfad(neu, sizeof neu, ziel);
+	if (stat(neu, &st) != 0)
+		return;
+	if (stat(ziel, &st) != 0) {
+		/* zwischen Löschen und Umbenennen unterbrochen: „.neu“ ist ganz */
+		if (rename(neu, ziel) == 0)
+			MELDEN("%s aus .neu wiederhergestellt", ziel);
+	} else {
+		/* beim Schreiben unterbrochen: halbe Datei weg */
+		remove(neu);
+	}
+}
+
+/* Test (Z24): Beenden ohne Speichern wie nach einem Absturz */
+static bool test_ohne_speichern(void)
+{
+	const char *e = getenv("NS_TEST_ENDE_OHNE_SPEICHERN");
+	return e != NULL && e[0] != '\0';
+}
+
 /* Vor netsurf_init (gui.c-Kopie): Datenordner bestimmen, Cookie-Dateien */
 void ns_daten_optionen(void)
 {
@@ -120,6 +220,7 @@ void ns_daten_optionen(void)
 		return;
 	ordner_anlegen(ordner);
 	if (pfad(p, sizeof p, "Cookies")) {
+		wiederherstellen(p);
 		nsoption_set_charp(cookie_file, strdup(p));
 		nsoption_set_charp(cookie_jar, strdup(p));
 	}
@@ -131,6 +232,8 @@ void ns_daten_start(void)
 	char p[256];
 	struct stat st;
 	nserror e;
+	if (pfad(p, sizeof p, "Adressen"))
+		wiederherstellen(p);
 	if (pfad(p, sizeof p, "Adressen") && stat(p, &st) == 0)
 		urldb_load(p);
 	if (pfad(p, sizeof p, "Lesezeichen")) {
@@ -153,15 +256,63 @@ void ns_daten_start(void)
 
 static void adressen_speichern(void)
 {
-	char p[256];
-	if (pfad(p, sizeof p, "Adressen"))
-		urldb_save(p);
+	char p[256], neu[280];
+	if (!pfad(p, sizeof p, "Adressen"))
+		return;
+	neu_pfad(neu, sizeof neu, p);
+	if (urldb_save(neu) == NSERROR_OK)
+		ersetzen(p);
+	else
+		remove(neu);
+}
+
+/* Beim Beenden (gui.c-Kopie, statt urldb_save_cookies) und zwischendurch:
+ * Cookies atomar in den Datenordner; ohne Ordner wie bisher nach
+ * cookie_jar */
+static void cookies_speichern(void)
+{
+	char p[256], neu[280];
+	if (!pfad(p, sizeof p, "Cookies")) {
+		if (nsoption_charp(cookie_jar) != NULL)
+			urldb_save_cookies(nsoption_charp(cookie_jar));
+		return;
+	}
+	neu_pfad(neu, sizeof neu, p);
+	urldb_save_cookies(neu);
+	ersetzen(p);
+}
+
+void ns_cookies_speichern(void)
+{
+	if (!test_ohne_speichern())
+		cookies_speichern();
+}
+
+/* Z24: Nach dem Ende eines Ladens (c/meldung.c), höchstens alle
+ * SPEICHERN_ALLE_S Sekunden: Verlauf und Cookies sichern – vorher nur beim
+ * sauberen Beenden; nach „Speicher voll“, Zwangsbeenden oder Stromausfall
+ * war die Sitzung weg. */
+#ifndef SPEICHERN_ALLE_S
+#define SPEICHERN_ALLE_S 60
+#endif
+void ns_daten_zwischenspeichern(void)
+{
+	static time_t zuletzt;
+	time_t jetzt = time(NULL);
+	if (ordner[0] == '\0')
+		return;
+	if (zuletzt != 0 && jetzt >= zuletzt && jetzt - zuletzt < SPEICHERN_ALLE_S)
+		return;
+	zuletzt = jetzt;
+	adressen_speichern();
+	cookies_speichern();
 }
 
 /* Beim Beenden (gui_quit der gui.c-Kopie) */
 void ns_daten_ende(void)
 {
-	adressen_speichern();
+	if (!test_ohne_speichern())
+		adressen_speichern();
 	if (bereit) {
 		hotlist_fini();
 		bereit = false;

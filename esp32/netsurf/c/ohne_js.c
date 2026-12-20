@@ -288,6 +288,18 @@ void ns_ohne_js_anfordern(struct browser_window *bw, html_content *htmlc)
 	nsurl *u;
 	if (bw == NULL || htmlc == NULL)
 		return;
+	/* Z24: Unterfenster (Iframe): nicht das Iframe-Fenster neu laden – es
+	 * wird mit der Seite abgeräumt, ohne dass ns_ohne_js_fenster_weg es
+	 * erfährt (Neuladen dann auf freigegebenem Fenster). Sein Skript endet
+	 * ohnehin mit Fehler; JavaScript des Iframes aus. */
+	if (bw->parent != NULL) {
+		/* wie js_aus, aber ohne den Knopf „Ohne JS“: die Seite selbst
+		 * läuft weiter mit JavaScript (Review Z24) */
+		htmlc->enable_scripting = false;
+		if (htmlc->jsthread != NULL)
+			js_closethread(htmlc->jsthread);
+		return;
+	}
 	u = content_get_url(&htmlc->base);
 	if (u == NULL || intern(u) || ns_ohne_js(u))
 		return;

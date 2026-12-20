@@ -78,6 +78,10 @@ pub fn programm() {
     // Verlauf und Cookies (Board-Tests schreiben so nie in die echten
     // Daten des Nutzers; c/lesezeichen.c liest NS_DATEN_ORDNER)
     let mut argumente = kern::argumente();
+    // Z24: ohne „--daten=“ die echten Daten – ein Ordner aus einem
+    // früheren Lauf (Umgebung des Systems) gilt nicht weiter
+    // SAFETY: wie oben, NetSurf läuft noch nicht.
+    unsafe { std::env::remove_var("NS_DATEN_ORDNER") };
     if let Some(rest) = argumente.strip_prefix("--daten=") {
         let (ordner, adresse) = rest.split_once(' ').unwrap_or((rest, ""));
         // SAFETY: wie oben, NetSurf läuft noch nicht.
@@ -258,7 +262,22 @@ pub extern "C" fn ns_heap_stand_kb(belegt: *mut u32, spitze: *mut u32) {
 #[cfg(not(target_pointer_width = "32"))]
 static ABLAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-/// Text in die Zwischenablage (aus NetSurfs Kopieren).
+/// Z24: längster Text für Kopieren und Einfügen (Bytes). Der ganze Text
+/// liegt dabei bis zu dreimal im Heap des Browsers; ist der zu knapp,
+/// beendete der Kern den Browser.
+pub const ABLAGE_MAX: usize = 256 * 1024;
+/// Z24: so viel Heap bleibt beim Kopieren/Einfügen mindestens frei.
+const ABLAGE_RESERVE: usize = 1024 * 1024;
+
+/// Reicht der Heap des Browsers für `n` Bytes Zwischenablage (3 Kopien und
+/// Reserve)?
+fn ablage_passt(n: usize) -> bool {
+    ns_programm_frei() >= n.saturating_mul(3).saturating_add(ABLAGE_RESERVE)
+}
+
+/// Text in die Zwischenablage (aus NetSurfs Kopieren). Z24: höchstens
+/// ABLAGE_MAX Bytes (an einer Zeichengrenze gekürzt), nichts bei knappem
+/// Heap.
 ///
 /// # Safety
 /// `text` zeigt auf `laenge` lesbare Bytes (UTF-8).
@@ -268,7 +287,23 @@ pub unsafe extern "C" fn ns_ablage_setzen(text: *const u8, laenge: usize) {
         return;
     }
     // SAFETY: laut Aufrufer.
-    let t = String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(text, laenge) }).into_owned();
+    let mut roh = unsafe { core::slice::from_raw_parts(text, laenge) };
+    if roh.len() > ABLAGE_MAX {
+        let mut n = ABLAGE_MAX;
+        // nicht mitten in einem UTF-8-Zeichen kürzen
+        while n > 0 && roh[n] & 0xC0 == 0x80 {
+            n -= 1;
+        }
+        #[cfg(target_pointer_width = "32")]
+        kern::sys::debug_text(&format!("browser: Kopieren auf {n} von {} Bytes gekürzt\n", roh.len()));
+        roh = &roh[..n];
+    }
+    if !ablage_passt(roh.len()) {
+        #[cfg(target_pointer_width = "32")]
+        kern::sys::debug_text(&format!("browser: Kopieren ({} Bytes) – zu wenig Speicher, nicht kopiert\n", roh.len()));
+        return;
+    }
+    let t = String::from_utf8_lossy(roh).into_owned();
     #[cfg(target_pointer_width = "32")]
     {
         kern::sys::ablage_text_setzen(&t);
@@ -304,10 +339,33 @@ pub fn ablage_inhalt() -> String {
     }
 }
 
-/// Länge des Textes in der Zwischenablage in Byte.
+/// Rohlänge des Textes in der Zwischenablage, ohne ihn zu kopieren.
+fn ablage_rohlaenge() -> usize {
+    #[cfg(target_pointer_width = "32")]
+    {
+        kern::sys::ablage_text_laenge().unwrap_or(0)
+    }
+    #[cfg(not(target_pointer_width = "32"))]
+    {
+        ABLAGE.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+/// Länge des Textes in der Zwischenablage in Byte. Z24: 0 (nichts
+/// einfügen) über ABLAGE_MAX oder bei knappem Heap – erst die Länge, dann
+/// die Kopie.
 #[unsafe(no_mangle)]
 pub extern "C" fn ns_ablage_laenge() -> usize {
-    ablage_inhalt().len()
+    let roh = ablage_rohlaenge();
+    // die Umwandlung (CP866/CP1251, ungültiges UTF-8) macht aus einem Byte
+    // bis zu 3: vorher dafür Platz, danach die Grenze prüfen
+    if roh > ABLAGE_MAX || !ablage_passt(roh.saturating_mul(3)) {
+        #[cfg(target_pointer_width = "32")]
+        kern::sys::debug_text(&format!("browser: Einfügen ({roh} Bytes) – zu gross bzw. zu wenig Speicher\n"));
+        return 0;
+    }
+    let n = ablage_inhalt().len();
+    if n > ABLAGE_MAX { 0 } else { n }
 }
 
 /// Text der Zwischenablage nach `ziel` kopieren (höchstens `max` Byte, ohne
@@ -2305,6 +2363,460 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall");
         assert_eq!(meldung(), "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt");
         assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste nach dem Neuladen noch da");
+    }
+
+    /// Z24: Prüfserver, der ganze Anfragen (Kopf und Körper) aufzeichnet;
+    /// `antwort` bekommt die Anfrage und gibt die ganze Antwort zurück
+    fn mitschreibender_server(antwort: fn(&str) -> String) -> (u16, std::sync::Arc<Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("Prüfserver");
+        let port = server.local_addr().unwrap().port();
+        let log = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let l = log.clone();
+        std::thread::spawn(move || {
+            for s in server.incoming().flatten() {
+                let l = l.clone();
+                std::thread::spawn(move || {
+                    let mut s = s;
+                    let mut kopf = Vec::new();
+                    let mut b = [0u8; 1];
+                    while !kopf.ends_with(b"\r\n\r\n") && s.read(&mut b).map(|n| n == 1).unwrap_or(false) {
+                        kopf.push(b[0]);
+                    }
+                    let k = String::from_utf8_lossy(&kopf).to_string();
+                    let laenge = k
+                        .lines()
+                        .find_map(|z| z.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    let mut rumpf = vec![0u8; laenge];
+                    let _ = s.read_exact(&mut rumpf);
+                    let ganz = format!("{k}{}", String::from_utf8_lossy(&rumpf));
+                    l.lock().unwrap().push(ganz.clone());
+                    let _ = s.write_all(antwort(&ganz).as_bytes());
+                });
+            }
+        });
+        (port, log)
+    }
+
+    /// Z24 (Review der Browser-Anbindung): Startet der Transport einen
+    /// Abruf nicht (Speicher), kommt eine Fehlermeldung. Vorher reihte
+    /// NetSurf den Abruf wieder ein und niemand fragte ihn mehr ab – die
+    /// Seite blieb bei „Lädt …“ stehen.
+    #[test]
+    fn abruf_startfehler_meldet_fehler() {
+        c(abruf_startfehler_meldet_fehler_innen);
+    }
+
+    fn abruf_startfehler_meldet_fehler_innen() {
+        if im_eigenen_prozess("abruf_startfehler_meldet_fehler") {
+            return;
+        }
+        ressourcen();
+        // 32 Bit laufen die Tests in einem Prozess: Schalter danach löschen
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TRANSPORT_TEST_KEIN_START", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_TRANSPORT_TEST_KEIN_START", "1"));
+        let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 4000, false).expect("Bild");
+        assert_eq!(r, 0);
+        assert_eq!(meldung(), "Fehler beim Laden: zu wenig Speicher (Seite zu gross)");
+        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+    }
+
+    /// Z24: Viele Cookies einer Seite ergeben höchstens COOKIE_MAX (8000)
+    /// Zeichen in der Cookie-Zeile, an einer Cookie-Grenze gekürzt. Am
+    /// Board passte eine längere Zeile nicht in den Sendepuffer.
+    #[test]
+    fn cookie_zeile_begrenzt() {
+        c(cookie_zeile_begrenzt_innen);
+    }
+
+    fn cookie_zeile_begrenzt_innen() {
+        if im_eigenen_prozess("cookie_zeile_begrenzt") {
+            return;
+        }
+        ressourcen();
+        let (port, log) = mitschreibender_server(|anfrage| {
+            if anfrage.starts_with("GET /start ") {
+                let mut a = String::from("HTTP/1.0 302 Found\r\nLocation: /ziel\r\n");
+                for i in 0..12 {
+                    a += &format!("Set-Cookie: c{i}={}; Path=/\r\n", "w".repeat(900));
+                }
+                a + "Content-Length: 0\r\n\r\n"
+            } else {
+                let seite = "<html><body style='margin:0;background:#00ff00'>ziel</body></html>";
+                format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{seite}", seite.len())
+            }
+        });
+        let (r, _bild) = lauf(&format!("http://127.0.0.1:{port}/start"), 480, 320, 3000).expect("Bild");
+        assert_eq!(r, 0);
+        let a = log.lock().unwrap().clone();
+        let ziel = a.iter().find(|k| k.starts_with("GET /ziel ")).expect("Weiterleitung befolgt");
+        let zeile = ziel.lines().find_map(|z| z.strip_prefix("Cookie: ")).expect("Cookie-Zeile");
+        println!("Cookie-Zeile: {} Zeichen", zeile.len());
+        assert!(zeile.len() <= 8000, "höchstens 8000 Zeichen: {}", zeile.len());
+        assert!(zeile.len() > 7000, "so viele ganze Cookies wie passen: {}", zeile.len());
+        assert!(zeile.split("; ").all(|c| c.len() == 4 + 900 || c.len() == 3 + 900 || c.starts_with('$')), "nur ganze Cookies");
+    }
+
+    /// Z24: multipart/form-data – ein Feldname mit Anführungszeichen wird
+    /// maskiert (%22), ein langer Name (600 Zeichen) bricht den Teilkopf
+    /// nicht mehr ab (vorher 512-Byte-Puffer: die Leerzeile vor dem Wert
+    /// fehlte, der Wert landete im Kopf).
+    #[test]
+    fn multipart_namen() {
+        c(multipart_namen_innen);
+    }
+
+    fn multipart_namen_innen() {
+        if im_eigenen_prozess("multipart_namen") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let (port, log) = mitschreibender_server(|anfrage| {
+            let seite = if anfrage.starts_with("GET / ") {
+                format!(
+                    r#"<html><body style="margin:0;background:white">
+<form id="f" action="/senden" method="post" enctype="multipart/form-data">
+<input name='a"b' value="eins">
+<input name="{}" value="zwei">
+</form>
+<script>setTimeout(() => document.getElementById('f').submit(), 300);</script>
+</body></html>"#,
+                    "n".repeat(600)
+                )
+            } else {
+                "<html><body style='background:#00ff00'>ok</body></html>".to_string()
+            };
+            format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{seite}", seite.len())
+        });
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 480, 320, 3000, true).expect("Bild");
+        assert_eq!(r, 0);
+        let a = log.lock().unwrap().clone();
+        let post = a.iter().find(|k| k.starts_with("POST /senden ")).expect("Formular abgeschickt");
+        println!("{}", &post[post.len().saturating_sub(1200)..]);
+        assert!(post.contains("Content-Disposition: form-data; name=\"a%22b\"\r\n\r\neins\r\n"), "maskierter Name");
+        let lang = format!("Content-Disposition: form-data; name=\"{}\"\r\n\r\nzwei\r\n", "n".repeat(600));
+        assert!(post.contains(&lang), "langer Name ganz, Wert nach der Leerzeile");
+    }
+
+    /// Z24: Sprengt das Skript eines Iframes die JS-Speichergrenze, wird
+    /// nur sein JavaScript abgeschaltet – kein Neuladen des Iframe-Fensters
+    /// (das mit der Seite abgeräumt wird, ohne dass das Neuladen davon
+    /// erfährt) und kein Eintrag auf der Liste „ohne JavaScript“.
+    #[test]
+    fn iframe_js_speicher_ohne_neuladen() {
+        c(iframe_js_speicher_ohne_neuladen_innen);
+    }
+
+    fn iframe_js_speicher_ohne_neuladen_innen() {
+        if im_eigenen_prozess("iframe_js_speicher_ohne_neuladen") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let port = pruefserver(|_| {
+            (
+                200,
+                "Content-Type: text/html\r\n",
+                "<html><body><script>const a = []; while (true) a.push(new Array(1000).fill(1));</script></body></html>".into(),
+            )
+        });
+        let html = format!(
+            r#"<html><body style="margin:0;background:white">
+<div id="r" style="width:200px;height:100px;background:#0000ff"></div>
+<iframe src="http://127.0.0.1:{port}/rahmen" width="100" height="40"></iframe>
+<script>setTimeout(() => {{ document.getElementById('r').style.background = '#00ff00'; }}, 1500);</script>
+</body></html>"#
+        );
+        let (r, bild) = lauf_mit(&data_url(&html), 480, 320, 4000, true).expect("Bild");
+        assert_eq!(r, 0);
+        let k = js_konsole(true);
+        println!("{k}");
+        assert_eq!(ohne_js_rueckfaelle(), 0, "kein Rückfall wegen des Iframes");
+        let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
+        assert!(gruen >= 200 * 70, "JavaScript der Seite läuft weiter: grün {gruen}");
+    }
+
+    /// Z24 (#11): Die HTML-Menge wird je Adresse gemerkt – lädt nach der
+    /// grossen Seite noch ein Iframe HTML, kann die Seite nach einem
+    /// Speicherfehler trotzdem gekürzt neu geladen werden (vorher galt nur
+    /// die zuletzt empfangene Adresse, dann kam die Fehlerseite).
+    #[test]
+    fn html_menge_je_adresse() {
+        c(html_menge_je_adresse_innen);
+    }
+
+    fn html_menge_je_adresse_innen() {
+        if im_eigenen_prozess("html_menge_je_adresse") {
+            return;
+        }
+        unsafe extern "C" {
+            fn ns_abruf_kuerzen_text(url: *const core::ffi::c_char) -> bool;
+            fn ns_abruf_grenze_von_text(url: *const core::ffi::c_char) -> usize;
+            fn ns_abruf_grenze_text(url: *const core::ffi::c_char, grenze: usize);
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                // SAFETY: NULL löscht die gemerkte Adresse.
+                unsafe { ns_abruf_grenze_text(core::ptr::null(), 0) };
+            }
+        }
+        let _z = Zuruecksetzen;
+        static GROSS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let (port, _log) = mitschreibender_server(|anfrage| {
+            let seite = if anfrage.starts_with("GET /rahmen ") {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                "<html><body>rahmen</body></html>".to_string()
+            } else {
+                GROSS
+                    .get_or_init(|| {
+                        let mut h = String::from("<html><body style='margin:0;background:white'><p>anfang</p>");
+                        while h.len() < 200_000 {
+                            h.push_str("<!-- Fuelltext, damit die Seite gross wird ------------------------------ -->\n");
+                        }
+                        h + "<iframe src='/rahmen' width='100' height='40'></iframe></body></html>"
+                    })
+                    .clone()
+            };
+            format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{seite}", seite.len())
+        });
+        let url = format!("http://127.0.0.1:{port}/");
+        let (r, _bild) = lauf_mit(&url, 640, 360, 2500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let menge = GROSS.get().expect("Seite geladen").len();
+        let z = std::ffi::CString::new(url).unwrap();
+        // SAFETY: gültige C-Zeichenkette, NetSurf läuft nicht mehr.
+        assert!(unsafe { ns_abruf_kuerzen_text(z.as_ptr()) }, "Seite mit gemerkter Menge kürzbar");
+        // SAFETY: wie oben.
+        assert_eq!(unsafe { ns_abruf_grenze_von_text(z.as_ptr()) }, menge / 2, "Hälfte des Empfangenen");
+    }
+
+    /// Z24 (#14): Kopieren und Einfügen höchstens 256 KB (an einer
+    /// Zeichengrenze gekürzt bzw. gar nicht eingefügt) – der ganze Text lag
+    /// sonst mehrfach im Heap des Browsers, bei knappem Heap beendete der
+    /// Kern den Browser.
+    #[test]
+    fn ablage_begrenzt() {
+        c(ablage_begrenzt_innen);
+    }
+
+    fn ablage_begrenzt_innen() {
+        // „ä“ hat 2 Bytes: 300 000 Bytes, die Grenze 262 144 fällt mitten
+        // in ein Zeichen
+        let gross = "ä".repeat(150_000);
+        // SAFETY: Zeiger und Länge der Zeichenkette.
+        unsafe { ns_ablage_setzen(gross.as_ptr(), gross.len()) };
+        let drin = ablage_inhalt();
+        assert_eq!(drin.len(), ABLAGE_MAX, "gekürzt auf die Grenze");
+        assert!(gross.starts_with(&drin), "Anfang unverändert, ganze Zeichen");
+        assert_eq!(ns_ablage_laenge(), ABLAGE_MAX, "Grenze selbst lässt sich einfügen");
+        // grösser als die Grenze (anderes Programm): nichts einfügen
+        #[cfg(target_pointer_width = "32")]
+        kern::sys::ablage_text_setzen(&"x".repeat(ABLAGE_MAX + 1));
+        #[cfg(not(target_pointer_width = "32"))]
+        {
+            *ABLAGE.lock().unwrap() = "x".repeat(ABLAGE_MAX + 1);
+        }
+        assert_eq!(ns_ablage_laenge(), 0, "zu gross: nichts einfügen");
+        let klein = "kurz";
+        // SAFETY: wie oben.
+        unsafe { ns_ablage_setzen(klein.as_ptr(), klein.len()) };
+        assert_eq!(ns_ablage_laenge(), 4);
+    }
+
+    /// Z24 (#15): Die Grenze von 5 Tabs gilt auch für Links mit
+    /// target="_blank" (vorher nur für „+ Neuer Tab“): achtmal den Link
+    /// antippen ergibt höchstens 5 Tabs.
+    #[test]
+    fn tabs_grenze_blank() {
+        c(tabs_grenze_blank_innen);
+    }
+
+    fn tabs_grenze_blank_innen() {
+        if im_eigenen_prozess("tabs_grenze_blank") {
+            return;
+        }
+        unsafe extern "C" {
+            fn ns_tabs_hoechststand() -> i32;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        let (port, _log) = mitschreibender_server(|_| {
+            let html = "<html><body style='margin:0;background:#00ff00'>\
+                        <a href='/b' target='_blank' style='display:block;width:400px;height:200px;background:#ff0000'>x</a></body></html>";
+            format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}", html.len())
+        });
+        let tipps: Vec<String> = (0..8).map(|i| format!("{}:100:100", 1000 + i * 500)).collect();
+        assert!(c_umgebung("NS_TEST_EINGABE", &tipps.join(";")));
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 6000, false).expect("Bild");
+        assert_eq!(r, 0);
+        // SAFETY: Zähler aus c/tabs.c, NetSurf läuft nicht mehr.
+        assert_eq!(unsafe { ns_tabs_hoechststand() }, 5, "höchstens 5 Tabs");
+    }
+
+    /// Z24 (#16): Ein Download über der Grenze (hier per
+    /// NS_DOWNLOAD_MAX_TEST 100 000 Bytes, sonst 1 GB) wird abgebrochen,
+    /// die halbe Datei gelöscht, und sein Grund bleibt stehen (wurde vorher
+    /// gleich durch „Download abgebrochen“ ersetzt).
+    #[test]
+    fn download_grenze() {
+        c(download_grenze_innen);
+    }
+
+    fn download_grenze_innen() {
+        if im_eigenen_prozess("download_grenze") {
+            return;
+        }
+        unsafe extern "C" {
+            fn ns_download_meldung() -> *const core::ffi::c_char;
+        }
+        ressourcen();
+        let ordner = std::env::temp_dir().join(format!("ns_dlg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_DATEN_ORDNER", "");
+                c_umgebung("NS_TEST_EINGABE", "");
+                c_umgebung("NS_DOWNLOAD_MAX_TEST", "");
+            }
+        }
+        let _zurueck = Zuruecksetzen;
+        let ohne_lw = |p: &str| p.replace('\\', "/").trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_start_matches(':').to_string();
+        assert!(c_umgebung("NS_DATEN_ORDNER", &ohne_lw(&ordner.to_string_lossy())));
+        assert!(c_umgebung("NS_DOWNLOAD_MAX_TEST", "100000"));
+        let (port, _log) = mitschreibender_server(|anfrage| {
+            if anfrage.starts_with("GET /datei ") {
+                let inhalt = "d".repeat(200 * 1024);
+                format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\n\
+                     Content-Disposition: attachment; filename=\"gross.bin\"\r\nContent-Length: {}\r\n\r\n{inhalt}",
+                    inhalt.len()
+                )
+            } else {
+                let html = "<html><body style='margin:0'><a href='/datei' style='display:block;width:400px;height:150px;background:#ff0000'>x</a></body></html>";
+                format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}", html.len())
+            }
+        });
+        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:100"));
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 3500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let dl = ordner.join("Downloads");
+        let namen: Vec<String> = std::fs::read_dir(&dl).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        // SAFETY: nullterminierter Text aus c/download.c, NetSurf läuft nicht mehr.
+        let m = unsafe { std::ffi::CStr::from_ptr(ns_download_meldung()) }.to_string_lossy().into_owned();
+        println!("Downloads: {namen:?}, Meldung: {m}");
+        assert!(!dl.join("gross.bin").exists(), "abgebrochener Download gelöscht: {namen:?}");
+        assert!(m.contains("zu gross") || m.contains("too large"), "Grund bleibt stehen: {m}");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Z24 (#6): Verlauf und Cookies werden nach dem Laden gesichert, nicht
+    /// erst beim sauberen Beenden (hier per NS_TEST_ENDE_OHNE_SPEICHERN wie
+    /// nach einem Absturz übersprungen), atomar über „.neu“.
+    #[test]
+    fn daten_zwischendurch_gesichert() {
+        c(daten_zwischendurch_gesichert_innen);
+    }
+
+    fn daten_zwischendurch_gesichert_innen() {
+        if im_eigenen_prozess("daten_zwischendurch_gesichert") {
+            return;
+        }
+        ressourcen();
+        let ordner = std::env::temp_dir().join(format!("ns_sich_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_DATEN_ORDNER", "");
+                c_umgebung("NS_TEST_ENDE_OHNE_SPEICHERN", "");
+            }
+        }
+        let _zurueck = Zuruecksetzen;
+        let ohne_lw = |p: &str| p.replace('\\', "/").trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_start_matches(':').to_string();
+        assert!(c_umgebung("NS_DATEN_ORDNER", &ohne_lw(&ordner.to_string_lossy())));
+        assert!(c_umgebung("NS_TEST_ENDE_OHNE_SPEICHERN", "1"));
+        let (port, _log) = mitschreibender_server(|_| {
+            let html = "<html><head><title>Sicher</title></head><body style='margin:0;background:#00ff00'>x</body></html>";
+            format!(
+                "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\
+                 Set-Cookie: dauer=ja; Expires=Wed, 01 Jan 2031 00:00:00 GMT; Path=/\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len()
+            )
+        });
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 640, 360, 2500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let namen: Vec<String> = std::fs::read_dir(&ordner).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        println!("Datenordner: {namen:?}");
+        let cookies = std::fs::read_to_string(ordner.join("Cookies")).unwrap_or_default();
+        assert!(cookies.contains("dauer"), "Cookie gesichert: {cookies}");
+        assert!(ordner.join("Adressen").exists(), "Verlauf gesichert: {namen:?}");
+        assert!(!namen.iter().any(|n| n.ends_with(".neu")), "keine Hilfsdatei übrig: {namen:?}");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Z24-Review: Bei vollem Speicher (hier NS_TEST_PLATZ_FREI=0) wird
+    /// die neue, womöglich abgeschnittene Datei verworfen – die alte bleibt.
+    #[test]
+    fn daten_voll_alte_bleibt() {
+        c(daten_voll_alte_bleibt_innen);
+    }
+
+    fn daten_voll_alte_bleibt_innen() {
+        if im_eigenen_prozess("daten_voll_alte_bleibt") {
+            return;
+        }
+        ressourcen();
+        let ordner = std::env::temp_dir().join(format!("ns_voll_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        let alt = "# alte Cookies\n";
+        std::fs::write(ordner.join("Cookies"), alt).unwrap();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_DATEN_ORDNER", "");
+                c_umgebung("NS_TEST_ENDE_OHNE_SPEICHERN", "");
+                c_umgebung("NS_TEST_PLATZ_FREI", "");
+            }
+        }
+        let _zurueck = Zuruecksetzen;
+        let ohne_lw = |p: &str| p.replace('\\', "/").trim_start_matches(|c: char| c.is_ascii_alphabetic()).trim_start_matches(':').to_string();
+        assert!(c_umgebung("NS_DATEN_ORDNER", &ohne_lw(&ordner.to_string_lossy())));
+        assert!(c_umgebung("NS_TEST_ENDE_OHNE_SPEICHERN", "1"));
+        assert!(c_umgebung("NS_TEST_PLATZ_FREI", "0"));
+        let (port, _log) = mitschreibender_server(|_| {
+            let html = "<html><body style='margin:0;background:#00ff00'>x</body></html>";
+            format!(
+                "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\
+                 Set-Cookie: neu=ja; Expires=Wed, 01 Jan 2031 00:00:00 GMT; Path=/\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len()
+            )
+        });
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 640, 360, 2500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let namen: Vec<String> = std::fs::read_dir(&ordner).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        assert_eq!(std::fs::read_to_string(ordner.join("Cookies")).unwrap_or_default(), alt, "alte Datei bleibt: {namen:?}");
+        assert!(!namen.iter().any(|n| n.ends_with(".neu")), "keine Hilfsdatei übrig: {namen:?}");
+        let _ = std::fs::remove_dir_all(&ordner);
     }
 
     /// Q2.4: Fehler beim Laden – die Texte des Board-Abrufs

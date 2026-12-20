@@ -208,6 +208,8 @@ void ns_meldung_weg(struct gui_window *gw)
 	memset(l, 0, sizeof *l);
 }
 
+void ns_daten_zwischenspeichern(void); /* c/lesezeichen.c */
+
 void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 {
 	struct leiste *l = finden(gw);
@@ -251,6 +253,9 @@ void ns_meldung_laden(struct gui_window *gw, struct browser_window *bw, bool an)
 		return;
 	}
 	l->laedt = false;
+	/* Z24: Verlauf und Cookies zwischendurch sichern (c/lesezeichen.c,
+	 * höchstens jede Minute) */
+	ns_daten_zwischenspeichern();
 	/* der Griff kann nach dem Ende freigegeben werden; ein neuer an
 	 * derselben Adresse ist ein neues Laden */
 	l->inhalt = NULL;

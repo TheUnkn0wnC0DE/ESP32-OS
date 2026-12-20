@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "utils/log.h"
 #include "utils/nsoption.h"
 #include "utils/nsurl.h"
 #include "netsurf/browser_window.h"
@@ -131,6 +132,20 @@ static void zeigen(struct gui_window *gw)
 		 * NetSurf nur vorgemerkte Bereiche) */
 		guit->window->invalidate(gw, NULL);
 	}
+}
+
+/* gui_window_create (gui.c-Kopie), Z24: Die Grenze NEU_HOECHSTENS gilt
+ * für jedes neue Fenster, auch aus target="_blank" und window.open (vorher
+ * nur für „+ Neuer Tab“; ab dem 8. Tab fehlte die Zeile in der Liste, ab
+ * dem 17. Knöpfe und Meldungsleiste). 1 = voll, kein Fenster anlegen –
+ * NetSurf öffnet den Link dann im eigenen Tab (browser_window_find_target
+ * fällt auf das aufrufende Fenster zurück). */
+int ns_tab_voll(void)
+{
+	if (anzahl() < NEU_HOECHSTENS)
+		return 0;
+	NSLOG(netsurf, INFO, "kein weiterer Tab (höchstens %d)", NEU_HOECHSTENS);
+	return 1;
 }
 
 /* gui_window_create (gui.c-Kopie): ein neues Fenster ist der neue Tab */

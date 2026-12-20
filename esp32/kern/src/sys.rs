@@ -1335,6 +1335,14 @@ const ABLAGE_SUMME: usize = 4 << 20;
 /// Bild neue Knöpfe anlegt, ohne sie zu löschen, füllte den System-Heap).
 pub const KNOEPFE_MAX: usize = 4096;
 
+/// Länge des letzten Eintrags der Zwischenablage ohne den 12-Byte-Kopf –
+/// ohne ihn zu kopieren (Z24: der Browser prüft vor dem Einfügen, ob der
+/// Text in seinen Heap passt).
+pub fn ablage_text_laenge() -> Option<usize> {
+    pruefe_ende();
+    kern_abschnitt(|| ABLAGE.lock().unwrap_or_else(|e| e.into_inner()).last().map(|b| b.len().saturating_sub(12)))
+}
+
 /// Kopie von Eintrag `i` (None: fehlt oder kein Platz im System-Heap).
 fn ablage_kopie(i: Option<usize>) -> Option<Vec<u8>> {
     kern_abschnitt(|| {
