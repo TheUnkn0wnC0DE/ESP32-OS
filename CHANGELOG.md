@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Weather:** shows the time of the measurement ("As of 14:30").
 - **Notes:** *Delete* moves the open note to the recycle bin (tap twice).
 - **Image Viewer:** slideshow (*Show*): the next picture of the folder every 5 seconds.
 - **Sudoku:** *Undo* takes back entries one by one (digits, erase, hints).

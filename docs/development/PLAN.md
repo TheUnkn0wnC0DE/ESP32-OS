@@ -4286,6 +4286,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Bild `z41_notiz_loeschen` (`a1_*`, `z16_*` mit dem neuen Knopf erneuert).
   Voller Lauf FEHLER=0; Firmware Waveshare 5 927 760, Guition 5 931 040 Bytes.
 
+- [x] **Z42 Wetter: Stand der Messung (20.12.)** – unter „Ort“/„Neu
+  laden“ steht, von wann die Messung ist („Stand 14:30“, Ortszeit aus
+  `current.time` von Open-Meteo); ohne Zeit in den Daten entfällt die
+  Zeile. Nachweis: Test `json_und_open_meteo` (Zeit gelesen, ohne Zeit
+  None), Touch-Test `wetter_per_touch` mit Zeit in den Prüfdaten, Bild
+  `q2_wetter` („As of 14:30“). Voller Lauf FEHLER=0; Firmware Waveshare
+  5 928 544, Guition 5 931 680 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

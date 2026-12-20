@@ -5,6 +5,8 @@
 //! Einstellungen (`konfig`, Schlüssel wetter_*); die Einstellungen starten
 //! die Suche mit dem Argument „ort“. Deutsch/Englisch, verständliche Meldung
 //! ohne WLAN. Abruf über `kern::abruf` (Board: HTTPS wie das Update).
+//! Z42: unter den Knöpfen steht, von wann die Messung ist („Stand 14:30“,
+//! Ortszeit des Orts aus `current.time`).
 
 use kern::sprache::t;
 use kern::sys;
@@ -194,6 +196,8 @@ pub struct Wetter {
     pub wind: f64,
     pub feuchte: f64,
     pub tage: Vec<Tag>,
+    /// Z42: Zeit der Messung „HH:MM“ (Ortszeit), falls geliefert
+    pub stand: Option<String>,
 }
 
 /// Prozent-Kodierung für die Suche.
@@ -258,6 +262,7 @@ pub fn wetter_lesen(s: &str) -> Option<Wetter> {
         wind: c.feld("wind_speed_10m").and_then(J::zahl).unwrap_or(0.0),
         feuchte: c.feld("relative_humidity_2m").and_then(J::zahl).unwrap_or(0.0),
         tage,
+        stand: c.feld("time").and_then(J::text).and_then(|t| t.split_once('T')).map(|(_, z)| z.chars().take(5).collect()).filter(|z: &String| z.len() == 5),
     })
 }
 
@@ -432,6 +437,9 @@ fn zeichnen(z: &Zustand) {
         text(130, 50, &temp(wt.temp), 0x202020, true);
         text(130, 90, art_text(wt.code), 0x404040, false);
         text(130, 112, &format!("{} {} km/h   {} {} %", t("Wind", "Wind"), wt.wind.round() as i64, t("Humidity", "Feuchte"), wt.feuchte.round() as i64), 0x606060, false);
+        if let Some(s) = &wt.stand {
+            text(w - 236, 44, &format!("{} {s}", t("As of", "Stand")), 0x707880, false);
+        }
         // Vorschau
         let sw = (w - 24) / 5;
         for (i, tag) in wt.tage.iter().take(5).enumerate() {
@@ -606,6 +614,8 @@ mod tests {
         assert_eq!((w.temp, w.code, w.feuchte), (4.6, 61, 81.0));
         assert_eq!(w.tage.len(), 3);
         assert_eq!(w.tage[1], Tag { datum: "2026-11-26".into(), code: 3, max: 5.0, min: -0.4 });
+        assert_eq!(w.stand.as_deref(), Some("15:00"), "Z42: Zeit der Messung");
+        assert_eq!(wetter_lesen(&s.replace("\"time\":\"2026-11-25T15:00\",", "")).expect("ohne Zeit").stand, None);
         // null in der Vorhersage: dieser Tag entfällt, die anderen behalten
         // ihre Werte (vorher rutschte 7,9 auf den 26.)
         let n = s.replace("[6.1,5.0,7.9]", "[6.1,null,7.9]");
