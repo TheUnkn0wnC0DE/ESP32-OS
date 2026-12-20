@@ -4294,6 +4294,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `q2_wetter` („As of 14:30“). Voller Lauf FEHLER=0; Firmware Waveshare
   5 928 544, Guition 5 931 680 Bytes.
 
+- [x] **Z43 Zahlenschieber: Zug zurück (20.12.)** – Knopf „Zug zurück“
+  unter „Neues Spiel“ nimmt den letzten Zug zurück (Feld, Punkte, „2048
+  erreicht“; ein Schritt, wie bei diesem Spiel üblich); der Hinweis lautet
+  jetzt „Wischen oder Pfeile“. Nachweis: Test `zug_zurueck`, Touch-Test
+  `zahlenschieber_wischen` erweitert (Wisch → Zug, Tipp → Stand wie
+  vorher samt Feld, zweiter Tipp ändert nichts), Bild `zahlenschieber.png`.
+  Voller Lauf FEHLER=0; Firmware Waveshare 5 930 752, Guition 5 934 032 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

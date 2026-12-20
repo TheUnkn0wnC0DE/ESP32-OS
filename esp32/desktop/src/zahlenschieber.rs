@@ -3,7 +3,8 @@
 //! die aufeinandertreffen, verschmelzen zu ihrer Summe und bringen sie als
 //! Punkte. Nach jedem Zug erscheint ein neuer Stein (2, selten 4). Ziel ist
 //! der Stein 2048; danach geht es weiter, bis kein Zug mehr möglich ist.
-//! Der Rekord bleibt in den Einstellungen gespeichert.
+//! Der Rekord bleibt in den Einstellungen gespeichert. Z43: „Zurück“ nimmt
+//! den letzten Zug zurück (ein Schritt, wie üblich bei diesem Spiel).
 
 use kern::sprache::t;
 use kern::sys;
@@ -21,8 +22,11 @@ pub const ZELLE: i32 = 52;
 pub const LUECKE: i32 = 6;
 pub const BRETT: i32 = 4 * ZELLE + 5 * LUECKE;
 /// Knopf „Neu“ (Arbeitsbereich-Koordinaten x, y, w, h)
-pub const NEU: (i32, i32, i32, i32) = (BX + BRETT + 18, 170, 140, 44);
+pub const NEU: (i32, i32, i32, i32) = (BX + BRETT + 18, 168, 140, 40);
 const K_NEU: u32 = 10;
+/// Z43: Knopf „Zurück“ unter „Neu“
+pub const ZURUECK: (i32, i32, i32, i32) = (BX + BRETT + 18, 212, 140, 36);
+pub const K_ZURUECK: u32 = 11;
 pub const ZIEL: u32 = 2048;
 
 /// Zugrichtung (wohin die Steine rutschen).
@@ -40,12 +44,14 @@ pub struct Spiel {
     pub punkte: u32,
     pub gewonnen: bool,
     zufall: u32,
+    /// Z43: Stand vor dem letzten Zug (Feld, Punkte, gewonnen)
+    vorher: Option<([[u32; 4]; 4], u32, bool)>,
 }
 
 impl Spiel {
     /// Neues Spiel mit zwei Startsteinen; `saat` ≠ 0 für den Zufall.
     pub fn neu(saat: u32) -> Spiel {
-        let mut s = Spiel { feld: [[0; 4]; 4], punkte: 0, gewonnen: false, zufall: saat.max(1) };
+        let mut s = Spiel { feld: [[0; 4]; 4], punkte: 0, gewonnen: false, zufall: saat.max(1), vorher: None };
         s.stein_setzen();
         s.stein_setzen();
         s
@@ -123,11 +129,20 @@ impl Spiel {
 
     /// Ganzer Zug: schieben und, wenn sich etwas bewegt hat, neuer Stein.
     pub fn zug(&mut self, r: Richtung) -> bool {
+        let alt = (self.feld, self.punkte, self.gewonnen);
         let bewegt = self.schieben(r);
         if bewegt {
+            self.vorher = Some(alt);
             self.stein_setzen();
         }
         bewegt
+    }
+
+    /// Z43: letzten Zug zurücknehmen (nur einen Schritt).
+    pub fn zurueck(&mut self) -> bool {
+        let Some((feld, punkte, gewonnen)) = self.vorher.take() else { return false };
+        (self.feld, self.punkte, self.gewonnen) = (feld, punkte, gewonnen);
+        true
     }
 
     /// Kein Zug mehr möglich (voll und keine gleichen Nachbarn)?
@@ -216,10 +231,11 @@ fn brett_zeichnen(s: &Spiel, rekord: u32) {
     } else if s.gewonnen {
         (t("2048 reached!", "2048 erreicht!"), 0x2E9E6F)
     } else {
-        (t("Swipe to play", "Wischen zum Spielen"), 0x50606F)
+        (t("Swipe or arrow keys", "Wischen oder Pfeile"), 0x50606F)
     };
     text(sx, BY + 128, zustand.0, zustand.1, false);
-    ZULETZT.setzen(&format!("Punkte {}, grösster {}{}", s.punkte, s.groesster(), if s.vorbei() { ", vorbei" } else { "" }));
+    let feld: Vec<String> = s.feld.iter().flatten().map(u32::to_string).collect();
+    ZULETZT.setzen(&format!("Punkte {}, grösster {}{}, Feld {}", s.punkte, s.groesster(), if s.vorbei() { ", vorbei" } else { "" }, feld.join(".")));
 }
 
 fn zeichnen(s: &Spiel, rekord: u32) {
@@ -229,7 +245,10 @@ fn zeichnen(s: &Spiel, rekord: u32) {
     sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_NEU, 0x3A7BD5);
     let n = t("New game", "Neues Spiel");
     text(x + (w - n.chars().count() as i32 * 8) / 2, y + (h - 16) / 2, n, 0xFFFFFF, false);
-    text(x, y + h + 10, t("Arrow keys too", "Auch Pfeiltasten"), 0x7A8794, false);
+    let (x, y, w, h) = ZURUECK;
+    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_ZURUECK, 0xD8DDE4);
+    let n = t("Undo move", "Zug zurück");
+    text(x + (w - n.chars().count() as i32 * 8) / 2, y + (h - 16) / 2, n, 0x202020, false);
     brett_zeichnen(s, rekord);
     sys::neuzeichnen(2);
 }
@@ -283,6 +302,12 @@ pub fn programm() {
                     rekord_sichern(&s, rekord);
                     return;
                 }
+                K_ZURUECK => {
+                    if s.zurueck() {
+                        brett_zeichnen(&s, rekord);
+                        sys::debug_text(&format!("Zahlenschieber: zurück → {}", zuletzt()));
+                    }
+                }
                 K_NEU => {
                     rekord_sichern(&s, rekord);
                     s = Spiel::neu(sys::zeitzaehler() ^ s.punkte.wrapping_mul(2_654_435_761));
@@ -322,6 +347,19 @@ pub fn programm() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zug_zurueck() {
+        use super::{Richtung, Spiel};
+        let mut s = Spiel::neu(5);
+        let alt = (s.feld, s.punkte);
+        assert!(!s.zurueck(), "vor dem ersten Zug nichts");
+        let r = [Richtung::Links, Richtung::Rechts, Richtung::Hoch, Richtung::Runter].into_iter().find(|&r| s.zug(r)).unwrap();
+        assert_ne!(s.feld, alt.0, "Zug {r:?}");
+        assert!(s.zurueck());
+        assert_eq!((s.feld, s.punkte), alt);
+        assert!(!s.zurueck(), "nur ein Schritt");
+    }
+
     use super::*;
 
     fn reihe(v: [u32; 4]) -> ([u32; 4], u32) {

@@ -2,7 +2,7 @@
 //! die Steine (je Wisch höchstens ein Zug), Bildschirmfoto des Spiels.
 
 use desktop::gesten::Gesten;
-use desktop::zahlenschieber::{FX, FY, feld_mitte, zuege, zuletzt};
+use desktop::zahlenschieber::{FX, FY, ZURUECK, feld_mitte, zuege, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -65,4 +65,32 @@ fn zahlenschieber_wischen() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("zahlenschieber.png"), &spatz::image::encode_png(w, h, &px));
     eprintln!("Zahlenschieber: {n} Züge, {}", zuletzt());
+
+    // Z43: „Zug zurück“ – der Stand vor dem letzten Zug kommt wieder, nur
+    // ein Schritt
+    let vorher = zuletzt();
+    let z0 = zuege();
+    for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+        wischen(&mut g, &mut t, dx, dy);
+        if zuege() > z0 {
+            break;
+        }
+    }
+    assert!(zuege() > z0 && zuletzt() != vorher, "ein Zug: {}", zuletzt());
+    let tipp = |g: &mut Gesten, t: &mut u64| {
+        let (x, y) = (FX + 5 + ZURUECK.0 + ZURUECK.2 / 2, FY + 48 + ZURUECK.1 + ZURUECK.3 / 2);
+        g.schritt(*t, [Some((x, y)), None]);
+        std::thread::sleep(Duration::from_millis(5));
+        *t += 80;
+        g.schritt(*t, [None, None]);
+        std::thread::sleep(Duration::from_millis(40));
+        *t += 700;
+        g.schritt(*t, [None, None]);
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    tipp(&mut g, &mut t);
+    bis(|| zuletzt() == vorher, "Zug zurückgenommen");
+    tipp(&mut g, &mut t);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(zuletzt(), vorher, "nur ein Schritt zurück");
 }
