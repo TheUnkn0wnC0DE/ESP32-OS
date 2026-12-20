@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 20.12. – Z23 bis Z27 gepusht (JavaScript-Anbindung, UI-Runde 4)
+## 20.12. – Z23 bis Z30 gepusht (JavaScript-Anbindung, UI-Runde 4)
 
 - Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`
   gepusht, beide Boards mit normaler Z24-Firmware (Desktop bereit nach
@@ -22,7 +22,15 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - Z26: UI-Vorschläge 5 (Malen), 10 (Schreibmodus Notizen), 4/11
   (Taskleiste); Z27: Vorschlag 15 (Browser-Werkzeugleiste 40 px). Damit
   sind alle Vorschläge der UI-Durchsicht umgesetzt oder begründet nicht
-  (Sudoku 28 px, siehe Z23). Beide Boards mit Z27-Firmware.
+  (Sudoku 28 px, siehe Z23).
+- Z28: Review-Befunde zu Z26/Z27 behoben (Schreibmodus nur mit eigenem
+  Textfokus u. a.); Z29: Rechner zeigt die laufende Rechnung („12 × 3,5
+  =“); Z30: Taskleisten-Symbole zwischengespeichert. Alles gepusht
+  (`main` 54f1220), beide Boards mit normaler Z30-Firmware (Desktop
+  bereit nach 503/509 ms, kein Autopilot).
+- Hinweis: beim Flashen baut `bauen_flashen.ps1 -Nur alle` neu – während
+  des Flashens keine Quellen ändern (einmal so passiert, Guition hatte
+  kurz einen nicht committeten Stand; danach mit Z29 neu geflasht).
 - Offen: N1 (Cookie-Fix veröffentlichen, spätestens 23.12.).
 
 ## 19.12. (21:40) – Übergabe: Z22 gepusht, Z23 fertig aber nicht committet
