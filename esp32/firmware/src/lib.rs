@@ -21,6 +21,8 @@ pub mod knopfsuche;
 pub mod kern_board;
 pub mod lora;
 pub mod serial;
+#[cfg(all(feature = "waveshare-lcd-x", not(any(feature = "doom", feature = "quake"))))]
+pub mod sht3x;
 pub mod pipeline;
 pub mod ppa_mess;
 pub mod sht3x;
@@ -36,6 +38,8 @@ pub mod testbilder;
 pub mod touch;
 pub mod umzug;
 pub mod update;
+#[cfg(feature = "esphome-ota")]
+pub mod ota_push;
 pub mod wlan;
 
 #[cfg(all(feature = "guition", feature = "waveshare-lcd-x"))]
