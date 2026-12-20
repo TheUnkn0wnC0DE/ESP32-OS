@@ -4158,8 +4158,7 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ganze Fenster statt nur den Text (sonst gemischtes Bild); (3) nach
   Ereignis 1 auch die Feldlage melden. Test-Hilfe `leistenpunkte` misst
   in der Mitte der Meldungsleiste (y 50, vorher die Randzeile 40).
-  Bewusst nicht: Zwischenspeicher für die 20-px-Symbole der Taskleiste
-  (nur Rechenzeit beim Neuzeichnen schmaler Einträge, kein Speicherzuwachs).
+  Zwischenspeicher für die 20-px-Symbole der Taskleiste: nachgeholt in Z30.
   Nachweis: `tests/notizen.rs` und die Meldungsleisten-Tests grün; voller
   Lauf `alle_tests.sh` FEHLER=0; Firmware beider Boards gebaut.
 
@@ -4170,6 +4169,14 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (Rechenart, zweite Zahl, „=“, neue Zahl, Division durch 0, Wechsel der
   Rechenart), `a2_rechner.png` zeigt „12 × 3,5 =“ neben „42“. Voller Lauf
   FEHLER=0; Firmware Waveshare 5 898 688, Guition 5 901 840 Bytes.
+
+- [x] **Z30 Symbole der Taskleiste zwischengespeichert (20.12.)** – aus dem
+  Review zu Z26 (niedrig): schmale Einträge entpackten und skalierten ihr
+  20-px-Symbol bei jedem Neuzeichnen. Jetzt hält die Taskleiste die
+  entpackten Symbole in ihrem eigenen Heap (höchstens eines je Programm,
+  1,6 KB, kein System-Heap). Nachweis: `taskleiste_ueberlauf` grün
+  (Bild unverändert). Voller Lauf FEHLER=0 (auch Lecktest
+  i686); Firmware Waveshare 5 898 944, Guition 5 902 096 Bytes.
 
 ## Abweichungen
 

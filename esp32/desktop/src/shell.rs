@@ -668,7 +668,9 @@ pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
 
 /// Zeichnet die Leiste; liefert alle Fenster der Liste und die Slots der
 /// Fenster ohne eigenen Eintrag (hinter „+N“).
-fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
+/// `symbole`: schon entpackte 20-px-Programmsymbole (Index, Bild) im Heap
+/// der Taskleiste – höchstens eines je Programm.
+fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
     let bg = farbe(0); // taskbar (dtp)
     let tf = farbe(1); // taskbar_text
     sys::neuzeichnen(1);
@@ -731,8 +733,14 @@ fn leiste_zeichnen(w: i32, y0: i32, eigen: u32) -> (Vec<kern::fenster::FensterIn
         if fw < 80 {
             if let Some(s) = symbol_von(f.pid) {
                 // eigener Heap: kein weiterer Eintrag im gemeinsamen
-                // Zwischenspeicher je Programm (System-Heap)
-                bild_auf(&symbol_eigen(s, 20), x + 4, (LEISTE_H - 20) / 2, |_, _| c);
+                // Zwischenspeicher je Programm (System-Heap); einmal
+                // entpackt bleibt es in der Taskleiste (Review Z26)
+                if !symbole.iter().any(|(i, _)| *i == s) {
+                    symbole.push((s, symbol_eigen(s, 20)));
+                }
+                if let Some((_, b)) = symbole.iter().find(|(i, _)| *i == s) {
+                    bild_auf(b, x + 4, (LEISTE_H - 20) / 2, |_, _| c);
+                }
                 tx = x + 26;
             }
         }
@@ -814,6 +822,7 @@ pub fn taskbar() {
     let mut verdeckt: Vec<usize> = Vec::new();
     let mut erst = true;
     let mut letzte = (u32::MAX, Vec::new());
+    let mut symbole: Vec<(usize, Rgba)> = Vec::new();
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
     sys::fensterliste_beobachten();
     loop {
@@ -830,7 +839,7 @@ pub fn taskbar() {
         );
         match e {
             1 => {
-                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen);
+                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
                 // S1-Messung: Eintrag gezeichnet – wie lange nach der
                 // Änderung der Fensterliste (Log, am Board ausgewertet)
                 let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
@@ -881,7 +890,7 @@ pub fn taskbar() {
         }
         if stand != letzte {
             letzte = stand;
-            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen);
+            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
         }
     }
 }
