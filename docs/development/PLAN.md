@@ -4267,6 +4267,15 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Bild `sudoku.png`. Voller Lauf FEHLER=0; Firmware Waveshare 5 915 312,
   Guition 5 918 576 Bytes.
 
+- [x] **Z40 Bildbetrachter: Diashow (20.12.)** – neuer Knopf „Dias“
+  rechts unter „Fit“: alle 5 s das nächste Bild des Ordners (am Ende von
+  vorn), der Knopf wird blau „Stopp“ und beendet sie; Blättern von Hand
+  beginnt die 5 s neu, GIF-Animationen laufen weiter. Nachweis: Touch-Test
+  `bildbetrachter_per_touch` erweitert (Tipp „Dias“ → frühestens nach
+  4,5 s das nächste, dann das übernächste Bild; „Stopp“ → 6 s kein Wechsel),
+  Bild `p2_diashow` (übrige `p2_*` mit dem neuen Knopf erneuert). Voller
+  Lauf FEHLER=0; Firmware Waveshare 5 926 144, Guition 5 929 424 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

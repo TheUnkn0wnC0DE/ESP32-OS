@@ -7,7 +7,10 @@
 //!
 //! Touch: Wischen nach links/rechts = nächstes/voriges Bild im selben
 //! Ordner; zwei Finger = Zoom um ihren Mittelpunkt; vergrössert verschiebt
-//! Wischen den Ausschnitt. Rechts Knöpfe „<“, „>“ und „Fit“/„1:1“.
+//! Wischen den Ausschnitt. Rechts Knöpfe „<“, „>“ und „Fit“/„1:1“. Z40:
+//! „Dias“ startet eine Diashow (alle 5 s das nächste Bild des Ordners, am
+//! Ende wieder von vorn), „Stopp“ beendet sie; Blättern von Hand beginnt
+//! die 5 s neu.
 //! Parameter: Pfad des Bildes (vom Dateimanager); ohne Parameter Dateidialog.
 
 use crate::dateimanager::{lesen as ordner_lesen, programm_fuer};
@@ -53,6 +56,9 @@ pub struct Original {
 const K_ZURUECK: u32 = 2;
 const K_WEITER: u32 = 3;
 const K_FIT: u32 = 4;
+const K_DIAS: u32 = 5;
+/// Z40: Diashow – Zeit je Bild (1/100 s)
+pub const DIAS_HUNDERTSTEL: u32 = 500;
 const HG: u32 = 0x202428;
 
 /// Geladenes Bild mit Ansicht.
@@ -83,6 +89,8 @@ struct Zustand {
     /// Nach dem Umblättern keine weitere Seite vor dieser Zeit (1/100 s):
     /// der Rest derselben Wischbewegung kommt erst nach Laden und Zeichnen.
     wisch_sperre: u32,
+    /// Z40: Diashow läuft – Zeitzähler des letzten Bildwechsels
+    dias: Option<u32>,
 }
 
 fn bereich() -> (i32, i32) {
@@ -202,6 +210,10 @@ impl Zustand {
         if self.dateien.is_empty() {
             return;
         }
+        // Diashow: nach jedem Wechsel wieder volle 5 s
+        if self.dias.is_some() {
+            self.dias = Some(sys::zeitzaehler());
+        }
         let n = self.dateien.len() as i32;
         self.i = (self.i as i32 + d).rem_euclid(n) as usize;
         self.oeffnen();
@@ -303,7 +315,11 @@ fn text(x: i32, y: i32, t: &str, farbe: u32) {
 }
 
 fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, beschriftung: &str) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, 0x3C4250);
+    knopf_farbe(id, x, y, w, h, beschriftung, 0x3C4250);
+}
+
+fn knopf_farbe(id: u32, x: i32, y: i32, w: i32, h: i32, beschriftung: &str, farbe: u32) {
+    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
     let n = beschriftung.chars().count() as i32 * 8;
     text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, 0xFFFFFF);
 }
@@ -355,6 +371,12 @@ fn zeichnen(z: &Zustand) {
     knopf(K_WEITER, x, 58, SPALTE - 8, 48, ">");
     let fit_text = if z.ansicht.as_ref().is_some_and(Ansicht::ist_fit) { "1:1" } else { "Fit" };
     knopf(K_FIT, x, 112, SPALTE - 8, 48, fit_text);
+    // Z40: Diashow (läuft: blau, „Stopp“)
+    if z.dias.is_some() {
+        knopf_farbe(K_DIAS, x, 166, SPALTE - 8, 48, kern::sprache::t("Stop", "Stopp"), 0x3A7BD5);
+    } else {
+        knopf(K_DIAS, x, 166, SPALTE - 8, 48, kern::sprache::t("Show", "Dias"));
+    }
     sys::neuzeichnen(2);
 }
 
@@ -389,17 +411,32 @@ pub fn programm() {
             0
         }
     };
-    let mut z = Zustand { ordner, dateien, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0 };
+    let mut z = Zustand { ordner, dateien, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, dias: None };
     z.oeffnen();
     sys::maske(0x27);
     loop {
         // GIF-Animation: nächstes Einzelbild nach seiner Anzeigedauer
-        let warten = z.ansicht.as_ref().filter(|a| a.bilder.len() > 1).map(|a| a.bilder[a.bild].delay.max(2));
+        let gif = z.ansicht.as_ref().filter(|a| a.bilder.len() > 1).map(|a| a.bilder[a.bild].delay.max(2));
+        // Diashow: höchstens bis zum nächsten Bildwechsel warten
+        let dias_rest = z.dias.map(|t0| DIAS_HUNDERTSTEL.saturating_sub(sys::zeitzaehler().wrapping_sub(t0)).max(1));
+        let warten = match (gif, dias_rest) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let e = match warten {
             Some(d) => sys::warte_ereignis_max(d),
             None => sys::warte_ereignis(),
         };
         match e {
+            0 if z.dias.is_some_and(|t0| sys::zeitzaehler().wrapping_sub(t0) >= DIAS_HUNDERTSTEL) => {
+                if z.dateien.len() > 1 {
+                    z.blaettern(1);
+                    sys::debug_text(&format!("BV: Diashow → {}", z.dateien[z.i]));
+                    zeichnen(&z);
+                } else {
+                    z.dias = Some(sys::zeitzaehler());
+                }
+            }
             0 => {
                 if let Some(a) = z.ansicht.as_mut()
                     && a.bilder.len() > 1
@@ -414,6 +451,10 @@ pub fn programm() {
                     1 => sys::ende(),
                     K_ZURUECK => z.blaettern(-1),
                     K_WEITER => z.blaettern(1),
+                    K_DIAS => {
+                        z.dias = if z.dias.is_some() { None } else { Some(sys::zeitzaehler()) };
+                        sys::debug_text(&format!("BV: Diashow {}", if z.dias.is_some() { "an" } else { "aus" }));
+                    }
                     K_FIT => {
                         if let Some(a) = z.ansicht.as_mut() {
                             if a.ist_fit() {

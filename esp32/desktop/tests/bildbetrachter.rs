@@ -150,4 +150,18 @@ fn bildbetrachter_per_touch() {
     bis(|| titel().contains("transparent.png"), "zurück");
     f.tippen(5 + aw + 4 + 28, 48 + 58 + 24);
     bis(|| titel().contains("animation.gif"), "Knopf weiter");
+
+    // Z40: „Dias“ – nach 5 s von selbst das nächste Bild, dann das
+    // übernächste; „Stopp“ – danach bleibt das Bild stehen
+    let start = Instant::now();
+    f.tippen(5 + aw + 4 + 28, 48 + 166 + 24);
+    bis(|| titel().contains("farben.bmp (2/5"), "Diashow: nächstes Bild");
+    let dauer = start.elapsed();
+    assert!(dauer >= Duration::from_millis(4500), "erst nach 5 s: {dauer:?}");
+    foto("p2_diashow");
+    bis(|| titel().contains("foto.jpg (3/5"), "Diashow: übernächstes Bild");
+    f.tippen(5 + aw + 4 + 28, 48 + 166 + 24);
+    let jetzt = titel();
+    std::thread::sleep(Duration::from_millis(6000));
+    assert_eq!(titel(), jetzt, "nach „Stopp“ kein Wechsel mehr");
 }
