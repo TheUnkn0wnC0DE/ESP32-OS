@@ -56,6 +56,8 @@ default = []
 # Guition JC4880P443C_I_W instead of Waveshare (src/board/). Goes with
 # sdkconfig.defaults.guition and partitions_guition.csv (build_flash.sh).
 guition = ["desktop/guition"]
+waveshare-lcd-x = ["desktop/waveshare-lcd-x"]
+esphome-ota = ["desktop/esphome-ota", "kern/esphome-ota"]
 
 [build-dependencies]
 embuild = "0.33"

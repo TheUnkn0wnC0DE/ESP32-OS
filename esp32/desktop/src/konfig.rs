@@ -105,6 +105,62 @@ fn speichern(schluessel: &str, wert: &str) -> bool {
     libini::schreiben(DATEI, SEKTION, schluessel, wert)
 }
 
+#[cfg(feature = "esphome-ota")]
+static OTA_PASSWORD: Mutex<Option<Option<String>>> = Mutex::new(None);
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_valid(password: &str) -> bool {
+    (16..=64).contains(&password.len()) && password.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password() -> Result<Option<String>, &'static str> {
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let mut cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if cached.is_none() {
+            let password = match libini::lesen_geprueft(DATEI, SEKTION, "ota_password").map_err(|_| "Could not read OTA settings")? {
+                None => None,
+                Some(password) if password == "off" => None,
+                Some(password) if ota_password_valid(&password) => Some(password),
+                Some(_) => return Err("Invalid stored OTA password"),
+            };
+            kern::kern_abschnitt(|| *cached = Some(password.as_deref().map(str::to_string)));
+        }
+        Ok(cached.as_ref().cloned().flatten())
+    })
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_setzen(password: Option<&str>) -> Result<(), &'static str> {
+    if password.is_some_and(|value| !ota_password_valid(value)) {
+        return Err("OTA password must be 16-64 ASCII letters or digits");
+    }
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let mut cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if speichern("ota_password", password.unwrap_or("off")) {
+            kern::kern_abschnitt(|| *cached = Some(password.map(str::to_string)));
+            Ok(())
+        } else {
+            Err("Could not save OTA password")
+        }
+    })
+}
+
+#[cfg(feature = "esphome-ota")]
+pub fn ota_password_ausfuehren<R>(password: &str, action: impl FnOnce() -> R) -> Option<R> {
+    crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
+    kern::geschuetzt(|| {
+        let cached = OTA_PASSWORD.lock().unwrap_or_else(|error| error.into_inner());
+        if cached.as_ref().and_then(Option::as_deref) == Some(password) {
+            Some(action())
+        } else {
+            None
+        }
+    })
+}
+
 /// Q2: Ort der Wetter-App (Name, Breite, Länge), `None` ohne Auswahl.
 pub fn wetter_ort() -> Option<crate::wetter::Ort> {
     let name = lesen("wetter_ort")?;
