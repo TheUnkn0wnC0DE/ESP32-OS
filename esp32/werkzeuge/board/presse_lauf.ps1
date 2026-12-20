@@ -11,7 +11,10 @@
 param(
     [Parameter(Mandatory)][string]$Ziel,
     [string[]]$Szenen = @('startmenue', 'browser', 'dateimanager', 'pdf', 'wetter', 'taskmanager', 'musik', 'doom', 'quake'),
-    [string]$Port = 'COM3'
+    [string]$Port = 'COM3',
+    # Board am Port (Z45: ohne diese Angabe baute das Skript immer für das
+    # Waveshare – am Guition-Port wäre die falsche Firmware gelandet)
+    [ValidateSet('waveshare', 'guition')][string]$Board = 'waveshare'
 )
 # Logs als UTF-8 (PowerShell 5 schriebe mit *> UTF-16)
 $env:PYTHONIOENCODING = 'utf-8'
@@ -24,7 +27,7 @@ function Umgebung-Leeren {
 }
 
 function Bauen([string]$Nur, [string]$Log) {
-    & powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur $Nur -Port $Port -Anhalten *> $Log
+    & powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur $Nur -Board $Board -Port $Port -Anhalten *> $Log
     if ($LASTEXITCODE -ne 0) { Umgebung-Leeren; Write-Host "BAU FEHLER $Nur (siehe $Log)"; exit 1 }
 }
 
@@ -41,6 +44,9 @@ $alle = [ordered]@{
     'taskmanager'  = @{ Umg = @{ ESP32OS_START = 'info;matrix;passwordgen;taskmanager' }; Bilder = '25'; Sek = 50 }
     'musik'        = @{ Umg = @{ ESP32OS_MUSIK_TEST = '1'; ESP32OS_START = 'musik /sd0/1/ESP32-OS/Musik_Test/Test tone.mp3' }; Bilder = '5'; Sek = 40 }
     'appstore'     = @{ Umg = @{ ESP32OS_START = 'appstore' }; Bilder = '15'; Sek = 40 }
+    # Z45: WLAN-Analyse mit echten Netzen (Fotos zeigen fremde WLAN-Namen:
+    # nur lokal ansehen, nicht ins Repo)
+    'wlananalyse'  = @{ Umg = @{ ESP32OS_START = 'wlananalyse' }; Bilder = '30,55'; Sek = 70 }
     'ogg'          = @{ Umg = @{ ESP32OS_MUSIK_TEST = '1'; ESP32OS_OGG_TEST = $env:PRESSE_OGG; ESP32OS_START = 'musik /sd0/1/ESP32-OS/Musik_Test/Test.ogg' }; Bilder = '1,2'; Sek = 35 }
     'doom'         = @{ Umg = @{ KONSOLE_START = 'doom' }; Spiel = 'doomapp'; Bilder = '35,50,65'; Sek = 90 }
     'quake'        = @{ Umg = @{ KONSOLE_START = 'quake' }; Spiel = 'quakeapp'; Bilder = '40,60,80'; Sek = 110 }
@@ -80,9 +86,9 @@ foreach ($s in $Szenen) {
 # normale Firmware zurück
 Umgebung-Leeren
 foreach ($sp in ($spiele | Select-Object -Unique)) {
-    & powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur $sp -Port $Port *> "$Ziel\bau_normal_$sp.log"
+    & powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur $sp -Board $Board -Port $Port *> "$Ziel\bau_normal_$sp.log"
     if ($LASTEXITCODE -ne 0) { Write-Host "NORMALES $sp NICHT GESCHRIEBEN (siehe $Ziel\bau_normal_$sp.log)"; exit 1 }
 }
-& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Port $Port *> "$Ziel\bau_normal.log"
+& powershell -NoProfile -File "$esp32\firmware\bauen_flashen.ps1" -Nur esp32os -Board $Board -Port $Port *> "$Ziel\bau_normal.log"
 if ($LASTEXITCODE -ne 0) { Write-Host "NORMALE FIRMWARE NICHT GESCHRIEBEN (siehe $Ziel\bau_normal.log)"; exit 1 }
 Write-Host "FERTIG"

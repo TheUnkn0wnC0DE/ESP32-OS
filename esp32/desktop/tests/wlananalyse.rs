@@ -82,12 +82,18 @@ fn wlananalyse_per_touch() {
         netz("Laden", -88, 9, Sicherheit::Wpa, false),
     ];
     let tipp = bester_kanal(&netze);
-    assert!(kern::wlan::treiber_setzen(Box::new(Simulation::neu(netze.into_iter().map(|n| (n, "geheim".to_string())).collect()))));
     desktop::shell::anwendungen_setzen(&desktop::anwendungen());
     kern::starte_name("@start").unwrap();
     std::thread::sleep(Duration::from_millis(2500));
+    // Board (20.12.): gleich nach dem Start ist der Funkteil noch nicht da –
+    // die App wartet und sucht, sobald er bereit ist
     kern::starte_name("wlananalyse").unwrap();
-    bis(|| wert("Suchen") == "1", "erste Suche", 10);
+    bis(|| wert("Auto") == "an", "offen", 10);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(wert("Suchen"), "0", "ohne Funkteil keine Suche");
+    assert_eq!(wert("Auto"), "an", "wartet weiter");
+    assert!(kern::wlan::treiber_setzen(Box::new(Simulation::neu(netze.into_iter().map(|n| (n, "geheim".to_string())).collect()))));
+    bis(|| wert("Suchen") == "1", "erste Suche, sobald der Funkteil da ist", 10);
     assert_eq!(wert("Netze"), "8", "alle Funde, auch versteckt und doppelt");
     assert_eq!(wert("Tipp"), tipp.to_string());
     assert_eq!(tipp, 1, "1 ist am ruhigsten (6 und 11 belegt)");

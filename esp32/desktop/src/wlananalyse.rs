@@ -12,6 +12,9 @@
 //! Gesucht wird alle 5 s, solange „Auto“ an ist; der Knopf hält die Suche
 //! an und startet sie wieder. Versteckte Netze und mehrere Zugangspunkte
 //! mit demselben Namen zählen mit (sie belegen den Kanal auch).
+//! Ist der Funkteil noch nicht bereit (gleich nach dem Start braucht der C6
+//! einige Sekunden – am Board gesehen), wartet die App und versucht es bei
+//! jeder Suche wieder.
 
 use kern::sprache::t;
 use kern::sys;
@@ -356,8 +359,7 @@ fn zeichnen(a: &Analyse) {
 
 fn suchen(a: &mut Analyse) {
     if !wlan::vorhanden() {
-        a.meldung = Some(t("No Wi-Fi chip found", "Kein WLAN-Chip gefunden").into());
-        a.auto = false;
+        a.meldung = Some(t("Waiting for the Wi-Fi chip ...", "Warte auf den WLAN-Chip ...").into());
         return;
     }
     a.meldung = Some(t("Scanning ...", "Suche ...").into());

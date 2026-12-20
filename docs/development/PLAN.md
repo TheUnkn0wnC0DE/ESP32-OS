@@ -3027,6 +3027,9 @@ Nutzers.
 - [ ] **Später: drittes Board (Issue #4, Ratty7198)** – ESP32-P4-Core-DEV-KIT
   mit 6,25"-Panel (720×1560) und eigenen Korrekturen; nach PR #3 prüfen, ob
   es sich als weitere Board-Wahl wie beim Guition einfügen lässt.
+  20.12.: Issue auf Wunsch des Nutzers geschlossen (der Melder hat die
+  Anpassung für sein Panel selbst in seinen Stand übernommen). Bleibt offen,
+  falls er sie als Pull Request schickt.
 
 - [x] **Fehler 05.12.** Guition-Hänger im Browser (PPA) und „no connection“
   bei 20min.ch (eigentlich Speicher voll) behoben, Build-Lücke bei
@@ -4326,6 +4329,16 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   wieder an: sucht sofort), Bilder `z45_kanaele`, `z45_liste`,
   `z45_verlauf`. Voller Lauf FEHLER=0; Firmware Waveshare 5 961 008, Guition 5 964 272
   Bytes.
+  Board (Guition, `presse_lauf.ps1 -Szenen wlananalyse`): echte Netze
+  über ihren Kanälen, Tipp, 0 Abstürze; Fotos nur lokal (fremde
+  WLAN-Namen). Dabei gefunden und behoben: (1) gleich nach dem Start ist
+  der Funkteil noch nicht bereit – die App meldete „Kein WLAN-Chip“ und
+  gab auf; jetzt wartet sie und sucht, sobald er da ist (Touch-Test startet
+  die App vor dem Funkteil). (2) `presse_lauf.ps1` gab das Board nicht
+  weiter (baute immer für das Waveshare) – neu `-Board`; der Lauf am
+  Guition-Port wurde vor dem Aufspielen abgebrochen. Voller Lauf FEHLER=0;
+  Firmware Waveshare 5 961 024, Guition 5 964 288 Bytes (Waveshare-App-Partition
+  6 225 920 Bytes: 96 % belegt – vor grösseren Teilen wie Z47 prüfen).
 - [ ] **Z46 Netzwerk-Werkzeuge (20.12.)** – Ping, Namen auflösen,
   Geräte im eigenen Netz, offene Ports eines eigenen Geräts, Geschwindigkeit.
 - [ ] **Z47 Meshtastic mit LoRa-Modul (Nutzer 20.12.: „LoRa-Modul an
