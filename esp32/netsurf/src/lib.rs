@@ -3706,7 +3706,9 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
                 let _ = s.write_all(antwort.as_bytes());
             }
         });
-        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/seite/1"), 480, 320, 6000, false).expect("Bild");
+        // 12 s: unter Volllast (Gesamtlauf 20.12.) reichten 6 s nicht für
+        // alle sechs Seiten (je 700 KB über Weiterleitung)
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/seite/1"), 480, 320, 12000, false).expect("Bild");
         assert_eq!(r, 0);
         let a = anfragen.lock().unwrap().clone();
         let seiten = a.iter().filter(|p| p.starts_with("/seite/")).count();

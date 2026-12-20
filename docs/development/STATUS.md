@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 20.12. – Z23 bis Z35 gepusht (JavaScript-Anbindung, UI-Runde 4)
+## 20.12. – Z23 bis Z36 gepusht (JavaScript-Anbindung, UI-Runde 4)
 
 - Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`
   gepusht, beide Boards mit normaler Z24-Firmware (Desktop bereit nach
@@ -30,7 +30,8 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   bereit nach 503/509 ms, kein Autopilot).
 - Z31: Kalenderwochen (ISO) im Kalender; Z32: Laufzeit im Info-Fenster;
   Z33: Musik mit Zufall und Wiederholen; Z34: Bestzeit im Minenfeld;
-  Z35: Tipp auf die Uhr der Taskleiste öffnet den Kalender.
+  Z35: Tipp auf die Uhr der Taskleiste öffnet den Kalender; Z36: Fahnen
+  auf allen Minen nach dem Sieg (NetSurf-Test zwischenspeicher_grenze: 12 s).
 - Hinweis: beim Flashen baut `bauen_flashen.ps1 -Nur alle` neu – während
   des Flashens keine Quellen ändern (einmal so passiert, Guition hatte
   kurz einen nicht committeten Stand; danach mit Z29 neu geflasht).

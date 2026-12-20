@@ -76,6 +76,8 @@ fn minenfeld_gewinnen_bestzeit() {
         }
     }
     bis(|| zuletzt().contains("Gewonnen"), "gewonnen");
+    // Z36: alle Minen mit Fahne
+    assert!(zuletzt().contains(&format!("Fahnen {}", desktop::minenfeld::MINEN)), "Fahnen auf allen Minen: {}", zuletzt());
     let beste: u32 = zuletzt().split(", ").find_map(|s| s.strip_prefix("Beste ")).and_then(|n| n.parse().ok()).unwrap();
     assert!(beste >= 1, "Bestzeit gesetzt: {}", zuletzt());
     let ini = || std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default();

@@ -4223,6 +4223,15 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   wieder vorne und aktiv, weiter genau ein Kalender). Voller Lauf FEHLER=0;
   Firmware Waveshare 5 910 448, Guition 5 913 712 Bytes.
 
+- [x] **Z36 Minenfeld: Fahnen nach dem Sieg (20.12.)** – ist ein Spiel
+  gewonnen, tragen alle Minen eine Fahne (Leiste „Minen 0“). Nachweis:
+  Test `gewonnen_setzt_fahnen` (Fahnen genau auf den Minen), Touch-Test
+  `minenfeld_gewinnen_bestzeit` prüft „Fahnen 18“, Bild
+  `minenfeld_bestzeit.png` erneuert. Nebenbei: NetSurf-Test `zwischenspeicher_grenze`
+  lief im Gesamtlauf (i686, Volllast) einmal rot – 6 s reichten nicht für
+  alle sechs Seiten; Laufzeit auf 12 s, einzeln und im Gesamtlauf grün. Voller
+  Lauf FEHLER=0; Firmware Waveshare 5 910 576, Guition 5 913 712 Bytes.
+
 ## Abweichungen
 
 - **Z24 Befund 7, Kopfphase (20.12.):** In der Kopfphase einer Antwort

@@ -134,6 +134,10 @@ impl Spiel {
         }
         if self.offene() == SPALTEN * ZEILEN - MINEN {
             self.zustand = Zustand::Gewonnen;
+            // Z36: gewonnen – alle Minen bekommen eine Fahne
+            for (f, m) in self.fahne.iter_mut().flatten().zip(self.mine.iter().flatten()) {
+                *f = *m;
+            }
         }
         true
     }
@@ -343,6 +347,23 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Z36: gewonnen → alle Minen mit Fahne (Anzeige „Minen 0“).
+    #[test]
+    fn gewonnen_setzt_fahnen() {
+        let mut s = Spiel::neu(7);
+        assert!(s.aufdecken(7, 4));
+        for y in 0..ZEILEN {
+            for x in 0..SPALTEN {
+                if !s.mine[y][x] && !s.offen[y][x] {
+                    s.aufdecken(x, y);
+                }
+            }
+        }
+        assert_eq!(s.zustand, Zustand::Gewonnen);
+        assert_eq!(s.fahnen(), MINEN);
+        assert!((0..ZEILEN).all(|y| (0..SPALTEN).all(|x| s.fahne[y][x] == s.mine[y][x])));
+    }
 
     #[test]
     fn erster_tipp_sicher_und_flaeche_oeffnet() {
