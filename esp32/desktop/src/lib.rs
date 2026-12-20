@@ -9,6 +9,8 @@ pub mod pdfbetrachter;
 pub mod bildschirmfoto;
 pub mod dateimanager;
 pub mod einstellungen;
+#[cfg(feature = "ftp")]
+pub mod ftp;
 pub mod ersteinrichtung;
 pub mod gesten;
 pub mod kalender;

@@ -35,13 +35,12 @@ powershell -File esp32\firmware\bauen_flashen.ps1 -Nur esp32os -Port COM3 # buil
 powershell -File esp32\firmware\release_paket.ps1 -Version 1.0           # release package into release\
 ```
 
-For anonymous FTP access to the SD card, connect to Wi-Fi and enable FTP in
-Settings → Storage. Connect an FTP client to the displayed address on port
-21 using username `anonymous` (any password). Active and passive FTP modes
-are supported. FTP is off after every reboot. It supports one client at a
-time; files can be read, uploaded, renamed and deleted. Disabling FTP
-interrupts active transfers. FTP is unencrypted and anyone on the network can
-modify or delete SD-card files: use it only on a trusted network, and turn it
-off afterwards.
+Build with `--features ftp` and set `ESP32OS_FTP_PASSWORD` to an 8–64 character
+ASCII letters-and-digits password. Connect to Wi-Fi, enable FTP in Settings →
+Storage, and use username `ftp` with that password on port 21. FTP is off after
+every reboot and exposes only the SD card, never internal settings or apps.
+Active and passive FTP modes are supported. FTP is unencrypted, so use it only
+on a trusted network and turn it off afterwards. The password is a compile-time
+secret and is not stored in the FTP-visible SD-card root.
 
 `-Release` refuses Wi-Fi test credentials and development switches and checks the finished images. Flash layout: `partitions.csv`. Serial tools: `seriell_log.py` (log), `bildschirmfoto.py` (framebuffer screenshots); further helpers are in `werkzeuge/`.

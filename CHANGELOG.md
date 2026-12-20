@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **FTP:** optional password-protected access to the SD card, with atomic uploads and a feature-gated implementation.
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
 - **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
 - **Image viewer:** *1:1* now also shows small images at their real size.

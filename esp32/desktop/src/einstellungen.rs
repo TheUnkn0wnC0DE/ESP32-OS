@@ -40,6 +40,8 @@ pub const WLAN_ZEILEN: usize = 4;
 /// System (U1): nach Updates suchen, installieren.
 pub const UPDATE_SUCHEN: u32 = 160;
 pub const UPDATE_INSTALLIEREN: u32 = 161;
+#[cfg(feature = "ftp")]
+pub const FTP: u32 = 162;
 
 const HG: u32 = 0xF0F0F0;
 const BLAU: u32 = 0x3A7AC0;
@@ -319,6 +321,26 @@ fn zeichnen(z: &Zustand) {
                     _ => text(20, y + 26, t("not available", "nicht verfügbar"), 0x808080),
                 }
             }
+            #[cfg(feature = "ftp")]
+            {
+                let an = crate::ftp::ENABLED.load(Relaxed);
+                knopf(FTP, 20, 214, 200, 42, if an { BLAU } else { 0xD8D8D8 },
+                    if an { t("FTP: on", "FTP: an") } else { t("FTP: off", "FTP: aus") }, if an { 0xFFFFFF } else { 0 });
+                let status = match crate::ftp::STATUS.load(Relaxed) {
+                    crate::ftp::READY => {
+                        let [a, b, c, d] = kern::wlan::zustand().ip;
+                        format!("ftp://{a}.{b}.{c}.{d}:21")
+                    }
+                    crate::ftp::WAITING => t("Waiting for Wi-Fi", "Warte auf WLAN").to_string(),
+                    crate::ftp::NO_STORAGE => t("SD card unavailable", "SD-Karte nicht verfügbar").to_string(),
+                    crate::ftp::NO_PASSWORD => t("FTP password not configured", "FTP-Passwort nicht konfiguriert").to_string(),
+                    crate::ftp::ERROR => t("FTP error; see log", "FTP-Fehler; siehe Log").to_string(),
+                    _ => String::new(),
+                };
+                text(235, 214, &status, 0x202020);
+                text(235, 234, t("Password-protected SD card access.", "Passwortgeschützter Zugriff auf die SD-Karte."), 0xB03030);
+                text(235, 254, t("Username: ftp.", "Benutzername: ftp."), 0xB03030);
+            }
         }
         Seite::Energie => {
             text(20, 60, t("Screen off after (no touch):", "Bildschirm aus nach (ohne Berührung):"), 0x202020);
@@ -479,6 +501,10 @@ pub fn programm() {
                         z.meldung = gespeichert(ok);
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
+                    #[cfg(feature = "ftp")]
+                    FTP if z.seite == Seite::Speicher => {
+                        crate::ftp::ENABLED.store(!crate::ftp::ENABLED.load(Relaxed), Relaxed);
+                    }
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
                     TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
                     LAYOUT => {

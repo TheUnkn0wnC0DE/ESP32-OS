@@ -371,6 +371,8 @@ fn main() {
         }
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
+        #[cfg(feature = "ftp")]
+        desktop::ftp::start("/sdcard", || pudding_fw::speicher::sd_mb() != 0);
         // Extremtest: zu Beginn eines Laufs (nicht beim Wiederaufsetzen nach
         // einem Spiel) ist Doom installiert wie im Ablauf am PC – ein
         // abgebrochener Lauf liess es sonst ausgeblendet zurück (6.12.:

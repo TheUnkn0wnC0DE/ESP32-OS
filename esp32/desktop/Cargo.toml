@@ -20,6 +20,7 @@ cc = "1"
 [features]
 # Guition JC4880P443C_I_W (board name in the About dialog)
 guition = []
+ftp = []
 
 [dependencies]
 kern = { path = "../kern" }
