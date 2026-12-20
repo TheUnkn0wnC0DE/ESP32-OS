@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 19.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 20.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,19 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 20.12. – Z23/Z24/Z25 gepusht (Z25 JavaScript-Anbindung)
+
+- Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`
+  gepusht, beide Boards mit normaler Z24-Firmware (Desktop bereit nach
+  514/510 ms). PR 6/7: Antworten mit OK des Nutzers gepostet.
+- Z25: Robustheit der JavaScript-Anbindung (c/js_quickjs.c,
+  c/neu_layout.c, build.rs) – 14 Punkte plus ein neu gefundener Fehler
+  (Auswahlliste in einem Formular bekam beim Neu-Layout ihre Optionen
+  doppelt), Review-Befunde behoben, voller Lauf FEHLER=0. Nachweis in
+  PLAN Z25; beide Boards danach mit normaler Z25-Firmware.
+- Danach offen: UI-Vorschläge 4/11 Taskleiste, 5 Malen-Werkzeugleiste,
+  10 Schreibmodus Notizen, 15 Browser-Werkzeugleiste.
 
 ## 19.12. (21:40) – Übergabe: Z22 gepusht, Z23 fertig aber nicht committet
 

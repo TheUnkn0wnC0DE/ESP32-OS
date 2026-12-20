@@ -976,6 +976,19 @@ fn html_kopie(q: &Path, ziel: &Path) -> PathBuf {
              bool ns_ohne_js(struct nsurl *url);\n",
         ),
         (
+            // Z25: Wechselt der Parser die Zeichenkodierung, beginnt er mit
+            // einem neuen Dokument – die JS-Laufzeit des ersten Durchgangs
+            // (Zeitgeber, Hörer, Hüllen) hinge sonst am alten
+            "\t/* Destroy binding */\n\tdom_hubbub_parser_destroy(html->parser);\n",
+            "\t/* ESP32-OS (Z25): JS-Laufzeit des ersten Durchgangs verwerfen, der\n\
+             \t * neue Durchgang legt sie für das neue Dokument an */\n\
+             \tif (html->jsthread != NULL) {\n\
+             \t\tjs_destroythread(html->jsthread);\n\
+             \t\thtml->jsthread = NULL;\n\
+             \t}\n\n\
+             \t/* Destroy binding */\n\tdom_hubbub_parser_destroy(html->parser);\n",
+        ),
+        (
             "\tc->enable_scripting = nsoption_bool(enable_javascript);\n",
             "\tc->enable_scripting = nsoption_bool(enable_javascript) && !ns_ohne_js(content_get_url(&c->base));\n",
         ),
@@ -2023,6 +2036,18 @@ fn spaet_kopie(q: &Path, ziel: &Path, datei: &str) -> PathBuf {
                      bool ns_spaet_attribut(dom_node *n);\n\
                      bool ns_spaet_merken(html_content *c, struct box *box, nsurl *url, content_type typen);\n",
                 ),
+                (
+                    // Z25: box_select gibt das Feld bei Fehler oder ohne
+                    // Optionen frei – auch ein Feld eines Formulars, das in
+                    // dessen Liste und beim Neu-Layout in den gemerkten
+                    // Feldern steht (c/neu_layout.c, ns_auswahl_aufgeben)
+                    "static bool\nbox_select(dom_node *n,\n",
+                    "/* ESP32-OS (Z25): c/neu_layout.c */\n\
+                     void ns_auswahl_aufgeben(struct form_control *g);\n\
+                     #define form_free_control(g) ns_auswahl_aufgeben(g)\n\
+                     static bool\nbox_select(dom_node *n,\n",
+                ),
+                ("static bool box_textarea(dom_node *n,\n", "#undef form_free_control\nstatic bool box_textarea(dom_node *n,\n"),
                 (
                     "\t/* start fetch */\n\tbox->flags |= IS_REPLACED;\n\tok = html_fetch_object(content, url, box, image_types, false);\n\tnsurl_unref(url);\n",
                     "\t/* start fetch */\n\

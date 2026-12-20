@@ -4061,6 +4061,46 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   alle wie erwartet. Nur am Board (2, 7, 8, 18): Firmware baut ohne
   Warnungen, Waveshare 5 892 368, Guition 5 895 520 Bytes. Voller Lauf
   `alle_tests.sh`: FEHLER=0 (netsurf 64 Bit 63, i686 73 Tests).
+- [x] **Z25 Robustheit der JavaScript-Anbindung (20.12.)** – Prüfung von
+  c/js_quickjs.c und c/neu_layout.c, 14 Punkte plus ein neu gefundener
+  Fehler, alle behoben: Attribute nur an Elementen (1); Box-Zeiger
+  entfernter Knoten vor dem Freigeben des alten Baums gelöscht (2);
+  replaceChild ohne alten Knoten → TypeError (3); iframe-Fenster nur bei
+  gleicher Anzahl umgehängt (4); Promise-Aufträge in Runden (höchstens
+  500 ms am Stück bzw. bis zur Zeitgrenze, Rest geplant) (5);
+  Zeichenkette bei fehlendem Knoten freigegeben (6); Auswahlliste nur
+  nachgezogen, wenn NetSurfs Liste noch auf die Optionen im DOM zeigt
+  (Zeigervergleich) (7); Felder der Formulare nach gescheitertem Umbau
+  nicht mehr mit Box im freigegebenen Teilbaum (8); voller
+  Hüllen-Tabelle ohne Leck (9); Wiedereintritt über `__ns_proto` gibt
+  dieselbe Hülle (10); ohne Vorspann keine Laufzeit, Seite ohne
+  JavaScript (11); Kodierungswechsel verwirft die Laufzeit des ersten
+  Durchgangs (12, build.rs html.c); Speicherfehler in zu_dom als
+  Ausnahme (13); localStorage-Datei mit Herkunft im Kopf, gleicher
+  Streuwert → nächster Platz (14). Neu gefunden: eine Auswahlliste in
+  einem Formular bekam bei jedem Neu-Layout ihre Optionen erneut
+  angehängt (NetSurf verwendet das Feld weiter) – alte Liste wird jetzt
+  abgetrennt, auch für ausgeblendete Listen; box_select gibt Felder eines
+  Formulars nicht mehr frei (build.rs, `ns_auswahl_aufgeben`).
+  Review-Subagent über den Diff: 1 hoher Befund (ausgeblendete Listen
+  weiter doppelt), 3 mittlere (Optionsknoten mitten im Umbau entfernt,
+  gescheiterter Vorspann je Element neu versucht, leere Liste mit altem
+  Text) und 2 kleine (Rest der Aufträge ohne weiteres Ereignis nie,
+  localStorage-Plätze nur bis zur ersten Lücke), alle behoben. Nachweis:
+  neue Tests in src/lib.rs (javascript_dom_robust,
+  javascript_huelle_wiedereintritt, javascript_auftraege_zeitgrenze,
+  javascript_auftraege_runden, javascript_box_nach_entfernen,
+  javascript_localstorage_herkunft, javascript_kodierungswechsel,
+  javascript_vorspann_fehler, javascript_auswahl_formular_neu_layout,
+  javascript_auswahl_formular_versteckt,
+  javascript_auswahl_optionen_ersetzt), 64 Bit grün; Gegenproben (Fix
+  entfernt → Test scheitert) für 1/3, 2, 5, 10, 11, 12, 14 und beide
+  Auswahllisten-Fehler wie erwartet. Nur im Code belegt (kein PC-Test
+  möglich bzw. Speicherfehler am PC unsichtbar): 4, 6, 7, 8, 9, 13 –
+  javascript_auswahl_optionen_ersetzt durchläuft 7, besteht aber auch
+  ohne den Fix. Firmware baut ohne Warnungen in den geänderten Dateien,
+  Waveshare 5 896 032, Guition 5 899 312 Bytes. Voller Lauf
+  `alle_tests.sh`: FEHLER=0 (netsurf 64 Bit 74, i686 84 Tests).
 
 ## Abweichungen
 

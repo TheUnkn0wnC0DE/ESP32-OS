@@ -1814,6 +1814,454 @@ setTimeout(() => { s.selectedIndex = 2; console.log('index', s.value); }, 1800);
         assert!(!blau(px(150, 69)), "„eins“ nicht markiert: {:06x}", px(150, 69));
     }
 
+    /// Z25: Auswahlliste in einem Formular nach einem Neu-Layout – NetSurf
+    /// verwendet das Feld des Formulars weiter und hängt die Optionen beim
+    /// Neuaufbau ein zweites Mal an (Menü mit doppelten Zeilen, Einträge auf
+    /// alte Knoten). Erwartet: das Menü zeigt genau die drei Optionen des
+    /// aktuellen DOM, auch nachdem das Skript eine Option ersetzt hat.
+    #[test]
+    fn javascript_auswahl_formular_neu_layout() {
+        c(javascript_auswahl_formular_neu_layout_innen);
+    }
+
+    fn javascript_auswahl_formular_neu_layout_innen() {
+        if im_eigenen_prozess("javascript_auswahl_formular_neu_layout") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        js_konsole(true);
+        let html = r#"<html><body style="margin:0;background:white"><form>
+<select id="s" style="display:block;width:200px"><option value="1">eins<option value="2" selected>zwei<option value="3">drei</select>
+</form><div id="d"></div>
+<script>
+const s = document.getElementById('s');
+setTimeout(() => { document.getElementById('d').appendChild(document.createElement('span')); }, 200);
+setTimeout(() => {
+  const o = document.createElement('option'); o.value = '4'; o.textContent = 'vier';
+  s.replaceChild(o, s.options[0]);
+  document.getElementById('d').appendChild(document.createElement('span'));
+}, 700);
+setTimeout(() => { s.value = '4'; console.log('wert', s.value, s.options.length); }, 1300);
+</script></body></html>"#;
+        // Menü öffnen, nachdem beide Neu-Layouts durch sind
+        assert!(c_umgebung("NS_TEST_EINGABE", "1700:50:42"));
+        let (r, bild) = lauf_mit(&data_url(html), 800, 480, 2200, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("log: wert 4 3\n"), "{k}");
+        let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
+        let dunkel = |c: u32| ((c >> 16) & 0xFF) < 0x60 && ((c >> 8) & 0xFF) < 0x60 && (c & 0xFF) < 0x60;
+        let zeile = |y0: usize, y1: usize| (y0..y1).flat_map(|y| (8..190).map(move |x| (x, y))).filter(|&(x, y)| dunkel(px(x, y))).count();
+        let baender: Vec<usize> = (0..12).map(|i| zeile(50 + i * 10, 60 + i * 10)).collect();
+        println!("dunkle Punkte je 10 Zeilen ab y 50: {baender:?}");
+        // drei Zeilen Text im Menü (y 60–115), darunter nichts mehr
+        assert!(zeile(60, 117) > 0, "Menü mit drei Zeilen: {baender:?}");
+        assert_eq!(zeile(122, 175), 0, "keine weiteren Zeilen im Menü: {baender:?}");
+    }
+
+    /// Z25 (Review): Auch eine ausgeblendete Auswahlliste eines Formulars
+    /// bekommt beim Neu-Layout keine doppelten Optionen (box_select läuft
+    /// auch für display:none) – eingeblendet zeigt das Menü genau die drei
+    /// Optionen. Eine zweite Liste verliert alle Optionen: kein Absturz,
+    /// Formular sendet weiter.
+    #[test]
+    fn javascript_auswahl_formular_versteckt() {
+        c(javascript_auswahl_formular_versteckt_innen);
+    }
+
+    fn javascript_auswahl_formular_versteckt_innen() {
+        if im_eigenen_prozess("javascript_auswahl_formular_versteckt") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        js_konsole(true);
+        let html = r#"<html><body style="margin:0;background:white"><form>
+<select id="s" style="display:none;width:200px"><option value="1">eins<option value="2" selected>zwei<option value="3">drei</select>
+<select id="t" style="display:block;width:200px;margin-top:200px"><option>a<option>b</select>
+</form><div id="d"></div>
+<script>
+const s = document.getElementById('s'), d = document.getElementById('d');
+setTimeout(() => { d.appendChild(document.createElement('span')); }, 200);
+setTimeout(() => { d.appendChild(document.createElement('span')); }, 800);
+setTimeout(() => { document.getElementById('t').innerHTML = ''; s.style.display = 'block'; }, 1400);
+setTimeout(() => { console.log('sichtbar', s.value, s.options.length, document.getElementById('t').options.length); }, 2100);
+</script></body></html>"#;
+        // Menü öffnen, nachdem die Liste eingeblendet ist
+        assert!(c_umgebung("NS_TEST_EINGABE", "2300:50:42"));
+        let (r, bild) = lauf_mit(&data_url(html), 800, 480, 2800, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("log: sichtbar 2 3 0\n"), "{k}");
+        let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
+        let dunkel = |c: u32| ((c >> 16) & 0xFF) < 0x60 && ((c >> 8) & 0xFF) < 0x60 && (c & 0xFF) < 0x60;
+        let zeile = |y0: usize, y1: usize| (y0..y1).flat_map(|y| (8..190).map(move |x| (x, y))).filter(|&(x, y)| dunkel(px(x, y))).count();
+        let baender: Vec<usize> = (0..14).map(|i| zeile(50 + i * 10, 60 + i * 10)).collect();
+        println!("dunkle Punkte je 10 Zeilen ab y 50: {baender:?}");
+        // Menü unter der Liste (wie javascript_auswahl): drei Zeilen y 60–117,
+        // darunter nichts (die zweite Liste steht tiefer)
+        assert!(zeile(60, 117) > 0, "Menü mit Zeilen: {baender:?}");
+        assert_eq!(zeile(122, 175), 0, "keine weiteren Zeilen im Menü: {baender:?}");
+    }
+
+    /// Z25: Grundfunktionen prüfen die Art des Knotens – Attribute an einem
+    /// Nicht-Element, replaceChild ohne alten Knoten: Ausnahme bzw. null,
+    /// kein Zugriff auf falsche Strukturen.
+    #[test]
+    fn javascript_dom_robust() {
+        c(javascript_dom_robust_innen);
+    }
+
+    fn javascript_dom_robust_innen() {
+        if im_eigenen_prozess("javascript_dom_robust") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let html = r#"<html><body><p id="x">Text</p><script>
+const r = [];
+const versuch = (f) => { try { f(); r.push('ok'); } catch (e) { r.push(e.name); } };
+versuch(() => Element.prototype.setAttribute.call(document, 'a', 'b'));
+versuch(() => Element.prototype.removeAttribute.call(document.createTextNode('t'), 'a'));
+r.push(String(Element.prototype.getAttribute.call(document.createTextNode('t'), 'a')));
+r.push(String(Element.prototype.getAttribute.call(document, 'a')));
+versuch(() => document.body.replaceChild(document.createElement('i')));
+versuch(() => document.body.replaceChild(document.createElement('i'), null));
+versuch(() => document.body.replaceChild(document.createElement('i'), document.getElementById('x')));
+console.log('robust', r.join(' '), document.getElementsByTagName('i').length);
+</script></body></html>"#;
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 800, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("log: robust TypeError TypeError null null TypeError TypeError ok 1\n"), "{k}");
+    }
+
+    /// Z25: Ersetzt eine Seite `__ns_proto` und legt darin selbst eine Hülle
+    /// für denselben Knoten an, bleibt es bei einer Hülle je Knoten.
+    #[test]
+    fn javascript_huelle_wiedereintritt() {
+        c(javascript_huelle_wiedereintritt_innen);
+    }
+
+    fn javascript_huelle_wiedereintritt_innen() {
+        if im_eigenen_prozess("javascript_huelle_wiedereintritt") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let html = r#"<html><body><p id="x">Text</p><script>
+const alt = globalThis.__ns_proto;
+let innen = null, tiefe = 0;
+globalThis.__ns_proto = (typ, name) => { if (tiefe++ === 0) innen = document.getElementById('x'); return alt(typ, name); };
+const aussen = document.getElementById('x');
+globalThis.__ns_proto = alt;
+console.log('huelle', innen === aussen, aussen === document.getElementById('x'), aussen.textContent);
+</script></body></html>"#;
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 800, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("log: huelle true true Text\n"), "{k}");
+    }
+
+    /// Z25: Promise-Aufträge, die sich ständig neu anlegen, halten den
+    /// Browser nicht fest – nach der Zeitgrenze geht es weiter (Zeitgeber,
+    /// Ende des Laufs), der Rest läuft beim nächsten Eintritt.
+    #[test]
+    fn javascript_auftraege_zeitgrenze() {
+        c(javascript_auftraege_zeitgrenze_innen);
+    }
+
+    fn javascript_auftraege_zeitgrenze_innen() {
+        if im_eigenen_prozess("javascript_auftraege_zeitgrenze") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_JS_ZEIT_MS_TEST", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_JS_ZEIT_MS_TEST", "300"));
+        js_konsole(true);
+        let html = r#"<html><body><p>Text</p><script>
+let n = 0;
+function f() { n++; Promise.resolve().then(f); }
+for (let i = 0; i < 100; i++) Promise.resolve().then(f);
+setTimeout(() => console.log('weiter', n > 1000), 50);
+</script></body></html>"#;
+        let t0 = std::time::Instant::now();
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 1500, true).expect("Bild");
+        let dauer = t0.elapsed();
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}\nDauer {dauer:?}");
+        assert!(k.contains("log: weiter true\n"), "{k}");
+        assert!(k.contains("Zeitgrenze erreicht"), "{k}");
+        assert!(dauer < std::time::Duration::from_millis(6000), "Lauf dauerte {dauer:?}");
+    }
+
+    /// Z25 (Review): Eine lange, aber endliche Promise-Kette läuft in
+    /// Runden (höchstens 500 ms am Stück) bis zum Ende weiter, auch ohne
+    /// weitere Ereignisse – und Zeitgeber kommen zwischendurch dran.
+    #[test]
+    fn javascript_auftraege_runden() {
+        c(javascript_auftraege_runden_innen);
+    }
+
+    fn javascript_auftraege_runden_innen() {
+        if im_eigenen_prozess("javascript_auftraege_runden") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let html = r#"<html><body><p>Text</p><script>
+const N = 6000000, t0 = Date.now();
+let i = 0;
+function g() { if (++i < N) Promise.resolve().then(g); else console.log('kette fertig', i, Date.now() - t0 > 500); }
+Promise.resolve().then(g);
+setTimeout(() => console.log('zwischendurch', i > 0 && i < N), 10);
+</script></body></html>"#;
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 8000, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        for z in ["log: zwischendurch true\n", "log: kette fertig 6000000 true\n"] {
+            assert!(k.contains(z), "fehlt in der Konsole: {z:?}\n{k}");
+        }
+    }
+
+    /// Z25: Ein entfernter Knoten verliert beim Neu-Layout den Zeiger auf
+    /// seine Box im alten Baum – wieder eingefügt hat er bis zum nächsten
+    /// Neu-Layout keine Masse (statt Werten aus freigegebenem Speicher),
+    /// danach die richtigen.
+    #[test]
+    fn javascript_box_nach_entfernen() {
+        c(javascript_box_nach_entfernen_innen);
+    }
+
+    fn javascript_box_nach_entfernen_innen() {
+        if im_eigenen_prozess("javascript_box_nach_entfernen") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let html = r#"<html><body style="margin:0"><div id="p" style="width:300px;height:40px;background:red"></div><div id="d">x</div><script>
+const p = document.getElementById('p');
+setTimeout(() => { p.remove(); }, 200);
+setTimeout(() => { document.body.appendChild(p); const r = p.getBoundingClientRect(); console.log('masse', r.width, r.height); }, 1500);
+setTimeout(() => { const r = p.getBoundingClientRect(); console.log('spaeter', r.width, r.height); }, 2600);
+</script></body></html>"#;
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 3000, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        for z in ["log: masse 0 0\n", "log: spaeter 300 40\n"] {
+            assert!(k.contains(z), "fehlt in der Konsole: {z:?}\n{k}");
+        }
+    }
+
+    /// Z25: localStorage-Datei mit der Herkunft im Kopf – eine Datei mit
+    /// gleichem Namen, aber fremder Herkunft wird weder gelesen noch
+    /// überschrieben; die Seite bekommt den nächsten Platz.
+    #[test]
+    fn javascript_localstorage_herkunft() {
+        c(javascript_localstorage_herkunft_innen);
+    }
+
+    fn javascript_localstorage_herkunft_innen() {
+        use std::sync::Mutex;
+        static ORDNER: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+        static ERSTE: Mutex<String> = Mutex::new(String::new());
+        if im_eigenen_prozess("javascript_localstorage_herkunft") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let ordner = std::env::temp_dir().join(format!("ns_lsh_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ordner);
+        std::fs::create_dir_all(&ordner).unwrap();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_DATEN_ORDNER", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_DATEN_ORDNER", &ordner.to_string_lossy().replace('\\', "/")));
+        *ORDNER.lock().unwrap() = Some(ordner.join("speicher"));
+        let port = pruefserver(|pfad| match pfad {
+            "/a" => (
+                200,
+                "Content-Type: text/html\r\n",
+                "<html><body><script>localStorage.setItem('k', '1'); setTimeout(() => { location.href = '/b'; }, 300);</script></body></html>".into(),
+            ),
+            "/b" => {
+                // Datei der ersten Seite merken und durch eine mit fremder
+                // Herkunft (gleicher Name) ersetzen
+                let o = ORDNER.lock().unwrap().clone().unwrap();
+                let dateien: Vec<_> = std::fs::read_dir(&o).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+                if let [d] = dateien.as_slice() {
+                    *ERSTE.lock().unwrap() = std::fs::read_to_string(d).unwrap_or_default();
+                    std::fs::write(d, "NS-Speicher http://anderer.example\n[[\"geheim\",\"x\"]]").unwrap();
+                }
+                (
+                    200,
+                    "Content-Type: text/html\r\n",
+                    "<html><body><script>console.log('fremd', localStorage.getItem('geheim'), localStorage.getItem('k')); localStorage.setItem('neu', '2');</script></body></html>".into(),
+                )
+            }
+            _ => (404, "Content-Type: text/plain\r\n", "fehlt".into()),
+        });
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/a"), 480, 320, 2000, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        let erste = ERSTE.lock().unwrap().clone();
+        let kopf = format!("NS-Speicher http://127.0.0.1:{port}\n");
+        assert!(erste.starts_with(&kopf) && erste.ends_with("[[\"k\",\"1\"]]"), "erste Datei: {erste:?}");
+        assert!(k.contains("log: fremd null null\n"), "{k}");
+        let mut dateien: Vec<_> = std::fs::read_dir(ordner.join("speicher")).unwrap().flatten().map(|e| e.path()).collect();
+        dateien.sort();
+        assert_eq!(dateien.len(), 2, "{dateien:?}");
+        let fremd = std::fs::read_to_string(&dateien[0]).unwrap();
+        assert_eq!(fremd, "NS-Speicher http://anderer.example\n[[\"geheim\",\"x\"]]", "fremde Datei unverändert");
+        let stamm = dateien[0].file_stem().unwrap().to_string_lossy().into_owned();
+        assert_eq!(dateien[1].file_name().unwrap().to_string_lossy(), format!("{stamm}_1.json"));
+        let eigen = std::fs::read_to_string(&dateien[1]).unwrap();
+        assert!(eigen.starts_with(&kopf) && eigen.contains("[\"neu\",\"2\"]") && !eigen.contains("geheim"), "{eigen:?}");
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    /// Z25: Wechselt der Parser die Zeichenkodierung (meta charset hinter
+    /// dem Vorlauf), beginnt er mit einem neuen Dokument – die Skripte des
+    /// ersten Durchgangs laufen nicht in derselben Laufzeit weiter
+    /// (Zeitgeber, Variablen hingen am alten Dokument).
+    #[test]
+    fn javascript_kodierungswechsel() {
+        c(javascript_kodierungswechsel_innen);
+    }
+
+    fn javascript_kodierungswechsel_innen() {
+        if im_eigenen_prozess("javascript_kodierungswechsel") {
+            return;
+        }
+        ressourcen();
+        js_konsole(true);
+        let port = pruefserver(|pfad| match pfad {
+            "/k" => (
+                200,
+                "Content-Type: text/html\r\n",
+                format!(
+                    "<html><head><script>window.zaehler = (window.zaehler || 0) + 1; console.log('zaehler', zaehler); setTimeout(() => console.log('zeitgeber', zaehler), 400);</script><!-- {} --><meta charset=\"utf-8\"></head><body><p>Gr\u{fc}\u{df}e</p></body></html>",
+                    "x".repeat(3000)
+                ),
+            ),
+            _ => (404, "Content-Type: text/plain\r\n", "fehlt".into()),
+        });
+        let (r, _bild) = lauf_mit(&format!("http://127.0.0.1:{port}/k"), 480, 320, 1500, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert_eq!(k.matches("log: zaehler 1\n").count(), 2, "zwei Durchgänge, je eine neue Laufzeit: {k}");
+        assert!(!k.contains("zaehler 2"), "{k}");
+        assert_eq!(k.matches("log: zeitgeber").count(), 1, "nur der Zeitgeber des zweiten Durchgangs: {k}");
+    }
+
+    /// Z25: Scheitert der Vorspann (z. B. zu wenig Speicher), läuft die
+    /// Seite ohne JavaScript – die rohen Grundfunktionen `__ns` bleiben für
+    /// ihre Skripte nicht erreichbar.
+    #[test]
+    fn javascript_vorspann_fehler() {
+        c(javascript_vorspann_fehler_innen);
+    }
+
+    fn javascript_vorspann_fehler_innen() {
+        if im_eigenen_prozess("javascript_vorspann_fehler") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_JS_VORSPANN_TEST", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        assert!(c_umgebung("NS_JS_VORSPANN_TEST", "1"));
+        js_konsole(true);
+        let html = "<html><body><p>Text</p><script>throw new Error('seite ' + typeof __ns);</script></body></html>";
+        let (r, _bild) = lauf_mit(&data_url(html), 480, 320, 800, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("Vorspann (Pruefung)"), "{k}");
+        assert!(!k.contains("seite "), "Seitenskript lief ohne Vorspann: {k}");
+    }
+
+    /// Z25: Ersetzt ein Skript die Optionen einer Auswahlliste und setzt
+    /// gleich danach den Wert, zieht der Browser seine (veraltete) Liste
+    /// nicht nach – erst das Neu-Layout baut sie aus dem DOM.
+    #[test]
+    fn javascript_auswahl_optionen_ersetzt() {
+        c(javascript_auswahl_optionen_ersetzt_innen);
+    }
+
+    fn javascript_auswahl_optionen_ersetzt_innen() {
+        if im_eigenen_prozess("javascript_auswahl_optionen_ersetzt") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        js_konsole(true);
+        let html = r#"<html><body style="margin:0;background:white">
+<select id="s" style="display:block;width:200px"><option value="1">eins<option value="2">zwei<option value="3">drei</select>
+<script>
+const s = document.getElementById('s');
+setTimeout(() => {
+  s.innerHTML = '<option value="a">A</option><option value="b">B</option>';
+  s.value = 'b';
+  console.log('ersetzt', s.value, s.options.length);
+}, 300);
+</script></body></html>"#;
+        // Menü nach dem Neu-Layout öffnen: zwei Zeilen, die zweite markiert
+        assert!(c_umgebung("NS_TEST_EINGABE", "1400:50:42"));
+        let (r, bild) = lauf_mit(&data_url(html), 800, 480, 1900, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        let k = js_konsole(true);
+        println!("{k}");
+        assert!(k.contains("log: ersetzt b 2\n"), "{k}");
+        let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
+        let blau = |c: u32| (c & 0xFF) > 0xC0 && ((c >> 16) & 0xFF) < 0xA0;
+        assert!(blau(px(150, 88)), "„B“ markiert: {:06x}", px(150, 88));
+        assert!(!blau(px(150, 69)), "„A“ nicht markiert: {:06x}", px(150, 69));
+        assert!(!blau(px(150, 108)), "keine markierte dritte Zeile: {:06x}", px(150, 108));
+    }
+
     /// B7: localStorage dauerhaft je Herkunft – Seite 1 schreibt und geht
     /// weiter, Seite 2 (neue JS-Laufzeit) liest den Wert aus der Datei im
     /// Datenordner; mehr als 512 KB → QuotaExceededError.
