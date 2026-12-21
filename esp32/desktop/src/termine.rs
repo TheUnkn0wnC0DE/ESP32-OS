@@ -1,0 +1,207 @@
+//! Z60: Termine des Kalenders und ihre Erinnerung.
+//!
+//! Gespeichert in `/sys/settings/termine.txt`, eine Zeile je Termin:
+//! `JJJJ-MM-TT;HH:MM;Vorlauf;Titel` (Vorlauf in Minuten, `-` = keine
+//! Erinnerung). Die Taskleiste prüft zweimal je Sekunde ([`pruefen`]), liest
+//! die Datei aber nur, wenn eine neue Minute begonnen hat: ist die
+//! Erinnerungszeit erreicht, erscheint eine Meldung (`@notify`) und der
+//! Bildschirm geht für kurze Zeit an ([`wach`]).
+
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use kern::sprache::t;
+
+pub const DATEI: &str = "/sys/settings/termine.txt";
+pub const MAX: usize = 300;
+/// Vorlauf der Erinnerung (Minuten) zur Auswahl; `None` = keine.
+pub const VORLAEUFE: [Option<u32>; 5] = [None, Some(0), Some(15), Some(60), Some(1440)];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Termin {
+    /// Tage seit 1970-01-01 (lokal)
+    pub tag: i64,
+    /// Minute des Tages (0..1440)
+    pub minute: u32,
+    pub vorher: Option<u32>,
+    pub titel: String,
+}
+
+impl Termin {
+    pub fn zeit_text(&self) -> String {
+        format!("{:02}:{:02}", self.minute / 60, self.minute % 60)
+    }
+
+    /// Lokale Minute (seit 1970) der Erinnerung.
+    pub fn erinnerung(&self) -> Option<i64> {
+        self.vorher.map(|v| self.tag * 1440 + i64::from(self.minute) - i64::from(v))
+    }
+}
+
+pub fn vorlauf_text(v: Option<u32>) -> &'static str {
+    match v {
+        None => t("No reminder", "Keine Erinnerung"),
+        Some(0) => t("At start time", "Zur Startzeit"),
+        Some(15) => t("15 minutes before", "15 Minuten vorher"),
+        Some(60) => t("1 hour before", "1 Stunde vorher"),
+        Some(1440) => t("1 day before", "1 Tag vorher"),
+        Some(_) => t("Reminder", "Erinnerung"),
+    }
+}
+
+/// Uhrzeit aus einer Eingabe: „9:30“, „09.30“, „0930“, „930“, „9“.
+pub fn zeit_lesen(s: &str) -> Option<u32> {
+    let s = s.trim();
+    let (h, m): (u32, u32) = if let Some((a, b)) = s.split_once([':', '.', ' ', 'h']) {
+        (a.trim().parse().ok()?, if b.trim().is_empty() { 0 } else { b.trim().parse().ok()? })
+    } else {
+        if s.is_empty() || !s.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        match s.len() {
+            1 | 2 => (s.parse().ok()?, 0),
+            3 | 4 => (s[..s.len() - 2].parse().ok()?, s[s.len() - 2..].parse().ok()?),
+            _ => return None,
+        }
+    };
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// Datei lesen (Zeilen, die nicht passen, fallen weg).
+pub fn lesen_text(s: &str) -> Vec<Termin> {
+    let mut v: Vec<Termin> = s
+        .lines()
+        .filter_map(|z| {
+            let mut f = z.splitn(4, ';');
+            let datum = f.next()?;
+            let zeit = f.next()?;
+            let vorher = f.next()?;
+            let titel = f.next()?.trim().to_string();
+            let mut d = datum.split('-');
+            let (j, m, t) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
+            if !(1..=12).contains(&m) || !(1..=31).contains(&t) || titel.is_empty() {
+                return None;
+            }
+            Some(Termin { tag: kern::zeit::tage_aus_datum(j, m, t), minute: zeit_lesen(zeit)?, vorher: if vorher == "-" { None } else { Some(vorher.parse().ok()?) }, titel })
+        })
+        .take(MAX)
+        .collect();
+    v.sort_by_key(|t| (t.tag, t.minute));
+    v
+}
+
+pub fn text(v: &[Termin]) -> String {
+    v.iter()
+        .map(|t| {
+            let (j, m, d) = kern::zeit::datum_aus_tagen(t.tag);
+            let vorher = t.vorher.map_or("-".to_string(), |v| v.to_string());
+            format!("{j:04}-{m:02}-{d:02};{};{vorher};{}\n", t.zeit_text(), t.titel.replace(['\n', '\r'], " "))
+        })
+        .collect()
+}
+
+/// Alle Termine aus der Datei.
+pub fn alle() -> Vec<Termin> {
+    let mut d = vec![0u8; 64 * 1024];
+    let (c, n) = kern::datei::lesen(DATEI, 0, &mut d);
+    if c != kern::datei::OK && c != kern::datei::EOF {
+        return Vec::new();
+    }
+    d.truncate(n as usize);
+    lesen_text(&String::from_utf8_lossy(&d))
+}
+
+/// Termine speichern; die nächste Prüfung liest sie neu.
+pub fn speichern(v: &[Termin]) -> bool {
+    let (c, _) = kern::datei::erstellen(DATEI, text(v).as_bytes());
+    // auch in der laufenden Minute (Erinnerung „jetzt“) neu prüfen
+    GEPRUEFT.store(0, Relaxed);
+    c == kern::datei::OK
+}
+
+/// Zuletzt geprüfte lokale Minute (seit 1970, 0 = noch nie).
+static GEPRUEFT: AtomicU32 = AtomicU32::new(0);
+/// Späteste schon gemeldete Erinnerungsminute.
+static GEMELDET: AtomicU32 = AtomicU32::new(0);
+/// Bis zu dieser Zeit (Sekunden seit Start, `zeitzaehler`/100) bleibt der
+/// Bildschirm nach einer Erinnerung an.
+static WACH_BIS: AtomicU32 = AtomicU32::new(0);
+/// Zahl der gezeigten Erinnerungen (für Tests).
+pub static GEZEIGT: AtomicU32 = AtomicU32::new(0);
+
+/// Taskleiste: Erinnerungen fällig? (je Minute einmal, verpasste Minuten
+/// bis 10 zurück werden nachgeholt).
+pub fn pruefen() {
+    let u = kern::zeit::unix();
+    if u < crate::konfig::UHR_GUELTIG_AB {
+        return;
+    }
+    let jetzt = kern::zeit::lokal(u).div_euclid(60);
+    let vorher = i64::from(GEPRUEFT.swap(jetzt as u32, Relaxed));
+    if vorher == jetzt {
+        return;
+    }
+    // erste Prüfung oder Uhr verstellt: nur die laufende Minute
+    let von = if vorher == 0 || vorher > jetzt || jetzt - vorher > 10 { jetzt - 1 } else { vorher };
+    // nach dem Speichern wird die laufende Minute neu geprüft: schon
+    // Gemeldetes nicht noch einmal
+    let gemeldet = i64::from(GEMELDET.load(Relaxed));
+    for termin in alle() {
+        let Some(e) = termin.erinnerung() else { continue };
+        if e > von && e <= jetzt && e > gemeldet {
+            GEMELDET.fetch_max(e as u32, Relaxed);
+            melden(&termin);
+        }
+    }
+}
+
+fn melden(termin: &Termin) {
+    let (_, m, d) = kern::zeit::datum_aus_tagen(termin.tag);
+    let heute = kern::zeit::lokal(kern::zeit::unix()).div_euclid(86_400);
+    let wann = match termin.tag - heute {
+        0 => t("Today", "Heute").to_string(),
+        1 => t("Tomorrow", "Morgen").to_string(),
+        _ => format!("{d:02}.{m:02}."),
+    };
+    let titel = termin.titel.replace('\\', "/").replace('\'', "\\'");
+    let text = format!("'{}\\n{wann} {}\\n{titel}' -tI", t("Appointment", "Termin"), termin.zeit_text());
+    kern::sys::debug_text(&format!("Termin: Erinnerung {} {}", termin.zeit_text(), termin.titel));
+    GEZEIGT.fetch_add(1, Relaxed);
+    WACH_BIS.store(kern::sys::zeitzaehler() / 100 + 20, Relaxed);
+    let _ = kern::datei::starten("/sys/@notify", &text);
+}
+
+/// Bildschirm wach halten (20 s nach einer Erinnerung).
+pub fn wach() -> bool {
+    let bis = WACH_BIS.load(Relaxed);
+    bis != 0 && kern::sys::zeitzaehler() / 100 < bis
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeiten_und_datei() {
+        assert_eq!(zeit_lesen("9:30"), Some(570));
+        assert_eq!(zeit_lesen("09.30"), Some(570));
+        assert_eq!(zeit_lesen("0930"), Some(570));
+        assert_eq!(zeit_lesen("930"), Some(570));
+        assert_eq!(zeit_lesen("9"), Some(540));
+        assert_eq!(zeit_lesen("23:59"), Some(1439));
+        assert_eq!(zeit_lesen("24:00"), None);
+        assert_eq!(zeit_lesen("12:60"), None);
+        assert_eq!(zeit_lesen("abc"), None);
+        assert_eq!(zeit_lesen(""), None);
+        let tag = kern::zeit::tage_aus_datum(2026, 12, 21);
+        let v = vec![
+            Termin { tag, minute: 14 * 60, vorher: Some(15), titel: "Zahnarzt; Kontrolle".into() },
+            Termin { tag, minute: 8 * 60 + 5, vorher: None, titel: "Frühstück".into() },
+        ];
+        let s = text(&v);
+        assert_eq!(s, "2026-12-21;14:00;15;Zahnarzt; Kontrolle\n2026-12-21;08:05;-;Frühstück\n");
+        let l = lesen_text(&(s + "kaputt\n2026-13-01;10:00;-;x\n2026-12-22;10:00;5;\n"));
+        // sortiert, Titel mit „;“ bleibt ganz, kaputte Zeilen fallen weg
+        assert_eq!(l, vec![v[1].clone(), v[0].clone()]);
+        assert_eq!(v[0].erinnerung(), Some(tag * 1440 + 14 * 60 - 15));
+        assert_eq!(v[1].erinnerung(), None);
+    }
+}

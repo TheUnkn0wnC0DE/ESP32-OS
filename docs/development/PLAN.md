@@ -4607,6 +4607,20 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Tastatur angelegt; z59_*), Suite FEHLER=0 (64 desktop 193); Guition mit
   echten Feeds (Szene `rss`): Tagesschau 40, SRF 60, heise 60 Meldungen,
   Meldung geöffnet, 0 Abstürze, Desktop bereit nach 518 ms.
+- [x] **Z60 Kalender-Termine mit Erinnerung** – Tage mit Terminen tragen
+  einen Punkt; Tipp auf einen Tag zeigt seine Termine (Zeit, Titel,
+  Erinnerung), „+“ legt einen an (Titel, Uhrzeit „14:30“/„1430“/„9“,
+  Erinnerung keine/zur Startzeit/15 min/1 h/1 Tag vorher), „X“ löscht nach
+  einem zweiten Tipp. Gespeichert in `/sys/settings/termine.txt`. Die
+  Taskleiste prüft je Minute einmal (verpasste Minuten bis 10 zurück), zeigt
+  die Meldung (`@notify`) und hält den Bildschirm 20 s wach.
+  Nachweis: `tests/termine.rs` per Touch (Tag 21 → „+“ → „zahnarzt“, „0845“,
+  „15 Minuten vorher“ → Datei `2026-12-21;08:45;15;zahnarzt`, Punkte im
+  Monat; Uhr auf 08:29:58 → Meldung „Termin – Heute 08:45“, einmal;
+  Löschen mit zwei Tipps, anderer Termin bleibt; z60_*), `tests/kalender.rs`
+  (Wischen über die Tage) grün, Suite FEHLER=0 (64 desktop 195); Guition
+  5.705.424 B (93,6 % – der Platz wird knapp, siehe Z49b), Desktop bereit
+  nach 519 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

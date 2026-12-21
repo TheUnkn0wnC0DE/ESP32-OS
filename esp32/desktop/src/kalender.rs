@@ -4,8 +4,15 @@
 //! Wischbewegung), oder die Knöpfe „<“ und „>“; der Monatsname springt
 //! zurück auf heute. Links steht die Kalenderwoche (ISO 8601: Woche ab
 //! Montag, Woche 1 enthält den ersten Donnerstag des Jahres).
+//!
+//! Z60: Termine. Tage mit Terminen tragen einen Punkt; ein Tipp auf einen
+//! Tag zeigt seine Termine (Zeit, Titel, Erinnerung), „+“ legt einen an
+//! (Titel, Uhrzeit, Erinnerung keine/zur Zeit/15 min/1 h/1 Tag vorher),
+//! „X“ löscht nach einem zweiten Tipp. Die Erinnerung meldet die
+//! Taskleiste (`termine::pruefen`).
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use crate::termine::Termin;
 use kern::sys;
 
 // Fenster (Arbeitsbereich-Koordinaten)
@@ -18,6 +25,16 @@ const IW: i32 = FW - 10;
 pub const K_ZURUECK: u32 = 2;
 pub const K_VOR: u32 = 3;
 pub const K_HEUTE: u32 = 4;
+/// Tagesansicht: zurück zum Monat, neuer Termin, Löschen (40 + Zeile)
+pub const K_MONAT: u32 = 5;
+pub const K_NEU: u32 = 6;
+pub const K_LOESCHEN: u32 = 40;
+/// Tage im Monat: 100 + Tag
+pub const K_TAG: u32 = 100;
+/// Terminzeilen der Tagesansicht
+const ZEILE_Y: i32 = 50;
+const ZEILE_H: i32 = 36;
+pub const ZEILEN: usize = 5;
 
 /// Kopfzeile, Wochentage, Raster (6 Wochen × 7 Tage)
 const KOPF_Y: i32 = 6;
@@ -33,6 +50,13 @@ pub const ZELLE_H: i32 = 30;
 
 /// Angezeigter Monat (Jahr · 12 + Monat − 1) – für Tests und das Board-Log.
 static ANGEZEIGT: AtomicU32 = AtomicU32::new(0);
+/// Offener Tag (0 = Monatsansicht) – für Tests.
+static TAG_OFFEN: AtomicU32 = AtomicU32::new(0);
+
+/// Offener Tag der Tagesansicht (0 = Monat).
+pub fn tag_zuletzt() -> u32 {
+    TAG_OFFEN.load(Relaxed)
+}
 
 /// Zuletzt angezeigter Monat (Jahr, Monat 1..=12); (0, 0) vor dem ersten Bild.
 pub fn monat_zuletzt() -> (i64, u32) {
@@ -46,6 +70,18 @@ pub fn knopf_lage(k: u32) -> (i32, i32, i32, i32) {
         K_ZURUECK => (6, KOPF_Y, 64, KOPF_H),
         K_VOR => (IW - 70, KOPF_Y, 64, KOPF_H),
         K_HEUTE => (76, KOPF_Y, IW - 152, KOPF_H),
+        K_MONAT => (6, KOPF_Y, 64, KOPF_H),
+        K_NEU => (IW - 70, KOPF_Y, 64, KOPF_H),
+        k if (K_LOESCHEN..K_LOESCHEN + ZEILEN as u32).contains(&k) => (IW - 52, ZEILE_Y + (k - K_LOESCHEN) as i32 * ZEILE_H + 2, 46, ZEILE_H - 4),
+        k if k > K_TAG && k <= K_TAG + 31 => {
+            // Zelle des Tages im angezeigten Monat
+            let (j, m) = monat_zuletzt();
+            if m == 0 {
+                return (0, 0, 0, 0);
+            }
+            let p = erster_spalte(j, m) as i32 + (k - K_TAG) as i32 - 1;
+            (RASTER_X + p % 7 * ZELLE_W, RASTER_Y + p / 7 * ZELLE_H, ZELLE_W, ZELLE_H)
+        }
         _ => (0, 0, 0, 0),
     }
 }
@@ -120,7 +156,7 @@ fn knopf(k: u32, beschriftung: &str, farbe: u32) {
     text_mittig(x, w, y + (h - 32) / 2, beschriftung, 0x202020, 2);
 }
 
-fn zeichnen(j: i64, m: u32) {
+fn zeichnen(j: i64, m: u32, termine: &[Termin]) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(kern::sprache::t("Calendar", "Kalender")));
     knopf(K_ZURUECK, "<", 0xC9D6EA);
@@ -147,6 +183,8 @@ fn zeichnen(j: i64, m: u32) {
         let p = erster + d - 1;
         let (sp, ze) = (p % 7, p / 7);
         let (x, y) = (RASTER_X + sp * ZELLE_W, RASTER_Y + ze * ZELLE_H);
+        // Z60: Tag antippen öffnet seine Termine (unsichtbarer Knopf)
+        sys::knopf((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (K_TAG + d as u32), 0);
         let ist_heute = heute == Some((j, m, d as u32));
         if ist_heute {
             sys::rechteck(((x + 6) as u32) << 16 | (ZELLE_W - 12) as u32, ((y + 1) as u32) << 16 | (ZELLE_H - 2) as u32, 0x3A7BD5);
@@ -159,10 +197,98 @@ fn zeichnen(j: i64, m: u32) {
             0x101010
         };
         text_mittig(x, ZELLE_W, y + (ZELLE_H - 16) / 2, &d.to_string(), farbe, 1);
+        // Punkt unter Tagen mit Terminen
+        let tag = kern::zeit::tage_aus_datum(j, m, d as u32);
+        if termine.iter().any(|t| t.tag == tag) {
+            let pf = if ist_heute { 0xFFFFFF } else { 0xD0502A };
+            sys::rechteck(((x + ZELLE_W / 2 - 4) as u32) << 16 | 8, ((y + ZELLE_H - 6) as u32) << 16 | 3, pf);
+        }
     }
     sys::neuzeichnen(2);
+    TAG_OFFEN.store(0, Relaxed);
     ANGEZEIGT.store((j * 12 + i64::from(m) - 1) as u32, Relaxed);
     sys::debug_text(&format!("Kalender: {} {j}", kern::sprache::t(en, de)));
+}
+
+/// Termine eines Tages (sortiert nach Zeit) mit ihrem Index in `alle`.
+fn am_tag(alle: &[Termin], tag: i64) -> Vec<(usize, &Termin)> {
+    alle.iter().enumerate().filter(|(_, t)| t.tag == tag).collect()
+}
+
+struct Tag {
+    d: u32,
+    oben: usize,
+    loeschen: Option<usize>,
+    meldung: Option<(String, u32)>,
+}
+
+fn zeichnen_tag(j: i64, m: u32, tag: &Tag, termine: &[Termin]) {
+    sys::neuzeichnen(1);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(kern::sprache::t("Calendar", "Kalender")));
+    let tage = kern::zeit::tage_aus_datum(j, m, tag.d);
+    let wt = WOCHENTAGE[(tage + 3).rem_euclid(7) as usize];
+    knopf(K_MONAT, "<", 0xC9D6EA);
+    {
+        let (x, y, w, h) = knopf_lage(K_NEU);
+        sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_NEU, 0x2E9E6F);
+        text_mittig(x, w, y + (h - 32) / 2, "+", 0xFFFFFF, 2);
+    }
+    text_mittig(76, IW - 152, KOPF_Y + 10, &format!("{} {:02}.{m:02}.{j}", kern::sprache::t(wt.0, wt.1), tag.d), 0x202020, 1);
+    let liste = am_tag(termine, tage);
+    if liste.is_empty() {
+        text(12, ZEILE_Y + 10, kern::sprache::t("No appointments.", "Keine Termine."), 0x505050, 1);
+        text(12, ZEILE_Y + 30, kern::sprache::t("Add one with +.", "Mit + einen anlegen."), 0x505050, 1);
+    }
+    for (k, (_, termin)) in liste.iter().skip(tag.oben).take(ZEILEN).enumerate() {
+        let y = ZEILE_Y + k as i32 * ZEILE_H;
+        sys::rechteck(4 << 16 | (IW - 8) as u32, ((y + 1) as u32) << 16 | (ZEILE_H - 2) as u32, if k % 2 == 0 { 0xFFFFFF } else { 0xECEFF4 });
+        text(10, y + 2, &termin.zeit_text(), 0x1A4A8A, 1);
+        let titel: String = termin.titel.chars().take(((IW - 64 - 60) / 8) as usize).collect();
+        text(64, y + 2, &titel, 0x101010, 1);
+        let erinnerung = if termin.vorher.is_some() { crate::termine::vorlauf_text(termin.vorher) } else { "" };
+        text(64, y + 18, erinnerung, 0x707A88, 1);
+        let sicher = tag.loeschen == Some(tag.oben + k);
+        let id = K_LOESCHEN + k as u32;
+        let (x, yy, w, h) = knopf_lage(id);
+        sys::knopf((x as u32) << 16 | (w - 1) as u32, (yy as u32) << 16 | (h - 1) as u32, id, if sicher { 0xC04040 } else { 0xD8DDE4 });
+        text_mittig(x, w, yy + (h - 16) / 2, if sicher { "?" } else { "X" }, if sicher { 0xFFFFFF } else { 0x404040 }, 1);
+    }
+    if liste.len() > tag.oben + ZEILEN {
+        text(IW - 120, ZEILE_Y + ZEILEN as i32 * ZEILE_H - 2, kern::sprache::t("more ...", "weitere ..."), 0x707A88, 1);
+    }
+    if let Some((s, f)) = &tag.meldung {
+        text(10, ZEILE_Y + ZEILEN as i32 * ZEILE_H + 2, s, *f, 1);
+    }
+    sys::neuzeichnen(2);
+    TAG_OFFEN.store(tag.d, Relaxed);
+}
+
+/// Neuer Termin am Tag `tage`: Titel, Uhrzeit, Erinnerung.
+fn neuer_termin(termine: &mut Vec<Termin>, tage: i64, tag: &mut Tag) {
+    use kern::sprache::t;
+    let Some(titel) = crate::dateimanager::name_dialog(t("New appointment", "Neuer Termin"), "") else { return };
+    let Some(zeit) = crate::dateimanager::name_dialog(t("Time (e.g. 14:30)", "Uhrzeit (z. B. 14:30)"), "") else { return };
+    let Some(minute) = crate::termine::zeit_lesen(&zeit) else {
+        tag.meldung = Some((t("Invalid time", "Ungültige Uhrzeit").into(), 0xB03030));
+        return;
+    };
+    let namen: Vec<&str> = crate::termine::VORLAEUFE.iter().map(|v| crate::termine::vorlauf_text(*v)).collect();
+    let (x, y, _, _) = knopf_lage(K_NEU);
+    let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
+    let wahl = kolibri::dialog::kontextmenue(FX + 5 + x - 120, FY + skin + y, &namen);
+    let vorher = wahl.and_then(|i| crate::termine::VORLAEUFE.get(i).copied()).flatten();
+    if termine.len() >= crate::termine::MAX {
+        tag.meldung = Some((t("Too many appointments", "Zu viele Termine").into(), 0xB03030));
+        return;
+    }
+    termine.push(Termin { tag: tage, minute, vorher, titel: titel.replace(['\n', '\r'], " ") });
+    termine.sort_by_key(|t| (t.tag, t.minute));
+    tag.meldung = Some(if crate::termine::speichern(termine) {
+        (format!("{} {:02}:{:02}", t("Saved:", "Gespeichert:"), minute / 60, minute % 60), 0x206030)
+    } else {
+        (t("Could not save", "Speichern fehlgeschlagen").into(), 0xB03030)
+    });
+    sys::debug_text(&format!("Kalender: Termin {:02}:{:02} {titel} ({vorher:?})", minute / 60, minute % 60));
 }
 
 /// Programm „kalender“.
@@ -170,12 +296,15 @@ pub fn programm() {
     // Ereignisse: Neuzeichnen, Tasten, Knöpfe, Maus (Wischen = Scrollen)
     sys::maske(0x27);
     let (mut j, mut m) = heute().map_or((2026, 1), |(j, m, _)| (j, m));
+    let mut termine = crate::termine::alle();
+    let mut tag: Option<Tag> = None;
     // Wischen: Summe der Scrollschritte einer Bewegung, ein Wechsel je Bewegung
     let (mut wisch, mut wisch_t, mut fertig) = (0i32, 0u32, false);
     loop {
         let mut neu = None;
+        let mut neu_zeichnen = false;
         match sys::warte_ereignis() {
-            1 => zeichnen(j, m),
+            1 => neu_zeichnen = true,
             2 => {
                 // Pfeiltasten/Bild auf/ab wechseln den Monat
                 loop {
@@ -184,25 +313,68 @@ pub fn programm() {
                         break;
                     }
                     match (c >> 8) & 0xFF {
+                        // Escape: aus dem Tag zurück
+                        27 if tag.is_some() => {
+                            tag = None;
+                            neu_zeichnen = true;
+                        }
                         // links, oben, Bild auf
-                        176 | 178 | 184 => neu = Some(verschieben(j, m, -1)),
+                        176 | 178 | 184 if tag.is_none() => neu = Some(verschieben(j, m, -1)),
                         // rechts, unten, Bild ab
-                        179 | 177 | 183 => neu = Some(verschieben(j, m, 1)),
+                        179 | 177 | 183 if tag.is_none() => neu = Some(verschieben(j, m, 1)),
                         _ => {}
                     }
                 }
             }
-            3 => match sys::knopf_id() >> 8 {
-                1 => return,
-                K_ZURUECK => neu = Some(verschieben(j, m, -1)),
-                K_VOR => neu = Some(verschieben(j, m, 1)),
-                K_HEUTE => neu = heute().map(|(j, m, _)| (j, m)),
-                _ => {}
-            },
+            3 => {
+                let id = sys::knopf_id() >> 8;
+                let loeschen_vorher = tag.as_mut().and_then(|t| t.loeschen.take());
+                match (id, tag.as_mut()) {
+                    (1, _) => return,
+                    (K_MONAT, Some(_)) => tag = None,
+                    (K_NEU, Some(t)) => {
+                        neuer_termin(&mut termine, kern::zeit::tage_aus_datum(j, m, t.d), t);
+                        termine = crate::termine::alle();
+                    }
+                    (k, Some(t)) if (K_LOESCHEN..K_LOESCHEN + ZEILEN as u32).contains(&k) => {
+                        let zeile = t.oben + (k - K_LOESCHEN) as usize;
+                        let tage = kern::zeit::tage_aus_datum(j, m, t.d);
+                        if loeschen_vorher == Some(zeile) {
+                            if let Some(&(i, _)) = am_tag(&termine, tage).get(zeile) {
+                                let weg = termine.remove(i);
+                                crate::termine::speichern(&termine);
+                                t.meldung = Some((format!("{} {}", kern::sprache::t("Deleted:", "Gelöscht:"), weg.titel), 0x505050));
+                                t.oben = t.oben.min(am_tag(&termine, tage).len().saturating_sub(ZEILEN));
+                            }
+                        } else {
+                            t.loeschen = Some(zeile);
+                            t.meldung = None;
+                        }
+                    }
+                    (K_ZURUECK, None) => neu = Some(verschieben(j, m, -1)),
+                    (K_VOR, None) => neu = Some(verschieben(j, m, 1)),
+                    (K_HEUTE, None) => neu = heute().map(|(j, m, _)| (j, m)),
+                    (k, None) if k > K_TAG && k <= K_TAG + tage_im_monat(j, m) => {
+                        tag = Some(Tag { d: k - K_TAG, oben: 0, loeschen: None, meldung: None });
+                    }
+                    _ => {}
+                }
+                neu_zeichnen = true;
+            }
             6 => {
                 let s = sys::maus(7);
                 let (sx, sy) = ((s >> 16) as i16 as i32, s as i16 as i32);
-                if sx != 0 || sy != 0 {
+                if let Some(t) = tag.as_mut() {
+                    // Tagesansicht: senkrecht blättern
+                    if sy != 0 {
+                        let n = am_tag(&termine, kern::zeit::tage_aus_datum(j, m, t.d)).len();
+                        let oben = (t.oben as i32 + sy.signum()).clamp(0, n.saturating_sub(ZEILEN) as i32) as usize;
+                        if oben != t.oben {
+                            t.oben = oben;
+                            neu_zeichnen = true;
+                        }
+                    }
+                } else if sx != 0 || sy != 0 {
                     let jetzt = sys::zeitzaehler();
                     if jetzt.wrapping_sub(wisch_t) > 30 {
                         wisch = 0;
@@ -223,7 +395,13 @@ pub fn programm() {
             && (nj, nm) != (j, m)
         {
             (j, m) = (nj, nm);
-            zeichnen(j, m);
+            neu_zeichnen = true;
+        }
+        if neu_zeichnen {
+            match &tag {
+                Some(t) => zeichnen_tag(j, m, t, &termine),
+                None => zeichnen(j, m, &termine),
+            }
         }
     }
 }

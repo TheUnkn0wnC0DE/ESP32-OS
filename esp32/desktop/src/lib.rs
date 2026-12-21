@@ -34,6 +34,7 @@ pub mod anordnung;
 pub mod sperrbild;
 pub mod wol;
 pub mod rss;
+pub mod termine;
 pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;
@@ -643,7 +644,8 @@ impl Spiel for Desktop {
 
     /// Wecker/Timer klingelt (A3): Bildschirm an, auch aus dem Ruhezustand.
     fn wach_halten(&mut self) -> bool {
-        uhr::KLINGELN.load(Relaxed) != 0
+        // Z60: auch kurz nach einer Termin-Erinnerung
+        uhr::KLINGELN.load(Relaxed) != 0 || termine::wach()
     }
 
     fn fremde_eingabe(&mut self) -> bool {
@@ -755,7 +757,7 @@ const SHELL: [kern::ProgrammEintrag; 39] = [
     eintrag!("uhr", uhr::programm, 128),
     // Q2: Wetter (Open-Meteo); JSON der Vorhersage ~10 KB, Abruf 64 KB
     eintrag!("wetter", wetter::programm, 512),
-    eintrag!("kalender", kalender::programm, 128),
+    eintrag!("kalender", kalender::programm, 256),
     // Musik: Lesepuffer des Decoders (256 KB), Ausgabe, Dateiliste; der
     // Decoder braucht viel Stapel (am PC ~80 KB, am Board mehr; mit 48 KB
     // Stack-Überlauf), Stapel liegt im Heap des Programms (PSRAM)

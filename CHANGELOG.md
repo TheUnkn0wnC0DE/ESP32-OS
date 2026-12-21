@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Calendar appointments:** tap a day to see and add appointments (title, time, reminder from "at start" to "1 day before"); days with appointments show a dot; the reminder pops up as a notification and wakes the screen.
 - **News (RSS) (new):** read up to four RSS/Atom feeds as tabs (Tagesschau, SRF News and heise preset), open a story with its text or in the browser, add or remove feeds.
 - **Wake-on-LAN (new):** save up to five PCs with name and MAC address and wake them with one tap (magic packet to UDP port 9).
 - **Lock screen redesign:** dimmed wallpaper, large smooth clock, battery and alarm as icons, round PIN keys with dots, unlock pill with lock icon.

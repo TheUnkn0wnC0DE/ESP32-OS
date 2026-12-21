@@ -1204,6 +1204,8 @@ pub fn taskbar() {
         let e = sys::warte_ereignis_max(50);
         // Wecker der Uhr (A3) – klingelt auch, wenn die Uhr nicht offen ist
         crate::uhr::wecker_pruefen();
+        // Z60: Termin-Erinnerungen (liest die Datei einmal je Minute)
+        crate::termine::pruefen();
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
