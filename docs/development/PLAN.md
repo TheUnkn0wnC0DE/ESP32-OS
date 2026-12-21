@@ -4387,6 +4387,13 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
 - [ ] **Z49 Mehr Platz für die Firmware** – Waveshare-App-Partition zu 96 %
   voll (32 MB Flash); Partitionstabelle prüfen, ohne Spielstände/Daten zu
   verlieren.
+  Teil (a) erledigt (21.12., ohne Datenrisiko): `opt-level = "s"` nur für
+  das Crate `desktop` (firmware/Cargo.toml). Gemessen am Guition: 6 020 272
+  → 5 616 224 Bytes (−404 KB, 92,1 % statt 98,8 %); Desktop bereit 502/505
+  ms (vorher 507), @icon zeichnet in 74/75 statt 70 ms; Waveshare: Musik in
+  Echtzeit (88 832 Frames nach 4 s wie vorher 88 576), PDF-Seite 122 ms.
+  Teil (b) – doom/quake-Plätze verkleinern, Partitionstabelle ändern (OTA
+  einmal über USB) – bleibt offen und braucht die Entscheidung des Nutzers.
 - [x] **Z50 Widgets auf dem Desktop** – Kachelspalte (232 px) rechts
   neben den Symbolen, nur wenn dort Platz ist (Guition 800×480, Waveshare
   1280×720; nicht im 640×360-Testbild): Uhr mit Datum, Wetter (Symbol,
@@ -4446,6 +4453,35 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `konsole::Rahmen` reichte die neuen Funktionen nicht weiter – ergänzt.
   Firmware Waveshare 6 022 848 (96,7 %), Guition 6 020 272 (98,8 %, noch
   ~74 KB); beide mit normaler Firmware, Desktop bereit 500/507 ms.
+- [x] **Z52 Befunde aus dem Review von Z38–Z51 behoben** – Review-Subagent
+  (nur Diff, Korrektheit/Anforderungen), 11 Befunde:
+  (1) Widgets: Wetter/Ort lagen als `String` aus dem Heap der Wetter-App
+  in einem `static` (nach deren Ende freigegebener Speicher) → setzen im
+  Kern-Abschnitt, lesen als Kopie wie `konfig::hintergrund`.
+  (2) Sperre über einer offenen App: Wischen ging an die App darunter, das
+  Sperrbild bekam nichts → Kern: Ebene 2 (Sperre) ist immer das aktive
+  Fenster; die Sperre geht erst, wenn der Wisch zu Ende ist.
+  (3) Wecker klingelt bei Sperre: „Wecker stoppen“ auf dem Sperrbild.
+  (4) Neustart umging die PIN → mit PIN und Sperre an startet der Desktop
+  gesperrt. (5) Meldungen (`@notify`, Ebene 1) lagen über dem Sperrbild →
+  durch Ebene 2 behoben. (6) `GESPERRT` blieb nach einem Absturz von
+  `@sperre` stehen → `sperren()` prüft, ob `@sperre` läuft.
+  (7) Wartezeit nach Fehlversuchen als `Option` (kein Dauer-Warten nach
+  248 Tagen). (8) Sperrbild zeichnet beim Aufwecken sofort neu und nach
+  der Wartezeit wieder normal. (9) `@icon` prüft den Stand auch, wenn
+  gerade keine Kachel sichtbar ist. (10) Wetterabruf der Kachel in einem
+  eigenen Faden (ohne Internet hing `@icon` bis zum Zeitlimit).
+  (11) WLAN-Analyse: verpasste Frist → sofort suchen statt 5 s warten.
+  Nachweis: Test `sperrbildschirm_per_touch` erweitert und grün –
+  Zahlenschieber offen, zwei Wische auf dem Sperrbild: entsperrt, Züge
+  unverändert (vor der Korrektur: 1 Zug, Test rot); Wecker klingelt bei
+  offener Uhr → „Wecker stoppen“ (Foto z51_wecker), bleibt gesperrt;
+  `beim_start` mit PIN sperrt, PIN entsperrt; alte Marke `GESPERRT` ohne
+  `@sperre` → `sperren()` sperrt neu. Voller Lauf FEHLER=0. Board: beide
+  geflasht (mit Z49a), Desktop bereit 507/503 ms; Waveshare holt das Wetter
+  der Kachel im eigenen Faden („Widget Wetter: Some((6.0, 61))“ 9 s nach
+  dem Start). Firmware Waveshare 5 620 496 (90,3 %), Guition 5 618 032
+  (92,2 %).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

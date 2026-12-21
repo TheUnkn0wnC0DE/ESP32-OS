@@ -389,7 +389,9 @@ pub fn programm() {
     zeichnen(&a);
     let mut naechste = sys::zeitzaehler().wrapping_add(ABSTAND);
     loop {
-        let warten = naechste.wrapping_sub(sys::zeitzaehler()).min(ABSTAND);
+        // Frist schon vorbei (Differenz „negativ“): gleich suchen (Review Z51)
+        let rest = naechste.wrapping_sub(sys::zeitzaehler());
+        let warten = if rest > u32::MAX / 2 { 1 } else { rest.min(ABSTAND) };
         let ereignis = if a.auto { sys::warte_ereignis_max(warten.max(1)) } else { sys::warte_ereignis() };
         match ereignis {
             0 if a.auto => {

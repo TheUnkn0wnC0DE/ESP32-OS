@@ -42,21 +42,39 @@ pub fn pin_gueltig(pin: &str) -> bool {
 }
 
 /// Die Firmware meldet den Schoner (Licht aus/gedimmt bzw. wieder an).
-/// Mit Sperre an: beim Abschalten sperren (`@sperre` starten).
+/// Mit Sperre an: beim Abschalten sperren (`@sperre` starten). Das
+/// Sperrbild zeichnet sofort neu (Always-on ↔ wach).
 pub fn schoner_meldung(an: bool) {
     SCHONER.store(an, Relaxed);
     if an && MODUS.load(Relaxed) & SPERRE_AN != 0 {
         sperren();
     }
+    kern::fenster::wecken();
 }
 
-/// Jetzt sperren (auch ohne Schoner, z. B. aus dem Menü).
+/// Läuft `@sperre`?
+fn sperre_laeuft() -> bool {
+    kern::liste().iter().any(|p| p.name == "@sperre" && !p.endet)
+}
+
+/// Jetzt sperren (auch ohne Schoner, z. B. beim Start mit PIN). Endete
+/// `@sperre` ohne Entsperren (z. B. Absturz), gilt die alte Sperre nicht.
 pub fn sperren() {
-    if !GESPERRT.swap(true, Relaxed) {
-        if let Err(e) = kern::starte_name("@sperre") {
-            GESPERRT.store(false, Relaxed);
-            sys::debug_text(&format!("Sperre: Start fehlgeschlagen ({e:?})"));
-        }
+    if GESPERRT.load(Relaxed) && sperre_laeuft() {
+        return;
+    }
+    GESPERRT.store(true, Relaxed);
+    if let Err(e) = kern::starte_name("@sperre") {
+        GESPERRT.store(false, Relaxed);
+        sys::debug_text(&format!("Sperre: Start fehlgeschlagen ({e:?})"));
+    }
+}
+
+/// Beim Start: mit PIN gleich gesperrt (sonst umginge ein Neustart die PIN).
+pub fn beim_start() {
+    if PIN.load(Relaxed) != 0 && MODUS.load(Relaxed) & SPERRE_AN != 0 {
+        sys::debug_text("Sperre: Start mit PIN – gesperrt");
+        sperren();
     }
 }
 
@@ -87,6 +105,8 @@ const K_ZIFFER: u32 = 10;
 const K_LOESCHEN: u32 = 20;
 const K_OK: u32 = 21;
 const K_ABBRUCH: u32 = 22;
+/// Wecker/Timer klingelt: abstellen, ohne zu entsperren.
+const K_STOPP: u32 = 23;
 /// Nach so vielen Fehlversuchen 30 s warten.
 const MAX_FEHLER: u32 = 5;
 
@@ -128,6 +148,7 @@ pub fn knopf_mitte(id: u32) -> (i32, i32) {
     let (w, h) = crate::shell::bildschirm();
     let (x, y, kw, kh) = match id {
         K_ENTSPERREN => entsperren_lage(w, h),
+        K_STOPP => stopp_lage(w),
         id => ziffer_lage(w, h, id),
     };
     (x + kw / 2, y + kh / 2)
@@ -137,7 +158,17 @@ fn entsperren_lage(w: i32, h: i32) -> (i32, i32, i32, i32) {
     (w / 2 - 140, h - 96, 280, 56)
 }
 
+fn stopp_lage(w: i32) -> (i32, i32, i32, i32) {
+    (w / 2 - 140, 8, 280, 48)
+}
+
+/// Wecker oder Timer klingelt gerade.
+fn klingelt() -> bool {
+    crate::uhr::KLINGELN.load(Relaxed) != 0
+}
+
 pub const ENTSPERREN: u32 = K_ENTSPERREN;
+pub const STOPP: u32 = K_STOPP;
 pub const OK: u32 = K_OK;
 pub const ZIFFER: u32 = K_ZIFFER;
 
@@ -147,7 +178,7 @@ struct Zustand {
     pin: Option<String>,
     fehler: u32,
     /// Zeitzähler (1/100 s), bis zu dem nach Fehlversuchen gewartet wird.
-    warten_bis: u32,
+    warten_bis: Option<u32>,
     meldung: Option<&'static str>,
 }
 
@@ -192,7 +223,7 @@ fn zeichnen(z: &Zustand) {
         mitte(w, 24, t("Enter PIN", "PIN eingeben"), 0xFFFFFF, 2);
         let punkte: String = p.chars().map(|_| '*').collect();
         mitte(w, 68, if punkte.is_empty() { "_" } else { &punkte }, 0xFFFFFF, 2);
-        let wartet = sys::zeitzaehler().wrapping_sub(z.warten_bis) > u32::MAX / 2;
+        let wartet = wartet(z);
         for n in 0..=9u32 {
             knopf(K_ZIFFER + n, ziffer_lage(w, h, K_ZIFFER + n), 0x2A3A56, &n.to_string(), if wartet { 0x606A78 } else { 0xFFFFFF });
         }
@@ -219,7 +250,16 @@ fn zeichnen(z: &Zustand) {
         knopf(K_ENTSPERREN, entsperren_lage(w, h), 0x2A3A56, a, 0xFFFFFF);
         mitte(w, h - 30, t("or swipe", "oder wischen"), 0x8090A8, 1);
     }
+    // Wecker/Timer klingelt: oben „Stopp“ (die Uhr liegt unter der Sperre)
+    if klingelt() && !aod {
+        knopf(K_STOPP, stopp_lage(w), 0xC04040, t("Stop alarm", "Wecker stoppen"), 0xFFFFFF);
+    }
     sys::neuzeichnen(2);
+}
+
+/// Nach zu vielen Fehlversuchen: Wartezeit läuft noch.
+fn wartet(z: &Zustand) -> bool {
+    z.warten_bis.is_some_and(|b| sys::zeitzaehler().wrapping_sub(b) > u32::MAX / 2)
 }
 
 /// Antippen „Entsperren“ oder ein Wisch: ohne PIN frei, sonst Ziffernfeld.
@@ -240,12 +280,17 @@ pub fn programm() {
     sys::maske(0xC000_0027);
     let mut z = Zustand::default();
     let mut erst = true;
-    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed));
+    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false);
     sys::debug_text("Sperre: gesperrt");
     loop {
         let frei = match sys::warte_ereignis_max(100) {
             0 => {
-                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed));
+                // Ende der Wartezeit: Ziffernfeld wieder normal zeichnen
+                if z.warten_bis.is_some() && !wartet(&z) {
+                    z.warten_bis = None;
+                    z.meldung = None;
+                }
+                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some());
                 if jetzt != zuletzt {
                     // aufgeweckt: Ziffernfeld neu, alte Eingabe weg
                     if zuletzt.1 && !jetzt.1 {
@@ -259,7 +304,9 @@ pub fn programm() {
             1 => {
                 zeichnen(&z);
                 if erst {
-                    sys::fensterebene(2, u32::MAX, 1);
+                    // Ebene 2: über Taskleiste, Tastatur und Meldungen, und
+                    // immer aktiv (Wischen erreicht nicht die App darunter)
+                    sys::fensterebene(2, u32::MAX, 2);
                     erst = false;
                 }
                 false
@@ -270,9 +317,14 @@ pub fn programm() {
             }
             3 => {
                 let id = sys::knopf_id() >> 8;
-                let wartet = sys::zeitzaehler().wrapping_sub(z.warten_bis) > u32::MAX / 2;
+                let wartet = wartet(&z);
                 let frei = match id {
                     K_ENTSPERREN => weiter(&mut z),
+                    K_STOPP => {
+                        crate::uhr::KLINGELN.store(0, Relaxed);
+                        sys::debug_text("Sperre: Wecker gestoppt");
+                        false
+                    }
                     K_ABBRUCH => {
                         z.pin = None;
                         false
@@ -300,7 +352,7 @@ pub fn programm() {
                             z.pin = Some(String::new());
                             if z.fehler >= MAX_FEHLER {
                                 z.fehler = 0;
-                                z.warten_bis = sys::zeitzaehler().wrapping_add(3000);
+                                z.warten_bis = Some(sys::zeitzaehler().wrapping_add(3000));
                                 z.meldung = Some(t("Too many tries - wait 30 s", "Zu viele Versuche - 30 s warten"));
                             } else {
                                 z.meldung = Some(t("Wrong PIN", "Falsche PIN"));
@@ -330,6 +382,23 @@ pub fn programm() {
             _ => false,
         };
         if frei {
+            // Erst gehen, wenn die Wischbewegung zu Ende ist (0,3 s ohne
+            // Scrollen, Finger los; höchstens 3 s): sonst bekäme die App
+            // darunter den Rest des Wischs (Review Z51)
+            let t0 = sys::zeitzaehler();
+            let mut ruhig_seit = t0;
+            while sys::zeitzaehler().wrapping_sub(t0) < 300 {
+                if sys::warte_ereignis_max(5) == 6 {
+                    let _ = sys::maus(7);
+                    ruhig_seit = sys::zeitzaehler();
+                }
+                if sys::maus(2) & 1 != 0 {
+                    ruhig_seit = sys::zeitzaehler();
+                }
+                if sys::zeitzaehler().wrapping_sub(ruhig_seit) >= 30 {
+                    break;
+                }
+            }
             sys::debug_text("Sperre: entsperrt");
             GESPERRT.store(false, Relaxed);
             return;

@@ -143,6 +143,43 @@ fn sperrbildschirm_per_touch() {
     f.wischen_hoch(320, 300, 120);
     bis(frei, "entsperrt per Wisch");
 
+    // Review Z51: eine App (Ebene 0) ist offen – der Wisch geht an die
+    // Sperre, nicht an die App darunter
+    kern::starte_name("zahlenschieber").unwrap();
+    bis(|| offen("Number Slide"), "Zahlenschieber");
+    std::thread::sleep(Duration::from_millis(400));
+    let zuege = desktop::zahlenschieber::zuege();
+    sperre::schoner_meldung(true);
+    bis(gesperrt, "gesperrt über der App");
+    sperre::schoner_meldung(false);
+    std::thread::sleep(Duration::from_millis(800));
+    for (x, y0, y1) in [(320, 300, 120), (320, 120, 300)] {
+        f.wischen_hoch(x, y0, y1);
+        bis(frei, "entsperrt per Wisch über der App");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(desktop::zahlenschieber::zuege(), zuege, "Wisch auf dem Sperrbild bewegt nichts in der App");
+        sperre::schoner_meldung(true);
+        bis(gesperrt, "wieder gesperrt über der App");
+        sperre::schoner_meldung(false);
+        std::thread::sleep(Duration::from_millis(800));
+    }
+    // Wecker klingelt (Uhr liegt unter der Sperre): „Stopp“ auf dem Sperrbild
+    kern::starte_name("uhr").unwrap();
+    bis(|| offen("Clock"), "Uhr");
+    desktop::uhr::KLINGELN.store(1, Relaxed);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(gesperrt(), "Wecker entsperrt nicht");
+    foto("z51_wecker");
+    f.tippen(sperre::knopf_mitte(sperre::STOPP));
+    bis(|| desktop::uhr::KLINGELN.load(Relaxed) == 0, "Wecker gestoppt");
+    assert!(gesperrt(), "Stopp entsperrt nicht");
+    f.wischen_hoch(320, 300, 120);
+    bis(frei, "entsperrt nach dem Wecker");
+    for titel in ["Clock", "Number Slide"] {
+        f.tippen(knopf(titel, 1));
+        bis(|| !offen(titel), "App zu");
+    }
+
     // Mit PIN 2580: Wisch → Ziffernfeld; 1111 falsch, 2580 richtig
     assert!(desktop::konfig::pin_setzen(Some("2580")));
     sperre::schoner_meldung(true);
@@ -181,4 +218,20 @@ fn sperrbildschirm_per_touch() {
     assert_eq!(sperre::schoner_helligkeit(), 0);
     assert!(sperre::ruhe_erlaubt());
     sperre::schoner_meldung(false);
+
+    // Review Z51: Start mit PIN (und Sperre an) → gleich gesperrt
+    sperre::MODUS.store(sperre::SPERRE_AN, Relaxed);
+    sperre::beim_start();
+    bis(gesperrt, "gesperrt beim Start mit PIN");
+    f.tippen(sperre::knopf_mitte(sperre::ENTSPERREN));
+    std::thread::sleep(Duration::from_millis(300));
+    for z in [2, 5, 8, 0] {
+        f.tippen(sperre::knopf_mitte(sperre::ZIFFER + z));
+    }
+    f.tippen(sperre::knopf_mitte(sperre::OK));
+    bis(frei, "entsperrt nach dem Start");
+    // „gesperrt“ ohne laufendes @sperre (z. B. Absturz) blockiert nicht
+    sperre::GESPERRT.store(true, Relaxed);
+    sperre::sperren();
+    bis(gesperrt, "neu gesperrt trotz alter Marke");
 }

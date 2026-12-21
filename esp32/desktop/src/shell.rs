@@ -404,6 +404,8 @@ pub fn start() {
     // Taskleiste erst jetzt (startet sofort; läge sonst über dem Startbild)
     starten("@taskbar");
     sys::debug_text(&format!("Startbild: Desktop bereit nach {} ms", (sys::zeit_ns() - t0) / 1_000_000));
+    // Z51 (Review): mit PIN gleich gesperrt – sonst umginge ein Neustart sie
+    crate::sperre::beim_start();
     // Erster Start: Ersteinrichtung (P4)
     if crate::konfig::einrichtung_noetig() {
         sys::debug_text("Ersteinrichtung: startet\n");
@@ -643,9 +645,11 @@ pub fn icon() {
     loop {
         match sys::warte_ereignis_max(100) {
             0 => {
-                if widgets_da || crate::widgets::AN.load(R) != stand.an {
+                // Review Z51: auch ohne sichtbare Kachel prüfen (z. B. Wecker
+                // eben eingeschaltet → Wecker-Kachel erscheint)
+                if crate::widgets::AN.load(R) != 0 || crate::widgets::AN.load(R) != stand.an {
                     if widgets_da {
-                        let _ = crate::widgets::wetter_holen_wenn_faellig();
+                        let _ = crate::widgets::wetter_abruf_anstossen();
                     }
                     let s = crate::widgets::stand();
                     if s != stand {

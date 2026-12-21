@@ -452,13 +452,21 @@ impl Welt {
         self.slots[s].as_mut()
     }
 
-    /// Slot des aktiven Fensters: oberstes normales (Ebene 0), nicht
-    /// minimiertes Fenster; gibt es keines, das oberste überhaupt.
+    /// Slot des aktiven Fensters: ein Fenster der Ebene 2 (Sperrbildschirm,
+    /// Z51) hat immer Vorrang; sonst das oberste normale (Ebene 0), nicht
+    /// minimierte Fenster; gibt es keines, das oberste überhaupt.
     pub fn aktiv(&self) -> Option<usize> {
         let sichtbar = |s: usize, nur_normal: bool| {
             self.slots[s].as_ref().and_then(|f| f.fenster.as_ref()).is_some_and(|f| !f.minimiert && (!nur_normal || f.ebene == 0))
         };
-        self.stapel.iter().rev().copied().find(|&s| sichtbar(s, true)).or_else(|| self.stapel.iter().rev().copied().find(|&s| sichtbar(s, false)))
+        let sperre = |s: usize| self.slots[s].as_ref().and_then(|f| f.fenster.as_ref()).is_some_and(|f| !f.minimiert && f.ebene >= 2);
+        self.stapel
+            .iter()
+            .rev()
+            .copied()
+            .find(|&s| sperre(s))
+            .or_else(|| self.stapel.iter().rev().copied().find(|&s| sichtbar(s, true)))
+            .or_else(|| self.stapel.iter().rev().copied().find(|&s| sichtbar(s, false)))
     }
 
     fn ebene_von(&self, s: usize) -> i32 {
@@ -477,8 +485,9 @@ impl Welt {
     pub fn ebene_setzen(&mut self, s: usize, ebene: i32) -> bool {
         let alt_aktiv = self.aktiv();
         let Some(f) = self.slots.get_mut(s).and_then(|f| f.as_mut()).and_then(|f| f.fenster.as_mut()) else { return false };
-        f.ebene = ebene.clamp(-2, 1);
-        f.immer_oben = f.ebene == 1;
+        // −2 Desktop, 0 normal, 1 oben (Taskleiste, Tastatur), 2 Sperre
+        f.ebene = ebene.clamp(-2, 2);
+        f.immer_oben = f.ebene >= 1;
         self.einreihen(s);
         self.markiere_fenster(s);
         let neu_aktiv = self.aktiv();

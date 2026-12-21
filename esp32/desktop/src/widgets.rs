@@ -104,32 +104,45 @@ pub fn wetter_aus_text(s: &str) -> Option<WetterKurz> {
 pub fn wetter_merken(w: &crate::wetter::Wetter) {
     let k = WetterKurz { temp: w.temp, code: w.code, stand: w.stand.clone().unwrap_or_default() };
     crate::konfig::widget_speichern(SCHLUESSEL_WETTER, &wetter_text(&k));
-    *WETTER.lock().unwrap_or_else(|e| e.into_inner()) = Some(k);
+    setzen(&WETTER, Some(k));
     WETTER_GELESEN.store(true, Relaxed);
+}
+
+/// Gemeinsamen Wert setzen: Kopie und Sperre im Kern-Abschnitt (System-
+/// Heap). Ein `String` aus dem Heap eines Programms (Wetter-App) zeigte
+/// nach dessen Ende in freigegebenen Speicher (Review Z51, wie `Textmerker`).
+fn setzen<T: Clone>(m: &Mutex<Option<T>>, v: Option<T>) {
+    kern::kern_abschnitt(|| *m.lock().unwrap_or_else(|e| e.into_inner()) = v.clone());
+}
+
+/// Kopie im Heap des Aufrufers (wie `konfig::hintergrund`).
+fn holen<T: Clone>(m: &Mutex<Option<T>>) -> Option<T> {
+    crate::shell::sperre_vorbereiten(m);
+    kern::geschuetzt(|| m.lock().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
 /// Der Wetter-Ort hat sich geändert (Wetter-App): Name neu lesen, alter
 /// Wetterstand gilt nicht mehr, gleich neu abrufen.
 pub fn ort_geaendert() {
     ORT_GELESEN.store(false, Relaxed);
-    *WETTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    setzen(&WETTER, None);
     WETTER_GELESEN.store(true, Relaxed);
     NAECHSTER_ABRUF.store(0, Relaxed);
 }
 
 fn ort() -> Option<String> {
     if !ORT_GELESEN.swap(true, Relaxed) {
-        *ORT.lock().unwrap_or_else(|e| e.into_inner()) = crate::konfig::wetter_ort().map(|o| o.name);
+        setzen(&ORT, crate::konfig::wetter_ort().map(|o| o.name));
     }
-    ORT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    holen(&ORT)
 }
 
 fn wetter() -> Option<WetterKurz> {
     if !WETTER_GELESEN.swap(true, Relaxed) {
         let w = crate::konfig::widget_lesen(SCHLUESSEL_WETTER).and_then(|s| wetter_aus_text(&s));
-        *WETTER.lock().unwrap_or_else(|e| e.into_inner()) = w;
+        setzen(&WETTER, w);
     }
-    WETTER.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    holen(&WETTER)
 }
 
 /// Alles, was die Kacheln zeigen – ändert er sich, zeichnet `@icon` neu.
@@ -295,8 +308,15 @@ pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel,
 /// Wetter für die Kachel holen, wenn fällig (alle 30 min, nach einem
 /// Fehler nach 5 min), ein Ort gewählt und WLAN verbunden ist; true = neuer
 /// Stand. Läuft in `@icon` (blockiert dort kurz, wie die Wetter-App).
-pub fn wetter_holen_wenn_faellig() -> bool {
-    if AN.load(Relaxed) & Kachel::Wetter.bit() == 0 || kern::wlan::verbunden_mit().is_none() {
+/// Läuft gerade ein Abruf (eigener Faden)?
+static ABRUF_LAEUFT: AtomicBool = AtomicBool::new(false);
+
+/// Wetterabruf der Kachel anstossen, wenn fällig (30 min, nach Fehler 5 min,
+/// nur mit WLAN und Ort). Der Abruf läuft in einem eigenen Faden: ohne
+/// Internet hielte er sonst `@icon` bis zum Zeitlimit an (Review Z51).
+/// `true`, wenn ein Abruf gestartet wurde.
+pub fn wetter_abruf_anstossen() -> bool {
+    if AN.load(Relaxed) & Kachel::Wetter.bit() == 0 || ABRUF_LAEUFT.load(Relaxed) || kern::wlan::verbunden_mit().is_none() {
         return false;
     }
     let jetzt = kern::zeit::unix().max(0) as u32;
@@ -307,7 +327,27 @@ pub fn wetter_holen_wenn_faellig() -> bool {
         NAECHSTER_ABRUF.store(jetzt + 1800, Relaxed);
         return false;
     };
-    let neu = match kern::abruf::text(&crate::wetter::wetter_url(&o)) {
+    ABRUF_LAEUFT.store(true, Relaxed);
+    // TLS braucht Stapel; die Wetter-App läuft mit 512 KB
+    let r = kern::sys::faden(
+        192,
+        Box::new(move || {
+            wetter_abrufen(&o, jetzt);
+            ABRUF_LAEUFT.store(false, Relaxed);
+            kern::fenster::wecken();
+        }),
+    );
+    if r < 0 {
+        ABRUF_LAEUFT.store(false, Relaxed);
+        NAECHSTER_ABRUF.store(jetzt + 300, Relaxed);
+        kern::sys::debug_text("Widget Wetter: kein Faden");
+        return false;
+    }
+    true
+}
+
+fn wetter_abrufen(o: &crate::wetter::Ort, jetzt: u32) -> bool {
+    let neu = match kern::abruf::text(&crate::wetter::wetter_url(o)) {
         Ok((200, s)) => crate::wetter::wetter_lesen(&s),
         _ => None,
     };
