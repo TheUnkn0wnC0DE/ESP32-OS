@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Files over Wi-Fi (new):** while the window is open, any browser in the same Wi-Fi can browse the SD card, download files and upload new ones (address with a random key shown on screen; SD card only, no delete).
 - **Calendar appointments:** tap a day to see and add appointments (title, time, reminder from "at start" to "1 day before"); days with appointments show a dot; the reminder pops up as a notification and wakes the screen.
 - **News (RSS) (new):** read up to four RSS/Atom feeds as tabs (Tagesschau, SRF News and heise preset), open a story with its text or in the browser, add or remove feeds.
 - **Wake-on-LAN (new):** save up to five PCs with name and MAC address and wake them with one tap (magic packet to UDP port 9).

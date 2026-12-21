@@ -586,6 +586,11 @@ fn main() {
             // Entwicklung (Z51): `ESP32OS_SPERRE_TEST=1` – Sperrbildschirm mit
             // Always-on nur in diesem Build (nicht gespeichert; die
             // Einstellungen des Nutzers bleiben unverändert)
+            // Entwicklung (Z61): fester Schlüssel für „Dateien über WLAN“
+            if option_env!("ESP32OS_DATEISERVER_TEST").is_some() {
+                desktop::dateiserver::FESTER_SCHLUESSEL.store(true, Ordering::Relaxed);
+                log::info!("Dateiserver: Testbuild, fester Schlüssel");
+            }
             if option_env!("ESP32OS_SPERRE_TEST").is_some() {
                 desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON, Ordering::Relaxed);
                 log::info!("Sperre: Testbuild, Sperrbildschirm mit Always-on");

@@ -77,7 +77,7 @@ pub fn lesen_text(s: &str) -> Vec<Termin> {
             let titel = f.next()?.trim().to_string();
             let mut d = datum.split('-');
             let (j, m, t) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
-            if !(1..=12).contains(&m) || !(1..=31).contains(&t) || titel.is_empty() {
+            if !(1..=12).contains(&m) || t < 1 || t > crate::kalender::tage_im_monat(j, m) || titel.is_empty() {
                 return None;
             }
             Some(Termin { tag: kern::zeit::tage_aus_datum(j, m, t), minute: zeit_lesen(zeit)?, vorher: if vorher == "-" { None } else { Some(vorher.parse().ok()?) }, titel })
@@ -119,8 +119,13 @@ pub fn speichern(v: &[Termin]) -> bool {
 
 /// Zuletzt geprüfte lokale Minute (seit 1970, 0 = noch nie).
 static GEPRUEFT: AtomicU32 = AtomicU32::new(0);
-/// Späteste schon gemeldete Erinnerungsminute.
-static GEMELDET: AtomicU32 = AtomicU32::new(0);
+/// Schon gemeldete Erinnerungen (Minute, Kennwert) der letzten Minuten.
+/// Inhalt nur im Kern-Abschnitt anlegen (gehört dem System-Heap).
+static GEMELDET: std::sync::Mutex<Vec<(i64, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn kennwert(t: &Termin) -> u32 {
+    t.titel.bytes().fold(t.tag as u32 ^ t.minute.wrapping_mul(2_654_435_761), |h, b| h.rotate_left(5) ^ u32::from(b))
+}
 /// Bis zu dieser Zeit (Sekunden seit Start, `zeitzaehler`/100) bleibt der
 /// Bildschirm nach einer Erinnerung an.
 static WACH_BIS: AtomicU32 = AtomicU32::new(0);
@@ -139,17 +144,32 @@ pub fn pruefen() {
     if vorher == jetzt {
         return;
     }
-    // erste Prüfung oder Uhr verstellt: nur die laufende Minute
-    let von = if vorher == 0 || vorher > jetzt || jetzt - vorher > 10 { jetzt - 1 } else { vorher };
-    // nach dem Speichern wird die laufende Minute neu geprüft: schon
-    // Gemeldetes nicht noch einmal
-    let gemeldet = i64::from(GEMELDET.load(Relaxed));
+    // erste Prüfung oder Uhr zurückgestellt: nur die laufende Minute; sonst
+    // die verpassten Minuten, höchstens 10 zurück (Review Z60)
+    let von = if vorher == 0 || vorher > jetzt { jetzt - 1 } else { vorher.max(jetzt - 11) };
+    // schon Gemeldetes (nach dem Speichern wird die laufende Minute neu
+    // geprüft) nicht noch einmal: je Termin ein Kennwert aus Zeit und Titel
+    // Sperre im Kern-Abschnitt holen, die Kopie gehört dem Programm
+    let mut gemeldet = {
+        let g = kern::kern_abschnitt(|| GEMELDET.lock().unwrap_or_else(|e| e.into_inner()));
+        g.clone()
+    };
+    gemeldet.retain(|(m, _)| *m > jetzt - 20 && *m <= jetzt);
+    let mut neu = false;
     for termin in alle() {
         let Some(e) = termin.erinnerung() else { continue };
-        if e > von && e <= jetzt && e > gemeldet {
-            GEMELDET.fetch_max(e as u32, Relaxed);
+        let kennung = (e, kennwert(&termin));
+        if e > von && e <= jetzt && !gemeldet.contains(&kennung) {
+            gemeldet.push(kennung);
+            neu = true;
             melden(&termin);
         }
+    }
+    if neu || vorher > jetzt {
+        kern::kern_abschnitt(|| {
+            let mut g = GEMELDET.lock().unwrap_or_else(|e| e.into_inner());
+            *g = gemeldet.clone();
+        });
     }
 }
 
@@ -203,5 +223,7 @@ mod tests {
         assert_eq!(l, vec![v[1].clone(), v[0].clone()]);
         assert_eq!(v[0].erinnerung(), Some(tag * 1440 + 14 * 60 - 15));
         assert_eq!(v[1].erinnerung(), None);
+        // Review Z60: 30. Februar gibt es nicht
+        assert_eq!(lesen_text("2026-02-30;10:00;-;x\n"), vec![]);
     }
 }

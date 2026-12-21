@@ -4621,6 +4621,30 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (Wischen über die Tage) grün, Suite FEHLER=0 (64 desktop 195); Guition
   5.705.424 B (93,6 % – der Platz wird knapp, siehe Z49b), Desktop bereit
   nach 519 ms.
+- [x] **Z61 Dateien über WLAN** – Programm „Dateien über WLAN“ (Mehr →
+  Netzwerk): solange das Fenster offen ist, Webserver auf Port 8080; die
+  Adresse `http://IP:8080/schlüssel/` steht gross im Fenster (zufälliger
+  Schlüssel aus 8 Zeichen, andere Pfade 403). Ordnerseite der SD-Karte,
+  Herunterladen in 16-KB-Blöcken, Hochladen per Knopf auf der Seite (PUT,
+  vorhandener Name → „ (1)“, Abbruch löscht den Rest). Nur SD-Karte, kein
+  „..“, nie `/sys` (Einstellungen, WLAN-Passwörter); Löschen gibt es nicht.
+  Nachweis: `tests/dateiserver.rs` (Start → Mehr → Netzwerk → Dateien über
+  WLAN, Ordnerseite, 70-KB-Datei herunter, 2 × hoch mit „ (1)“, Abbruch
+  hinterlässt nichts, 403/400/404/411, „Beenden“ schliesst den Port; z61_*);
+  Waveshare mit SD (Szene `dateiserver`, Testbuild mit festem Schlüssel,
+  `werkzeuge/board/dateiserver_pruefen.py` vom PC übers WLAN, nur lesend):
+  Ordnerseite 200, 3,8 MB zweimal gleich mit 550 KB/s, falscher Schlüssel
+  403, „..“ 400; Guition ohne SD: verständliche 404. 0 Abstürze.
+- [x] **Z62 Review Z58–Z60** – Befunde des Review-Subagenten: RSS-Datum ohne
+  Absturz bei Nicht-ASCII, „<“ im Text bleibt (nur echte Tags weg), Scroll
+  und alte Fehlermeldung beim Reiterwechsel/Entfernen zurückgesetzt;
+  Erinnerungen holen bis 10 verpasste Minuten nach, Gemeldetes wird je
+  Termin gemerkt (neuer Termin in derselben Minute, Uhr zurückgestellt),
+  ungültige Tage (30.2.) fallen weg; zu lange `Location` wird nicht
+  abgeschnitten befolgt.
+  Nachweis: neue Fälle in den Einheitstests (`rss`, `termine`), Touch-Tests
+  rss/termine grün, Suite FEHLER=0 (64 desktop 197); Guition 5.728.128 B
+  (94,0 %), Desktop bereit nach 506 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

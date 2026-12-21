@@ -53,6 +53,9 @@ $alle = [ordered]@{
     # Z59: Nachrichten mit echten Feeds (Vorgaben); Reiter SRF, heise, dann
     # erste Meldung von heise öffnen – speichert nichts
     'rss'          = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'rss'; ESP32OS_AUTOPILOT = '55000:188:71:1,55120:188:71:0,80000:302:71:1,80120:302:71:0,100000:300:112:1,100120:300:112:0' }; Bilder = '50,75,95,110'; Sek = 125 }
+    # Z61: Dateien über WLAN (fester Schlüssel nur im Testbuild); das Skript
+    # werkzeuge/board/dateiserver_pruefen.py liest währenddessen vom PC aus
+    'dateiserver'  = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'dateiserver' }; Bilder = '40,100'; Sek = 120 }
     'wlananalyse'  = @{ Umg = @{ ESP32OS_START = 'wlananalyse' }; Bilder = '30,55'; Sek = 70 }
     'ogg'          = @{ Umg = @{ ESP32OS_MUSIK_TEST = '1'; ESP32OS_OGG_TEST = $env:PRESSE_OGG; ESP32OS_START = 'musik /sd0/1/ESP32-OS/Musik_Test/Test.ogg' }; Bilder = '1,2'; Sek = 35 }
     'doom'         = @{ Umg = @{ KONSOLE_START = 'doom' }; Spiel = 'doomapp'; Bilder = '35,50,65'; Sek = 90 }

@@ -39,7 +39,12 @@ typedef struct {
 static esp_err_t kopf_merken(esp_http_client_event_t *e) {
     if (e->event_id == HTTP_EVENT_ON_HEADER && e->user_data && e->header_key && e->header_value && strcasecmp(e->header_key, "Location") == 0) {
         weiter_t *w = e->user_data;
-        strlcpy(w->ort, e->header_value, sizeof w->ort);
+        // zu lang: nicht abgeschnitten folgen, sondern sauber scheitern
+        if (strlen(e->header_value) >= sizeof w->ort) {
+            w->ort[0] = 0;
+        } else {
+            strlcpy(w->ort, e->header_value, sizeof w->ort);
+        }
     }
     return ESP_OK;
 }

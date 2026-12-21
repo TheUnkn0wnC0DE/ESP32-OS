@@ -177,12 +177,15 @@ pub fn entitaeten(s: &str) -> String {
     aus
 }
 
+/// HTML-Tags entfernen. Review Z59: „<“ beginnt nur einen Tag, wenn ein
+/// Buchstabe, „/“, „!“ oder „?“ folgt – „Preis < 5“ bleibt Text.
 fn ohne_tags(s: &str) -> String {
     let mut aus = String::with_capacity(s.len());
     let mut im_tag = false;
-    for c in s.chars() {
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
         match c {
-            '<' => {
+            '<' if !im_tag && it.peek().is_some_and(|n| n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?')) => {
                 im_tag = true;
                 aus.push(' ');
             }
@@ -230,7 +233,8 @@ const MONATE: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 pub fn datum_kurz(s: &str) -> String {
     let s = s.trim();
     // ISO: 2026-12-21T10:15:00Z
-    if s.len() >= 16 && s.as_bytes().get(4) == Some(&b'-') && s.as_bytes().get(10) == Some(&b'T') {
+    // Review Z59: nur reines ASCII schneiden (sonst Absturz mitten im Zeichen)
+    if s.len() >= 16 && s.is_char_boundary(16) && s[..16].is_ascii() && s.as_bytes()[4] == b'-' && s.as_bytes()[10] == b'T' {
         return format!("{}.{}.{} {}", &s[8..10], &s[5..7], &s[..4], &s[11..16]);
     }
     // RFC 822: Sat, 21 Dec 2026 10:15:00 +0100
@@ -603,6 +607,7 @@ pub fn programm() {
                                     let (n, _) = z.feeds.remove(i);
                                     z.geladen.remove(i);
                                     z.aktiv = z.aktiv.min(z.feeds.len().saturating_sub(1));
+                                    z.oben = 0;
                                     speichern(&z);
                                     z.meldung = Some((format!("{} {n}", t("Removed:", "Entfernt:")), 0x505050));
                                     if z.geladen.get(z.aktiv).is_some_and(Option::is_none) {
@@ -614,6 +619,7 @@ pub fn programm() {
                         } else {
                             z.aktiv = i;
                             z.oben = 0;
+                            z.meldung = None;
                             if z.geladen[i].is_none() {
                                 laden(&mut z);
                             }
@@ -699,5 +705,10 @@ mod tests {
         assert_eq!(adresse("http://a.b/c"), "http://a.b/c");
         assert_eq!(datum_kurz("Tue, 1 Dec 2026 23:59:59 GMT"), "01.12.2026 23:59");
         assert_eq!(datum_kurz("gestern"), "gestern");
+        // Review Z59: kein Absturz bei Nicht-ASCII
+        assert_eq!(datum_kurz("2026-1é21T10:15"), "2026-1é21T10:15");
+        assert_eq!(datum_kurz("2026-12-21T10:1é"), "2026-12-21T10:1é");
+        assert_eq!(saeubern("Inflation &lt; 2 Prozent"), "Inflation < 2 Prozent");
+        assert_eq!(saeubern("<![CDATA[Preis < 5 <b>EUR</b>]]>"), "Preis < 5 EUR");
     }
 }

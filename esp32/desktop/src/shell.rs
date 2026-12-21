@@ -1296,7 +1296,7 @@ fn ist_spiel(programm: &str) -> bool {
 /// Z58: Netzwerk-Programme stehen im Unterordner „Netzwerk...“ von „Mehr
 /// Programme“ (sonst wird der Ordner höher als der Bildschirm).
 fn ist_netz(programm: &str) -> bool {
-    matches!(programm, "wlananalyse" | "netzwerk" | "wol" | "http_tcp_demo" | "netz_laden")
+    matches!(programm, "wlananalyse" | "netzwerk" | "wol" | "dateiserver" | "http_tcp_demo" | "netz_laden")
 }
 
 /// Weg vom Hauptmenü in den Ordner `ordner`: (Ordner, Eintrag) zum
