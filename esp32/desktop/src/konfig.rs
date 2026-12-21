@@ -488,3 +488,13 @@ pub fn anordnung() -> String {
 pub fn anordnung_setzen(text: &str) -> bool {
     speichern("layout", text)
 }
+
+/// Z58: Geräte für Wake-on-LAN (`Name=MAC;…`, siehe `wol`).
+pub fn wol() -> String {
+    lesen("wol").unwrap_or_default()
+}
+
+/// Z58: Geräte für Wake-on-LAN speichern.
+pub fn wol_setzen(text: &str) -> bool {
+    speichern("wol", text)
+}

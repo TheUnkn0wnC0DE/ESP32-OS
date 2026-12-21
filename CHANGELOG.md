@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Wake-on-LAN (new):** save up to five PCs with name and MAC address and wake them with one tap (magic packet to UDP port 9).
 - **Lock screen redesign:** dimmed wallpaper, large smooth clock, battery and alarm as icons, round PIN keys with dots, unlock pill with lock icon.
 - **Arrange desktop:** long-press an icon or widget and choose *Arrange desktop*; then drag icons and widgets with your finger, the other icons make room. Tap to finish; the layout is saved.
 - **Start menu search:** *Search...* is the first entry of the start menu; without input it lists the recently used programs, typing filters by English and German name, tap or Enter starts. *Restart* moved to *System...*.

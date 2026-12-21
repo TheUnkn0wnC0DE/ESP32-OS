@@ -354,6 +354,9 @@ pub fn starten(programm: &str) {
         "@system" => {
             menue_starten("system");
         }
+        "@netz" => {
+            menue_starten("netz");
+        }
         "@neustart" => {
             let _ = crate::konfig::uhr_sichern();
             if let Some(h) = haken() {
@@ -1288,6 +1291,27 @@ fn ist_spiel(programm: &str) -> bool {
     programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld" | "sudoku" | "vier" | "schlange" | "paare" | "solitaer")
 }
 
+/// Z58: Netzwerk-Programme stehen im Unterordner „Netzwerk...“ von „Mehr
+/// Programme“ (sonst wird der Ordner höher als der Bildschirm).
+fn ist_netz(programm: &str) -> bool {
+    matches!(programm, "wlananalyse" | "netzwerk" | "wol" | "http_tcp_demo" | "netz_laden")
+}
+
+/// Weg vom Hauptmenü in den Ordner `ordner`: (Ordner, Eintrag) zum
+/// Antippen – „netz“ liegt in „Mehr Programme“ (für Tests, Autopilot).
+pub fn ordner_weg(ordner: &str) -> Vec<(&'static str, &'static str)> {
+    match ordner {
+        "" => vec![],
+        "netz" => vec![("", "@mehr"), ("mehr", "@netz")],
+        "mehr" => vec![("", "@mehr")],
+        "system" => vec![("", "@system")],
+        _ => vec![("", "@spiele")],
+    }
+}
+
+/// Alle Ordner des Startmenüs.
+pub const ORDNER: [&str; 5] = ["", "mehr", "spiele", "netz", "system"];
+
 /// Einträge des Startmenüs (Name, Programm, Symbol). `ordner`: "" = das
 /// Hauptmenü, "mehr" = Programme ohne Desktop-Symbol (Beispiele), "system" =
 /// Task-Manager, Bildschirmfoto, Touchpad-Modus, Neustart, "spiele" = die Spiele. Das
@@ -1300,7 +1324,14 @@ fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
     // stehen vorne im Ordner „Mehr Programme“ (Desktop-Symbol bleibt)
     let (haupt, ueberlauf) = hauptmenue_programme(&alle);
     match ordner {
-        "mehr" => ueberlauf.iter().map(|a| eintrag(a)).chain(alle.iter().filter(|a| !a.auf_desktop && !ist_spiel(a.programm)).map(eintrag)).collect(),
+        "mehr" => {
+            let mut v: Vec<_> = ueberlauf.iter().map(|a| eintrag(a)).chain(alle.iter().filter(|a| !a.auf_desktop && !ist_spiel(a.programm) && !ist_netz(a.programm)).map(eintrag)).collect();
+            if alle.iter().any(|a| !a.auf_desktop && ist_netz(a.programm)) {
+                v.push((kern::sprache::t("Network...", "Netzwerk...").into(), "@netz", 33));
+            }
+            v
+        }
+        "netz" => alle.iter().filter(|a| !a.auf_desktop && ist_netz(a.programm)).map(eintrag).collect(),
         "spiele" => alle.iter().filter(|a| ist_spiel(a.programm)).map(eintrag).collect(),
         "system" => vec![
             (kern::sprache::t("Task manager", "Task-Manager").into(), "taskmanager", 57),
@@ -1377,7 +1408,7 @@ pub fn menue_eintrag_mitte(programm: &str) -> Option<(i32, i32)> {
 }
 
 /// Wie [`menue_eintrag_mitte`], im Ordner `ordner` ("", "mehr", "system",
-/// "spiele").
+/// "spiele", "netz").
 pub fn menue_eintrag_mitte_in(ordner: &str, programm: &str) -> Option<(i32, i32)> {
     let eintraege = menue_eintraege(ordner);
     let i = eintraege.iter().position(|e| e.1 == programm)? as i32;
@@ -1405,7 +1436,7 @@ pub fn menu() {
             bild_auf(&symbol(*s, 32), x + 6, y + (ZEILE_M - 32) / 2 - 1, |_, _| 0xF4F4F4);
             text(x + 46, y + (ZEILE_M - 16) / 2 - 1, t, 0x101010);
             // UI: Ordner („Spiele...“, „System...“) mit Pfeil nach rechts
-            if matches!(eintraege[i].1, "@spiele" | "@mehr" | "@system") {
+            if matches!(eintraege[i].1, "@spiele" | "@mehr" | "@system" | "@netz") {
                 crate::pfeil_rechts(x + sw - 18, y + (ZEILE_M - 3) / 2, 0x707070);
             }
         }

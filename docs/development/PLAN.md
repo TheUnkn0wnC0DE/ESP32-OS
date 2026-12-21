@@ -4573,6 +4573,20 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   zweites Bild, mit ihr Ebene-1-Fenster nicht umgefärbt); `tests/anordnen.rs`
   erweitert (Zug bis über die Taskleiste, nächster Tipp schliesst ab und
   beendet); Bild z53_malen hell; Suite FEHLER=0 (64 kern 65, desktop 188).
+- [x] **Z58 Wake-on-LAN** – neues Programm „Wake-on-LAN“ (Mehr
+  Programme, auch über die Suche): bis 5 Geräte mit Name und MAC
+  (Schlüssel `wol`), „Neues Gerät“ fragt beides ab (MAC mit „:“, „-“ oder
+  ohne Trenner), „Wecken“ schickt das Magic Packet (6 × FF + 16 × MAC) per
+  UDP an Port 9 – an 255.255.255.255 und die Rundsendeadresse des eigenen
+  Netzes; ohne WLAN eine Meldung. „Löschen“ will zwei Tipps.
+  Netzwerk-Programme (WLAN-Analyse, Netzwerk-Werkzeuge, Wake-on-LAN,
+  Netzwerk-/Download-Test) stehen jetzt im Unterordner „Netzwerk...“ von
+  „Mehr Programme“ – sonst bekam der Ordner eine sechste Zeile und deckte
+  den Bildschirm bis oben zu (i686-Test `browser_menue` schlug fehl).
+  Nachweis: `tests/wol.rs` per Touch (Start → Mehr → Netzwerk → Wake-on-LAN,
+  Gerät anlegen, Magic Packet kommt beim UDP-Empfänger an, falsche MAC
+  abgelehnt, Löschen mit zwei Tipps; z58_*), Suite FEHLER=0 (64 desktop 190);
+  Guition 5.664.384 B (92,9 %), Desktop bereit nach 509 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
