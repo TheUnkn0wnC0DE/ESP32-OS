@@ -95,6 +95,7 @@ impl Stellung {
                     c = 0;
                 }
                 '1'..='8' => c += ch as i32 - '0' as i32,
+                _ if !ch.is_ascii() => return None,
                 _ => {
                     let typ = FIGUR_ZEICHEN.iter().position(|&z| z == ch.to_ascii_lowercase() as u8).filter(|&p| p > 0)? as i8;
                     if !(0..8).contains(&c) || r < 0 {
@@ -122,10 +123,30 @@ impl Stellung {
                 _ => 0,
             };
         }
-        let ep = t.next().and_then(feld_lesen);
+        // Rochaderechte nur mit König und Turm auf den Ausgangsfeldern
+        for (recht, koenig, turm) in [(WK, 4, 7), (WD, 4, 0), (SK, 60, 63), (SD, 60, 56)] {
+            let vz = if recht & (WK | WD) != 0 { 1 } else { -1 };
+            if f[koenig] != KOENIG * vz || f[turm] != TURM * vz {
+                rochade &= !recht;
+            }
+        }
+        // e.p. nur hinter einem eben doppelt gezogenen Bauern auf leerem Feld
+        let ep = t.next().and_then(feld_lesen).filter(|&e| {
+            let (reihe, vor, bauer) = if weiss { (5, e as i32 - 8, -BAUER) } else { (2, e as i32 + 8, BAUER) };
+            e / 8 == reihe && f[e as usize] == 0 && f[vor as usize] == bauer
+        });
         let halbzuege = t.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let zug_nr = t.next().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
-        Some(Stellung { f, weiss, rochade, ep, halbzuege, zug_nr })
+        // keine Bauern auf Reihe 1 oder 8
+        if (0..8).chain(56..64).any(|i| f[i].abs() == BAUER) {
+            return None;
+        }
+        let s = Stellung { f, weiss, rochade, ep, halbzuege, zug_nr };
+        // die Seite, die nicht am Zug ist, darf nicht im Schach stehen
+        if s.angegriffen(s.koenig(!weiss), weiss) {
+            return None;
+        }
+        Some(s)
     }
 
     pub fn fen(&self) -> String {
@@ -381,16 +402,23 @@ impl Stellung {
         }).collect()
     }
 
-    /// Nur noch Könige, oder König und eine Leichtfigur gegen König.
+    /// Kein Matt mehr möglich: nur Könige, König und eine Leichtfigur gegen
+    /// König, oder nur Läufer (beliebig viele) alle auf Feldern einer Farbe.
     pub fn zu_wenig_material(&self) -> bool {
-        let rest: Vec<i8> = self.f.iter().map(|p| p.abs()).filter(|&p| p != 0 && p != KOENIG).collect();
-        rest.is_empty() || (rest.len() == 1 && (rest[0] == SPRINGER || rest[0] == LAEUFER))
+        let rest: Vec<(usize, i8)> = self.f.iter().enumerate().map(|(i, p)| (i, p.abs())).filter(|&(_, p)| p != 0 && p != KOENIG).collect();
+        if rest.is_empty() || (rest.len() == 1 && (rest[0].1 == SPRINGER || rest[0].1 == LAEUFER)) {
+            return true;
+        }
+        let farbe = |i: usize| (i / 8 + i % 8) % 2;
+        rest.iter().all(|&(_, p)| p == LAEUFER) && rest.iter().all(|&(i, _)| farbe(i) == farbe(rest[0].0))
     }
 
     /// Kennwert für die Wiederholung (Figuren, am Zug, Rochade, e.p.).
     pub fn kennung(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in self.f.iter().map(|p| *p as u8).chain([u8::from(self.weiss), self.rochade, self.ep.unwrap_or(99)]) {
+        // e.p. zählt nur, wenn der Schlag wirklich möglich ist (FIDE)
+        let ep = self.ep.filter(|&e| self.zuege().iter().any(|z| z.nach == e && self.f[z.von as usize].abs() == BAUER));
+        for b in self.f.iter().map(|p| *p as u8).chain([u8::from(self.weiss), self.rochade, ep.unwrap_or(99)]) {
             h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
         h
@@ -502,20 +530,30 @@ fn ordnen(s: &Stellung, z: &mut [Zug]) {
 /// mehr, gilt das Ergebnis der Tiefe davor.
 const MAX_KNOTEN: u32 = 300_000;
 
-fn ruhe(s: &Stellung, mut alpha: i32, beta: i32, knoten: &mut u32) -> i32 {
+fn ruhe(s: &Stellung, mut alpha: i32, beta: i32, abstand: i32, knoten: &mut u32) -> i32 {
     *knoten += 1;
     if *knoten > MAX_KNOTEN {
         return alpha;
     }
-    let steht = bewerten(s);
-    if steht >= beta {
-        return beta;
-    }
-    alpha = alpha.max(steht);
-    let mut z = s.schlaege();
+    // im Schach: alle Ausweichzüge (kein Stehenbleiben), ohne Zug ist es Matt
+    // – sonst sieht die Suche am Horizont kein Matt (Review Z63)
+    let mut z = if s.im_schach() {
+        let z = s.zuege();
+        if z.is_empty() {
+            return (-MATT + abstand).max(alpha).min(beta);
+        }
+        z
+    } else {
+        let steht = bewerten(s);
+        if steht >= beta {
+            return beta;
+        }
+        alpha = alpha.max(steht);
+        s.schlaege()
+    };
     ordnen(s, &mut z);
     for zug in z {
-        let w = -ruhe(&s.ziehen(zug), -beta, -alpha, knoten);
+        let w = -ruhe(&s.ziehen(zug), -beta, -alpha, abstand + 1, knoten);
         if w >= beta {
             return beta;
         }
@@ -526,7 +564,7 @@ fn ruhe(s: &Stellung, mut alpha: i32, beta: i32, knoten: &mut u32) -> i32 {
 
 fn suchen(s: &Stellung, tiefe: u32, mut alpha: i32, beta: i32, abstand: i32, knoten: &mut u32) -> i32 {
     if tiefe == 0 {
-        return ruhe(s, alpha, beta, knoten);
+        return ruhe(s, alpha, beta, abstand, knoten);
     }
     *knoten += 1;
     if *knoten > MAX_KNOTEN {
@@ -561,6 +599,7 @@ pub fn bester_zug(s: &Stellung, tiefe: u32) -> Option<Zug> {
         let mut knoten = 0;
         let mut bester = (i32::MIN, None);
         let mut alpha = -MATT - 1;
+        let mut abgebrochen = false;
         for &zug in &z {
             let n = s.ziehen(zug);
             // Matt oder Patt gleich erkennen (auch auf Stufe „Leicht“)
@@ -569,12 +608,22 @@ pub fn bester_zug(s: &Stellung, tiefe: u32) -> Option<Zug> {
             } else {
                 -suchen(&n, t - 1, -MATT - 1, -alpha, 1, &mut knoten)
             };
+            // Knotengrenze mitten in diesem Zug: sein Wert taugt nichts
+            if knoten > MAX_KNOTEN {
+                abgebrochen = true;
+                break;
+            }
             if w > bester.0 {
                 bester = (w, Some(zug));
                 alpha = alpha.max(w);
             }
         }
-        if knoten > MAX_KNOTEN && ergebnis.is_some() {
+        if abgebrochen {
+            // Tiefe davor gilt; schon in Tiefe 1: bester fertig gesuchter
+            // Zug, sonst der erste nach der Ordnung (Schläge zuerst)
+            if ergebnis.is_none() {
+                ergebnis = bester.1.or(z.first().copied());
+            }
             break;
         }
         ergebnis = bester.1;
@@ -653,6 +702,45 @@ impl Partie {
 
     pub fn letzter(&self) -> Option<Zug> {
         self.verlauf.last().map(|(_, z)| *z)
+    }
+
+    /// Stellung zu Beginn der Partie.
+    pub fn anfang(&self) -> Stellung {
+        self.verlauf.first().map_or(self.s, |v| v.0)
+    }
+
+    /// Züge in Koordinatenschreibweise („e2e4 a7a8n“) zum Speichern.
+    pub fn zuege_text(&self) -> String {
+        let mut t = String::new();
+        for (_, z) in &self.verlauf {
+            if !t.is_empty() {
+                t.push(' ');
+            }
+            t.push_str(&feld_name(z.von));
+            t.push_str(&feld_name(z.nach));
+            if z.umw != 0 {
+                t.push(FIGUR_ZEICHEN[z.umw as usize] as char);
+            }
+        }
+        t
+    }
+
+    /// Partie aus Anfangsstellung und Zügen nachspielen; `None` bei einem
+    /// unerlaubten Zug.
+    pub fn nachspielen(anfang: Stellung, zuege: &str) -> Option<Partie> {
+        let mut p = Partie::neu(anfang);
+        for w in zuege.split_whitespace() {
+            let von = feld_lesen(w.get(0..2)?)?;
+            let nach = feld_lesen(w.get(2..4)?)?;
+            let umw = match w.get(4..) {
+                Some("") | None => 0,
+                Some(u) => FIGUR_ZEICHEN.iter().position(|&c| u.as_bytes() == [c]).filter(|&i| (2..=5).contains(&i))? as i8,
+            };
+            if !p.ziehen(Zug { von, nach, umw }) {
+                return None;
+            }
+        }
+        Some(p)
     }
 }
 
@@ -943,18 +1031,26 @@ fn speichern(z: &Zustand) {
     if OHNE_SPEICHERN.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    crate::konfig::schach_setzen(&format!("{};{};{}", z.stufe, if z.du_weiss { "w" } else { "b" }, z.p.s.fen()));
+    // Stufe;Farbe;aktuelle Stellung;Anfangsstellung;Züge (Verlauf bleibt
+    // für „Zurück“ und Wiederholungen auch nach einem Neustart)
+    crate::konfig::schach_setzen(&format!("{};{};{};{};{}", z.stufe, if z.du_weiss { "w" } else { "b" }, z.p.s.fen(), z.p.anfang().fen(), z.p.zuege_text()));
 }
 
 fn laden() -> Zustand {
     let mut z = Zustand { p: Partie::neu(Stellung::start()), stufe: 1, du_weiss: true, wahl: None, meldung: None };
     if let Some(s) = crate::konfig::schach().filter(|_| !OHNE_SPEICHERN.load(std::sync::atomic::Ordering::Relaxed)) {
-        let mut t = s.splitn(3, ';');
+        let mut t = s.splitn(5, ';');
         if let (Some(st), Some(fa), Some(fen)) = (t.next(), t.next(), t.next()) {
             if let (Ok(st), Some(pos)) = (st.parse::<usize>(), Stellung::aus_fen(fen)) {
                 z.stufe = st.min(2);
                 z.du_weiss = fa != "b";
-                z.p = Partie::neu(pos);
+                // mit Verlauf, wenn er genau zur gespeicherten Stellung führt
+                let mit_verlauf = t
+                    .next()
+                    .and_then(Stellung::aus_fen)
+                    .and_then(|a| Partie::nachspielen(a, t.next().unwrap_or("")))
+                    .filter(|p| p.s.fen() == pos.fen());
+                z.p = mit_verlauf.unwrap_or_else(|| Partie::neu(pos));
             }
         }
     }
@@ -1016,6 +1112,7 @@ pub fn programm() {
                 }
             }
             1 => zeichnen(&z),
+            2 => while sys::taste() & 0xFF != 1 {},
             3 => {
                 z.meldung = None;
                 match sys::knopf_id() >> 8 {
@@ -1038,14 +1135,16 @@ pub fn programm() {
                     }
                     K_ZURUECK => {
                         // eigenen Zug samt Antwort zurücknehmen
-                        let mut n = 0;
-                        while z.p.zurueck() {
-                            n += 1;
-                            if z.p.s.weiss == z.du_weiss {
-                                break;
+                        // nur, wenn es einen eigenen Zug gibt (sonst spielte der
+                        // Computer seinen ersten Zug gleich wieder)
+                        let eigener = z.p.verlauf.iter().any(|(s, _)| s.weiss == z.du_weiss);
+                        if eigener {
+                            while z.p.zurueck() {
+                                if z.p.s.weiss == z.du_weiss {
+                                    break;
+                                }
                             }
-                        }
-                        if n == 0 {
+                        } else {
                             z.meldung = Some(t("Nothing to take back", "Nichts zurückzunehmen").into());
                         }
                         z.wahl = None;
@@ -1061,6 +1160,7 @@ pub fn programm() {
                 let m = sys::maus(3);
                 if m & 3 << 8 != 0 {
                     if let Some(f) = sys::druck_lage_holen().and_then(|(px, py)| feld_bei(px, py, z.du_weiss)) {
+                        z.meldung = None;
                         gezogen = tippen(&mut z, f);
                         brett_zeichnen(&z);
                         leiste_zeichnen(&z);
@@ -1139,6 +1239,49 @@ mod tests {
         }
         assert_eq!(w.ende, Some(Ende::Wiederholung));
         assert_eq!(w.verlauf.len(), 8);
+    }
+
+    fn zug(z: &str) -> Zug {
+        Zug { von: feld_lesen(&z[..2]).unwrap(), nach: feld_lesen(&z[2..4]).unwrap(), umw: 0 }
+    }
+
+    /// Review Z63: Matt am Horizont, FEN-Prüfung, e.p. in der Wiederholung,
+    /// gleichfarbige Läufer, Speichern mit Verlauf.
+    #[test]
+    fn regeln_aus_dem_review() {
+        // …Txa4 verliert durch Te8#: Stufe Mittel (Tiefe 2) sieht das jetzt
+        let s = Stellung::aus_fen("r5k1/5ppp/8/8/Q7/8/5PPP/4R1K1 b - - 0 1").unwrap();
+        for t in [2, 3] {
+            assert_ne!(bester_zug(&s, t), Some(zug("a8a4")), "Tiefe {t}");
+        }
+        // kaputte Stellungen werden abgelehnt
+        assert!(Stellung::aus_fen("4k3/8/8/8/8/8/8/4R1K1 w - - 0 1").is_none(), "Schwarz im Schach, Weiss am Zug");
+        assert!(Stellung::aus_fen("4k2P/8/8/8/8/8/8/4K3 w - - 0 1").is_none(), "Bauer auf Reihe 8");
+        assert!(Stellung::aus_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1\u{170}").is_some());
+        assert!(Stellung::aus_fen("4k3/8/8/8/8/8/8/4\u{170}K2 w - - 0 1").is_none(), "kein ASCII");
+        // e.p.-Feld ohne passenden Bauern fällt weg, Rochade ohne Turm auch
+        let s = Stellung::aus_fen("4k3/8/8/8/8/8/8/4K3 w Kq e6 0 1").unwrap();
+        assert_eq!((s.ep, s.rochade), (None, 0));
+        assert_eq!(Stellung::aus_fen("4k3/8/8/4p3/8/8/8/4K3 w - e6 0 1").unwrap().ep, Some(feld_lesen("e6").unwrap()));
+        // Wiederholung: Stellung nach 1.e4 zählt auch ohne möglichen e.p.-Schlag
+        let mut w = Partie::neu(Stellung::start());
+        for z in ["e2e4", "b8c6", "g1f3", "c6b8", "f3g1", "b8c6", "g1f3", "c6b8", "f3g1"] {
+            assert!(w.ziehen(zug(z)), "{z}");
+        }
+        assert_eq!(w.ende, Some(Ende::Wiederholung));
+        // gleichfarbige Läufer: Remis, verschiedenfarbige nicht
+        assert!(Stellung::aus_fen("4k3/8/8/2b5/8/8/3B4/4K3 w - - 0 1").unwrap().zu_wenig_material());
+        assert!(!Stellung::aus_fen("4k3/8/8/2b5/8/8/2B5/4K3 w - - 0 1").unwrap().zu_wenig_material());
+        // Speichern mit Verlauf: nachspielen, auch Umwandlung
+        let mut p = Partie::neu(Stellung::aus_fen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1").unwrap());
+        assert!(p.ziehen(Zug { umw: DAME, ..zug("a7a8") }));
+        assert!(p.ziehen(zug("e8d7")));
+        assert_eq!(p.zuege_text(), "a7a8q e8d7");
+        let q = Partie::nachspielen(p.anfang(), &p.zuege_text()).unwrap();
+        assert_eq!((q.s.fen(), q.verlauf.len()), (p.s.fen(), 2));
+        assert!(Partie::nachspielen(p.anfang(), "a7a8x").is_none());
+        assert!(Partie::nachspielen(p.anfang(), "e1e3").is_none());
+        assert!(Partie::nachspielen(p.anfang(), "ä").is_none());
     }
 
     #[test]

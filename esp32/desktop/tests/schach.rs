@@ -131,26 +131,35 @@ fn schach_per_touch() {
     assert!(ini(&wurzel).contains("schach=1;w;"), "gespeichert");
     assert!(!ini(&wurzel).contains("schach=1;w;rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP"), "nicht mehr die Startstellung");
 
+    // Review Z63: der Verlauf übersteht Schliessen und Öffnen
+    let schliessen = |f: &mut Finger| {
+        let xy = kern::kern_abschnitt(|| {
+            kern::fenster::mit_welt(|w| {
+                let fe = w
+                    .fenster_liste()
+                    .into_iter()
+                    .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
+                    .find(|fe| fe.titel == "Chess")
+                    .expect("Fenster");
+                let k = fe.knoepfe.iter().find(|k| k.id == 1).expect("Schliessen");
+                (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
+            })
+        });
+        f.tippen(xy);
+        bis(|| !offen(), "geschlossen");
+    };
+    let vorher = zuletzt();
+    schliessen(&mut f);
+    kern::starte_name("schach").unwrap();
+    bis(|| offen() && zuletzt() == vorher, "Partie mit letztem Zug wieder da");
+
     // Zurück: eigener Zug und Antwort
     f.tippen(b(knopf_mitte(K_ZURUECK)));
     bis(|| zuletzt().starts_with("Zug 0, DuDran"), "zurückgenommen");
     assert!(ini(&wurzel).contains("schach=1;w;rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"));
 
     // Umwandlung: Partie mit Bauer auf a7 laden (Fenster neu öffnen)
-    let schliessen = kern::kern_abschnitt(|| {
-        kern::fenster::mit_welt(|w| {
-            let fe = w
-                .fenster_liste()
-                .into_iter()
-                .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                .find(|fe| fe.titel == "Chess")
-                .expect("Fenster");
-            let k = fe.knoepfe.iter().find(|k| k.id == 1).expect("Schliessen");
-            (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
-        })
-    });
-    f.tippen(schliessen);
-    bis(|| !offen(), "geschlossen");
+    schliessen(&mut f);
     desktop::konfig::schach_setzen("1;w;4k3/P7/8/8/8/8/8/4K3 w - - 0 1");
     kern::starte_name("schach").unwrap();
     bis(|| offen() && zuletzt().contains("Zug 0, DuDran"), "Umwandlungsstellung");
@@ -173,17 +182,33 @@ fn schach_per_touch() {
     bis(|| menue().is_some(), "Umwandlungsmenü");
     foto("z63_umwandlung");
     f.tippen(menue().unwrap());
-    bis(|| zuletzt().contains("Zug 2, DuDran") || zuletzt().contains("Vorbei"), "umgewandelt, Computer zieht");
+    // König und Springer gegen König: Remis
+    bis(|| zuletzt().contains("Vorbei, Some(Material)"), "umgewandelt, zu wenig Material");
     assert!(ini(&wurzel).contains("schach=1;w;N"), "Springer auf a8: {}", ini(&wurzel));
+    assert!(ini(&wurzel).contains(";a7a8n"), "Zug gespeichert: {}", ini(&wurzel));
 
     // Schwarz spielen: Brett gedreht, Computer eröffnet mit Weiss
     f.tippen(b(knopf_mitte(K_FARBE)));
     bis(|| zuletzt().starts_with("Zug 1, DuDran"), "Computer eröffnet");
     assert!(ini(&wurzel).contains("schach=1;b;"));
-    // Brett gedreht: die schwarzen Reihen stehen unten
-    let (_, y_e7) = feld_mitte("e7", false);
-    let (_, y_e2) = feld_mitte("e2", false);
-    assert!(y_e7 > y_e2, "schwarz unten");
+    // nur der Zug des Computers: nichts zurückzunehmen (er zöge sonst gleich
+    // wieder)
+    let eroeffnet = zuletzt();
+    f.tippen(b(knopf_mitte(K_ZURUECK)));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(zuletzt(), eroeffnet);
+    // auf dem gedrehten Brett tippen: e7–e5
+    f.tippen(b(feld_mitte("e7", false)));
+    f.tippen(b(feld_mitte("e5", false)));
+    bis(|| zuletzt().starts_with("Zug 3, DuDran"), "e7-e5 und Antwort");
+    let s = ini(&wurzel);
+    let zuege = s.lines().find(|l| l.starts_with("schach=")).and_then(|l| l.rsplit(';').next()).unwrap_or("").to_string();
+    assert_eq!(zuege.split(' ').nth(1), Some("e7e5"), "{s}");
+    // Brett gedreht: die schwarzen Figuren stehen unten (e8 unter e1)
+    let (_, y_e8) = feld_mitte("e8", false);
+    let (_, y_e1) = feld_mitte("e1", false);
+    assert!(y_e8 > y_e1, "schwarz unten");
+    assert!(pixel(b(feld_mitte("e8", false))) & 0xFF_FFFF != pixel(b(feld_mitte("e4", false))) & 0xFF_FFFF, "Figur auf e8");
     foto("z63_schwarz");
     let _ = schach::START;
 }

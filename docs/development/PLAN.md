@@ -4702,6 +4702,24 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   hängt das Senden nicht mehr; Firmware wartet nach NSS hoch 1 µs auf
   BUSY. Nachweis: neuer Einheitstest `mesh::regeln_aus_dem_review`,
   Touch-Tests meshtastic und dateiserver grün (Suite FEHLER=0, s. Z63).
+- [x] **Z65 Review Z63 (Schach)** – Befunde des Review-Subagenten, alle
+  behoben: eine Taste liess das Programm hängen (Tastenereignis nie
+  abgeholt) → Tasten werden gelesen; Matt am Suchhorizont übersehen (Stufe
+  Mittel schlug eine Dame und wurde matt gesetzt) → die Ruhesuche spielt im
+  Schach alle Ausweichzüge und erkennt Matt; Knotengrenze schon in Tiefe 1
+  → der halb gesuchte Zug zählt nicht; kaputte gespeicherte Stellungen
+  (Gegner im Schach, Bauer auf Reihe 1/8, falsches e.p.-Feld, Rochade ohne
+  Turm, kein ASCII) werden abgelehnt; „Zurück“ ohne eigenen Zug meldet
+  „Nichts zurückzunehmen“ (sonst spielte der Computer denselben Zug
+  wieder); e.p. zählt bei der Wiederholung nur, wenn der Schlag möglich
+  ist; gleichfarbige Läufer sind Remis; der Verlauf wird mitgespeichert
+  (`Stufe;Farbe;FEN;Anfang;Züge`, nachgespielt und gegen die FEN
+  geprüft), „Zurück“ und Wiederholungen gelten auch nach dem Neustart.
+  Nachweis: Einheitstest `schach::regeln_aus_dem_review`, Touch-Test
+  erweitert (Schliessen/Öffnen mit Verlauf, „Zurück“ ohne eigenen Zug,
+  e7–e5 auf dem gedrehten Brett getippt, Umwandlung zum Springer → Remis
+  wegen Material); Suite FEHLER=0 (64 desktop 217); Guition 5 792 832 B
+  (95,0 %), Desktop bereit nach 506 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
