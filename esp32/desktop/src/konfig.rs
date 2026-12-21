@@ -251,6 +251,24 @@ pub fn gedreht_setzen(an: bool) -> bool {
     speichern("rotate_180", if an { "1" } else { "0" })
 }
 
+/// Z54: zuletzt gestartete Programme (neueste zuerst, höchstens 8).
+pub fn zuletzt_benutzt() -> Vec<String> {
+    lesen("recent").map(|s| s.split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).take(8).collect()).unwrap_or_default()
+}
+
+/// Z54: Programm als zuletzt benutzt merken (schreibt nur, wenn sich die
+/// Reihenfolge ändert).
+pub fn zuletzt_merken(programm: &str) {
+    let mut v = zuletzt_benutzt();
+    if v.first().is_some_and(|p| p == programm) {
+        return;
+    }
+    v.retain(|p| p != programm);
+    v.insert(0, programm.to_string());
+    v.truncate(8);
+    let _ = speichern("recent", &v.join(","));
+}
+
 /// Z53: dunkles Design an/aus (gilt sofort für alle Fenster).
 pub fn dunkel_setzen(an: bool) -> bool {
     kern::dunkel::setzen(an);

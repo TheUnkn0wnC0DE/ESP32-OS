@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Start menu search:** *Search...* is the first entry of the start menu; without input it lists the recently used programs, typing filters by English and German name, tap or Enter starts. *Restart* moved to *System...*.
 - **Dark mode:** Settings > Display > Dark. Windows, buttons and text of all programs turn dark (also the KolibriOS C programs); pictures and strong colors stay.
 - **Lock screen:** optional lock screen with always-on display (dimmed clock, date, battery, alarm that moves every minute) and PIN (Settings > Power).
 - **Desktop widgets:** clock with date, weather, battery and next alarm as tiles next to the icons (when there is room); tap opens the app, each tile can be switched off in Settings > Display.

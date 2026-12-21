@@ -73,11 +73,10 @@ fn desktop_startet_mit_taskleiste_menue_und_info() {
             (f.y, f.knoepfe.iter().filter(|k| !k.system).count())
         })
     });
-    let skin = 48;
-    // Einträge: Über, Spiele, Neustart → „Über“ ist der erste
-    let _ = n;
-    let y = my + skin + 2 + 20;
-    tippen(5 + 60, y);
+    // „Info“ steht nach „Suchen...“ (Z54) – Lage aus dem Startmenü
+    let _ = (n, my);
+    let (x, y) = desktop::shell::menue_eintrag_mitte("info").expect("Info im Menü");
+    tippen(x, y);
     let t = Instant::now();
     while !titel_da("About ESP32-OS") {
         assert!(t.elapsed() < Duration::from_secs(5), "Info-Dialog erscheint nicht");

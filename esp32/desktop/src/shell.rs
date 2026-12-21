@@ -180,6 +180,13 @@ pub fn bild_auf(b: &Rgba, x: i32, y: i32, hg: impl Fn(i32, i32) -> u32) {
     kolibri::libimg::zeichnen(&m, x, y, m.w, m.h, 0, 0);
 }
 
+/// Knopf mit zentrierter Beschriftung (Schrift 8×16).
+pub fn knopf_mit_text(id: u32, x: i32, y: i32, w: i32, h: i32, farbe: u32, beschriftung: &str, tf: u32) {
+    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
+    let n = beschriftung.chars().count() as i32 * 8;
+    text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, tf);
+}
+
 fn text(x: i32, y: i32, t: &str, farbe: u32) {
     sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
 }
@@ -328,6 +335,7 @@ pub fn starten(programm: &str) {
                 return;
             }
             sys::debug_text(&format!("Spiel starten: {id:?}"));
+            crate::konfig::zuletzt_merken(p);
             let _ = crate::konfig::uhr_sichern();
             if let Some(h) = haken() {
                 (h.spiel)(id.als_u8());
@@ -354,6 +362,10 @@ pub fn starten(programm: &str) {
         }
         p => {
             let r = kern::datei::starten(&format!("/sys/{p}"), "");
+            // Z54: für die Suche (nur Programme aus Menü/Desktop)
+            if r >= 0 && !p.starts_with('@') && anwendungen().iter().any(|a| a.programm == p) {
+                crate::konfig::zuletzt_merken(p);
+            }
             if r < 0 {
                 sys::debug_text(&format!("Start {p}: Fehler {}", -r));
                 // Q1: sichtbare, verständliche Meldung statt nur im Log
@@ -1002,7 +1014,7 @@ fn ist_spiel(programm: &str) -> bool {
 
 /// Einträge des Startmenüs (Name, Programm, Symbol). `ordner`: "" = das
 /// Hauptmenü, "mehr" = Programme ohne Desktop-Symbol (Beispiele), "system" =
-/// Task-Manager, Bildschirmfoto, Touchpad-Modus, "spiele" = die Spiele. Das
+/// Task-Manager, Bildschirmfoto, Touchpad-Modus, Neustart, "spiele" = die Spiele. Das
 /// Hauptmenü bleibt so bei höchstens 15 Einträgen (3 Spalten × 5 Zeilen über
 /// der Taskleiste).
 fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
@@ -1018,9 +1030,13 @@ fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
             (kern::sprache::t("Task manager", "Task-Manager").into(), "taskmanager", 57),
             (kern::sprache::t("Screenshot", "Bildschirmfoto").into(), "@screenshot", 70),
             (if sys::eingabe::touchpad() { kern::sprache::t("Touchpad mode off", "Touchpad-Modus aus") } else { kern::sprache::t("Touchpad mode on", "Touchpad-Modus ein") }.into(), "@touchpad", 54),
+            // Z54: Neustart hier (im Hauptmenü steht dafür „Suchen...“)
+            (kern::sprache::t("Restart", "Neustart").into(), "@neustart", 12),
         ],
         _ => {
-            let mut eintraege: Vec<(String, &'static str, usize)> = haupt.iter().map(|a| eintrag(a)).collect();
+            // Z54: Suche zuerst
+            let mut eintraege: Vec<(String, &'static str, usize)> = vec![(kern::sprache::t("Search...", "Suchen...").into(), "@suche", 131)];
+            eintraege.extend(haupt.iter().map(|a| eintrag(a)));
             if alle.iter().any(|a| ist_spiel(a.programm)) {
                 eintraege.push((kern::sprache::t("Games...", "Spiele...").into(), "@spiele", 35));
             }
@@ -1032,7 +1048,6 @@ fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
             }
             eintraege.push((kern::sprache::t("System...", "System...").into(), "@system", 6));
             eintraege.push((kern::sprache::t("Sleep", "Ruhezustand").into(), "@ruhe", 76));
-            eintraege.push((kern::sprache::t("Restart", "Neustart").into(), "@neustart", 12));
             eintraege
         }
     }
@@ -1044,8 +1059,8 @@ fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
 pub const MENUE_MAX: usize = 15;
 
 /// Programme mit Desktop-Symbol für das Hauptmenü und der Überlauf, der
-/// in „Mehr Programme“ wandert (feste Einträge: Spiele, Über, Mehr,
-/// System, Ruhezustand, Neustart).
+/// in „Mehr Programme“ wandert (feste Einträge: Suchen, Spiele, Über, Mehr,
+/// System, Ruhezustand; Neustart steht unter System).
 fn hauptmenue_programme(alle: &[Anwendung]) -> (Vec<&Anwendung>, Vec<&Anwendung>) {
     let mut progs: Vec<&Anwendung> = alle.iter().filter(|a| a.auf_desktop && !ist_spiel(a.programm)).collect();
     let fest = |progs: &[&Anwendung], ueberlauf: bool| {
@@ -1414,7 +1429,7 @@ mod tests {
         let mut alle: Vec<Anwendung> = ["info", "a", "b", "c", "d", "e", "f", "g", "h", "browser"].into_iter().map(|p| a(p, true)).collect();
         alle.push(a("appstore", false));
         alle.push(a("@spiel_doom", true));
-        // 10 Programme + Spiele, Mehr, System, Ruhe, Neustart = 15: alles passt
+        // 10 Programme + Suchen, Spiele, Mehr, System, Ruhe = 15: alles passt
         let (h, u) = hauptmenue_programme(&alle);
         assert_eq!((h.len(), u.len()), (10, 0));
         // ein elftes Programm wandert nach „Mehr Programme“

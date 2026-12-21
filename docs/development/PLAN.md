@@ -4505,6 +4505,23 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Testbuild (`presse_lauf.ps1 -Szenen dunkel`, nicht gespeichert):
   Einstellungen dunkel, Titelleiste dunkel, Knöpfe lesbar. Firmware
   Waveshare 5 631 152 (90,5 %), Guition 5 628 832 (92,4 %).
+- [x] **Z54 Suche im Startmenü und zuletzt benutzt** – „Suchen...“ steht
+  zuerst im Startmenü (eigenes Lupen-Symbol 131, an `icons32.png`
+  angehängt; „Neustart“ steht dafür im Ordner „System...“, damit kein
+  Programm aus dem Hauptmenü fällt – am Board sonst der Browser).
+  `@suche` öffnet oben
+  ein Suchfeld (78 px hoch, über der Bildschirmtastatur): ohne Eingabe die
+  zuletzt gestarteten Programme (Schlüssel `recent`, höchstens 8, neueste
+  zuerst; ergänzt mit Desktop-Programmen), mit Eingabe die passenden –
+  englischer und deutscher Name, Anfang vor Wortanfang vor Teil; Eingabe-
+  Taste startet den ersten Treffer, Tipp startet den Treffer.
+  Nachweis: `tests/suche.rs` per Touch (Startmenü → Suchen, ohne Eingabe
+  uhr,rechner zuerst, „kal“ über die Bildschirmtastatur → Kalender, Tipp
+  startet ihn, `recent=kalender,uhr,rechner`; „rechn“ → Rechner, „…q“ →
+  „Nothing found“, Schliessen), Bilder z54_*; Einheitstest
+  `suche_nach_rang_und_sprachen`; Suite FEHLER=0 (64 desktop alle grün nach
+  Erneuern von d1_menue); beide Boards geflasht, Start 503/504 ms, Grösse
+  WS 5 641 888 (90,6 %), GU 5 639 552 (92,5 %).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
