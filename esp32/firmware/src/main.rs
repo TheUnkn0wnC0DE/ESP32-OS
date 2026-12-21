@@ -586,6 +586,11 @@ fn main() {
             // Entwicklung (Z51): `ESP32OS_SPERRE_TEST=1` – Sperrbildschirm mit
             // Always-on nur in diesem Build (nicht gespeichert; die
             // Einstellungen des Nutzers bleiben unverändert)
+            // Z47: LoRa-Bus der Stiftleiste anmelden (Pins erst, wenn die
+            // Meshtastic-App ihn öffnet)
+            if let Some(p) = pudding_fw::board::LORA {
+                desktop::sx1262::bus_setzen(Box::new(pudding_fw::lora::Stiftleiste::neu(p)));
+            }
             // Entwicklung (Z61): fester Schlüssel für „Dateien über WLAN“
             if option_env!("ESP32OS_DATEISERVER_TEST").is_some() {
                 desktop::dateiserver::FESTER_SCHLUESSEL.store(true, Ordering::Relaxed);

@@ -120,4 +120,9 @@ pub unsafe fn create_panel(
 
 /// Akkuanzeige (Z48): Akku an GPIO 20 über den Teiler 200 kΩ / 100 kΩ der
 /// Platine (siehe oben).
+/// Z47: LoRa an der Stiftleiste J3 (docs/development/LORA.md): NSS 28
+/// (Pin 16), MISO 29 (20), SCK 30 (22), MOSI 31 (24), BUSY 3 (12), DIO1 4
+/// (14), NRESET 5 (11), RF-Schalter 22 (17).
+pub const LORA: Option<super::LoraPins> = Some(super::LoraPins { nss: 28, miso: 29, sck: 30, mosi: 31, busy: 3, dio1: 4, nreset: 5, rf: 22 });
+
 pub const BATTERY: Option<super::BatterySense> = Some(super::BatterySense { gpio: 20, divider: 3.0 });

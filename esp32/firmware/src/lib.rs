@@ -19,6 +19,7 @@ pub mod i2c;
 pub mod jpeg;
 pub mod knopfsuche;
 pub mod kern_board;
+pub mod lora;
 pub mod serial;
 pub mod pipeline;
 pub mod ppa_mess;

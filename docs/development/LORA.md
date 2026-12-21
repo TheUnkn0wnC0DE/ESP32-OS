@@ -96,3 +96,29 @@ E22-900M30S (30 dBm, zu viel für EU), E22-900M22S (1,27 mm, SMD).
   7,6 ms). Knoten-ID aus der MAC (letzte vier Byte), Rundruf 0xFFFFFFFF.
 - Direktnachrichten nutzen seit 2.5 Public-Key-Verschlüsselung – zuerst nur
   der öffentliche Kanal.
+
+## Umsetzung (Z47, Beta, 21.12.)
+
+Geprüft gegen Firmware **v2.7.26** und protobufs **v2.7.26** (Kopf,
+Nonce, Standardschlüssel, Kanal-Hash 0x08, Feldnummern, LongFast/EU 868 =
+869,525 MHz, Zeitschlitz 28 ms, CW 3…8, Weiterleiten mit `hop_limit − 1`
+und `relay_node` = letztes Byte, Knoteninfo alle 3 h). Testvektor: echtes
+LongFast-Paket aus `uarix/meshtastic_sdr` („TestingCLU1234“).
+
+- `desktop/src/aes.rs` – AES-128 und CTR (FIPS-197, SP 800-38A).
+- `desktop/src/mesh.rs` – Kopf, Ver-/Entschlüsseln, Protobuf (Data, User,
+  Position), Knoten: Doppelte erkennen, Weiterleiten nach SNR-Wartezeit
+  (verzichten, wenn ein anderer schneller war), 10 % Sendezeit pro Stunde,
+  Knoteninfo beim Start und alle 3 h, Antwort auf Knoteninfo-Anfragen,
+  „weitergeleitet“ für eigene Nachrichten.
+- `desktop/src/sx1262.rs` – Treiber (Datenblatt Kap. 13/15) gegen die
+  Schnittstelle `Bus`; `nachbildung` prüft am PC jeden Befehl.
+- `desktop/src/meshtastic.rs` – App „Meshtastic (Beta)“ (Mehr → Netzwerk).
+- `firmware/src/lora.rs` – Bus über die Stiftleiste (SPI per GPIO), nur
+  Waveshare; Pins erst beim Öffnen der App.
+
+Grenzen der Beta: Funk nur bei offenem Fenster (während der
+Bildschirmtastatur wird nicht abgefragt), nur der öffentliche Kanal
+LongFast in EU 868, keine Direktnachrichten mit öffentlichem Schlüssel
+(PKI), keine eigene Position. Am Board ohne Modul geprüft („Kein
+LoRa-Modul gefunden“); Funk erst mit dem Modul.

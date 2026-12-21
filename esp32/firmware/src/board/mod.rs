@@ -72,5 +72,21 @@ pub struct BatterySense {
     pub divider: f32,
 }
 
+/// Z47: SX1262-Modul (LoRa) an der Stiftleiste – GPIO-Nummern.
+#[derive(Clone, Copy, Debug)]
+pub struct LoraPins {
+    pub nss: i32,
+    pub miso: i32,
+    pub sck: i32,
+    pub mosi: i32,
+    pub busy: i32,
+    pub dio1: i32,
+    pub nreset: i32,
+    /// Zweiter RF-Schalter des Moduls (Pico-LoRa „RF switch B“), dauernd hoch.
+    pub rf: i32,
+}
+
+// LoRa: `LORA` steht je Board in `waveshare.rs` / `guition.rs`.
+
 // Akkuanzeige: `BATTERY` steht je Board in `waveshare.rs` / `guition.rs`
 // (Z48: das Waveshare misst den Akku selbst an GPIO 20).

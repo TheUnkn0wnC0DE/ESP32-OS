@@ -56,6 +56,8 @@ $alle = [ordered]@{
     # Z61: Dateien über WLAN (fester Schlüssel nur im Testbuild); das Skript
     # werkzeuge/board/dateiserver_pruefen.py liest währenddessen vom PC aus
     'dateiserver'  = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'dateiserver' }; Bilder = '40,100'; Sek = 120 }
+    # Z47: Meshtastic (Beta) – ohne Modul: Hinweis, Pins wieder frei
+    'meshtastic'   = @{ Umg = @{ ESP32OS_START = 'meshtastic' }; Bilder = '25'; Sek = 45 }
     'wlananalyse'  = @{ Umg = @{ ESP32OS_START = 'wlananalyse' }; Bilder = '30,55'; Sek = 70 }
     'ogg'          = @{ Umg = @{ ESP32OS_MUSIK_TEST = '1'; ESP32OS_OGG_TEST = $env:PRESSE_OGG; ESP32OS_START = 'musik /sd0/1/ESP32-OS/Musik_Test/Test.ogg' }; Bilder = '1,2'; Sek = 35 }
     'doom'         = @{ Umg = @{ KONSOLE_START = 'doom' }; Spiel = 'doomapp'; Bilder = '35,50,65'; Sek = 90 }

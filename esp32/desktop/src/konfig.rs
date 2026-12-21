@@ -509,3 +509,13 @@ pub fn rss() -> Option<String> {
 pub fn rss_setzen(text: &str) -> bool {
     speichern("rss", text)
 }
+
+/// Z47: eigener Meshtastic-Knoten (`Nummer hex;langer Name;Kurzname`).
+pub fn mesh() -> Option<String> {
+    lesen("mesh")
+}
+
+/// Z47: eigenen Meshtastic-Knoten speichern.
+pub fn mesh_setzen(text: &str) -> bool {
+    speichern("mesh", text)
+}

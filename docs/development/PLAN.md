@@ -4372,6 +4372,23 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Position, Weiterleiten, Sendezeit 10 %), (b) SX1262-Treiber gegen eine
   SPI-Nachbildung, (c) App „Meshtastic“ (Nachrichten, Knoten), (d) Funk am
   Board – erst mit dem Modul (Nutzer kauft es).
+  **Stand 21.12. (Beta, a–c erledigt, d wartet auf das Modul):** Protokoll
+  gegen Firmware/protobufs v2.7.26 geprüft (Hilfsagent, Quellen in
+  LORA.md). Nachweise: Einheitstests `aes` (FIPS-197, SP 800-38A),
+  `mesh` (Kopf, Kanal-Hash 0x08, Protobuf, **echtes LongFast-Paket**
+  „TestingCLU1234“ entschlüsselt, CTR-Vektoren, Weiterleiten/Verzichten,
+  Knoteninfo-Antwort, 10-%-Grenze ≈ 188 × 200 Byte/h), `sx1262`
+  (Frequenzwort 869,525 MHz = 911 763 046, Sync 0x2B → 0x24/0xB4,
+  Sendezeit nach AN1200.13); Touch-Test `tests/meshtastic.rs` gegen die
+  Nachbildung (ohne Modul → Hinweis mit Verdrahtung, „Erneut prüfen“,
+  Knoteninfo mit SF11/250 kHz/4/5/Präambel 16/22 dBm, drei Weiterleitungen
+  mit hop_limit − 1 und relay 0x56, Nachricht über die Bildschirmtastatur,
+  „weitergeleitet“, Name ändern, beim Schliessen SetSleep und Bus zu;
+  z47_*). Firmware: `lora.rs` (Waveshare, SPI per GPIO). Board
+  (Waveshare, Szene `meshtastic`, ohne Modul): „Stiftleiste eingerichtet“ →
+  „freigegeben“ → „Funk Err(KeinModul)“, Hinweis mit Verdrahtung im Bild,
+  0 Abstürze; Firmware 5 763 760 B (94,6 %). Guition: Desktop bereit 507 ms.
+  Suite FEHLER=0 (64 desktop 209). Offen bleibt (d): Funk mit echtem Modul.
 
 - [x] **Z48 Akkuanzeige Waveshare (20.12.)** – laut Schaltplan BAT
   (Akku direkt) → 200 kΩ/100 kΩ (Faktor 3,0, immer angeschlossen) →
