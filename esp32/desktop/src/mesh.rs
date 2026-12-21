@@ -37,6 +37,23 @@ pub const KNOTENINFO_MS: u64 = 3 * 3600 * 1000;
 const MAX_KNOTEN: usize = 80;
 const MAX_NACHRICHTEN: usize = 100;
 const GESEHEN: usize = 200;
+/// Höchstens so viele Pakete warten aufs Senden (Review Z47: fremde
+/// Anfragen dürfen die Liste nicht endlos füllen).
+const MAX_PLAN: usize = 32;
+/// Knoteninfo-Antwort an denselben Knoten höchstens so oft.
+const ANTWORT_ABSTAND_MS: u64 = 5 * 60 * 1000;
+/// Längen in `User` (nanopb `max_size` ohne Endnull, in Bytes).
+pub const MAX_LANG: usize = 39;
+pub const MAX_KURZ: usize = 4;
+
+/// Text auf höchstens `max` Bytes kürzen (an einer Zeichengrenze).
+pub fn kuerzen(s: &str, max: usize) -> String {
+    let mut n = s.len().min(max);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    s[..n].to_string()
+}
 
 /// LongFast in EU 868 mit dem Waveshare Pico-LoRa-SX1262 (TCXO 1,8 V an
 /// DIO3, RF-Schalter an DIO2).
@@ -456,14 +473,16 @@ pub struct Mesh {
     naechste_id: u32,
     pub zaehler: Zaehler,
     knoteninfo_ms: Option<u64>,
+    /// (Knoten, Zeit) der letzten Knoteninfo-Antworten.
+    geantwortet: VecDeque<(u32, u64)>,
 }
 
 impl Mesh {
     pub fn neu(ich: u32, lang: &str, kurz: &str, zufall: u32) -> Mesh {
         let mut m = Mesh {
             ich,
-            lang: lang.into(),
-            kurz: kurz.into(),
+            lang: kuerzen(lang, MAX_LANG),
+            kurz: kuerzen(kurz, MAX_KURZ),
             e: LONGFAST_EU868,
             schluessel: STANDARD_SCHLUESSEL,
             hash: kanal_hash(KANAL, &STANDARD_SCHLUESSEL),
@@ -476,6 +495,7 @@ impl Mesh {
             naechste_id: 0,
             zaehler: Zaehler::default(),
             knoteninfo_ms: None,
+            geantwortet: VecDeque::new(),
         };
         m.naechste_id = m.zufall();
         m
@@ -530,7 +550,23 @@ impl Mesh {
         self.merken(kopf.von, kopf.id);
         let z = self.zufall();
         let warten = wartezeit_eigen(&self.e, z);
-        self.plan.push(Geplant { um_ms: jetzt_ms + u64::from(warten), von: kopf.von, id: kopf.id, daten: p, weiterleitung: false });
+        self.planen(Geplant { um_ms: jetzt_ms + u64::from(warten), von: kopf.von, id: kopf.id, daten: p, weiterleitung: false });
+    }
+
+    /// In die Sendeliste; ist sie voll, fällt die älteste Weiterleitung weg,
+    /// sonst das älteste eigene Paket (eine neue Weiterleitung verfällt).
+    fn planen(&mut self, g: Geplant) {
+        if self.plan.len() >= MAX_PLAN {
+            if let Some(i) = self.plan.iter().position(|g| g.weiterleitung) {
+                self.plan.remove(i);
+            } else if g.weiterleitung {
+                return;
+            } else {
+                self.plan.remove(0);
+            }
+            self.zaehler.gebremst += 1;
+        }
+        self.plan.push(g);
     }
 
     /// Anteil der Sendezeit an der letzten Stunde (0 … 1).
@@ -566,7 +602,7 @@ impl Mesh {
     }
 
     fn benutzer(&self) -> Benutzer {
-        Benutzer { id: knoten_id(self.ich), lang: self.lang.clone(), kurz: self.kurz.clone(), hw_model: HW_PRIVAT, rolle: 0 }
+        Benutzer { id: knoten_id(self.ich), lang: kuerzen(&self.lang, MAX_LANG), kurz: kuerzen(&self.kurz, MAX_KURZ), hw_model: HW_PRIVAT, rolle: 0 }
     }
 
     /// Eigene Knoteninfo senden (an alle oder als Antwort an einen).
@@ -577,6 +613,32 @@ impl Mesh {
         if an == RUNDRUF {
             self.knoteninfo_ms = Some(jetzt_ms);
         }
+    }
+
+    /// Darf `an` jetzt eine Antwort bekommen? (merkt sich die Antwort)
+    fn antworten_erlaubt(&mut self, jetzt_ms: u64, an: u32) -> bool {
+        self.geantwortet.retain(|&(_, t)| t + ANTWORT_ABSTAND_MS > jetzt_ms);
+        if self.geantwortet.iter().any(|&(k, _)| k == an) || !self.darf_senden(jetzt_ms, 80) {
+            return false;
+        }
+        if self.geantwortet.len() >= MAX_PLAN {
+            self.geantwortet.pop_front();
+        }
+        self.geantwortet.push_back((an, jetzt_ms));
+        true
+    }
+
+    /// Routing-ACK (`Routing.error_reason = NONE`, `request_id` = Paket-ID)
+    /// wie `RoutingModule::sendAckNak` der Firmware.
+    fn ack_senden(&mut self, jetzt_ms: u64, empfangen: &Kopf) {
+        if !self.darf_senden(jetzt_ms, 16 + 8) {
+            self.zaehler.gebremst += 1;
+            return;
+        }
+        let kopf = self.kopf(empfangen.von);
+        // Feld 3 (error_reason), Varint 0: im oneof auch als 0 kodiert
+        let data = Data { portnum: PORT_ROUTING, payload: vec![0x18, 0x00], request_id: empfangen.id, ..Default::default() };
+        self.eigenes(jetzt_ms, kopf, &data);
     }
 
     fn nachricht(&mut self, n: Nachricht) {
@@ -646,16 +708,20 @@ impl Mesh {
         if kopf.von == self.ich {
             return Neu::Nichts;
         }
-        // weiterleiten (alles, was nicht an uns geht, auch fremde Kanäle)
-        if kopf.an != self.ich && kopf.hop_limit > 0 {
+        // weiterleiten (alles, was nicht an uns geht, auch fremde Kanäle);
+        // ist ein anderer als nächster Sprung gewählt, leitet nur der weiter
+        // (NextHopRouter ab 2.6), beim Weitergeben ohne Vorgabe
+        let next_hop_frei = kopf.next_hop == 0 || kopf.next_hop == letztes_byte(self.ich);
+        if kopf.an != self.ich && kopf.hop_limit > 0 && next_hop_frei {
             let mut neu = kopf;
             neu.hop_limit -= 1;
             neu.relay = letztes_byte(self.ich);
+            neu.next_hop = 0;
             let mut d = neu.bytes().to_vec();
             d.extend_from_slice(&p[16..]);
             let z = self.zufall();
             let warten = wartezeit_weiterleiten(&self.e, snr, z);
-            self.plan.push(Geplant { um_ms: jetzt_ms + u64::from(warten), von: kopf.von, id: kopf.id, daten: d, weiterleitung: true });
+            self.planen(Geplant { um_ms: jetzt_ms + u64::from(warten), von: kopf.von, id: kopf.id, daten: d, weiterleitung: true });
         }
         let data = match paket_lesen(&self.schluessel, self.hash, p) {
             Some((_, Some(d))) => d,
@@ -676,6 +742,11 @@ impl Mesh {
         if kopf.an != RUNDRUF && !an_uns {
             return Neu::Knoten;
         }
+        // direkt an uns mit Bitte um Bestätigung: Routing-ACK (sonst sendet
+        // der Absender nochmals und meldet „nicht zugestellt“)
+        if an_uns && kopf.want_ack && data.portnum != PORT_ROUTING {
+            self.ack_senden(jetzt_ms, &kopf);
+        }
         match data.portnum {
             PORT_TEXT => {
                 let text = String::from_utf8_lossy(&data.payload).into_owned();
@@ -692,8 +763,9 @@ impl Mesh {
                         k.kurz = u.kurz;
                     }
                 }
-                // jemand fragt uns direkt nach unserer Knoteninfo
-                if an_uns && data.want_response {
+                // jemand fragt uns direkt nach unserer Knoteninfo: je Knoten
+                // höchstens alle 5 Minuten und nur mit freier Sendezeit
+                if an_uns && data.want_response && self.antworten_erlaubt(jetzt_ms, kopf.von) {
                     self.knoteninfo_senden(jetzt_ms, kopf.von, kopf.id);
                 }
                 Neu::Knoten
@@ -943,6 +1015,62 @@ mod tests {
         anders[13] = 0x1F;
         assert_eq!(m.empfangen(100_000, 0, &anders, -80, 0.0), Neu::Nichts);
         assert!(m.faellig(110_000, false).is_some());
+    }
+
+    /// Review Z47: ACK, nächster Sprung, Antwortbremse, Listengrenze, Namen.
+    #[test]
+    fn regeln_aus_dem_review() {
+        let ich = 0xA012_3456;
+        let mut m = Mesh::neu(ich, "ESP32-OS", "E32", 9);
+        m.knoteninfo_ms = Some(0);
+        let text = Data { portnum: PORT_TEXT, payload: b"DM".to_vec(), ..Default::default() };
+
+        // Direktnachricht mit want_ack: Routing-ACK mit request_id zurück
+        let kopf = Kopf { an: ich, von: 0xBEEF, id: 500, hop_limit: 2, want_ack: true, via_mqtt: false, hop_start: 3, kanal: 8, next_hop: 0, relay: 0xEF };
+        assert_eq!(m.empfangen(1000, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &kopf, &text), -70, 5.0), Neu::Nachricht);
+        let ack = m.faellig(5000, false).expect("ACK");
+        let (k, d) = paket_lesen(&STANDARD_SCHLUESSEL, 8, &ack).unwrap();
+        let d = d.unwrap();
+        assert_eq!((k.an, k.want_ack, d.portnum, d.request_id, d.payload.as_slice()), (0xBEEF, false, PORT_ROUTING, 500, &[0x18u8, 0x00][..]));
+        // ohne want_ack: keine Bestätigung
+        let ohne = Kopf { id: 501, want_ack: false, ..kopf };
+        m.empfangen(6000, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &ohne, &text), -70, 5.0);
+        assert!(m.faellig(10_000, false).is_none());
+
+        // nächster Sprung ist ein anderer Knoten: nicht weiterleiten
+        let fremd_hop = Kopf { an: 0xCAFE, von: 0xBEEF, id: 600, want_ack: false, next_hop: 0x11, ..kopf };
+        m.empfangen(11_000, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &fremd_hop, &text), -70, 5.0);
+        assert!(m.faellig(20_000, false).is_none());
+        // wir sind der nächste Sprung: weiterleiten, ohne Vorgabe
+        let unser_hop = Kopf { id: 601, next_hop: 0x56, ..fremd_hop };
+        m.empfangen(21_000, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &unser_hop, &text), -70, 5.0);
+        let w = Kopf::lesen(&m.faellig(30_000, false).expect("Weiterleitung")).unwrap();
+        assert_eq!((w.id, w.next_hop, w.relay, w.hop_limit), (601, 0, 0x56, 1));
+
+        // Knoteninfo-Anfragen: je Knoten höchstens alle 5 Minuten
+        let frage = Data { portnum: PORT_KNOTENINFO, payload: Benutzer { id: "!0000beef".into(), lang: "B".into(), kurz: "B".into(), ..Default::default() }.kodieren(), want_response: true, ..Default::default() };
+        for i in 0..20u32 {
+            let k = Kopf { an: ich, von: 0xBEEF, id: 700 + i, want_ack: false, ..kopf };
+            m.empfangen(40_000 + u64::from(i), 0, &paket_bauen(&STANDARD_SCHLUESSEL, &k, &frage), -70, 5.0);
+        }
+        assert_eq!(m.wartend(), 1, "nur eine Antwort");
+        let k = Kopf { an: ich, von: 0xBEEF, id: 800, want_ack: false, ..kopf };
+        m.empfangen(40_000 + ANTWORT_ABSTAND_MS + 1, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &k, &frage), -70, 5.0);
+        assert_eq!(m.wartend(), 2, "nach 5 Minuten wieder");
+
+        // Flut von Paketen zum Weiterleiten: Liste bleibt begrenzt
+        for i in 0..200u32 {
+            let k = Kopf { an: RUNDRUF, von: 0x1000 + i, id: i + 1, want_ack: false, ..kopf };
+            m.empfangen(400_000, 0, &paket_bauen(&STANDARD_SCHLUESSEL, &k, &text), -70, 5.0);
+        }
+        assert_eq!(m.wartend(), MAX_PLAN);
+
+        // Namen: Grenzen in Bytes, an Zeichengrenzen gekürzt
+        assert_eq!(kuerzen("Zürich", 2), "Z");
+        assert_eq!(kuerzen("Zürich", 3), "Zü");
+        assert_eq!(kuerzen("äöüß", MAX_KURZ), "äö");
+        let m = Mesh::neu(1, &"ä".repeat(30), "🙂x", 1);
+        assert_eq!((m.lang.len(), m.kurz.as_str()), (38, "🙂"));
     }
 
     #[test]

@@ -180,8 +180,16 @@ fn dateien_ueber_wlan() {
     };
     bis(|| knopf().is_some(), "Knopf Beenden");
     let (bx, by) = knopf().expect("Beenden");
+    // Review Z61: eine Gegenstelle, die den Kopf nur tröpfeln lässt, hält
+    // „Beenden“ nicht auf (Server steckt mitten in der Anfrage)
+    let mut troepfeln = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    troepfeln.write_all(b"GET /").unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    let t0 = std::time::Instant::now();
     f.tippen((bx, by));
     bis(|| dateiserver::schluessel().is_empty() && !sys::fenster_liste().iter().any(|w| w.titel == "Files over Wi-Fi"), "beendet");
     std::thread::sleep(Duration::from_millis(500));
+    assert!(t0.elapsed() < Duration::from_secs(3), "Beenden trotz offener Anfrage: {:?}", t0.elapsed());
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "Port zu");
+    drop(troepfeln);
 }

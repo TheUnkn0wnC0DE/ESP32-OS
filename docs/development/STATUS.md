@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 20.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 21.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,30 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 21.12. (Abend) – Z58 bis Z63: alle Wünsche vom 20.12. umgesetzt
+
+Erledigt (Nachweis je Punkt in PLAN):
+- Z58 Wake-on-LAN, Z59 Nachrichten (RSS/Atom), Z60 Kalender-Termine mit
+  Erinnerung, Z61 Dateien über WLAN (Browser am PC/Handy, nur SD-Karte),
+  Z62 Review Z58–Z60.
+- Z47 Meshtastic als **Beta**: Protokoll, SX1262-Treiber und App am PC
+  gegen eine Chip-Nachbildung und ein echtes LongFast-Paket getestet; am
+  Waveshare ohne Modul geprüft (Hinweis mit Verdrahtung). Offen: Funk mit
+  echtem Modul (Nutzer kauft es).
+- Z64 Review Z61 + Z47: 11 Befunde behoben (u. a. Datenblatt 15.1
+  falsch herum, Sperre im Programm-Heap am Guition, Dateiserver liess sich
+  von einer langsamen Gegenstelle festhalten, Routing-ACK fehlte).
+- Z63 Schach: eigene Engine (Perft-geprüft), drei Stufen, Spielen als
+  Weiss oder Schwarz, Zurücknehmen, Umwandlung per Menü, Partie bleibt
+  gespeichert.
+
+Offen / Fragen an den Nutzer:
+- **Z49 (b)** Partitionen: die Firmware füllt die App-Partition inzwischen
+  zu gut 94 % (Waveshare). Für weitere grössere Programme wäre (b) nötig
+  (einmal per USB flashen, Daten bleiben).
+- Z47 (d): Funktest, sobald das LoRa-Modul da ist.
+- N1 (Cookie-Korrektur) bis 23.12.2026 veröffentlichen.
 
 ## 21.12. (Morgen) – Z53 dunkles Design, Z54 Suche, Z55 Desktop anordnen
 

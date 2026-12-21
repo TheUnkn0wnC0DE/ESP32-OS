@@ -4662,6 +4662,46 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Nachweis: neue Fälle in den Einheitstests (`rss`, `termine`), Touch-Tests
   rss/termine grün, Suite FEHLER=0 (64 desktop 197); Guition 5.728.128 B
   (94,0 %), Desktop bereit nach 506 ms.
+- [x] **Z63 Schach** – Programm „Schach“ (Spiele): eigene Engine (Brett
+  als 64 Felder, alle Regeln: Rochade, en passant, Umwandlung, Matt, Patt,
+  50 Züge, dreifache Wiederholung, zu wenig Material), Alpha-Beta mit
+  Ruhesuche, Tiefe für Tiefe mit Knotengrenze (die UI hängt nie lange);
+  Stufen Leicht/Mittel/Schwer (Tiefe 1/2/3), Spielen als Weiss oder
+  Schwarz (Brett gedreht), „Zurück“ nimmt eigenen Zug samt Antwort zurück,
+  Umwandlung per Menü (Dame/Turm/Läufer/Springer), gewählte Figur grün mit
+  Zielpunkten, letzter Zug gelb, König im Schach rot; die Partie bleibt in
+  der Konfiguration (`schach=Stufe;Farbe;FEN`).
+  Nachweis: Einheitstests (Perft Startstellung 20/400/8 902/197 281,
+  Kiwipete 48/2 039/97 862, Stellung 3 bis 43 238, Stellung 5 bis 62 379;
+  Schäfermatt auf allen Stufen gefunden, Patt, 50 Züge, Wiederholung,
+  hängende Dame wird geschlagen), `tests/schach.rs` per Touch (Start →
+  Spiele → Schach, gespeicherte Partie Dh5xf7# → „Matt“, danach keine
+  Züge mehr; Neues Spiel, e2 grün mit Punkt auf e4, e2–e4 und
+  Computer-Antwort, gespeichert; Zurück → Startstellung; Umwandlung a7–a8
+  per Menü „Springer“; „Schwarz spielen“ dreht das Brett, der Computer
+  eröffnet; z63_*). Zeit am PC: Tiefe 3 höchstens 5 ms (Kiwipete).
+  Board (Guition, Szene `schach`, Testbuild ohne Speichern): Stufe
+  Schwer, „Schwarz spielen“ → Computer Sb1–c3 in 30 ms, e7–e5 per
+  Autopilot → Sg1–f3 in 60 ms, Bild mit gedrehtem Brett, 0 Abstürze.
+  Suite FEHLER=0 (64 desktop 216); Guition 5 790 128 B (95,0 %), Desktop
+  bereit nach 505 ms.
+- [x] **Z64 Review Z61 + Z47** – Befunde des Review-Subagenten, alle
+  behoben: SX1262 Datenblatt 15.1 war vertauscht (Bit 2 von 0x0889 jetzt
+  nur bei 500 kHz aus; die Nachbildung prüft das bei jedem SetTx);
+  Sperre des LoRa-Busses wurde am Guition (ohne `bus_setzen`) zuerst im
+  Programm-Heap angelegt → jetzt im Kern-Abschnitt; Dateiserver über die
+  Socket-Schicht des Kerns (Zwangsbeenden schliesst Port und
+  Verbindungen), Frist 10 s für den Anfragekopf, 15 s ohne Fortschritt,
+  „Beenden“/Schliessen wirken auch mitten in einer Übertragung (Test: eine
+  Gegenstelle, die nur „GET /“ schickt, hält „Beenden“ nicht auf), ein
+  Lesefehler beim Herunterladen zählt nicht als gesendet; Meshtastic:
+  Sendeliste höchstens 32, Knoteninfo-Antwort je Knoten höchstens alle 5
+  Minuten und nur mit freier Sendezeit, `next_hop` beachtet und beim
+  Weiterleiten auf 0, Routing-ACK für Direktnachrichten mit `want_ack`,
+  Namen in Bytes begrenzt (39/4, an Zeichengrenzen), nach Funkfehler
+  hängt das Senden nicht mehr; Firmware wartet nach NSS hoch 1 µs auf
+  BUSY. Nachweis: neuer Einheitstest `mesh::regeln_aus_dem_review`,
+  Touch-Tests meshtastic und dateiserver grün (Suite FEHLER=0, s. Z63).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

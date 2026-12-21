@@ -1290,7 +1290,7 @@ const ZEILE_M: i32 = 44;
 /// Gehört ins Startmenü-Ordner „Spiele“: die Vollbild-Spiele (Start per
 /// Neustart) und die Fenster-Spiele Zahlenschieber und Minenfeld.
 fn ist_spiel(programm: &str) -> bool {
-    programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld" | "sudoku" | "vier" | "schlange" | "paare" | "solitaer")
+    programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld" | "sudoku" | "vier" | "schlange" | "paare" | "solitaer" | "schach")
 }
 
 /// Z58: Netzwerk-Programme stehen im Unterordner „Netzwerk...“ von „Mehr

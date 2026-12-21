@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Chess (new):** play against the computer (three levels), as White or Black, with take-back and promotion menu; the game is saved.
+- **Files over Wi-Fi:** a slow or stalled browser can no longer keep the window from closing; ending the program from the task manager also closes the port.
 - **Meshtastic (Beta, new):** ESP32-OS can act as a Meshtastic node on the public LongFast channel (EU 868) with an SX1262 LoRa module on the Waveshare pin header: chat, node list, relaying, 10 % airtime limit. Tested on the PC against a chip emulation and a real captured packet; radio not yet tested on hardware.
 - **Files over Wi-Fi (new):** while the window is open, any browser in the same Wi-Fi can browse the SD card, download files and upload new ones (address with a random key shown on screen; SD card only, no delete).
 - **Calendar appointments:** tap a day to see and add appointments (title, time, reminder from "at start" to "1 day before"); days with appointments show a dot; the reminder pops up as a notification and wakes the screen.

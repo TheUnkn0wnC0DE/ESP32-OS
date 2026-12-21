@@ -76,6 +76,10 @@ impl Bus for Stiftleiste {
             *b = ein;
         }
         hw::set(p.nss, true);
+        // BUSY steigt erst bis 600 ns nach NSS hoch: mindestens 1 µs warten,
+        // sonst sieht der nächste Befehl BUSY noch tief (Review Z47)
+        let t = hw::now_us();
+        while hw::now_us() - t < 2 {}
     }
 
     fn busy(&mut self) -> bool {

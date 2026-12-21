@@ -12,8 +12,9 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use kern::sprache::t;
 use kern::sys;
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use kern::netz::{self, fehler::EWOULDBLOCK};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::Instant;
 use std::time::Duration;
 
 pub const PORT: u16 = 8080;
@@ -215,29 +216,110 @@ struct Zustand {
     fehler: Option<String>,
 }
 
-fn antwort(s: &mut TcpStream, status: &str, typ: &str, inhalt: &[u8]) {
+/// Frist für den ganzen Anfragekopf (langsame Gegenstellen halten sonst
+/// das Fenster fest; Review Z61).
+const KOPF_FRIST: Duration = Duration::from_secs(10);
+/// Frist ohne Fortschritt beim Senden und Empfangen.
+const STILL_FRIST: Duration = Duration::from_secs(15);
+
+/// Eine angenommene Verbindung über die Socket-Schicht des Kerns (das
+/// Programmende schliesst sie auch beim Zwangsbeenden). Gewartet wird in
+/// kurzen Schritten; dazwischen wirken „Beenden“ und das Schliessen des
+/// Fensters sofort, auch mitten in einer Übertragung.
+struct Verbindung {
+    nr: u32,
+    /// „Beenden“ oder Fenster zu während der Übertragung.
+    stopp: bool,
+    /// Letzter Blick auf die Fensterereignisse.
+    geschaut: Instant,
+}
+
+impl Verbindung {
+    fn neu(nr: u32) -> Self {
+        Verbindung { nr, stopp: false, geschaut: Instant::now() }
+    }
+
+    /// Kurz warten (1 ms, damit volle Sendepuffer die Rate nicht drücken)
+    /// und alle 50 ms die Fensterereignisse ansehen; true = abbrechen.
+    fn warten(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(1));
+        if self.geschaut.elapsed() >= Duration::from_millis(50) {
+            self.geschaut = Instant::now();
+            match sys::pruefe_ereignis() {
+                2 => while sys::taste() & 0xFF != 1 {},
+                3 if matches!(sys::knopf_id() >> 8, 1 | 2) => self.stopp = true,
+                _ => {}
+            }
+        }
+        self.stopp
+    }
+
+    /// Lesen bis zur Frist; None = Fehler, Abbruch oder Zeit um, Some(0) =
+    /// Gegenstelle hat geschlossen.
+    fn lesen(&mut self, puffer: &mut [u8], frist: Instant) -> Option<usize> {
+        loop {
+            match netz::empfangen(self.nr, puffer, netz::MSG_DONTWAIT) {
+                Ok(n) => return Some(n),
+                Err(EWOULDBLOCK) => {
+                    if Instant::now() > frist || self.warten() {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Alles schreiben; false = Fehler, Abbruch oder 15 s ohne Fortschritt.
+    fn schreiben(&mut self, daten: &[u8]) -> bool {
+        let mut n = 0;
+        let mut frist = Instant::now() + STILL_FRIST;
+        while n < daten.len() {
+            match netz::senden(self.nr, &daten[n..], netz::MSG_DONTWAIT) {
+                Ok(k) if k > 0 => {
+                    n += k;
+                    frist = Instant::now() + STILL_FRIST;
+                }
+                Ok(_) | Err(EWOULDBLOCK) => {
+                    if Instant::now() > frist || self.warten() {
+                        return false;
+                    }
+                }
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+}
+
+impl Drop for Verbindung {
+    fn drop(&mut self) {
+        let _ = netz::schliessen(self.nr);
+    }
+}
+
+fn antwort(s: &mut Verbindung, status: &str, typ: &str, inhalt: &[u8]) {
     let kopf = format!("HTTP/1.1 {status}\r\nContent-Type: {typ}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", inhalt.len());
-    let _ = s.write_all(kopf.as_bytes());
-    let _ = s.write_all(inhalt);
+    let _ = s.schreiben(kopf.as_bytes()) && s.schreiben(inhalt);
 }
 
 /// Eine Anfrage bearbeiten (Verbindung danach zu).
-fn bearbeiten(mut s: TcpStream, schluessel: &str, z: &mut Zustand) {
-    let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
-    let _ = s.set_write_timeout(Some(Duration::from_secs(15)));
-    // Kopf lesen (bis 8 KB); was danach im Puffer liegt, gehört zum Inhalt
+fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
+    // Kopf lesen (bis 8 KB, höchstens 10 s); was danach im Puffer liegt,
+    // gehört zum Inhalt
     let mut kopf = Vec::with_capacity(1024);
     let mut b = [0u8; 1024];
+    let frist = Instant::now() + KOPF_FRIST;
     let ende = loop {
-        match s.read(&mut b) {
-            Ok(0) | Err(_) => return,
-            Ok(n) => kopf.extend_from_slice(&b[..n]),
+        match s.lesen(&mut b, frist) {
+            None | Some(0) => return,
+            Some(n) => kopf.extend_from_slice(&b[..n]),
         }
         if let Some(i) = kopf.windows(4).position(|w| w == b"\r\n\r\n") {
             break i + 4;
         }
         if kopf.len() > 8192 {
-            antwort(&mut s, "431 Request Header Fields Too Large", "text/plain", b"");
+            antwort(s, "431 Request Header Fields Too Large", "text/plain", b"");
             return;
         }
     };
@@ -255,50 +337,50 @@ fn bearbeiten(mut s: TcpStream, schluessel: &str, z: &mut Zustand) {
     let basis = format!("/{schluessel}");
     // Schlüssel prüfen: alles andere ist verboten
     let Some(rest_pfad) = pfad.strip_prefix(&basis) else {
-        antwort(&mut s, "403 Forbidden", "text/plain; charset=utf-8", t("Wrong address - see the screen of the device", "Falsche Adresse - siehe Bildschirm des Geräts").as_bytes());
+        antwort(s, "403 Forbidden", "text/plain; charset=utf-8", t("Wrong address - see the screen of the device", "Falsche Adresse - siehe Bildschirm des Geräts").as_bytes());
         return;
     };
     match (methode, rest_pfad) {
         ("GET", "") => {
             let kopf = format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {basis}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            let _ = s.write_all(kopf.as_bytes());
+            let _ = s.schreiben(kopf.as_bytes());
         }
         ("GET", "/") => {
             let rel = abfrage(q, "d").unwrap_or_default();
             let Some(voll) = pfad_sicher(&rel) else {
-                antwort(&mut s, "400 Bad Request", "text/plain", b"path");
+                antwort(s, "400 Bad Request", "text/plain", b"path");
                 return;
             };
             match crate::dateimanager::lesen(&voll) {
-                Ok(e) => antwort(&mut s, "200 OK", "text/html; charset=utf-8", seite(&rel, &e).as_bytes()),
-                Err(_) => antwort(&mut s, "404 Not Found", "text/plain; charset=utf-8", t("Folder not found (SD card inserted?)", "Ordner nicht gefunden (SD-Karte drin?)").as_bytes()),
+                Ok(e) => antwort(s, "200 OK", "text/html; charset=utf-8", seite(&rel, &e).as_bytes()),
+                Err(_) => antwort(s, "404 Not Found", "text/plain; charset=utf-8", t("Folder not found (SD card inserted?)", "Ordner nicht gefunden (SD-Karte drin?)").as_bytes()),
             }
         }
         ("GET", "/f") => {
             let rel = abfrage(q, "p").unwrap_or_default();
             let Some(voll) = pfad_sicher(&rel).filter(|_| !rel.trim_matches('/').is_empty()) else {
-                antwort(&mut s, "400 Bad Request", "text/plain", b"path");
+                antwort(s, "400 Bad Request", "text/plain", b"path");
                 return;
             };
-            senden(&mut s, &voll, z);
+            senden(s, &voll, z);
         }
         ("PUT", "/u") => {
             let (Some(ordner), Some(name)) = (abfrage(q, "d").and_then(|d| pfad_sicher(&d)), abfrage(q, "n").and_then(|n| name_sicher(&n))) else {
-                antwort(&mut s, "400 Bad Request", "text/plain", b"name");
+                antwort(s, "400 Bad Request", "text/plain", b"name");
                 return;
             };
             let Some(laenge) = laenge else {
-                antwort(&mut s, "411 Length Required", "text/plain", b"");
+                antwort(s, "411 Length Required", "text/plain", b"");
                 return;
             };
-            empfangen(&mut s, &ordner, &name, laenge, rest, z);
+            empfangen(s, &ordner, &name, laenge, rest, z);
         }
-        _ => antwort(&mut s, "404 Not Found", "text/plain", b""),
+        _ => antwort(s, "404 Not Found", "text/plain", b""),
     }
 }
 
 /// Datei zum Herunterladen schicken.
-fn senden(s: &mut TcpStream, voll: &str, z: &mut Zustand) {
+fn senden(s: &mut Verbindung, voll: &str, z: &mut Zustand) {
     let mut bdfe = [0u8; 40];
     if kern::datei::info(voll, &mut bdfe) != kern::datei::OK || bdfe[0] & 0x10 != 0 {
         antwort(s, "404 Not Found", "text/plain", b"");
@@ -310,21 +392,23 @@ fn senden(s: &mut TcpStream, voll: &str, z: &mut Zustand) {
         "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {groesse}\r\nContent-Disposition: attachment; filename*=UTF-8''{}\r\nConnection: close\r\n\r\n",
         url_kodieren(name).replace('/', "%2F")
     );
-    if s.write_all(kopf.as_bytes()).is_err() {
+    if !s.schreiben(kopf.as_bytes()) {
         return;
     }
     let mut puffer = vec![0u8; BLOCK];
     let mut pos = 0u64;
     while pos < groesse {
         let (c, n) = kern::datei::lesen(voll, pos, &mut puffer);
-        if (c != kern::datei::OK && c != kern::datei::EOF) || n == 0 {
+        if (c != kern::datei::OK && c != kern::datei::EOF) || n == 0 || !s.schreiben(&puffer[..n as usize]) {
             break;
         }
-        if s.write_all(&puffer[..n as usize]).is_err() {
-            z.fehler = Some(format!("{} {name}", t("Download aborted:", "Herunterladen abgebrochen:")));
-            return;
-        }
         pos += u64::from(n);
+    }
+    // Lesefehler oder Abbruch: nicht als gesendet zählen (Review Z61)
+    if pos < groesse {
+        z.fehler = Some(format!("{} {name}", t("Download aborted:", "Herunterladen abgebrochen:")));
+        sys::debug_text(&format!("Dateiserver: Herunterladen abgebrochen {voll} ({pos}/{groesse} B)"));
+        return;
     }
     z.laden += 1;
     z.zuletzt = format!("{} {name}", t("Sent:", "Gesendet:"));
@@ -333,7 +417,7 @@ fn senden(s: &mut TcpStream, voll: &str, z: &mut Zustand) {
 }
 
 /// Hochgeladene Datei schreiben (`laenge` Bytes; `anfang` schon gelesen).
-fn empfangen(s: &mut TcpStream, ordner: &str, name: &str, laenge: u64, anfang: Vec<u8>, z: &mut Zustand) {
+fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: Vec<u8>, z: &mut Zustand) {
     let mut bdfe = [0u8; 40];
     if kern::datei::info(ordner, &mut bdfe) != kern::datei::OK || bdfe[0] & 0x10 == 0 {
         antwort(s, "404 Not Found", "text/plain", b"folder");
@@ -363,9 +447,9 @@ fn empfangen(s: &mut TcpStream, ordner: &str, name: &str, laenge: u64, anfang: V
             break true;
         }
         let soll = (laenge - pos).min(BLOCK as u64) as usize;
-        match s.read(&mut block[..soll]) {
-            Ok(0) | Err(_) => break false,
-            Ok(n) => puffer.extend_from_slice(&block[..n]),
+        match s.lesen(&mut block[..soll], Instant::now() + STILL_FRIST) {
+            None | Some(0) => break false,
+            Some(n) => puffer.extend_from_slice(&block[..n]),
         }
     };
     if ok {
@@ -426,10 +510,14 @@ pub fn programm() {
         p => p as u16,
     };
     let schluessel = if FESTER_SCHLUESSEL.load(Relaxed) { TEST_SCHLUESSEL.to_string() } else { neuer_schluessel() };
-    let lauscher = kern::geschuetzt(|| {
-        let l = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))?;
-        l.set_nonblocking(true)?;
-        Ok::<_, std::io::Error>(l)
+    // Socket-Schicht des Kerns: das Programmende schliesst den Lauscher
+    // auch beim Zwangsbeenden (Review Z61)
+    let lauscher = netz::oeffnen(netz::AF_INET4, netz::SOCK_STREAM | netz::SO_NONBLOCK, netz::IPPROTO_TCP).and_then(|nr| {
+        let r = netz::binden(nr, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port)).and_then(|_| netz::lauschen(nr, 4));
+        if r.is_err() {
+            let _ = netz::schliessen(nr);
+        }
+        r.map(|_| nr)
     });
     let mut z = Zustand::default();
     let sd = crate::dateimanager::lesen(WURZEL).is_ok();
@@ -437,7 +525,10 @@ pub fn programm() {
         let w = kern::wlan::zustand();
         w.verbunden.then(|| Ipv4Addr::from(w.ip).to_string())
     };
-    let fehler_start = lauscher.as_ref().err().map(|e| format!("{} {e}", t("Server could not start:", "Server startet nicht:")));
+    let fehler_start = lauscher.as_ref().err().map(|&e| {
+        let grund = if e == netz::fehler::EADDRINUSE { t("port 8080 is in use", "Port 8080 ist belegt").to_string() } else { format!("{} {e}", t("error", "Fehler")) };
+        format!("{} {grund}", t("Server could not start:", "Server startet nicht:"))
+    });
     if lauscher.is_ok() {
         SCHLUESSEL.setzen(&schluessel);
     }
@@ -451,6 +542,9 @@ pub fn programm() {
             2 => while sys::taste() & 0xFF != 1 {},
             3 => {
                 if matches!(sys::knopf_id() >> 8, 1 | 2) {
+                    if let Ok(l) = lauscher {
+                        let _ = netz::schliessen(l);
+                    }
                     SCHLUESSEL.setzen("");
                     return;
                 }
@@ -463,13 +557,18 @@ pub fn programm() {
             ip_vorher = ip;
             zeichnen(ip_vorher.as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref());
         }
-        let Ok(l) = &lauscher else { continue };
-        let neu = kern::geschuetzt(|| l.accept().map(|(s, _)| s));
-        if let Ok(s) = neu {
-            kern::geschuetzt(|| {
-                let _ = s.set_nonblocking(false);
-                bearbeiten(s, &schluessel, &mut z);
-            });
+        let Ok(l) = lauscher else { continue };
+        if let Ok((nr, _)) = netz::annehmen(l) {
+            let mut v = Verbindung::neu(nr);
+            bearbeiten(&mut v, &schluessel, &mut z);
+            let stopp = v.stopp;
+            drop(v);
+            if stopp {
+                // „Beenden“ während einer Übertragung
+                let _ = netz::schliessen(l);
+                SCHLUESSEL.setzen("");
+                return;
+            }
             melden(&z);
             zeichnen(ip_vorher.as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref());
         }

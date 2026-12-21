@@ -356,8 +356,12 @@ fn name_aendern(z: &mut Zustand) {
     let Some(lang) = crate::dateimanager::name_dialog(t("Long name of this node", "Langer Name dieses Knotens"), &z.mesh.lang) else { return };
     let vorgabe: String = lang.chars().filter(|c| c.is_alphanumeric()).take(4).collect();
     let Some(kurz) = crate::dateimanager::name_dialog(t("Short name (max. 4 characters)", "Kurzname (höchstens 4 Zeichen)"), &vorgabe) else { return };
-    let lang: String = lang.replace(';', ",").chars().take(36).collect();
-    let kurz: String = kurz.replace(';', ",").chars().take(4).collect();
+    // Grenzen von Meshtastic in Bytes (Umlaute zählen doppelt)
+    let lang = mesh::kuerzen(lang.replace(';', ",").trim(), mesh::MAX_LANG);
+    let kurz = mesh::kuerzen(kurz.replace(';', ",").trim(), mesh::MAX_KURZ);
+    if lang.is_empty() || kurz.is_empty() {
+        return;
+    }
     z.mesh.lang = lang;
     z.mesh.kurz = kurz;
     crate::konfig::mesh_setzen(&format!("{:08x};{};{}", z.mesh.ich, z.mesh.lang, z.mesh.kurz));
@@ -391,6 +395,8 @@ fn funk_schritt(z: &mut Zustand) -> bool {
         Err(e) => {
             sys::debug_text(&format!("Meshtastic: Funkfehler {e:?}"));
             z.funk = Err(e);
+            // eine laufende Sendung kommt nie mehr an (Review Z47)
+            z.sendet = None;
             return true;
         }
     }
@@ -400,7 +406,10 @@ fn funk_schritt(z: &mut Zustand) -> bool {
                 let n = p.len();
                 match f.senden(&p) {
                     Ok(()) => z.sendet = Some(n),
-                    Err(e) => z.funk = Err(e),
+                    Err(e) => {
+                        z.funk = Err(e);
+                        z.sendet = None;
+                    }
                 }
                 neu = true;
             }
@@ -442,6 +451,7 @@ pub fn programm() {
                     K_NAME => name_aendern(&mut z),
                     K_NEU_VERSUCHEN => {
                         z.funk = funk_starten();
+                        z.sendet = None;
                         if z.funk.is_err() {
                             z.meldung = Some((t("Still no module", "Immer noch kein Modul").into(), 0xB03030));
                         }

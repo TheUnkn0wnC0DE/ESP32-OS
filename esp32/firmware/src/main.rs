@@ -596,6 +596,11 @@ fn main() {
                 desktop::dateiserver::FESTER_SCHLUESSEL.store(true, Ordering::Relaxed);
                 log::info!("Dateiserver: Testbuild, fester Schlüssel");
             }
+            // Z63: Schach-Szene ändert keine Einstellungen
+            if option_env!("ESP32OS_SCHACH_TEST").is_some() {
+                desktop::schach::OHNE_SPEICHERN.store(true, Ordering::Relaxed);
+                log::info!("Schach: Testbuild, ohne Speichern");
+            }
             if option_env!("ESP32OS_SPERRE_TEST").is_some() {
                 desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON, Ordering::Relaxed);
                 log::info!("Sperre: Testbuild, Sperrbildschirm mit Always-on");

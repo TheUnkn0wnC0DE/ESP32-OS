@@ -43,14 +43,28 @@ pub fn bus_setzen(b: Box<dyn Bus>) {
     });
 }
 
+/// Die Sperre von [`BUS`] legt ihr Betriebssystem-Objekt beim ersten
+/// Sperren an – das muss im System-Heap geschehen, nicht im Heap eines
+/// Programms (Boards ohne Stiftleiste rufen [`bus_setzen`] nie auf; Review
+/// Z47).
+fn sperre_vorbereiten() {
+    static BEREIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !BEREIT.load(std::sync::atomic::Ordering::Acquire) {
+        kern::kern_abschnitt(|| drop(BUS.lock()));
+        BEREIT.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// Gibt es überhaupt einen Bus (Board mit vorgesehener Stiftleiste)?
 pub fn hat_bus() -> bool {
+    sperre_vorbereiten();
     BUS.lock().map(|b| b.is_some()).unwrap_or(false)
 }
 
 /// Mit dem Bus arbeiten – geschützt, damit ein Zwangsbeenden nicht mitten
 /// in einer Übertragung (Sperre gehalten, NSS tief) zuschlägt.
 fn mit_bus<R>(f: impl FnOnce(&mut dyn Bus) -> R) -> Option<R> {
+    sperre_vorbereiten();
     kern::geschuetzt(|| {
         let mut g = BUS.lock().unwrap_or_else(|e| e.into_inner());
         g.as_mut().map(|b| f(b.as_mut()))
@@ -354,9 +368,10 @@ impl Sx1262 {
         let n = daten.len().min(255);
         mit_bus(|b| -> Result<(), Fehler> {
             befehl(b, &mut [SET_STANDBY, 0x00])?;
-            // Kapitel 15.1: unter 500 kHz Bit 2 von 0x0889 löschen
+            // Kapitel 15.1: Bit 2 von 0x0889 bei 500 kHz löschen, bei allen
+            // anderen Bandbreiten setzen
             let m = register_lesen(b, REG_TX_MOD)?;
-            let m = if e.bandbreite_hz == 500_000 { m | 0x04 } else { m & !0x04 };
+            let m = if e.bandbreite_hz == 500_000 { m & !0x04 } else { m | 0x04 };
             register_schreiben(b, REG_TX_MOD, &[m])?;
             paket_parameter(b, &e, n as u8)?;
             let mut d = Vec::with_capacity(n + 2);
@@ -633,6 +648,11 @@ pub mod nachbildung {
                 SET_TX if laenge_ok(4) => {
                     if self.modus != 2 {
                         self.fehler("SetTx nicht aus dem Standby".into());
+                    }
+                    // Datenblatt 15.1: Bit 2 von 0x0889 = 0 nur bei 500 kHz
+                    let bit = self.register.get(&REG_TX_MOD).copied().unwrap_or(0) & 0x04 != 0;
+                    if bit == (Some(self.modulation[1]) == bw_code(500_000)) {
+                        self.fehler("0x0889 Bit 2 passt nicht zur Bandbreite".into());
                     }
                     let n = self.paket[3] as usize;
                     let g = Gesendet {

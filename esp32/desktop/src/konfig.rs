@@ -519,3 +519,13 @@ pub fn mesh() -> Option<String> {
 pub fn mesh_setzen(text: &str) -> bool {
     speichern("mesh", text)
 }
+
+/// Z63: laufende Schachpartie (`Stufe;Farbe w|b;FEN`).
+pub fn schach() -> Option<String> {
+    lesen("schach")
+}
+
+/// Z63: Schachpartie speichern.
+pub fn schach_setzen(text: &str) -> bool {
+    speichern("schach", text)
+}
