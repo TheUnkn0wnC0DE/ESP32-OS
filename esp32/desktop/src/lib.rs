@@ -28,6 +28,7 @@ pub mod umrechner;
 pub mod wlananalyse;
 pub mod netzwerk;
 pub mod shell;
+pub mod sperre;
 pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;
@@ -617,8 +618,18 @@ impl Spiel for Desktop {
         Some(konfig::BILDSCHIRM_AUS.load(Relaxed)).filter(|&s| s > 0)
     }
 
+    /// Z51: mit Always-on kein automatischer Ruhezustand (Panel bleibt an).
     fn ruhe_nach_s(&self) -> Option<u32> {
-        Some(konfig::RUHE_NACH.load(Relaxed)).filter(|&s| s > 0)
+        Some(konfig::RUHE_NACH.load(Relaxed)).filter(|&s| s > 0 && sperre::ruhe_erlaubt())
+    }
+
+    /// Z51: Schoner an → sperren (wenn eingeschaltet), aus → Sperrbild wach.
+    fn schoner(&mut self, an: bool) {
+        sperre::schoner_meldung(an);
+    }
+
+    fn schoner_helligkeit(&self) -> u8 {
+        sperre::schoner_helligkeit()
     }
 
     fn ruhe_jetzt(&mut self) -> bool {
@@ -708,7 +719,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 35] = [
+const SHELL: [kern::ProgrammEintrag; 36] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -771,12 +782,13 @@ const SHELL: [kern::ProgrammEintrag; 35] = [
     eintrag!("wlananalyse", wlananalyse::programm, 256),
     // Z46: Netzwerk-Werkzeuge (Ergebnislisten klein)
     eintrag!("netzwerk", netzwerk::programm, 256),
+    eintrag!("@sperre", sperre::programm, 128),
 ];
 
 /// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
 #[cfg(target_pointer_width = "32")]
 pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
-    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34],
+    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34], SHELL[35],
     eintrag!("absturz_test", kolibri::absturz_test, 128),
     eintrag!("basic_gui", kolibri::basic_gui, 512),
     eintrag!("boxlib_demo", kolibri::boxlib_demo, 512),

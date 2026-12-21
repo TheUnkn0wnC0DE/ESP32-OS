@@ -4421,7 +4421,31 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Lauf FEHLER=0. Board-Fotos (`presse_lauf.ps1 -Szenen desktop`, bleiben
   lokal): Waveshare mit Uhr, echtem Wetter über WLAN und Akku 100 %;
   Guition mit Uhr und „Tap: choose place“ (kein Ort gewählt). Firmware
-  Waveshare , Guition  Bytes; beide wieder mit normaler Firmware.
+  Waveshare 6 009 232, Guition 6 006 672 Bytes; beide wieder mit normaler Firmware.
+- [x] **Z51 Sperrbildschirm mit Always-on und PIN** – Einstellungen →
+  Energie: „Sperrbildschirm“, „Always-on“ (schaltet die Sperre mit ein),
+  „PIN“ (4–8 Ziffern, zweimal eingeben; gespeichert nur als Prüfsumme).
+  Die Firmware meldet den Schoner (neue Rahmen-Funktionen `schoner`,
+  `schoner_helligkeit`): mit Sperre startet `@sperre` über allem; mit
+  Always-on bleibt das Licht auf Stufe 1, Uhr/Datum/Akku/Wecker grau auf
+  Schwarz, der Block wandert jede Minute; kein automatischer Ruhezustand.
+  Erste Berührung weckt nur, dann Wisch oder „Entsperren“ (mit PIN:
+  Ziffernfeld, nach 5 Fehlern 30 s warten). Standard: aus.
+  Umgesetzt (`desktop/src/sperre.rs`, Einstellungen Energie, Rahmen in
+  `konsole`, Firmware `main.rs`). Nachweis: Test `sperrbildschirm_per_touch`
+  grün – ohne Sperre sperrt der Schoner nicht; Always-on per Touch
+  (`lock=3`); Schoner → gesperrt, Helligkeit 1, kein Ruhezustand
+  (z51_always_on), Aufwecken (z51_gesperrt), Tipp daneben entsperrt nicht,
+  Wisch entsperrt; PIN 2580: 1111 abgewiesen (z51_pin_falsch), 2580
+  entsperrt, in der Konfiguration nur die Prüfsumme; Sperre per Touch aus →
+  Schoner sperrt nicht mehr, Licht 0. Voller Lauf FEHLER=0 (p5_energie neu).
+  Board (Waveshare, `presse_lauf.ps1 -Szenen sperre`: Schoner nach 15 s,
+  Sperre nur im Testbuild): Log „Bildschirmschoner: Hintergrundlicht aus“ →
+  „Sperre: gesperrt“ → „aufgeweckt“ → „Sperre: entsperrt“; Fotos
+  Always-on (Block verschoben) und Sperrbild. Erster Bau scheiterte:
+  `konsole::Rahmen` reichte die neuen Funktionen nicht weiter – ergänzt.
+  Firmware Waveshare 6 022 848 (96,7 %), Guition 6 020 272 (98,8 %, noch
+  ~74 KB); beide mit normaler Firmware, Desktop bereit 500/507 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

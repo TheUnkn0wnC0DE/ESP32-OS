@@ -104,6 +104,19 @@ pub fn widget_lesen(schluessel: &str) -> Option<String> {
     lesen(schluessel)
 }
 
+/// Z51: Sperrbildschirm (Bits `sperre::SPERRE_AN`, `sperre::ALWAYS_ON`).
+pub fn sperre_setzen(bits: u8) -> bool {
+    crate::sperre::MODUS.store(bits & 3, Ordering::Relaxed);
+    speichern("lock", &(bits & 3).to_string())
+}
+
+/// Z51: PIN setzen (nur die Prüfsumme wird gespeichert) oder entfernen.
+pub fn pin_setzen(pin: Option<&str>) -> bool {
+    let s = pin.map_or(0, crate::sperre::pin_pruefsumme);
+    crate::sperre::PIN.store(s, Ordering::Relaxed);
+    speichern("pin", &format!("{s:08x}"))
+}
+
 /// Z50: eingeschaltete Widgets (Bits, siehe `widgets::Kachel::bit`).
 pub fn widgets_setzen(bits: u8) -> bool {
     crate::widgets::AN.store(bits & 0x0F, Ordering::Relaxed);
@@ -171,6 +184,13 @@ pub fn laden() {
     {
         let an = zahl("alarm_on").is_some_and(|a| a != 0);
         WECKER.store(h * 60 + m | u32::from(an) << 16, Ordering::Relaxed);
+    }
+    // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
+    if let Some(b) = zahl("lock") {
+        crate::sperre::MODUS.store((b & 3) as u8, Ordering::Relaxed);
+    }
+    if let Some(p) = lesen("pin").and_then(|p| u32::from_str_radix(p.trim(), 16).ok()) {
+        crate::sperre::PIN.store(p, Ordering::Relaxed);
     }
     // Z50: Widgets (Standard: alle an)
     if let Some(b) = zahl("widgets") {

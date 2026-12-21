@@ -94,6 +94,13 @@ pub trait Spiel {
     }
     /// Die laufende Berührung dient nur dem Aufwecken (nicht weitergeben).
     fn eingabe_sperren(&mut self, _an: bool) {}
+    /// Bildschirmschoner an (Licht aus bzw. gedimmt) oder wieder aus (Z51:
+    /// Sperrbildschirm).
+    fn schoner(&mut self, _an: bool) {}
+    /// Helligkeit während des Schoners (0 = Licht aus; Z51 Always-on: 1).
+    fn schoner_helligkeit(&self) -> u8 {
+        0
+    }
     /// Vor dem Neustart in ein anderes Spiel (Einstellungen sichern o. ä.).
     fn beenden(&mut self) {}
     /// Jedes Bild so viele Bildwechsel des Displays lang zeigen (1 = volle
@@ -231,6 +238,15 @@ impl Rahmen {
 
     pub fn eingabe_sperren(&mut self, an: bool) {
         self.spiel.eingabe_sperren(an);
+    }
+
+    /// Z51: Schoner an/aus an das Spiel bzw. den Desktop melden.
+    pub fn schoner(&mut self, an: bool) {
+        self.spiel.schoner(an);
+    }
+
+    pub fn schoner_helligkeit(&self) -> u8 {
+        self.spiel.schoner_helligkeit()
     }
 
     pub fn beenden(&mut self) {

@@ -39,6 +39,14 @@ pub const WLAN: u32 = 110;
 pub const WLAN_ZEILEN: usize = 4;
 /// System (U1): nach Updates suchen, installieren.
 pub const UPDATE_SUCHEN: u32 = 160;
+/// Z51: Sperrbildschirm an/aus, Always-on an/aus, PIN festlegen/entfernen.
+pub const SPERRE: u32 = 180;
+pub const ALWAYS_ON: u32 = 181;
+pub const PIN: u32 = 182;
+/// Lage der drei Sperr-Knöpfe auf der Seite Energie (x, y, w, h).
+pub fn sperre_knopf_lage(id: u32) -> (i32, i32, i32, i32) {
+    (10 + (id - SPERRE) as i32 * 206, 216, 200, 40)
+}
 /// Z50: Widgets an/aus (170 + Index in `widgets::ALLE`).
 pub const WIDGET: u32 = 170;
 /// Lage des Widget-Schalters `i` auf der Seite Anzeige (x, y, w, h).
@@ -350,7 +358,15 @@ fn zeichnen(z: &Zustand) {
                 let an = ruhe == *s;
                 knopf(RUHE + i as u32, 10 + i as i32 * 102, 164, 96, 44, if an { BLAU } else { 0xD8D8D8 }, &dauer(*s), if an { 0xFFFFFF } else { 0 });
             }
-            text(20, 220, t("Touch wakes the device.", "Berühren weckt das Gerät."), 0x606060);
+            // Z51: Sperrbildschirm, Always-on, PIN
+            let m = crate::sperre::MODUS.load(Relaxed);
+            let sperre = m & crate::sperre::SPERRE_AN != 0;
+            let aod = sperre && m & crate::sperre::ALWAYS_ON != 0;
+            let pin = crate::sperre::PIN.load(Relaxed) != 0;
+            let schalter = |id: u32, an: bool, s: &str| knopf(id, sperre_knopf_lage(id).0, 216, 200, 40, if an { BLAU } else { 0xD8D8D8 }, s, if an { 0xFFFFFF } else { 0 });
+            schalter(SPERRE, sperre, if sperre { t("Lock screen: on", "Sperrbildschirm: an") } else { t("Lock screen: off", "Sperrbildschirm: aus") });
+            schalter(ALWAYS_ON, aod, if aod { t("Always-on: on", "Always-on: an") } else { t("Always-on: off", "Always-on: aus") });
+            schalter(PIN, pin, if pin { t("PIN: on (remove)", "PIN: an (entfernen)") } else { t("PIN: set ...", "PIN: festlegen ...") });
         }
         Seite::Wlan => crate::wlan::zeichnen(&z.wlan, 6, 58, WLAN_ZEILEN, WLAN),
         // Q2: keine eigene Seite – die Kachel startet die Ortssuche der
@@ -497,6 +513,29 @@ pub fn programm() {
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
+                    SPERRE => z.meldung = gespeichert(konfig::sperre_setzen(crate::sperre::MODUS.load(Relaxed) ^ crate::sperre::SPERRE_AN)),
+                    ALWAYS_ON => {
+                        // Always-on gilt nur mit Sperrbildschirm: schaltet ihn mit ein
+                        let m = crate::sperre::MODUS.load(Relaxed);
+                        let neu = if m & crate::sperre::ALWAYS_ON != 0 && m & crate::sperre::SPERRE_AN != 0 { m & !crate::sperre::ALWAYS_ON } else { m | crate::sperre::ALWAYS_ON | crate::sperre::SPERRE_AN };
+                        z.meldung = gespeichert(konfig::sperre_setzen(neu));
+                    }
+                    PIN if crate::sperre::PIN.load(Relaxed) != 0 => z.meldung = gespeichert(konfig::pin_setzen(None)),
+                    PIN => {
+                        if let Some(p) = crate::dateimanager::name_dialog(t("New PIN (4-8 digits)", "Neue PIN (4-8 Ziffern)"), "") {
+                            let p = p.trim().to_string();
+                            z.meldung = if !crate::sperre::pin_gueltig(&p) {
+                                t("PIN: 4 to 8 digits", "PIN: 4 bis 8 Ziffern").to_string()
+                            } else if crate::dateimanager::name_dialog(t("Repeat PIN", "PIN wiederholen"), "").is_some_and(|q| q.trim() == p) {
+                                // PIN ohne Sperrbildschirm wäre wirkungslos: mit einschalten
+                                let m = crate::sperre::MODUS.load(Relaxed);
+                                let ok = konfig::pin_setzen(Some(&p)) && konfig::sperre_setzen(m | crate::sperre::SPERRE_AN);
+                                gespeichert(ok)
+                            } else {
+                                t("PINs differ - not set", "PINs verschieden - nicht gesetzt").to_string()
+                            };
+                        }
+                    }
                     id if (WIDGET..WIDGET + crate::widgets::ALLE.len() as u32).contains(&id) => {
                         let b = crate::widgets::ALLE[(id - WIDGET) as usize].bit();
                         z.meldung = gespeichert(konfig::widgets_setzen(crate::widgets::AN.load(Relaxed) ^ b));

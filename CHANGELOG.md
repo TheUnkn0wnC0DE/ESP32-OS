@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Lock screen:** optional lock screen with always-on display (dimmed clock, date, battery, alarm that moves every minute) and PIN (Settings > Power).
 - **Desktop widgets:** clock with date, weather, battery and next alarm as tiles next to the icons (when there is room); tap opens the app, each tile can be switched off in Settings > Display.
 - **Battery gauge (Waveshare):** the board measures its battery itself (GPIO20, divider 3.0) – percentage in the taskbar, no soldering.
 - **Network tools (new):** network info and internet check, TCP ping, device search and port check in your own network.

@@ -583,6 +583,13 @@ fn main() {
             // Q2.2: wo kein Fenster liegt, zeigt der Kern seinen Hintergrund –
             // am Board die Startfarbe statt Hellblau (0x3A6EA5)
             kern::fenster::mit_welt(|w| w.hintergrund = desktop::shell::START_GRUND);
+            // Entwicklung (Z51): `ESP32OS_SPERRE_TEST=1` – Sperrbildschirm mit
+            // Always-on nur in diesem Build (nicht gespeichert; die
+            // Einstellungen des Nutzers bleiben unverändert)
+            if option_env!("ESP32OS_SPERRE_TEST").is_some() {
+                desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON, Ordering::Relaxed);
+                log::info!("Sperre: Testbuild, Sperrbildschirm mit Always-on");
+            }
             if let Err(e) = kern::skin::anwenden(kern::skin::STANDARD, 2) {
                 log::error!("Skin: {e}");
             }
@@ -884,6 +891,7 @@ fn main() {
                     log::info!("Bildschirmschoner: vom Programm geweckt");
                 }
                 schoner_dunkel = false;
+                rahmen.schoner(false);
                 pudding_fw::wlan::SPAREN.store(false, Ordering::Relaxed);
             }
             letzte_eingabe = start;
@@ -904,6 +912,7 @@ fn main() {
                 } else {
                     log::info!("Bildschirmschoner: aufgeweckt");
                 }
+                rahmen.schoner(false);
             }
             schoner_dunkel = false;
             pudding_fw::wlan::SPAREN.store(false, Ordering::Relaxed);
@@ -924,6 +933,7 @@ fn main() {
         if !schoner_dunkel && aus_us.is_some_and(|a| start - letzte_eingabe > a) {
             schoner_dunkel = true;
             pudding_fw::wlan::SPAREN.store(true, Ordering::Relaxed);
+            rahmen.schoner(true);
             log::info!("Bildschirmschoner: Hintergrundlicht aus");
         }
         let ruhe_us = aus_us.zip(rahmen.ruhe_nach_s()).map(|(a, r)| a + i64::from(r) * 1_000_000);
@@ -939,6 +949,9 @@ fn main() {
             pudding_fw::wlan::SPAREN.store(true, Ordering::Relaxed);
             let (a, b) = disp.schlafen(true);
             log::info!("Ruhezustand: Panel schläft ({a}/{b}){}", if jetzt_ruhe { ", aus dem Menü" } else { "" });
+            if !schoner_dunkel {
+                rahmen.schoner(true);
+            }
             schoner_dunkel = true;
             ruhe = true;
         }
@@ -1009,7 +1022,8 @@ fn main() {
             // SAFETY: Neustart; alles Nötige ist gespeichert.
             unsafe { esp_idf_svc::sys::esp_restart() };
         }
-        disp.set_brightness(if schoner_dunkel { 0 } else { rahmen.helligkeit() });
+        // Z51: Always-on hält das Licht während des Schoners gedimmt an
+        disp.set_brightness(if schoner_dunkel { rahmen.schoner_helligkeit() } else { rahmen.helligkeit() });
         if let Some(b) = battery.as_mut() {
             battery_t += 1;
             if battery_t % 110 == 1 {
