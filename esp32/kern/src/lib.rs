@@ -21,6 +21,7 @@ pub mod abruf;
 pub mod aktualisierung;
 mod alloc;
 pub mod datei;
+pub mod dunkel;
 pub mod fenster;
 pub mod grafik;
 pub mod heap;

@@ -9,21 +9,32 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 21.12. (Nacht) – Z48 Akku, Z50 Widgets gepusht; Z51 Sperrbildschirm in Arbeit
+## 21.12. (früh) – Z51 Sperrbildschirm, Z52 Review, Z49a Platz, Z53 dunkles Design
 
-- Z46 Netzwerk-Werkzeuge, Z48 Akkuanzeige Waveshare (GPIO20, Faktor 3,
-  am Board 4200 mV / 100 %) und Z50 Widgets (Uhr, Wetter, Akku, Wecker)
-  sind gepusht; beide Boards laufen mit der normalen Z50-Firmware.
-- Platz: Guition-App-Partition zu 98,6 % voll (6 094 848 Bytes, noch
-  ~88 KB), Waveshare 96,5 %. **Entscheidung des Nutzers nötig (Z49):**
-  (a) ohne Datenrisiko: Desktop-Code auf Grösse optimieren (opt-level
-  „s“ nur für das Paket `desktop`) – erst messen (Grösse, Zeichenzeiten);
-  (b) Partitionen: Doom/Quake-Slots verkleinern (je ~0,4 MB frei) und die
-  App-Slots vergrössern – Daten-Partitionen (nvs, daten) bleiben, aber
-  ältere Geräte können dann einmal nicht per OTA aktualisieren (Firmware
-  grösser als ihr alter Slot) → einmal per USB flashen.
-- Wünsche des Nutzers (20.12.) stehen in PLAN unter Z48–Z50 und
-  „Nutzerwünsche“; nächster Punkt Z51 Sperrbildschirm.
+Erledigt und gepusht (Nachweis je Punkt in PLAN):
+- Z46 Netzwerk-Werkzeuge, Z48 Akkuanzeige (Waveshare, GPIO20), Z50 Widgets
+  (Uhr, Wetter, Akku, Wecker auf dem Desktop).
+- Z51 Sperrbildschirm: Einstellungen → Energie → „Sperrbildschirm“,
+  „Always-on“ (gedimmte Uhr, wandert jede Minute), „PIN“ (4–8 Ziffern, nur
+  Prüfsumme gespeichert). Entsperren per Wisch oder Knopf, mit PIN über
+  Ziffernfeld. Am Waveshare getestet (Schoner sperrt, Wecken, Entsperren).
+- Z52 Review von Z38–Z51 (11 Befunde, alle behoben): u. a. Wisch auf dem
+  Sperrbild ging an die App darunter; „Wecker stoppen“ auf dem Sperrbild;
+  Neustart umging die PIN; Wetter-Kachel holt in eigenem Faden.
+- Z49 Teil (a): Desktop-Code auf Grösse optimiert – Guition −404 KB
+  (jetzt 92 % statt 98,8 % voll), gleich schnell (Start 503 ms, Musik in
+  Echtzeit). Teil (b) Partitionen bleibt offen (siehe unten).
+
+In Arbeit / nächste Punkte:
+- Z53 dunkles Design (Einstellungen → Anzeige → „Dunkel“): fertig und am
+  PC getestet; volle Testreihe und Flashen laufen.
+- Danach: Suche im Startmenü + zuletzt benutzt, Wake-on-LAN, RSS,
+  Kalender-Termine, Dateien über WLAN, Meshtastic (Beta), Schach.
+
+Frage an den Nutzer: **Z49 (b)** – Partitionen umbauen (doom/quake-Slots
+kleiner, App-Slots grösser)? Mit (a) ist wieder genug Platz; (b) braucht
+einmal Flashen per USB, Spielstände/Daten bleiben. Empfehlung: vorerst
+nicht nötig.
 
 ## 20.12. – Z23 bis Z46 gepusht (JavaScript-Anbindung, UI-Runde 4)
 

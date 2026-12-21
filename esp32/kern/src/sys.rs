@@ -54,13 +54,16 @@ fn mit_fenster<R>(f: impl FnOnce(&mut Zeichner<'_>) -> R) -> Option<R> {
             let _messen = ArbeitMessen(t1);
             let skin = w.skin.clone();
             let fz = w.faden(tid)?;
+            let hell = fz.hell;
             let fe = fz.fenster.as_mut()?;
             let (ax, ay, aw, ah) = fe.arbeitsbereich(&skin);
             let relativ = fe.flags & 2 != 0;
             let (bw, bh) = (fe.w, fe.h);
             let versatz = fe.versatz;
             let mit_skin = matches!(fe.stil, 3 | 4);
+            let dunkel = crate::dunkel::AN.load(Relaxed) && fe.ebene == 0 && !hell;
             let mut z = Zeichner::neu(&mut fe.buf);
+            z.dunkel = dunkel;
             if relativ {
                 z.ox = ax;
                 z.oy = ay;
@@ -110,9 +113,17 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
     let system_frei = crate::grafik::fenster_grenze(prozess::eigener_ist_dienst(), prozess::system_frei(), prozess::system_frei_gesamt());
     let mut kein_speicher = None;
     mit_faden(|w, s| {
+        // dunkles Design: Farbe des Arbeitsbereichs umrechnen (normale
+        // Fenster; ein neues Fenster ist normal)
+        let edx = match w.slots[s].as_ref() {
+            Some(fz) if crate::dunkel::AN.load(Relaxed) && !fz.hell && fz.fenster.as_ref().is_none_or(|f| f.ebene == 0) => {
+                edx & 0xFF00_0000 | crate::dunkel::farbe(edx & 0xFF_FFFF) & 0xFF_FFFF
+            }
+            _ => edx,
+        };
         let (sw, sh) = (w.w, w.h);
         let skin = w.skin.clone();
-        let titel_farbe = w.farben[4];
+        let titel_farbe = w.titel_farbe();
         let neu = w.slots[s].as_ref().is_some_and(|f| f.fenster.is_none());
         if neu {
             let (mut x, mut y) = (hoch(ebx), hoch(ecx));
@@ -210,6 +221,24 @@ pub fn fenster(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
     }
 }
 
+/// ESP32-OS: rechnet der Kern die Farben des eigenen Fensters gerade um
+/// (dunkles Design)? Für Bilder, die ein Programm selbst mit dem Grund
+/// mischt (Symbole mit Alpha).
+pub fn dunkel_aktiv() -> bool {
+    crate::dunkel::AN.load(Relaxed)
+        && mit_faden(|w, s| w.slots[s].as_ref().is_some_and(|f| !f.hell && f.fenster.as_ref().is_none_or(|fe| fe.ebene == 0))).unwrap_or(false)
+}
+
+/// ESP32-OS: Programm bleibt im dunklen Design hell (Spiele und Bilder
+/// mit festen Farben, z. B. Karten, Spielfelder).
+pub fn hell_bleiben() {
+    mit_faden(|w, s| {
+        if let Some(fz) = w.slots[s].as_mut() {
+            fz.hell = true;
+        }
+    });
+}
+
 /// Funktion 71.1: Fenstertitel setzen.
 pub fn titel(t: &str) {
     mit_faden(|w, s| {
@@ -234,7 +263,7 @@ pub fn fenster_bewegen(x: i32, y: i32, bw: i32, bh: i32) {
     let system_frei = prozess::system_frei();
     mit_faden(|w, s| {
         let skin = w.skin.clone();
-        let titel_farbe = w.farben[4];
+        let titel_farbe = w.titel_farbe();
         let aktiv = w.aktiv() == Some(s);
         let (sw, sh) = (w.w, w.h);
         let alt = w.fenster_rechteck(s);
@@ -311,17 +340,17 @@ pub fn neuzeichnen(sub: u32) {
 
 /// Funktion 1.
 pub fn pixel(x: i32, y: i32, farbe: u32) {
-    mit_fenster(|z| z.pixel(x, y, farbe));
+    mit_fenster(|z| z.pixel(x, y, z.farbe(farbe)));
 }
 
 /// Funktion 13: `ebx` = x·65536 + Breite, `ecx` = y·65536 + Höhe.
 pub fn rechteck(ebx: u32, ecx: u32, farbe: u32) {
-    mit_fenster(|z| z.rechteck(hoch(ebx), hoch(ecx), tief(ebx), tief(ecx), farbe));
+    mit_fenster(|z| z.rechteck(hoch(ebx), hoch(ecx), tief(ebx), tief(ecx), z.farbe(farbe)));
 }
 
 /// Funktion 38: `ebx` = x0·65536 + x1, `ecx` = y0·65536 + y1.
 pub fn linie(ebx: u32, ecx: u32, farbe: u32) {
-    mit_fenster(|z| z.linie(hoch(ebx), hoch(ecx), tief(ebx), tief(ecx), farbe));
+    mit_fenster(|z| z.linie(hoch(ebx), hoch(ecx), tief(ebx), tief(ecx), z.farbe(farbe)));
 }
 
 /// Funktion 7: Bild BGR (3 Byte/Pixel), `ecx` = w·65536 + h, `edx` = x·65536 + y.
@@ -372,13 +401,14 @@ pub fn text(ebx: u32, ecx: u32, t: &[u8], esi: u32, edi: u32) {
     let max = if null { usize::MAX } else { esi as usize };
     let mult = (ecx >> 24 & 7) as i32 + 1;
     let zeichen = schrift::zeichen(t, k, null, max);
-    let farbe = zu565(ecx);
-    let hg = (ecx & 0x4000_0000 != 0).then(|| zu565(edi));
+    let mit_hg = ecx & 0x4000_0000 != 0;
     mit_fenster(|z| {
-        if let Some(h) = hg {
+        if mit_hg {
             let (zw, zh) = k.zelle();
-            z.fuellen565(hoch(ebx), tief(ebx), zw * mult * zeichen.len() as i32, zh * mult, h);
+            z.fuellen565(hoch(ebx), tief(ebx), zw * mult * zeichen.len() as i32, zh * mult, zu565(z.farbe(edi)));
         }
+        // dunkles Design: Farbe, die sich vom Grund unter dem Text abhebt
+        let farbe = zu565(z.textfarbe(ecx & 0xFF_FFFF, hoch(ebx), tief(ebx)));
         schrift::zeichnen(&zeichen, k, mult, hoch(ebx), tief(ebx), &mut |x, y, w, h| z.fuellen565(x, y, w, h, farbe), None);
     });
 }
@@ -430,7 +460,9 @@ pub fn knopf(ebx: u32, ecx: u32, edx: u32, esi: u32) {
     let kein_rahmen = edx & 0x2000_0000 != 0;
     mit_faden(|w, s| {
         let skin = w.skin.clone();
+        let hell = w.slots[s].as_ref().is_some_and(|f| f.hell);
         let Some(f) = w.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) else { return };
+        let dunkel = crate::dunkel::AN.load(Relaxed) && f.ebene == 0 && !hell;
         let (ox, oy) = f.ursprung(&skin);
         let (x, y, bw, bh) = (hoch(ebx) + ox, hoch(ecx) + oy, tief(ebx) + 1, tief(ecx) + 1);
         if bw <= 0 || bh <= 0 || bw >= 0x8000 || bh >= 0x8000 {
@@ -454,7 +486,9 @@ pub fn knopf(ebx: u32, ecx: u32, edx: u32, esi: u32) {
             if let Some((ax, ay, aw, ah)) = innen {
                 z.clip = Clip { x0: ax, y0: ay, x1: ax + aw, y1: ay + ah };
             }
-            knopf_zeichnen(&mut z, x, y, bw, bh, esi & 0xFF_FFFF);
+            z.dunkel = dunkel;
+            let c = z.farbe(esi & 0xFF_FFFF);
+            knopf_zeichnen(&mut z, x, y, bw, bh, c);
             // nur der Knopf hat sich geändert (Tastatur: eine Taste neu)
             let (fx, fy, sichtbar) = (f.x, f.y, !f.minimiert);
             if sichtbar {

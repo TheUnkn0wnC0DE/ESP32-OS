@@ -47,6 +47,8 @@ pub const PIN: u32 = 182;
 pub fn sperre_knopf_lage(id: u32) -> (i32, i32, i32, i32) {
     (10 + (id - SPERRE) as i32 * 206, 216, 200, 40)
 }
+/// Z53: dunkles Design an/aus (Seite Anzeige, neben „Drehen“).
+pub const DUNKEL: u32 = 175;
 /// Z50: Widgets an/aus (170 + Index in `widgets::ALLE`).
 pub const WIDGET: u32 = 170;
 /// Lage des Widget-Schalters `i` auf der Seite Anzeige (x, y, w, h).
@@ -237,6 +239,9 @@ fn zeichnen(z: &Zustand) {
             let an = konfig::GEDREHT.load(Relaxed);
             let a = if an { t("Rotate screen 180 degrees: on", "Bildschirm um 180 Grad drehen: an") } else { t("Rotate screen 180 degrees: off", "Bildschirm um 180 Grad drehen: aus") };
             knopf(DREHEN, 20, 176, 420, 40, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
+            let an = kern::dunkel::AN.load(Relaxed);
+            let a = if an { t("Dark: on", "Dunkel: an") } else { t("Dark: off", "Dunkel: aus") };
+            knopf(DUNKEL, 450, 176, 160, 40, if an { BLAU } else { 0xD8D8D8 }, a, if an { 0xFFFFFF } else { 0 });
             // Z50: Widgets auf dem Desktop einzeln an/aus
             text(20, 234, "Widgets:", 0x202020);
             let bits = crate::widgets::AN.load(Relaxed);
@@ -513,6 +518,7 @@ pub fn programm() {
                     }
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
+                    DUNKEL => z.meldung = gespeichert(konfig::dunkel_setzen(!kern::dunkel::AN.load(Relaxed))),
                     SPERRE => z.meldung = gespeichert(konfig::sperre_setzen(crate::sperre::MODUS.load(Relaxed) ^ crate::sperre::SPERRE_AN)),
                     ALWAYS_ON => {
                         // Always-on gilt nur mit Sperrbildschirm: schaltet ihn mit ein

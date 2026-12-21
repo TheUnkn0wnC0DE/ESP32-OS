@@ -595,6 +595,8 @@ fn zeichnen(s: &Spiel, sekunden: u32, beste: u32) {
 
 /// Programm „solitaer“.
 pub fn programm() {
+    // Z53: Karten bleiben im dunklen Design weiss
+    sys::hell_bleiben();
     let mut beste = konfig::bestzeit_solitaer();
     let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
     let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x2545_F491 });

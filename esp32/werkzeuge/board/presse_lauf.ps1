@@ -34,6 +34,8 @@ function Bauen([string]$Nur, [string]$Log) {
 # Szene: Umgebung (Name=Wert), Fotozeiten, Laufzeit; Spiel = doomapp/quakeapp
 $alle = [ordered]@{
     'desktop'      = @{ Umg = @{}; Bilder = '20'; Sek = 45 }
+    # Z53: dunkles Design (nur im Testbuild an, nicht gespeichert)
+    'dunkel'       = @{ Umg = @{ ESP32OS_DUNKEL_TEST = '1'; ESP32OS_START = 'einstellungen display' }; Bilder = '20'; Sek = 40 }
     # Z51: Schoner nach 15 s sperrt (Always-on), Tipp weckt, Tipp auf „Entsperren“
     'sperre'       = @{ Umg = @{ ESP32OS_SCHONER_S = '15'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_AUTOPILOT = '32000:320:150:1,32120:320:150:0,38000:320:291:1,38120:320:291:0' }; Bilder = '28,35,44'; Sek = 60 }
     'startmenue'   = @{ Umg = @{ ESP32OS_AUTOPILOT = '20000:40:340:1,20120:40:340:0' }; Bilder = '24'; Sek = 50 }

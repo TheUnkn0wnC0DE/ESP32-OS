@@ -166,6 +166,9 @@ pub fn laden() {
         HELLIGKEIT.store(h.clamp(1, 10) as u8, Ordering::Relaxed);
     }
     GEDREHT.store(zahl("rotate_180").is_some_and(|d| d != 0), Ordering::Relaxed);
+    // Z53: dunkles Design (Standard: aus)
+    // (Entwicklungs-Build `ESP32OS_DUNKEL_TEST=1`: an, ohne zu speichern)
+    kern::dunkel::setzen(option_env!("ESP32OS_DUNKEL_TEST").is_some() || zahl("dark").is_some_and(|d| d != 0));
     if let Some(v) = zahl("volume") {
         LAUTSTAERKE.store(v.clamp(0, 10) as u8, Ordering::Relaxed);
     }
@@ -246,6 +249,12 @@ pub fn helligkeit_setzen(h: u8) -> bool {
 pub fn gedreht_setzen(an: bool) -> bool {
     GEDREHT.store(an, Ordering::Relaxed);
     speichern("rotate_180", if an { "1" } else { "0" })
+}
+
+/// Z53: dunkles Design an/aus (gilt sofort für alle Fenster).
+pub fn dunkel_setzen(an: bool) -> bool {
+    kern::dunkel::setzen(an);
+    speichern("dark", if an { "1" } else { "0" })
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {

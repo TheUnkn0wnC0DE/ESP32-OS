@@ -121,6 +121,8 @@ pub struct Zeichner<'a> {
     pub clip: Clip,
     /// Umrandung aller geschriebenen Pixel (Pufferkoordinaten, Dirty-Rect).
     pub beruehrt: Clip,
+    /// Dunkles Design für dieses Fenster: Farben umrechnen ([`crate::dunkel`]).
+    pub dunkel: bool,
 }
 
 /// Leere Umrandung (für `beruehrt`).
@@ -156,7 +158,17 @@ pub const VERLAUF: u32 = 0x8000_0000;
 impl Zeichner<'_> {
     pub fn neu(p: &mut Puffer) -> Zeichner<'_> {
         let clip = Clip { x0: 0, y0: 0, x1: p.w as i32, y1: p.h as i32 };
-        Zeichner { p, ox: 0, oy: 0, clip, beruehrt: LEER }
+        Zeichner { p, ox: 0, oy: 0, clip, beruehrt: LEER, dunkel: false }
+    }
+
+    /// Farbe eines Zeichenaufrufs (im dunklen Design umgerechnet).
+    pub fn farbe(&self, c: u32) -> u32 {
+        if self.dunkel { crate::dunkel::farbe(c) } else { c }
+    }
+
+    /// Textfarbe auf dem Grund bei `(x, y)` (Zeichenkoordinaten).
+    pub fn textfarbe(&self, c: u32, x: i32, y: i32) -> u32 {
+        if self.dunkel { crate::dunkel::textfarbe(c, self.lesen(x, y)) } else { c }
     }
 
     /// Rechteck (Koordinaten wie Zeichenaufrufe) als berührt merken.

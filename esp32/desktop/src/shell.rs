@@ -163,6 +163,10 @@ pub fn symbol_eigen(i: usize, g: u32) -> Rgba {
 /// Bild mit Alpha über einen bekannten Untergrund `hg(x, y)` mischen und
 /// zeichnen (Funktion 65 kennt kein Alpha).
 pub fn bild_auf(b: &Rgba, x: i32, y: i32, hg: impl Fn(i32, i32) -> u32) {
+    // dunkles Design: der Grund ist umgerechnet – Symbole damit mischen
+    // (sonst heller Saum um die Kanten)
+    let dunkel = sys::dunkel_aktiv();
+    let hg = |x: i32, y: i32| if dunkel { kern::dunkel::farbe(hg(x, y)) & 0xFF_FFFF } else { hg(x, y) };
     let mut m = b.clone();
     for yy in 0..b.h as i32 {
         for xx in 0..b.w as i32 {

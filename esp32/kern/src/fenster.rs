@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard};
 
 /// Kopf-Bitmaps eines geladenen Skins ([links, oper, basis]), schon skaliert.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct KopfBilder {
     pub aktiv: [crate::skin::Bild; 3],
     pub inaktiv: [crate::skin::Bild; 3],
@@ -218,6 +218,8 @@ pub struct FadenZ {
     /// und Mittelpunkt (ESP32-OS-Erweiterung).
     pub zoom: (u32, i32, i32),
     pub wartet: bool,
+    /// Programm bleibt im dunklen Design hell (Spiele mit festen Farben).
+    pub hell: bool,
     pub fenster: Option<Fenster>,
 }
 
@@ -452,6 +454,11 @@ impl Welt {
         self.slots[s].as_mut()
     }
 
+    /// Titelschrift des Skins (im dunklen Design umgerechnet).
+    pub fn titel_farbe(&self) -> u32 {
+        if crate::dunkel::AN.load(std::sync::atomic::Ordering::Relaxed) { crate::dunkel::farbe(self.farben[4]) } else { self.farben[4] }
+    }
+
     /// Slot des aktiven Fensters: ein Fenster der Ebene 2 (Sperrbildschirm,
     /// Z51) hat immer Vorrang; sonst das oberste normale (Ebene 0), nicht
     /// minimierte Fenster; gibt es keines, das oberste überhaupt.
@@ -521,6 +528,7 @@ impl Welt {
             scroll: (0, 0),
             zoom: (1000, 0, 0),
             wartet: false,
+            hell: false,
             fenster: None,
         };
         match self.slots.iter().skip(2).position(Option::is_none) {
@@ -651,7 +659,7 @@ impl Welt {
     pub fn rahmen_neu(&mut self, s: usize) {
         let aktiv = self.aktiv() == Some(s);
         let skin = self.skin.clone();
-        let titel_farbe = self.farben[4];
+        let titel_farbe = self.titel_farbe();
         if let Some(f) = self.slots[s].as_mut().and_then(|f| f.fenster.as_mut())
             && matches!(f.stil, 3 | 4)
         {
@@ -932,7 +940,7 @@ impl Welt {
     pub fn maximieren_umschalten(&mut self, s: usize) {
         let (l, o, r, u) = self.arbeitsflaeche;
         let skin = self.skin.clone();
-        let titel_farbe = self.farben[4];
+        let titel_farbe = self.titel_farbe();
         let alt = self.fenster_rechteck(s);
         self.aktivieren(s);
         let Some(fz) = self.slots[s].as_mut() else { return };

@@ -4482,6 +4482,29 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   der Kachel im eigenen Faden („Widget Wetter: Some((6.0, 61))“ 9 s nach
   dem Start). Firmware Waveshare 5 620 496 (90,3 %), Guition 5 618 032
   (92,2 %).
+- [x] **Z53 Dunkles Design** – Einstellungen → Anzeige → „Dunkel“ (Standard
+  aus, Schlüssel `dark`). Der Kern rechnet beim Zeichnen die Farben
+  normaler Fenster (Ebene 0) um (`kern/src/dunkel.rs`): Grautöne werden in
+  der Helligkeit umgekehrt (Farbstich bleibt), kräftige Farben und Bilder
+  (Funktionen 7/65/73) bleiben; Text nimmt die Farbe, die sich vom Grund
+  unter ihm am besten abhebt (weiss auf blauem Knopf bleibt weiss, dunkle
+  Schrift wird hell, dunkelblaue aufgehellt). Titelleisten: Skin-Bilder und
+  Rahmen umgerechnet. Gilt damit auch für die C-Programme aus KolibriOS.
+  Programme mit festen Farben bleiben hell (`sys::hell_bleiben`, Solitär).
+  Taskleiste, Desktop und Tastatur (Ebenen −2/1) sind schon dunkel bzw.
+  bleiben unverändert; das Startmenü (Ebene 0) wird dunkel, Symbole werden
+  mit dem dunklen Grund gemischt (`sys::dunkel_aktiv`, kein heller Saum).
+  Nachweis: Unit-Tests `kern::dunkel` (Grau umgekehrt, Farben bleiben,
+  Text hebt sich ab); Test `dunkles_design_per_touch` – Tipp auf „Dunkel“:
+  mittlere Helligkeit der Einstellungen hell >150 → dunkel <90, `dark=1`;
+  Dateimanager, Rechner, Notizen, Kalender, Task-Manager, Uhr, Umrechner
+  dunkel (<110), Fotos z53_*; Startmenü (z53_menue), Spiele (Solitär bleibt
+  hell, Minenfeld/Paare/Vier/Malen); Tipp wieder → hell, `dark=0`. Voller
+  Lauf FEHLER=0 (p3_anzeige, z50_einstellungen mit neuem Knopf erneuert).
+  Board: beide geflasht, Desktop bereit 507/500 ms; Guition-Foto im
+  Testbuild (`presse_lauf.ps1 -Szenen dunkel`, nicht gespeichert):
+  Einstellungen dunkel, Titelleiste dunkel, Knöpfe lesbar. Firmware
+  Waveshare 5 631 152 (90,5 %), Guition 5 628 832 (92,4 %).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
@@ -4490,6 +4513,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Kalender** mit Erinnerung, **Dateien über WLAN** (Browser am PC/Handy),
   **Meshtastic als Beta** (Z47, ohne Modul am PC getestet), **Schach**.
   Nicht gewünscht: Stimmgerät, Lautstärkemesser.
+  Nachträge 21.12.: **Widgets und Apps auf dem Desktop verschieben** (wie
+  Android: Raster, Widgets über mehrere Zellen, Apps rücken nach; eigener
+  Modus „Anordnen“ aus dem Kontextmenü, damit die Touch-Erkennung bleibt)
+  – nach der Startmenü-Suche. **Sperrbildschirm schöner gestalten**
+  (Nutzer: „sieht nicht so schön aus, wie ich es erwartet habe“) – in der
+  Reihenfolge, nicht dringend.
 
 ## Abweichungen
 
