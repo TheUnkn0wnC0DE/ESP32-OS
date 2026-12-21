@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Internet radio (new):** MP3 stations with title display, volume and automatic reconnect (SRF 3, Radio Swiss Pop, Deutschlandfunk and Radio Paradise preset); add your own stream or .m3u address. Keeps playing when minimised and when the screen is off. MP3 over HTTP only, no AAC. In *Start → More programs → Network*.
+- **Files over Wi-Fi: QR code** – tap *QR code* and scan the address with the phone camera.
 - **Lock like Windows:** Settings > Power has *Lock after* (off, 1–30 min without touch; the screen stays on and shows the lock screen), *Screen off / Always-on after* and *Sleep after*, plus *Lock now*. *Lock* is also in Start > System.
 - **Files over Wi-Fi:** progress bar with percent and speed while uploading or downloading, on the device and in the browser.
 - **Chess (new):** play against the computer (three levels), as White or Black, with take-back and promotion menu; the game is saved.
@@ -29,6 +31,7 @@
 - **File Manager:** shows the free space of the current device next to the number of objects.
 - **Taskbar:** tapping the clock opens the calendar (or brings it to the front).
 - **Mine Field:** remembers the best time of a won game; after a win all mines are flagged.
+- **Music:** swiping over the title list scrolls it; WAV files with 96 or 192 kHz no longer crash the player.
 - **Music:** *Shuffle* plays the titles in a mixed order (each once), *Repeat* switches between off, all titles and the current title.
 - **Info:** the About window shows how long the system has been running.
 - **Calendar:** shows the ISO week number in front of every week.
@@ -52,7 +55,7 @@
 - **Unit converter:** length, mass, temperature, volume (US), area, speed, data (kB and KiB) and time. Type a value on the big keypad, tap a unit to switch to the next one, *Swap* turns the direction around; a line shows what one unit is worth. In *Start → More programs*. It remembers the last area and units.
 - **First-run setup:** the clock step no longer resets the time that Wi-Fi just set; it only sets the clock if you changed it.
 - **Taskbar:** when not all windows fit, the last place shows *+N*; each tap brings up the next hidden window. *100%* battery no longer hides under the keyboard button.
-- **Notifications:** two notifications shown right after each other no longer overlap.
+- **Notifications:** notifications shown right after each other no longer overlap, and closed ones free their place at the top at once.
 - **File manager:** a copy that fails (storage full, read error) no longer leaves a cut-off file or half a folder behind; the recycle bin keeps the origin of all entries, however many.
 - **Image viewer:** *1:1* now also shows small images at their real size.
 - **App store:** says so when the choice cannot be saved.

@@ -544,7 +544,8 @@ fn neu(z: &mut Zustand) {
         return;
     }
     let vorgabe = name_aus_url(&url);
-    let name = crate::dateimanager::name_dialog(t("Name of the feed", "Name des Feeds"), &vorgabe).unwrap_or(vorgabe);
+    // Abbrechen heisst: keinen Feed hinzufügen
+    let Some(name) = crate::dateimanager::name_dialog(t("Name of the feed", "Name des Feeds"), &vorgabe) else { return };
     z.feeds.push((name.replace([';', '='], " "), url));
     z.geladen.push(None);
     z.aktiv = z.feeds.len() - 1;

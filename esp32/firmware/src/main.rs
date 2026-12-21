@@ -601,6 +601,11 @@ fn main() {
                 desktop::schach::OHNE_SPEICHERN.store(true, Ordering::Relaxed);
                 log::info!("Schach: Testbuild, ohne Speichern");
             }
+            // Z72: leiser Testbuild für Ton-Szenen (nicht gespeichert)
+            if let Some(v) = option_env!("ESP32OS_LAUTSTAERKE").and_then(|s| s.parse::<u8>().ok()) {
+                desktop::konfig::LAUTSTAERKE.store(v.min(10), Ordering::Relaxed);
+                log::info!("Ton: Testbuild, Lautstärke {v}");
+            }
             // Z67: Sperre nach Zeit im Testbuild (nicht gespeichert)
             if let Some(s) = option_env!("ESP32OS_SPERREN_NACH_S").and_then(|s| s.parse::<u32>().ok()) {
                 desktop::sperre::SPERREN_NACH.store(s, Ordering::Relaxed);

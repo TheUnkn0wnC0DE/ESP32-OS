@@ -94,7 +94,15 @@ fn dateien_ueber_wlan() {
     kern::starte_name("@start").unwrap();
     std::thread::sleep(Duration::from_millis(2500));
     // freien Port suchen
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // fester Port und Schlüssel, damit die Bilder (Adresse, QR-Code) gleich
+    // bleiben; ist 48080 belegt, ein freier
+    let port = std::net::TcpListener::bind("0.0.0.0:48080")
+        .or_else(|_| std::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    dateiserver::FESTER_SCHLUESSEL.store(true, Relaxed);
     dateiserver::TEST_PORT.store(u32::from(port), Relaxed);
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
@@ -213,6 +221,90 @@ fn dateien_ueber_wlan() {
         })
     };
     bis(|| knopf().is_some(), "Knopf Beenden");
+
+    // Z70: mit WLAN gibt es „QR-Code“; der Code im Bild entspricht Modul
+    // für Modul der Adresse
+    dateiserver::TEST_IP.store(u32::from(std::net::Ipv4Addr::new(192, 168, 1, 50)), Relaxed);
+    let ursprung = || {
+        kern::kern_abschnitt(|| {
+            kern::fenster::mit_welt(|w| {
+                let fe = w
+                    .fenster_liste()
+                    .into_iter()
+                    .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
+                    .find(|fe| fe.titel == "Files over Wi-Fi")?;
+                fe.knoepfe.iter().find(|k| k.id == dateiserver::QR_KNOPF)?;
+                let k = fe.knoepfe.iter().find(|k| k.id == 2)?;
+                Some((fe.x + k.x - dateiserver::stopp_lage().0, fe.y + k.y - dateiserver::stopp_lage().1))
+            })
+        })
+    };
+    bis(|| ursprung().is_some(), "Knopf QR-Code");
+    let (ox, oy) = ursprung().unwrap();
+    foto("z70_adresse");
+    let (qx, qy, qw, qh) = dateiserver::qr_knopf_lage();
+    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+    std::thread::sleep(Duration::from_millis(500));
+    foto("z70_qr");
+    let url = format!("http://192.168.1.50:{port}/{k}/");
+    let q = desktop::qr::kodieren(&url).unwrap();
+    let (x0, y0, s) = dateiserver::qr_lage(q.groesse);
+    let qr_pruefen = |wann: &str| {
+        let (w, _, px) = sys::foto();
+        let hell = |x: i32, y: i32| px[(y * w as i32 + x) as usize] & 0xFF > 0x80;
+        for my in -4..q.groesse as i32 + 4 {
+            for mx in -4..q.groesse as i32 + 4 {
+                let soll = (0..q.groesse as i32).contains(&mx) && (0..q.groesse as i32).contains(&my) && q.dunkel(mx as usize, my as usize);
+                let (x, y) = (ox + x0 + mx * s + s / 2, oy + y0 + my * s + s / 2);
+                assert_eq!(!hell(x, y), soll, "{wann}: Modul {mx},{my} bei {x},{y}");
+            }
+        }
+    };
+    qr_pruefen("hell");
+    // Review Z70: auch im dunklen Design dunkel auf hell (viele Handys
+    // lesen umgekehrte Codes nicht); zweimal umschalten zeichnet neu
+    kern::dunkel::setzen(true);
+    for _ in 0..2 {
+        f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    foto("z70_qr_dunkel");
+    qr_pruefen("dunkles Design");
+    kern::dunkel::setzen(false);
+    // Während einer Übertragung bleibt der Code ganz (Fortschritt daneben),
+    // und ein Tipp auf „Adresse“ wirkt danach
+    let hochladen = {
+        let k = k.clone();
+        std::thread::spawn(move || {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.write_all(format!("PUT /{k}/u?d=&n=neben.bin HTTP/1.1\r\nContent-Length: 200000\r\n\r\n").as_bytes()).unwrap();
+            for _ in 0..20 {
+                s.write_all(&[7u8; 10_000]).unwrap();
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            let mut v = Vec::new();
+            let _ = s.read_to_end(&mut v);
+        })
+    };
+    bis(|| dateiserver::fortschritt().starts_with("hoch ") && !dateiserver::fortschritt().ends_with(" 0 %"), "Übertragung läuft");
+    foto("z70_qr_fortschritt");
+    qr_pruefen("während der Übertragung");
+    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+    hochladen.join().unwrap();
+    bis(|| dateiserver::fortschritt().is_empty(), "fertig");
+    std::thread::sleep(Duration::from_millis(400));
+    let (w, _, px) = sys::foto();
+    let ecke = px[((oy + y0) * w as i32 + ox + x0) as usize] & 0xFF;
+    assert!(ecke > 0x80, "nach der Übertragung wieder die Adresse");
+    // und wieder zum Code
+    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+    std::thread::sleep(Duration::from_millis(400));
+    qr_pruefen("zurück");
+    // zurück zur Adresse
+    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+    std::thread::sleep(Duration::from_millis(400));
+    dateiserver::TEST_IP.store(0, Relaxed);
+
     let (bx, by) = knopf().expect("Beenden");
     // Review Z61: eine Gegenstelle, die den Kopf nur tröpfeln lässt, hält
     // „Beenden“ nicht auf (Server steckt mitten in der Anfrage)

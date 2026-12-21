@@ -32,6 +32,34 @@ pub const TEST_SCHLUESSEL: &str = "esp32test";
 
 /// Für Tests: anderer Port (0 = [`PORT`]).
 pub static TEST_PORT: AtomicU32 = AtomicU32::new(0);
+/// Für Tests: so tun, als wäre das WLAN mit dieser IPv4-Adresse verbunden
+/// (0 = echtes WLAN).
+pub static TEST_IP: AtomicU32 = AtomicU32::new(0);
+
+/// Z70: Knopf „QR-Code“ / „Adresse“.
+pub const QR_KNOPF: u32 = 3;
+
+/// Lage des Stop-Knopfs im Fenster (Innenbereich; für Tests).
+pub fn stopp_lage() -> (i32, i32, i32, i32) {
+    (FW - 10 - 130, FH - 48 - 5 - 46, 120, 40)
+}
+
+/// Lage des QR-Knopfs im Fenster (Innenbereich).
+pub fn qr_knopf_lage() -> (i32, i32, i32, i32) {
+    (FW - 10 - 260, FH - 48 - 5 - 46, 120, 40)
+}
+
+/// Text rechts neben dem QR-Code (der samt Ruhezone höchstens 156 px breit
+/// ist).
+const QR_TEXT_X: i32 = 176;
+
+/// Z70: Lage des QR-Codes im Fenster (x, y der linken oberen Ecke des
+/// ersten Moduls, Modulgrösse) für `n` Module; 4 Module Ruhezone ringsum.
+pub fn qr_lage(n: usize) -> (i32, i32, i32) {
+    // Platz zwischen Überschrift (y 30) und Knöpfen (y 191)
+    let s = (156 / (n as i32 + 8)).max(2);
+    (12 + 4 * s, 30 + 4 * s, s)
+}
 static SCHLUESSEL: crate::Textmerker = crate::Textmerker::neu();
 static STAND: crate::Textmerker = crate::Textmerker::neu();
 /// Z66: laufende Übertragung („hoch 45 %“), leer ohne (für Tests).
@@ -225,6 +253,8 @@ fn abfrage(q: &str, name: &str) -> Option<String> {
 
 #[derive(Default)]
 struct Zustand {
+    /// Z70: QR-Code statt Adresse zeigen
+    qr: bool,
     laden: u32,
     hoch: u32,
     zuletzt: String,
@@ -245,13 +275,15 @@ struct Verbindung {
     nr: u32,
     /// „Beenden“ oder Fenster zu während der Übertragung.
     stopp: bool,
+    /// „QR-Code“/„Adresse“ während der Übertragung: wirkt danach.
+    umschalten: bool,
     /// Letzter Blick auf die Fensterereignisse.
     geschaut: Instant,
 }
 
 impl Verbindung {
     fn neu(nr: u32) -> Self {
-        Verbindung { nr, stopp: false, geschaut: Instant::now() }
+        Verbindung { nr, stopp: false, umschalten: false, geschaut: Instant::now() }
     }
 
     /// Kurz warten (1 ms, damit volle Sendepuffer die Rate nicht drücken)
@@ -262,7 +294,11 @@ impl Verbindung {
             self.geschaut = Instant::now();
             match sys::pruefe_ereignis() {
                 2 => while sys::taste() & 0xFF != 1 {},
-                3 if matches!(sys::knopf_id() >> 8, 1 | 2) => self.stopp = true,
+                3 => match sys::knopf_id() >> 8 {
+                    1 | 2 => self.stopp = true,
+                    QR_KNOPF => self.umschalten = !self.umschalten,
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -312,13 +348,15 @@ struct Fortschritt {
     name: String,
     gesamt: u64,
     hoch: bool,
+    /// neben dem QR-Code statt unter der Adresse
+    qr: bool,
     start: Instant,
     gezeigt: Option<Instant>,
 }
 
 impl Fortschritt {
-    fn neu(name: &str, gesamt: u64, hoch: bool) -> Self {
-        let mut f = Fortschritt { name: name.to_string(), gesamt, hoch, start: Instant::now(), gezeigt: None };
+    fn neu(name: &str, gesamt: u64, hoch: bool, qr: bool) -> Self {
+        let mut f = Fortschritt { name: name.to_string(), gesamt, hoch, qr, start: Instant::now(), gezeigt: None };
         f.zeigen(0);
         f
     }
@@ -336,20 +374,20 @@ impl Fortschritt {
         let iw = FW - 10;
         let s = self.start.elapsed().as_secs_f64().max(0.001);
         let tempo = (pos as f64 / 1024.0 / s) as u64;
-        // Feld über den Zählern, endet über dem Stop-Knopf (y 191; wird
-        // nach der Übertragung neu gezeichnet)
-        sys::rechteck(8 << 16 | (iw - 16) as u32, 134 << 16 | 54, 0xF4F5F7);
-        // alte Fehlerzeile (y 184) links vom Stop-Knopf mit wegräumen
-        sys::rechteck(8 << 16 | (iw - 130 - 12) as u32, 188 << 16 | 16, 0xF4F5F7);
+        // Feld über den Zählern, endet über den Knöpfen (y 191) und lässt
+        // den QR-Code frei; wird nach der Übertragung neu gezeichnet
+        let (x, y) = if self.qr { (QR_TEXT_X, 92) } else { (12, 134) };
+        let bw = iw - 12 - x;
+        sys::rechteck(((x - 4) as u32) << 16 | (bw + 8) as u32, (y as u32) << 16 | (188 - y) as u32, 0xF4F5F7);
         let was = if self.hoch { t("Receiving:", "Empfange:") } else { t("Sending:", "Sende:") };
-        text(12, 134, &format!("{was} {}", self.name).chars().take(64).collect::<String>(), 0x202020, 1);
-        let bw = iw - 24;
-        sys::rechteck(12 << 16 | bw as u32, 152 << 16 | 14, 0xD8DDE4);
+        text(x, y, &format!("{was} {}", self.name).chars().take((bw / 8) as usize).collect::<String>(), 0x202020, 1);
+        let balken = ((y + 18) as u32) << 16 | 14;
+        sys::rechteck((x as u32) << 16 | bw as u32, balken, 0xD8DDE4);
         let voll = (i64::from(bw) * i64::from(prozent) / 100) as u32;
         if voll > 0 {
-            sys::rechteck(12 << 16 | voll, 152 << 16 | 14, 0x2A6FDB);
+            sys::rechteck((x as u32) << 16 | voll, balken, 0x2A6FDB);
         }
-        text(12, 169, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
+        text(x, y + 35, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
     }
 }
 
@@ -464,7 +502,7 @@ fn senden(s: &mut Verbindung, voll: &str, z: &mut Zustand) {
     }
     let mut puffer = vec![0u8; BLOCK];
     let mut pos = 0u64;
-    let mut fs = Fortschritt::neu(name, groesse, false);
+    let mut fs = Fortschritt::neu(name, groesse, false, z.qr);
     while pos < groesse {
         let (c, n) = kern::datei::lesen(voll, pos, &mut puffer);
         if (c != kern::datei::OK && c != kern::datei::EOF) || n == 0 || !s.schreiben(&puffer[..n as usize]) {
@@ -503,7 +541,7 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
     let mut puffer = anfang;
     puffer.truncate(laenge as usize);
     let mut block = vec![0u8; BLOCK];
-    let mut fs = Fortschritt::neu(&name, laenge, true);
+    let mut fs = Fortschritt::neu(&name, laenge, true, z.qr);
     let ok = loop {
         if !puffer.is_empty() {
             let (c, n) = kern::datei::schreiben(&ziel, pos, &puffer);
@@ -543,6 +581,20 @@ fn text(x: i32, y: i32, s: &str, farbe: u32, mal: u32) {
     sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
 }
 
+/// QR-Code samt 4 Modulen Ruhezone als Bild (3 Byte je Pixel), `s` Pixel je
+/// Modul.
+fn qr_bild(q: &crate::qr::Qr, s: usize) -> Vec<u8> {
+    let seite = (q.groesse + 8) * s;
+    let mut b = vec![0xFFu8; seite * seite * 3];
+    for y in 0..q.groesse * s {
+        for x in (0..q.groesse).filter(|&x| q.dunkel(x, y / s)) {
+            let i = ((y + 4 * s) * seite + (x + 4) * s) * 3;
+            b[i..i + 3 * s].fill(0);
+        }
+    }
+    b
+}
+
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd: bool, fehler_start: Option<&str>) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some(t("Files over Wi-Fi", "Dateien über WLAN")));
@@ -556,6 +608,33 @@ fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd:
             Some(ip) => format!("http://{ip}:{port}/{schluessel}/"),
             None => t("(not connected to Wi-Fi)", "(nicht mit WLAN verbunden)").to_string(),
         };
+        // Z70: QR-Code zum Scannen mit der Handy-Kamera
+        if adresse.is_some() && z.qr && let Some(q) = crate::qr::kodieren(&url) {
+            sys::rechteck(8 << 16 | (iw - 16) as u32, 0 << 16 | 190, 0xF4F5F7);
+            text(12, 8, t("Scan with the phone camera (same Wi-Fi):", "Mit der Handy-Kamera scannen (selbes WLAN):"), 0x303030, 1);
+            let (x0, y0, s) = qr_lage(q.groesse);
+            let rand = 4 * s;
+            let seite = q.groesse as i32 * s + 2 * rand;
+            // als Bild: Rechtecke färbt das dunkle Design um, und einen
+            // hellen Code auf dunklem Grund lesen viele Handys nicht
+            sys::bild(&qr_bild(&q, s as usize), (seite as u32) << 16 | seite as u32, ((x0 - rand) as u32) << 16 | (y0 - rand) as u32);
+            let tx = QR_TEXT_X;
+            text(tx, 40, t("Or type in the browser:", "Oder im Browser eingeben:"), 0x505A68, 1);
+            text(tx, 60, &url, 0x1A4A8A, 1);
+            text(tx, 92, &format!("{} {}", t("Downloads:", "Heruntergeladen:"), z.laden), 0x202020, 1);
+            text(tx, 112, &format!("{} {}", t("Uploads:", "Hochgeladen:"), z.hoch), 0x202020, 1);
+            if let Some(f) = &z.fehler {
+                text(tx, 140, &f.chars().take(40).collect::<String>(), 0xB03030, 1);
+            } else if !z.zuletzt.is_empty() {
+                text(tx, 140, &z.zuletzt.chars().take(40).collect::<String>(), 0x206030, 1);
+            }
+            let (kx, ky, kw, kh) = qr_knopf_lage();
+            crate::shell::knopf_mit_text(QR_KNOPF, kx, ky, kw, kh, 0xD8DDE4, t("Address", "Adresse"), 0);
+            let (kx, ky, kw, kh) = stopp_lage();
+            crate::shell::knopf_mit_text(2, kx, ky, kw, kh, 0xD8DDE4, t("Stop", "Beenden"), 0);
+            sys::neuzeichnen(2);
+            return;
+        }
         // gross, wenn es passt (16 px je Zeichen)
         let mal = if url.chars().count() as i32 * 16 <= iw - 24 { 2 } else { 1 };
         sys::rechteck(8 << 16 | (iw - 16) as u32, 50 << 16 | 48, 0xFFFFFF);
@@ -563,14 +642,19 @@ fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd:
         let (ok, farbe) = if sd { (t("Access: SD card only. Stops when this window closes.", "Zugriff: nur SD-Karte. Endet mit diesem Fenster."), 0x505A68) } else { (t("No SD card - nothing to share.", "Keine SD-Karte - nichts freizugeben."), 0xB03030) };
         text(12, 110, ok, farbe, 1);
         text(12, 140, &format!("{} {}    {} {}", t("Downloads:", "Heruntergeladen:"), z.laden, t("Uploads:", "Hochgeladen:"), z.hoch), 0x202020, 1);
-        if !z.zuletzt.is_empty() {
+        // das letzte Ergebnis (weiter unten läge es unter den Knöpfen)
+        if let Some(f) = &z.fehler {
+            text(12, 162, &f.chars().take(64).collect::<String>(), 0xB03030, 1);
+        } else if !z.zuletzt.is_empty() {
             text(12, 162, &z.zuletzt.chars().take(64).collect::<String>(), 0x206030, 1);
         }
-        if let Some(f) = &z.fehler {
-            text(12, 184, &f.chars().take(64).collect::<String>(), 0xB03030, 1);
-        }
     }
-    crate::shell::knopf_mit_text(2, iw - 130, FH - 48 - 5 - 46, 120, 40, 0xD8DDE4, t("Stop", "Beenden"), 0);
+    if adresse.is_some() && fehler_start.is_none() {
+        let (kx, ky, kw, kh) = qr_knopf_lage();
+        crate::shell::knopf_mit_text(QR_KNOPF, kx, ky, kw, kh, 0xD8DDE4, t("QR code", "QR-Code"), 0);
+    }
+    let (kx, ky, kw, kh) = stopp_lage();
+    crate::shell::knopf_mit_text(2, kx, ky, kw, kh, 0xD8DDE4, t("Stop", "Beenden"), 0);
     sys::neuzeichnen(2);
 }
 
@@ -593,6 +677,9 @@ pub fn programm() {
     let mut z = Zustand::default();
     let sd = crate::dateimanager::lesen(WURZEL).is_ok();
     let adresse = || {
+        if let ip @ 1.. = TEST_IP.load(Relaxed) {
+            return Some(Ipv4Addr::from(ip).to_string());
+        }
         let w = kern::wlan::zustand();
         w.verbunden.then(|| Ipv4Addr::from(w.ip).to_string())
     };
@@ -612,7 +699,11 @@ pub fn programm() {
             1 => zeichnen(adresse().as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref()),
             2 => while sys::taste() & 0xFF != 1 {},
             3 => {
-                if matches!(sys::knopf_id() >> 8, 1 | 2) {
+                let id = sys::knopf_id() >> 8;
+                if id == QR_KNOPF {
+                    z.qr = !z.qr;
+                    zeichnen(adresse().as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref());
+                } else if matches!(id, 1 | 2) {
                     if let Ok(l) = lauscher {
                         let _ = netz::schliessen(l);
                     }
@@ -633,6 +724,7 @@ pub fn programm() {
             let mut v = Verbindung::neu(nr);
             bearbeiten(&mut v, &schluessel, &mut z);
             let stopp = v.stopp;
+            z.qr ^= v.umschalten;
             drop(v);
             if stopp {
                 // „Beenden“ während einer Übertragung

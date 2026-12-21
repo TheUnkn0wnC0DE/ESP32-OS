@@ -12,7 +12,9 @@ fn zwei_meldungen_eigene_plaetze() {
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
-    for _ in 0..3 {
+    // viele Durchgänge (Z71): beendete Meldungen, die der Kern noch nicht
+    // aufgeräumt hatte, hielten ihren Platz – das traf vorher nur manchmal
+    for _ in 0..300 {
         let a = kern::datei::starten("/sys/@notify", "'Erste Meldung' -d");
         let b = kern::datei::starten("/sys/@notify", "'Zweite Meldung' -d");
         assert!(a > 0 && b > 0, "gestartet: {a} {b}");
@@ -29,6 +31,8 @@ fn zwei_meldungen_eigene_plaetze() {
         };
         // gezeichnet (Titel gesetzt): die Lage steht
         assert_ne!(lagen[0].1, lagen[1].1, "eigene Plätze: {lagen:?}");
+        // und zwar die obersten beiden, nicht immer tiefere
+        assert!(lagen.iter().all(|l| l.1 <= 8 + 84), "Plätze wieder frei: {lagen:?}");
         // beide schliessen, dann gibt es wieder alle Plätze
         for p in [a, b] {
             kern::zwangsbeenden(p as u32, 2000);

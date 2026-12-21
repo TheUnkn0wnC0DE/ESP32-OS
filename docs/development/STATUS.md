@@ -9,7 +9,7 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
-## 21.12. (Nacht) – Z66 Fortschritt beim Hochladen, Z67 Sperre wie Windows
+## 21.12. (Nacht) – Z66 Fortschritt, Z67 Sperre wie Windows, Z70 QR-Code, Z72 Radio
 
 - Z66: „Dateien über WLAN“ zeigt am Gerät Balken, Prozent, Bytes, Tempo;
   die Webseite lädt per XHR mit Fortschrittsbalken je Datei.
@@ -17,9 +17,17 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Ruhezustand, Always-on, PIN, Jetzt sperren), „Lock“ im Startmenü unter
   System..., Firmware meldet Leerlauf. Am Guition getestet (Szene
   `sperre_zeit`).
-- Z68: Antwortentwurf für PR #6 liegt bereit (Prüfung durch Subagent:
-  2 Konflikte mit main, LORA fehlt nach Rebase, Lizenzhinweise, Pins,
-  README, CHANGELOG). Posten erst nach OK des Nutzers.
+- Z68: alle neun offenen PRs (#6–#14) gelesen, neun Antworten
+  entworfen (nur lokal). Posten erst nach OK des Nutzers. Entscheid nötig
+  bei #8 (FTP), #12 (nativer Code von der SD-Karte), #14 (ESPHome-OTA).
+- Z69: Review Z66 + Z67 behoben.
+- Z70: QR-Code für „Dateien über WLAN“ (eigener Encoder `qr.rs`).
+- Z71: Benachrichtigungen lagen aufeinander (beendete `@notify` hielten
+  ihren Platz) – beim Testlauf aufgefallen, nachgestellt, behoben.
+- Z72: Internetradio (`radio.rs`), Umrechner gemeinsam mit dem
+  Musikplayer (`musik::Wandler`).
+- Hinweis zum Arbeiten: Die Suite dauert rund eine Stunde; währenddessen
+  Neues in einem eigenen git-Worktree schreiben (kein cargo parallel).
 - Offen: Z47(d) Funktest mit LoRa-Modul, Z49b (Flash 95 %) – Entscheid
   Nutzer, N1 am 23.12.2026.
 

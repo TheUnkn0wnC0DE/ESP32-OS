@@ -351,17 +351,72 @@ fn ohne_endung(name: &str) -> &str {
     }
 }
 
-/// Eine laufende Datei: Decoder und Umrechnung auf [`kern::ton::RATE`].
-struct Wiedergabe {
-    quelle: Quelle,
-    rate: u32,
-    kanaele: usize,
+/// Umrechnung dekodierter Töne auf [`kern::ton::RATE`] (auch für das
+/// Internetradio, Z72).
+pub struct Wandler {
     /// Quell-Frames je Ausgabe-Frame
     schritt: f64,
     /// dekodierte, noch nicht verbrauchte Quell-Frames (L, R)
     vorrat: Vec<[i32; 2]>,
     /// Lage des nächsten Ausgabe-Frames in `vorrat` (Bruchteil)
     t: f64,
+}
+
+impl Wandler {
+    pub fn neu(rate: u32) -> Wandler {
+        Wandler { schritt: f64::from(rate) / f64::from(kern::ton::RATE), vorrat: Vec::new(), t: 0.0 }
+    }
+
+    /// Zu wenig Vorrat für den nächsten Ausgabe-Frame (Mittelung über 2
+    /// Frames): erst [`einspeisen`](Self::einspeisen).
+    pub fn leer(&self) -> bool {
+        self.t as usize + 2 >= self.vorrat.len()
+    }
+
+    /// Dekodierte Werte anhängen (verschachtelt, `kanaele` je Frame).
+    pub fn einspeisen(&mut self, pcm: &[i16], kanaele: usize) {
+        let k = kanaele.max(1);
+        for f in pcm.chunks_exact(k) {
+            let l = i32::from(f[0]);
+            let r = if k > 1 { i32::from(f[1]) } else { l };
+            self.vorrat.push([l, r]);
+        }
+    }
+
+    /// Nächster Ausgabe-Frame; `laut` 0..=1. Nur wenn nicht
+    /// [`leer`](Self::leer).
+    pub fn naechster(&mut self, laut: f32) -> u32 {
+        // lineare Interpolation; beim Verkleinern vorher über zwei
+        // Quell-Frames mitteln (einfacher Tiefpass gegen Aliasing)
+        let i = self.t as usize;
+        let a = self.t - i as f64;
+        let probe = |j: usize, c: usize| {
+            let v = &self.vorrat;
+            if self.schritt >= 1.5 { (v[j][c] + v[(j + 1).min(v.len() - 1)][c]) as f64 / 2.0 } else { v[j][c] as f64 }
+        };
+        let mut s = [0i16; 2];
+        for (c, s) in s.iter_mut().enumerate() {
+            let x = probe(i, c) * (1.0 - a) + probe(i + 1, c) * a;
+            *s = (x * f64::from(laut)).clamp(-32768.0, 32767.0) as i16;
+        }
+        self.t += self.schritt;
+        // verbrauchte Quell-Frames weg
+        // (bei 96 kHz springt `t` auch einmal über das Ende des Vorrats)
+        let weg = (self.t as usize).min(self.vorrat.len());
+        if weg > 1024 {
+            self.vorrat.drain(..weg);
+            self.t -= weg as f64;
+        }
+        kern::ton::frame(s[0], s[1])
+    }
+}
+
+/// Eine laufende Datei: Decoder und Umrechnung auf [`kern::ton::RATE`].
+struct Wiedergabe {
+    quelle: Quelle,
+    rate: u32,
+    kanaele: usize,
+    wandler: Wandler,
     /// in den Ring geschriebene Ausgabe-Frames seit Anfang (Position)
     geschrieben: u64,
     /// fertige Ausgabe-Frames, die zuerst in den Ring kommen (nach Pause)
@@ -402,9 +457,7 @@ impl Wiedergabe {
                 quelle: Quelle::Midi(m),
                 rate: crate::midi::RATE,
                 kanaele: 1,
-                schritt: f64::from(crate::midi::RATE) / f64::from(kern::ton::RATE),
-                vorrat: Vec::new(),
-                t: 0.0,
+                wandler: Wandler::neu(crate::midi::RATE),
                 geschrieben: 0,
                 rest: Vec::new(),
                 ende: false,
@@ -421,9 +474,7 @@ impl Wiedergabe {
                 quelle: Quelle::Ogg(o),
                 rate,
                 kanaele,
-                schritt: f64::from(rate) / f64::from(kern::ton::RATE),
-                vorrat: Vec::new(),
-                t: 0.0,
+                wandler: Wandler::neu(rate),
                 geschrieben: 0,
                 rest: Vec::new(),
                 ende: false,
@@ -438,9 +489,7 @@ impl Wiedergabe {
                 quelle: Quelle::Wav(w),
                 rate,
                 kanaele,
-                schritt: f64::from(rate) / f64::from(kern::ton::RATE),
-                vorrat: Vec::new(),
-                t: 0.0,
+                wandler: Wandler::neu(rate),
                 geschrieben: 0,
                 rest: Vec::new(),
                 ende: false,
@@ -467,9 +516,7 @@ impl Wiedergabe {
             quelle: Quelle::Mp3(leser),
             rate,
             kanaele,
-            schritt: f64::from(rate) / f64::from(kern::ton::RATE),
-            vorrat: Vec::new(),
-            t: 0.0,
+            wandler: Wandler::neu(rate),
             geschrieben: 0,
             rest: Vec::new(),
             ende: false,
@@ -482,45 +529,17 @@ impl Wiedergabe {
     /// ist; `laut` 0..=1.
     fn erzeugen(&mut self, max: usize, laut: f32, aus: &mut Vec<u32>) {
         while aus.len() < max {
-            // genug Vorrat für einen Ausgabe-Frame (Mittelung über 2 Frames)?
-            if self.t as usize + 2 >= self.vorrat.len() {
+            if self.wandler.leer() {
                 if self.ende {
                     break;
                 }
                 match self.quelle.lesen(&mut self.pcm) {
                     0 => self.ende = true,
-                    n => {
-                        let k = self.kanaele.max(1);
-                        for f in self.pcm[..n].chunks_exact(k) {
-                            let l = i32::from(f[0]);
-                            let r = if k > 1 { i32::from(f[1]) } else { l };
-                            self.vorrat.push([l, r]);
-                        }
-                    }
+                    n => self.wandler.einspeisen(&self.pcm[..n], self.kanaele),
                 }
                 continue;
             }
-            // lineare Interpolation; beim Verkleinern vorher über zwei
-            // Quell-Frames mitteln (einfacher Tiefpass gegen Aliasing)
-            let i = self.t as usize;
-            let a = self.t - i as f64;
-            let probe = |j: usize, c: usize| {
-                let v = &self.vorrat;
-                if self.schritt >= 1.5 { (v[j][c] + v[(j + 1).min(v.len() - 1)][c]) as f64 / 2.0 } else { v[j][c] as f64 }
-            };
-            let mut s = [0i16; 2];
-            for (c, s) in s.iter_mut().enumerate() {
-                let x = probe(i, c) * (1.0 - a) + probe(i + 1, c) * a;
-                *s = (x * f64::from(laut)).clamp(-32768.0, 32767.0) as i16;
-            }
-            aus.push(kern::ton::frame(s[0], s[1]));
-            self.t += self.schritt;
-            // verbrauchte Quell-Frames weg
-            let weg = self.t as usize;
-            if weg > 1024 {
-                self.vorrat.drain(..weg);
-                self.t -= weg as f64;
-            }
+            aus.push(self.wandler.naechster(laut));
         }
     }
 
@@ -549,7 +568,7 @@ impl Wiedergabe {
 
     /// Fertig: Datei zu Ende und alles ausgegeben.
     fn fertig(&self) -> bool {
-        self.ende && self.t as usize + 2 >= self.vorrat.len() && self.rest.is_empty() && kern::ton::belegt() == 0
+        self.ende && self.wandler.leer() && self.rest.is_empty() && kern::ton::belegt() == 0
     }
 
     /// Pause: was im Ring noch nicht gespielt ist, zurücknehmen und beim
@@ -769,6 +788,9 @@ pub fn programm() {
     {
         starten(&mut z, i);
     }
+    // Rad/Wischen (Ereignis 6) blättert die Titelliste (Review Z72: ohne die
+    // Maske kam es nie an)
+    sys::maske(0x27);
     let mut frames = Vec::with_capacity(4096);
     let mut log_s = 0u32;
     loop {
@@ -903,6 +925,28 @@ pub fn programm() {
 
 #[cfg(test)]
 mod tests {
+    /// Umrechner: jede Rate, auch 96 und 192 kHz (stürzte vorher ab, wenn
+    /// die Lage über das Ende des Vorrats sprang); Länge und Ton bleiben.
+    #[test]
+    fn wandler_alle_raten() {
+        for rate in [8_000u32, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000, 192_000] {
+            let mut w = super::Wandler::neu(rate);
+            let mut aus = Vec::new();
+            // 3 s Sinus mit 440 Hz, in Blöcken wie vom Decoder
+            let quelle: Vec<i16> = (0..rate * 3).map(|i| ((f64::from(i) * 440.0 * std::f64::consts::TAU / f64::from(rate)).sin() * 10_000.0) as i16).collect();
+            for b in quelle.chunks(1152) {
+                w.einspeisen(b, 1);
+                while !w.leer() {
+                    aus.push(w.naechster(1.0) as u16 as i16);
+                }
+            }
+            let soll = (kern::ton::RATE * 3) as usize;
+            assert!(aus.len().abs_diff(soll) < 8, "{rate} Hz: {} statt {soll} Frames", aus.len());
+            let null = aus.windows(2).filter(|p| (p[0] < 0) != (p[1] < 0)).count();
+            assert!(null.abs_diff(440 * 2 * 3) < 6, "{rate} Hz: {null} Nulldurchgänge");
+        }
+    }
+
     /// Zufall und Wiederholen: Reihenfolge und Nachbarn.
     #[test]
     fn reihenfolge() {

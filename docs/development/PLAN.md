@@ -4759,12 +4759,84 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   des Hochladens gesperrt, Text „Datei i/n“ sofort. Nachweis: Tests
   dateiserver, energie, sperre grün, Bild z66_fortschritt neu
   (Stop-Knopf frei).
+- [x] **Z70 QR-Code für „Dateien über WLAN“ (Idee aus der Liste vom
+  21.12., „logischste Wahl“ laut Nutzer-Ziel)** – Knopf „QR-Code“ neben
+  „Beenden“ (nur mit WLAN): grosser QR-Code der Adresse zum Scannen mit
+  der Handy-Kamera, daneben Adresse und Zähler; „Adresse“ schaltet
+  zurück. Eigener Encoder `desktop/src/qr.rs` (ISO/IEC 18004, Byte-Modus,
+  Fehlerkorrektur L, Versionen 1–5, Maske nach Strafpunkten), keine neue
+  Abhängigkeit. Nachweis: Unit-Tests – Formatbits = Normtabelle (L, Masken
+  0/1/4/6/7), Reed-Solomon = bekanntes Beispiel „HELLO WORLD“ 1-M,
+  Aufbau und Versionsgrenzen (17/18/106/107 Byte); `tests/dateiserver.rs`
+  tippt „QR-Code“ und vergleicht jedes Modul samt Ruhezone im
+  Bildschirmfoto mit dem Encoder. Unabhängig geprüft: Im Review schrieb
+  ein Prüfer nur nach der Norm einen Decoder in Python; er liest aus den
+  Bildschirmfotos (hell, dunkles Design, während einer Übertragung) die
+  richtige Adresse. Scan mit einer echten Handy-Kamera: steht aus.
+- [x] **Z71 Benachrichtigungen lagen aufeinander** – beim Lauf für Z70 fiel
+  `tests/notify_plaetze.rs` einmal durch. Nachgestellt (300 statt 3
+  Durchgänge): dreimal rot nach 0,06–0,45 s, beide Meldungen bei y = 256.
+  Ursache: `kern::liste()` führt beendete Programme weiter, bis der Kern
+  sie aufräumt; `@notify` hielt ihre Plätze deshalb für belegt, neue
+  Meldungen rutschten bis an den unteren Rand und lagen dort aufeinander.
+  Ausserdem las es die Liste vor der Sperre (eine eben belegte Meldung
+  konnte ihren Platz verlieren). Behoben: `endet` zählt als frei, Liste
+  erst unter der Sperre. Nachweis: Test mit 300 Durchgängen (prüft auch,
+  dass es die obersten beiden Plätze sind) fünfmal grün.
+- [x] **Z72 Internetradio (Idee aus der Liste vom 21.12.)** – MP3-Sender
+  (Icecast/Shoutcast) über HTTP mit Titelanzeige aus dem Strom, Puffer,
+  automatischem Neuverbinden; Sender hinzufügen/entfernen, Lautstärke;
+  läuft minimiert und bei dunklem Bildschirm weiter. Der Umrechner auf die
+  Ausgaberate ist mit dem Musikplayer gemeinsam (`musik::Wandler`).
+  Nachweis: Unit-Tests (Adressen, Umleitung, Senderlisten, Antwortkopf,
+  Titel in UTF-8/Latin-1, Metadaten und HTTP-Stücke in jeder Häppchengrösse,
+  Versuche); `tests/radio.rs` per Touch gegen einen eigenen Sender:
+  Startmenü → Netzwerk → Radio, Umleitung, Titel, Ton gemessen, Abriss
+  und neu verbunden, .m3u, Fehler (AAC, MP2, 404, Umleitung im Kreis, Kopf
+  ohne Ton), Sender entfernen und hinzufügen, Fenster zu (Bilder z72_*).
+  Guition, Szene `radio` (SRF 3, WLAN mit einem Balken): erster Lauf mit
+  zwei Aussetzern (Vorrat zu knapp), nach grösserem Vorlauf 85 s ohne
+  Aussetzer, 22 051 Frames/s (Soll 22 050), Vorrat 89–111 KB auch bei
+  dunklem Bildschirm, 0 Abstürze. Firmware Guition 5 851 904 B (96,01 %).
+- [x] **Z73 Review Z70–Z72** – Subagent, nur Korrektheit und Anforderungen.
+  Behoben: QR-Code war im dunklen Design hell auf dunkel (jetzt als Bild
+  gezeichnet); der Fortschritt aus Z66 übermalte QR-Code und Knopf (steht
+  jetzt daneben), der Knopf wirkt nach der Übertragung; Fehlerzeile lag
+  unter den Knöpfen. Radio: MP2-Sender pufferten endlos (jetzt Fehler);
+  Server, die nur kurz Ton schicken, wurden ohne Ende neu verbunden (jetzt
+  fünf Versuche mit 0/2/4/8/16 s, zurückgesetzt erst nach 10 s Ton); ohne
+  WLAN wartet das Radio, statt aufzugeben; Senderliste blättert per
+  Wischen; „Abbrechen“ beim Namen bricht ab (auch bei den Nachrichten);
+  Senderliste eines Servers, der offen hält; Umleitung mit Adresse in der
+  Abfrage; Längengrenze für Adressen. Dabei gefundene ältere Fehler im
+  Musikplayer: Wischen über der Titelliste tat nichts (Ereignismaske
+  fehlte, `tests/musik_blaettern.rs` vorher rot), WAV mit 96/192 kHz
+  konnte abstürzen (Unit-Test `wandler_alle_raten`).
+  Suite Z70–Z73: FEHLER=0 (64 Bit: kern 65, kolibri 24, desktop 229,
+  pudding-core 56, netsurf 74; i686: kern 65, kolibri 29, desktop 14,
+  netsurf 84).
+- [ ] **Z74 Platz im Abbild ohne neue Partitionen** – die OS-Plätze sind zu
+  96 % voll (Guition 5 851 904 von 6 094 848 B), Z49b (neu partitionieren)
+  braucht den Nutzer. Gemessen mit `nm` am fertigen Abbild: `utf8proc`
+  295 KB (nur für internationale Domains; QuickJS hat dieselben
+  Unicode-Tabellen), Zeichennamen von HTML 232 KB (Knoten zu 20 statt 10
+  Byte), JS-Vorspann 82 KB als Klartext. Umbau: `utils/idna.c` über QuickJS
+  (`c/qjs/quickjs-amalgam.c`; Gegenprobe zu utf8proc für jedes Zeichen am
+  PC), Zeichentabelle gepackt, Vorspann mit zlib. Erwartet: rund 470 KB.
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11
   Speicheranzeige, #12 Speicher-Apps, #13 Doku/Lizenzen, #14 ESPHome-OTA)
   und fragt in #6 nach der Lizenz seiner Bilder und Ständer-Dateien
   (Apache 2.0). Antwort entwerfen, mit dem Nutzer abstimmen, posten.
+  Stand 21.12.: alle neun PRs gelesen (zwei Prüfer, schwere Befunde selbst
+  nachgesehen), neun Antworten entworfen, noch nichts gepostet. Reihenfolge:
+  #9 (nur Kommentare), #6 (Rebase, `LORA`), dann #11, #10, #7; #13
+  auf die anderen aufteilen. Entscheid des Nutzers nötig: #8 (FTP neben
+  „Dateien über WLAN“?), #12 (nativer Code von der SD-Karte?), #14
+  (Firmware ohne Prüfung der Herkunft übers WLAN?). #14 nimmt ausserdem die
+  Z21-Absicherung in `libini.rs` zurück, #12 baut für das Board nicht
+  (`natives_abbild_setzen` fehlt).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
@@ -4782,6 +4854,15 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
 
 ## Abweichungen
 
+- **Z70 QR-Code noch nicht mit einem Handy gescannt** (21.12.): geprüft
+  mit einem eigenen, nach der Norm geschriebenen Decoder; das Scannen mit
+  einer Kamera kann nur der Nutzer (Startmenü → Mehr Programme → Netzwerk →
+  „Dateien über WLAN“ → „QR-Code“).
+- **Z72 Internetradio nur MP3 über HTTP** (21.12.): kein AAC, kein Ogg,
+  kein HLS (kein Decoder; Flash knapp), kein HTTPS (die Abruf-Schicht
+  `kern::abruf` liefert nur ganze Antworten). `https://` wird als
+  `http://` versucht. Ein Verbindungsaufbau blockiert bis 10 s je Adresse;
+  bei offenem Dialog setzt der Ton aus.
 - **Z45 (20.12.): Meshtastic, ESPARGOS, Bluetooth nicht möglich.** Meshtastic
   braucht ein LoRa-Funkteil (SX1262), das keines der Boards hat; ESPARGOS
   ist ein Antennenfeld aus mehreren ESP32 mit CSI-Daten, die der C6 mit

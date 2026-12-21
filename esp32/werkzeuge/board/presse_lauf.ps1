@@ -58,6 +58,11 @@ $alle = [ordered]@{
     'rss'          = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'rss'; ESP32OS_AUTOPILOT = '55000:188:71:1,55120:188:71:0,80000:302:71:1,80120:302:71:0,100000:300:112:1,100120:300:112:0' }; Bilder = '50,75,95,110'; Sek = 125 }
     # Z61: Dateien über WLAN (fester Schlüssel nur im Testbuild); das Skript
     # werkzeuge/board/dateiserver_pruefen.py liest währenddessen vom PC aus
+    # Z72: erster Sender (SRF 3), leise; speichert nichts. Licht aus nach
+    # 30 s: Der erste Tipp (52 s) weckt nur, der zweite wählt den Sender; ab
+    # etwa 85 s spielt er bei dunklem Bildschirm mit WLAN im Sparbetrieb
+    # weiter (Zeilen „Radio: … Vorrat“ im Log)
+    'radio'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_SCHONER_S = '30'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '52000:500:20:1,52120:500:20:0,55000:171:77:1,55120:171:77:0' }; Bilder = '54,75,120'; Sek = 150 }
     'dateiserver'  = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'dateiserver' }; Bilder = '40,100'; Sek = 120 }
     # Z47: Meshtastic (Beta) – ohne Modul: Hinweis, Pins wieder frei
     'meshtastic'   = @{ Umg = @{ ESP32OS_START = 'meshtastic' }; Bilder = '25'; Sek = 45 }

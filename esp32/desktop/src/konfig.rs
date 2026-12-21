@@ -292,9 +292,14 @@ pub fn dunkel_setzen(an: bool) -> bool {
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {
+    TON_PROBE.store(true, Ordering::Relaxed);
+    lautstaerke_still_setzen(v)
+}
+
+/// Z72: Lautstärke ohne Probeton (im Radio hört man sie sofort).
+pub fn lautstaerke_still_setzen(v: u8) -> bool {
     let v = v.min(10);
     LAUTSTAERKE.store(v, Ordering::Relaxed);
-    TON_PROBE.store(true, Ordering::Relaxed);
     speichern("volume", &v.to_string())
 }
 
@@ -534,6 +539,17 @@ pub fn mesh() -> Option<String> {
 /// Z47: eigenen Meshtastic-Knoten speichern.
 pub fn mesh_setzen(text: &str) -> bool {
     speichern("mesh", text)
+}
+
+/// Z72: Sender des Internetradios (`Name=URL;…`); `None` = nie gespeichert
+/// (dann die Vorgaben).
+pub fn radio() -> Option<String> {
+    lesen("radio")
+}
+
+/// Z72: Sender speichern.
+pub fn radio_setzen(text: &str) -> bool {
+    speichern("radio", text)
 }
 
 /// Z63: laufende Schachpartie (`Stufe;Farbe w|b;FEN`).

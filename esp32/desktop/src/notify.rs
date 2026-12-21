@@ -22,9 +22,16 @@ use std::sync::Mutex;
 static PLAETZE: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
 
 /// Platz für die Meldung `pid` belegen (der kleinste freie).
-fn platz_belegen(pid: u32, laufend: &[u32]) -> u32 {
+///
+/// Z71: Die Prozessliste erst unter der Sperre holen – sonst fehlt darin
+/// eine Meldung, die ihren Platz gerade eben belegt hat, und verliert ihn
+/// wieder. Beendete Meldungen stehen noch in der Liste, bis der Kern sie
+/// aufräumt (`endet`): Ihr Platz ist frei, sonst rutschen neue Meldungen
+/// immer tiefer und liegen am unteren Rand aufeinander.
+fn platz_belegen(pid: u32) -> u32 {
     kern::kern_abschnitt(|| {
         let mut v = PLAETZE.lock().unwrap_or_else(|e| e.into_inner());
+        let laufend: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@notify" && !p.endet).map(|p| p.pid).collect();
         v.retain(|(p, _)| laufend.contains(p) && *p != pid);
         let frei = (0..).find(|n| !v.iter().any(|(_, k)| k == n)).unwrap_or(0);
         v.push((pid, frei));
@@ -182,8 +189,7 @@ pub fn programm() {
         sys::ende();
     }
     let pid = kern::eigene_pid().unwrap_or(0);
-    let laufend: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@notify").map(|p| p.pid).collect();
-    let platz = platz_belegen(pid, &laufend);
+    let platz = platz_belegen(pid);
     let (sw, sh) = bildschirm();
     let x = sw - BREITE - 8;
     let y = (8 + platz as i32 * PLATZ_H).min(sh - crate::shell::LEISTE_H - hoehe(&n)).max(0);
