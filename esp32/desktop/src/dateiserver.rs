@@ -177,19 +177,21 @@ a{color:#1a56b0;text-decoration:none}.g{color:#888;float:right}.b{background:#f2
         s.push_str(&format!("<li>{}</li>", t("(empty folder)", "(leerer Ordner)")));
     }
     s.push_str(&format!(
-        "</ul><div class=b><b>{}</b><br><br><input type=file id=f multiple> <button onclick=hoch()>{}</button>\
+        "</ul><div class=b><b>{}</b><br><br><input type=file id=f multiple> <button id=b onclick=hoch()>{}</button>\
 <progress id=p max=100 value=0 style=\"width:100%;display:none;margin-top:10px\"></progress><p id=s></p></div>\
 <script>const D={};function put(x,i,n,p,s){{return new Promise(ok=>{{const q=new XMLHttpRequest(),t0=Date.now();\
 q.open('PUT','u?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(x.name));\
-q.upload.onprogress=e=>{{if(!e.lengthComputable)return;const v=Math.floor(e.loaded*100/e.total),k=e.loaded/1024/Math.max(.001,(Date.now()-t0)/1000);\
+q.upload.onprogress=e=>{{if(!e.lengthComputable||!e.total)return;const v=Math.floor(e.loaded*100/e.total),k=e.loaded/1024/Math.max(.001,(Date.now()-t0)/1000);\
 p.value=v;s.textContent='{} '+i+'/'+n+': '+x.name+' - '+v+' % ('+Math.round(k)+' KB/s)'}};\
 q.onload=()=>ok(q.status);q.onerror=()=>ok(0);q.send(x)}})}}\
 async function hoch(){{const f=document.getElementById('f').files,s=document.getElementById('s'),p=document.getElementById('p');if(!f.length)return;p.style.display='block';\
-for(let i=0;i<f.length;i++){{const x=f[i];p.value=0;const st=await put(x,i+1,f.length,p,s);\
-if(st<200||st>299){{s.textContent='{} '+x.name+' ('+st+')';return}}}}location.reload()}}</script></body></html>",
+document.getElementById('b').disabled=true;\
+for(let i=0;i<f.length;i++){{const x=f[i];p.value=0;s.textContent='{} '+(i+1)+'/'+f.length+': '+x.name;const st=await put(x,i+1,f.length,p,s);\
+if(st<200||st>299){{s.textContent='{} '+x.name+' ('+st+')';document.getElementById('b').disabled=false;return}}}}location.reload()}}</script></body></html>",
         t("Upload to this folder", "In diesen Ordner hochladen"),
         t("Upload", "Hochladen"),
         json_text(rel),
+        t("File", "Datei"),
         t("File", "Datei"),
         t("Error:", "Fehler:"),
     ));
@@ -327,23 +329,27 @@ impl Fortschritt {
             return;
         }
         self.gezeigt = Some(Instant::now());
-        let prozent = if self.gesamt == 0 { 100 } else { (pos * 100 / self.gesamt) as u32 };
+        // (wächst eine Datei beim Senden, bleibt es bei 100 %)
+        let prozent = if self.gesamt == 0 { 100 } else { (pos.min(self.gesamt) * 100 / self.gesamt) as u32 };
         let richtung = if self.hoch { "hoch" } else { "herunter" };
         FORTSCHRITT.setzen(&format!("{richtung} {prozent} %"));
         let iw = FW - 10;
         let s = self.start.elapsed().as_secs_f64().max(0.001);
         let tempo = (pos as f64 / 1024.0 / s) as u64;
-        // Feld über den Zählern (wird nach der Übertragung neu gezeichnet)
-        sys::rechteck(8 << 16 | (iw - 16) as u32, 134 << 16 | 70, 0xF4F5F7);
+        // Feld über den Zählern, endet über dem Stop-Knopf (y 191; wird
+        // nach der Übertragung neu gezeichnet)
+        sys::rechteck(8 << 16 | (iw - 16) as u32, 134 << 16 | 54, 0xF4F5F7);
+        // alte Fehlerzeile (y 184) links vom Stop-Knopf mit wegräumen
+        sys::rechteck(8 << 16 | (iw - 130 - 12) as u32, 188 << 16 | 16, 0xF4F5F7);
         let was = if self.hoch { t("Receiving:", "Empfange:") } else { t("Sending:", "Sende:") };
-        text(12, 136, &format!("{was} {}", self.name).chars().take(64).collect::<String>(), 0x202020, 1);
+        text(12, 134, &format!("{was} {}", self.name).chars().take(64).collect::<String>(), 0x202020, 1);
         let bw = iw - 24;
-        sys::rechteck(12 << 16 | bw as u32, 156 << 16 | 18, 0xD8DDE4);
+        sys::rechteck(12 << 16 | bw as u32, 152 << 16 | 14, 0xD8DDE4);
         let voll = (i64::from(bw) * i64::from(prozent) / 100) as u32;
         if voll > 0 {
-            sys::rechteck(12 << 16 | voll, 156 << 16 | 18, 0x2A6FDB);
+            sys::rechteck(12 << 16 | voll, 152 << 16 | 14, 0x2A6FDB);
         }
-        text(12, 180, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
+        text(12, 169, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
     }
 }
 

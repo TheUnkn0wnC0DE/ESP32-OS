@@ -59,13 +59,30 @@ pub fn schoner_meldung(an: bool) {
     kern::fenster::wecken();
 }
 
+/// Z67: letzter Sperrversuch nach Leerlauf (Sekunden ohne Eingabe; nur
+/// ein Versuch je Leerlauf-Phase, damit ein fehlgeschlagener Start nicht
+/// jedes Bild wiederholt wird).
+static LEERLAUF_VERSUCH: AtomicU32 = AtomicU32::new(u32::MAX);
+
 /// Z67: die Firmware meldet die Sekunden ohne Eingabe (jedes Bild).
 pub fn leerlauf(sekunden: u32) {
     let nach = SPERREN_NACH.load(Relaxed);
-    if MODUS.load(Relaxed) & SPERRE_AN != 0 && nach > 0 && sekunden >= nach && !GESPERRT.load(Relaxed) {
-        sys::debug_text(&format!("Sperre: {sekunden} s ohne Berührung – gesperrt"));
-        sperren();
+    let versuch = LEERLAUF_VERSUCH.load(Relaxed);
+    if sekunden < versuch.min(nach) {
+        // neue Phase (Eingabe dazwischen): wieder erlauben
+        LEERLAUF_VERSUCH.store(u32::MAX, Relaxed);
     }
+    if MODUS.load(Relaxed) & SPERRE_AN == 0 || nach == 0 || sekunden < nach || LEERLAUF_VERSUCH.load(Relaxed) != u32::MAX {
+        return;
+    }
+    // GESPERRT allein reicht nicht: endete `@sperre` ohne Entsperren
+    // (Absturz), sperrt `sperren()` neu
+    if GESPERRT.load(Relaxed) && sperre_laeuft() {
+        return;
+    }
+    LEERLAUF_VERSUCH.store(sekunden, Relaxed);
+    sys::debug_text(&format!("Sperre: {sekunden} s ohne Berührung – gesperrt"));
+    sperren();
 }
 
 /// Läuft `@sperre`?

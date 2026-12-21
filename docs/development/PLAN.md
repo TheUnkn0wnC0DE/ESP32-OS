@@ -4748,6 +4748,17 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   „20 s ohne Berührung – gesperrt“ bei 22,2 s, Hintergrundlicht aus /
   Always-on bei 47,2 s, Bilder gesperrt + Always-on, 0 Abstürze; danach
   normale Firmware, Desktop bereit 518 ms. Suite FEHLER=0 (desktop 217).
+- [x] **Z69 Review Z66 + Z67** – Subagent prüfte den Diff (nur Korrektheit
+  und Anforderungen): keine blockierenden Fehler. Behoben: Leerlauf-Sperre
+  versucht nur einmal je Leerlauf-Phase (kein Wiederholen jedes Bild,
+  wenn `@sperre` nicht startet) und sperrt auch nach einem Absturz von
+  `@sperre` wieder (prüft, ob es läuft, statt nur `GESPERRT`);
+  Fortschrittsfeld überdeckt den Stop-Knopf nicht mehr und räumt die alte
+  Fehlerzeile weg; Prozent höchstens 100, wenn eine Datei beim Senden
+  wächst; Browser: kein NaN bei 0-Byte-Dateien, Hochladen-Knopf während
+  des Hochladens gesperrt, Text „Datei i/n“ sofort. Nachweis: Tests
+  dateiserver, energie, sperre grün, Bild z66_fortschritt neu
+  (Stop-Knopf frei).
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11
