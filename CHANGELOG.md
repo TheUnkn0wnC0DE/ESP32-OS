@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **News (RSS) (new):** read up to four RSS/Atom feeds as tabs (Tagesschau, SRF News and heise preset), open a story with its text or in the browser, add or remove feeds.
 - **Wake-on-LAN (new):** save up to five PCs with name and MAC address and wake them with one tap (magic packet to UDP port 9).
 - **Lock screen redesign:** dimmed wallpaper, large smooth clock, battery and alarm as icons, round PIN keys with dots, unlock pill with lock icon.
 - **Arrange desktop:** long-press an icon or widget and choose *Arrange desktop*; then drag icons and widgets with your finger, the other icons make room. Tap to finish; the layout is saved.

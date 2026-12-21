@@ -482,7 +482,8 @@ fn zeichnen(z: &Zustand) {
 
 /// Fehlertext des Abrufs, ohne WLAN verständlich.
 fn abruf_fehler(e: &str) -> String {
-    if kern::wlan::verbunden_mit().is_some() {
+    // Z59: Zustand statt gemerktem Ziel (nach dem Verbinden beim Start fehlte es)
+    if kern::wlan::zustand().verbunden {
         format!("{}: {e}", t("No weather data", "Keine Wetterdaten"))
     } else {
         t("No Wi-Fi - connect in Settings > Wi-Fi", "Kein WLAN - in Einstellungen > WLAN verbinden").to_string()

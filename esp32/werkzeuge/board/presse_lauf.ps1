@@ -50,6 +50,9 @@ $alle = [ordered]@{
     'appstore'     = @{ Umg = @{ ESP32OS_START = 'appstore' }; Bilder = '15'; Sek = 40 }
     # Z45: WLAN-Analyse mit echten Netzen (Fotos zeigen fremde WLAN-Namen:
     # nur lokal ansehen, nicht ins Repo)
+    # Z59: Nachrichten mit echten Feeds (Vorgaben); Reiter SRF, heise, dann
+    # erste Meldung von heise öffnen – speichert nichts
+    'rss'          = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'rss'; ESP32OS_AUTOPILOT = '55000:188:71:1,55120:188:71:0,80000:302:71:1,80120:302:71:0,100000:300:112:1,100120:300:112:0' }; Bilder = '50,75,95,110'; Sek = 125 }
     'wlananalyse'  = @{ Umg = @{ ESP32OS_START = 'wlananalyse' }; Bilder = '30,55'; Sek = 70 }
     'ogg'          = @{ Umg = @{ ESP32OS_MUSIK_TEST = '1'; ESP32OS_OGG_TEST = $env:PRESSE_OGG; ESP32OS_START = 'musik /sd0/1/ESP32-OS/Musik_Test/Test.ogg' }; Bilder = '1,2'; Sek = 35 }
     'doom'         = @{ Umg = @{ KONSOLE_START = 'doom' }; Spiel = 'doomapp'; Bilder = '35,50,65'; Sek = 90 }

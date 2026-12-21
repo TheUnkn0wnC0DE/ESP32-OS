@@ -4587,6 +4587,26 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Gerät anlegen, Magic Packet kommt beim UDP-Empfänger an, falsche MAC
   abgelehnt, Löschen mit zwei Tipps; z58_*), Suite FEHLER=0 (64 desktop 190);
   Guition 5.664.384 B (92,9 %), Desktop bereit nach 509 ms.
+- [x] **Z59 Nachrichten (RSS)** – neues Programm „Nachrichten (RSS)“ (Mehr
+  Programme): bis 4 Feeds als Reiter (Schlüssel `rss`, ohne Eintrag
+  Tagesschau, SRF News, heise), liest RSS 2.0 und Atom (CDATA, Entitäten,
+  HTML im Text entfernt, Datum kurz), Liste mit Titel und Datum, Meldung
+  mit umbrochenem Text, Blättern per Pfeil oder Wischen, „Im Browser“
+  öffnet den Link. „+“ legt einen Feed an („https://“ wird ergänzt), Tipp
+  auf den offenen Reiter: neu laden oder entfernen. Fehler in Worten (HTTP,
+  kein WLAN).
+  Firmware: relative Weiterleitungen (`Location: /pfad`) lehnt ESP-IDF 5.5
+  bei HTTPS ab – Tagesschau leitet so um; `update.c` merkt sich das Ziel und
+  setzt es selbst (http:// bleibt verboten). Zeichen ausserhalb der
+  Systemschrift (Gedankenstrich, „“, …, €) werden ersetzt. Wetter und RSS
+  prüfen „kein WLAN“ über den Zustand (das gemerkte Ziel fehlte nach dem
+  Verbinden beim Start).
+  Nachweis: `tests/rss.rs` per Touch (Start → Mehr → Nachrichten, 12
+  Meldungen, blättern, Meldung + Text blättern, ohne Browser Meldung, HTTP
+  404 als Fehler, Feed über Reiter-Menü entfernt, Atom-Feed über die
+  Tastatur angelegt; z59_*), Suite FEHLER=0 (64 desktop 193); Guition mit
+  echten Feeds (Szene `rss`): Tagesschau 40, SRF 60, heise 60 Meldungen,
+  Meldung geöffnet, 0 Abstürze, Desktop bereit nach 518 ms.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

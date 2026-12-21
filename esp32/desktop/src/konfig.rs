@@ -498,3 +498,14 @@ pub fn wol() -> String {
 pub fn wol_setzen(text: &str) -> bool {
     speichern("wol", text)
 }
+
+/// Z59: Feeds der Nachrichten-App (`Name=URL;…`); `None` = nie gespeichert
+/// (dann die Vorgaben).
+pub fn rss() -> Option<String> {
+    lesen("rss")
+}
+
+/// Z59: Feeds speichern.
+pub fn rss_setzen(text: &str) -> bool {
+    speichern("rss", text)
+}

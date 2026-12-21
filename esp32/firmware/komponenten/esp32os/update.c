@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <string.h>
+#include <strings.h>
 #include "esp_crt_bundle.h"
 #include "esp_app_desc.h"
 #include "esp_http_client.h"
@@ -28,6 +29,21 @@ static const char *TAG = "update";
 void esp32os_flash_sperren(void);
 void esp32os_flash_freigeben(void);
 
+// Z59: Ziel einer Weiterleitung („Location“). ESP-IDF 5.5 lehnt relative
+// Ziele („/xml/rss2“) bei HTTPS ab (nur „https://“ gilt) – die setzen wir
+// selbst; ein Wechsel auf http:// bleibt verboten.
+typedef struct {
+    char ort[384];
+} weiter_t;
+
+static esp_err_t kopf_merken(esp_http_client_event_t *e) {
+    if (e->event_id == HTTP_EVENT_ON_HEADER && e->user_data && e->header_key && e->header_value && strcasecmp(e->header_key, "Location") == 0) {
+        weiter_t *w = e->user_data;
+        strlcpy(w->ort, e->header_value, sizeof w->ort);
+    }
+    return ESP_OK;
+}
+
 // Verbindung öffnen und Weiterleitungen folgen. Liefert den Griff (offen,
 // Kopf gelesen) oder NULL; *status = HTTP-Status bzw. negativer Fehler.
 static esp_http_client_handle_t oeffnen(const char *url, int json, int64_t *laenge, int *status) {
@@ -41,6 +57,10 @@ static esp_http_client_handle_t oeffnen(const char *url, int json, int64_t *laen
     c.buffer_size_tx = 1024;
     c.max_redirection_count = 6;
     c.keep_alive_enable = false;
+    weiter_t w;
+    w.ort[0] = 0;
+    c.event_handler = kopf_merken;
+    c.user_data = &w;
     esp_http_client_handle_t h = esp_http_client_init(&c);
     if (!h) {
         *status = -1;
@@ -58,10 +78,22 @@ static esp_http_client_handle_t oeffnen(const char *url, int json, int64_t *laen
         *laenge = esp_http_client_fetch_headers(h);
         *status = esp_http_client_get_status_code(h);
         if (*status == 301 || *status == 302 || *status == 303 || *status == 307 || *status == 308) {
-            esp_http_client_set_redirection(h);
+            esp_err_t r = esp_http_client_set_redirection(h);
+            if (r != ESP_OK && w.ort[0] == '/' && w.ort[1] != '/') {
+                r = esp_http_client_set_url(h, w.ort);
+            }
+            if (r != ESP_OK) {
+                ESP_LOGW(TAG, "Weiterleitung nicht möglich: %s", esp_err_to_name(r));
+                *status = -(int)r;
+                esp_http_client_cleanup(h);
+                return NULL;
+            }
+            w.ort[0] = 0;
             esp_http_client_close(h);
             continue;
         }
+        // w liegt auf diesem Stapel: danach keine Kopf-Ereignisse mehr dorthin
+        esp_http_client_set_user_data(h, NULL);
         return h;
     }
     *status = -2;
