@@ -4544,6 +4544,35 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Einheitstests `anordnung::tests` (3); Suite FEHLER=0 (64 desktop 187);
   Board-Fotos (Szene desktop) Guition und Waveshare zeigen das Raster mit
   Widgets, Start 507/514 ms; Guition 5 652 128 Bytes (92,7 %).
+- [x] **Z56 Sperrbildschirm schöner** (Nutzerwunsch 21.12.) – ganzes Bild
+  in einem Puffer (`sperrbild.rs`): Hintergrund des Desktops abgedunkelt
+  (Verlauf oder eigenes Bild), grosse Uhr in Segmentziffern mit Schatten
+  statt vergrösserter 8×16-Schrift, Datum doppelt gross, Akku und Wecker
+  als Symbolzeile in einer Pille oben, „Entsperren“ als halbdurchsichtige
+  Pille mit Schloss. PIN: runde Tasten (Pillen), Ziffern doppelt gross,
+  Punkte statt Sternen (gefüllt je Ziffer, Ringe bis 4). Always-on:
+  Segmentuhr grau auf Schwarz, Symbolzeile. Klingelt der Wecker, rückt die
+  Uhr unter den Stopp-Knopf. `@sperre` bekommt 1536 KB (Bild + Hintergrund).
+  Nachweis: `tests/sperre.rs` unverändert grün (Wisch, PIN, Stopp per
+  Touch), neue Bilder z51_*; Einheitstest `sperrbild::tests`; Waveshare
+  Szene „sperre“: Always-on und Sperrbild fotografiert, gesperrt →
+  entsperrt im Log, keine Abstürze; Guition 5 656 432 Bytes (92,8 %).
+- [x] **Z57 Review Z53–Z55** – Befunde (nur Korrektheit/Anforderungen):
+  1. Dunkles Design: Taskleiste und Sperre setzen ihre Ebene erst nach dem
+     ersten Zeichnen – das erste Bild war umgefärbt. Der Kern verlangt beim
+     Wechsel von/zu Ebene 0 (dunkel an) ein Neuzeichnen.
+  2. Anordnen: Loslassen über der Taskleiste kam nie an, der nächste Tipp
+     verschob das alte Teil. Ein neuer Druck schliesst den alten Zug ab.
+  3. Anordnen: ein Finger, der aus einem Fenster herüberzog, griff Symbole.
+     Nur ein neuer Druck beginnt einen Zug.
+  4. Malen im dunklen Design: Farbfelder umgefärbt, Leinwand nicht –
+     Malen bleibt hell (`hell_bleiben`).
+  5. Suche zeichnete bei jedem Ereignis neu (und las die Konfiguration):
+     gezeichneten Stand merken.
+  Nachweis: neuer Kern-Test `dunkel_ebene` (ohne die Änderung kein
+  zweites Bild, mit ihr Ebene-1-Fenster nicht umgefärbt); `tests/anordnen.rs`
+  erweitert (Zug bis über die Taskleiste, nächster Tipp schliesst ab und
+  beendet); Bild z53_malen hell; Suite FEHLER=0 (64 kern 65, desktop 188).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

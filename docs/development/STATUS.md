@@ -9,6 +9,25 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 21.12. (Morgen) – Z53 dunkles Design, Z54 Suche, Z55 Desktop anordnen
+
+Erledigt und gepusht (Nachweis je Punkt in PLAN):
+- Z53 dunkles Design (Einstellungen → Anzeige → „Dunkel“).
+- Z54 Startmenü: „Suchen...“ zuerst (zuletzt benutzte Programme, Suche
+  nach englischem und deutschem Namen); „Neustart“ steht jetzt unter
+  „System...“.
+- Z55 Desktop anordnen wie bei Android: langer Druck auf Symbol oder
+  Widget → „Desktop anordnen“, Teile mit dem Finger ziehen, die anderen
+  rücken nach, Tippen beendet. Mit Widgets ist der Desktop jetzt ein Raster
+  6 × 4 (beide Boards fotografiert).
+
+In Arbeit / nächste Punkte:
+- Z56 Sperrbildschirm neu gestaltet, Z57 Review von Z53–Z55 (5 Befunde,
+  alle behoben) – gepusht. Als Nächstes: Wake-on-LAN, RSS, Kalender-Termine, Dateien über WLAN, Meshtastic
+  (Beta), Schach.
+- Z49 (b) wartet weiter auf die Entscheidung des Nutzers (Empfehlung:
+  vorerst nicht nötig).
+
 ## 21.12. (früh) – Z51 Sperrbildschirm, Z52 Review, Z49a Platz, Z53 dunkles Design
 
 Erledigt und gepusht (Nachweis je Punkt in PLAN):

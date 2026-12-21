@@ -144,6 +144,8 @@ pub fn programm() {
             liste = treffer(&jetzt, &alle, &crate::konfig::zuletzt_benutzt());
             if zuletzt_gezeichnet.is_some() {
                 zeichnen_liste(&liste, jetzt.trim().is_empty());
+                // Review Z54: gezeichnet merken (sonst bei jedem Ereignis neu)
+                zuletzt_gezeichnet = Some(jetzt.clone());
             }
         }
         match sys::warte_ereignis() {

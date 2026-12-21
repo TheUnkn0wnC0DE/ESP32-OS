@@ -493,8 +493,17 @@ impl Welt {
         let alt_aktiv = self.aktiv();
         let Some(f) = self.slots.get_mut(s).and_then(|f| f.as_mut()).and_then(|f| f.fenster.as_mut()) else { return false };
         // −2 Desktop, 0 normal, 1 oben (Taskleiste, Tastatur), 2 Sperre
+        let alt = f.ebene;
         f.ebene = ebene.clamp(-2, 2);
         f.immer_oben = f.ebene >= 1;
+        // Review Z53: dunkles Design gilt nur auf Ebene 0 – wer die Ebene
+        // nach dem ersten Zeichnen wechselt (Taskleiste, Sperre), zeichnet
+        // neu, sonst bliebe das erste Bild falsch umgefärbt
+        if (alt == 0) != (f.ebene == 0) && crate::dunkel::AN.load(core::sync::atomic::Ordering::Relaxed) {
+            if let Some(fz) = self.slots[s].as_mut() {
+                fz.redraw = true;
+            }
+        }
         self.einreihen(s);
         self.markiere_fenster(s);
         let neu_aktiv = self.aktiv();

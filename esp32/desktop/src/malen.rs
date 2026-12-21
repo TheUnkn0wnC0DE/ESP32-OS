@@ -330,6 +330,9 @@ fn zeichnen(l: &Leinwand) {
 
 /// Programm „malen“.
 pub fn programm() {
+    // Review Z53: Farbfelder und Leinwand (Bild, nicht umgefärbt) müssen
+    // gleich aussehen – im dunklen Design bleibt Malen hell
+    sys::hell_bleiben();
     let mut l = Leinwand::neu(LW, LH);
     // Mausereignisse nur im aktiven Fenster – auch ausserhalb von ihm, damit
     // das Loslassen nach einem Strich über den Rand hinaus ankommt

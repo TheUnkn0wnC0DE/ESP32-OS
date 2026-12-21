@@ -31,6 +31,7 @@ pub mod shell;
 pub mod sperre;
 pub mod suche;
 pub mod anordnung;
+pub mod sperrbild;
 pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;
@@ -784,7 +785,8 @@ const SHELL: [kern::ProgrammEintrag; 37] = [
     eintrag!("wlananalyse", wlananalyse::programm, 256),
     // Z46: Netzwerk-Werkzeuge (Ergebnislisten klein)
     eintrag!("netzwerk", netzwerk::programm, 256),
-    eintrag!("@sperre", sperre::programm, 128),
+    // Z56: Bild im Puffer (640 × 360 × 2) plus Hintergrund des Desktops
+    eintrag!("@sperre", sperre::programm, 1536),
     eintrag!("@suche", suche::programm, 256),
 ];
 

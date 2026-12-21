@@ -552,6 +552,28 @@ pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Gru
     Grund::Verlauf(VERLAEUFE[i].2, VERLAEUFE[i].3)
 }
 
+/// Hintergrund (Verlauf oder Bild) als RGB565-Puffer w×h – für den Desktop
+/// und den Sperrbildschirm (Z56).
+pub fn grund_puffer(grund: &Grund, w: i32, h: i32) -> kern::grafik::Puffer {
+    let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
+    let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
+    match grund {
+        Grund::Verlauf(oben, unten) => {
+            for y in 0..bh {
+                let c = kern::grafik::zu565(verlauf(*oben, *unten, y as i32, h));
+                p.px[y * bw..(y + 1) * bw].fill(c);
+            }
+        }
+        Grund::Bild(b) => {
+            let n = bw.min(b.w as usize);
+            for y in 0..bh.min(b.h as usize) {
+                p.px[y * bw..y * bw + n].copy_from_slice(&b.px[y * b.w as usize..y * b.w as usize + n]);
+            }
+        }
+    }
+    p
+}
+
 /// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
 const WIDGET_KNOPF: u32 = 200;
 
@@ -590,21 +612,7 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand, l
     // Grund, Symbole und Beschriftung. Gleiche Rechnung wie die Aufrufe
     // (Rechteck, Funktion 65 mit 32 bpp, Funktion 4), also gleiche Bildpunkte.
     let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
-    let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
-    match grund {
-        Grund::Verlauf(oben, unten) => {
-            for y in 0..bh {
-                let c = zu565(verlauf(*oben, *unten, y as i32, h));
-                p.px[y * bw..(y + 1) * bw].fill(c);
-            }
-        }
-        Grund::Bild(b) => {
-            let n = bw.min(b.w as usize);
-            for y in 0..bh.min(b.h as usize) {
-                p.px[y * bw..y * bw + n].copy_from_slice(&b.px[y * b.w as usize..y * b.w as usize + n]);
-            }
-        }
-    }
+    let mut p = grund_puffer(grund, w, h);
     let t_grund = sys::zeit_ns() - t0;
     let (mut t_sym, mut t_misch, mut t_text) = (0u64, 0u64, 0u64);
     let hg_farbe = |x: i32, y: i32| match grund {
@@ -797,7 +805,20 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
     let p = ((m >> 16) as i16 as i32, m as i16 as i32);
     let (unten, neu) = (tasten & 1 != 0, tasten & 1 << 8 != 0);
     let mut neu_zeichnen = false;
-    if o.zug.is_none() && o.leer.is_none() && (neu || unten) {
+    if neu {
+        // Review Z55: Loslassen über der Taskleiste kommt hier nie an – ein
+        // neuer Druck schliesst den alten Zug ab
+        if let Some(z) = o.zug.take() {
+            if let Some(v) = z.vorschau.filter(|_| z.bewegt) {
+                o.a = v;
+                crate::konfig::anordnung_setzen(&o.a.text());
+            }
+            neu_zeichnen = true;
+        }
+        o.leer = None;
+    }
+    // nur ein neuer Druck beginnt (kein Finger, der aus einem Fenster herüberzieht)
+    if o.zug.is_none() && o.leer.is_none() && neu {
         // nur, wo der Desktop oben liegt (die Maske meldet auch unter Fenstern)
         if sys::eingabe::zeichenflaeche_bei(p.0, p.1) {
             let (c, r) = zelle(p.0, p.1);

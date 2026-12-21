@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Lock screen redesign:** dimmed wallpaper, large smooth clock, battery and alarm as icons, round PIN keys with dots, unlock pill with lock icon.
 - **Arrange desktop:** long-press an icon or widget and choose *Arrange desktop*; then drag icons and widgets with your finger, the other icons make room. Tap to finish; the layout is saved.
 - **Start menu search:** *Search...* is the first entry of the start menu; without input it lists the recently used programs, typing filters by English and German name, tap or Enter starts. *Restart* moved to *System...*.
 - **Dark mode:** Settings > Display > Dark. Windows, buttons and text of all programs turn dark (also the KolibriOS C programs); pictures and strong colors stay.

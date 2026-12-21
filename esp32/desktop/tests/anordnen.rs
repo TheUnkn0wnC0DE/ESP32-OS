@@ -171,6 +171,12 @@ fn desktop_anordnen_per_touch() {
     f.ziehen((X0 + ZW + 20, zelle(0, 3).1), (X0 + 5 * ZW + 20, zelle(0, 3).1));
     assert_eq!(desktop::shell::widget_mitte(Kachel::Uhr), Some((X0 + 5 * ZW, zelle(0, 3).1)), "rechter Rand: Spalten 4–5");
 
+    // Review Z55: Wetter bis über die Taskleiste ziehen – das Loslassen
+    // kommt beim Desktop nicht an; der nächste Tipp schliesst den Zug ab
+    // (Wetter landet in der letzten Zelle, Würfelwelt tauscht) und beendet
+    assert_eq!(desktop::shell::symbol_mitte("@spiel_wuerfelwelt"), Some(zelle(2, 3)));
+    f.ziehen(zelle(2, 0), (zelle(2, 0).0, 340));
+    assert!(desktop::shell::ORDNEN.load(Relaxed));
     // Tippen beendet den Modus; Symbole starten wieder
     f.tippen(zelle(0, 0));
     bis(|| !desktop::shell::ORDNEN.load(Relaxed), "Modus beendet");
@@ -182,6 +188,7 @@ fn desktop_anordnen_per_touch() {
     assert_eq!(desktop::shell::symbol_mitte("notizen"), Some(zelle(3, 2)));
     let lage = ini(&wurzel);
     assert!(lage.contains("rechner@0,0") && lage.contains("info@1,0") && lage.contains("w:clock@4,3"), "{lage}");
+    assert!(lage.contains("wetter@2,3") && lage.contains("@spiel_wuerfelwelt@2,0"), "{lage}");
     f.tippen(desktop::shell::symbol_mitte("rechner").unwrap());
     bis(|| offen("Calculator"), "Rechner startet");
 
