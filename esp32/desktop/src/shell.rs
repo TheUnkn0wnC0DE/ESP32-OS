@@ -439,24 +439,72 @@ static ICON_GEZEICHNET: core::sync::atomic::AtomicBool = core::sync::atomic::Ato
 /// Zelle 108 px breit: Beschriftung bis 13 Zeichen („Einstellungen“).
 const ZELLE_W: i32 = 108;
 const ZELLE_H: i32 = 84;
-/// Z50: Zeilenhöhe mit Widgets – vier Zeilen statt drei, damit die
-/// Symbole in vier Spalten und die Widget-Spalte daneben passen.
-const ZELLE_H_ENG: i32 = 76;
+/// Z55: Lage der Desktop-Teile. Ohne Widgets und ohne gespeicherte
+/// Anordnung wie früher (Symbole spaltenweise, 108 × 84); sonst das Raster
+/// aus `anordnung` (6 × 4 Zellen, Widgets zwei Zellen breit).
+pub(crate) enum Lage {
+    Alt { zelle_h: i32, zeilen: i32 },
+    Frei(crate::anordnung::Anordnung),
+}
 
-/// Z50: Raster des Desktops: (Zeilenhöhe, Zeilen, Widget-Spalte mit
-/// Kachel-Lagen). Mit sichtbaren Widgets enger, wenn die Symbole dann
-/// neben die Spalte passen; sonst wie früher ohne Widgets.
-fn raster(w: i32, h: i32, stand: &crate::widgets::Stand) -> (i32, i32, Option<(i32, Vec<(crate::widgets::Kachel, i32, i32)>)>) {
-    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
-    let r = crate::widgets::RAND;
-    let lagen = crate::widgets::kacheln(stand, r, h - LEISTE_H - 2 * r);
-    if !lagen.is_empty() {
-        let zeilen = ((h - LEISTE_H - 8) / ZELLE_H_ENG).max(1);
-        if let Some(x0) = crate::widgets::spalte_x(w, 8 + (n + zeilen - 1) / zeilen * ZELLE_W) {
-            return (ZELLE_H_ENG, zeilen, Some((x0, lagen)));
+impl Lage {
+    /// Rechteck (x, y, w, h) des `i`-ten Desktop-Programms.
+    fn app(&self, i: usize, programm: &str) -> Option<(i32, i32, i32, i32)> {
+        match self {
+            Lage::Alt { zelle_h, zeilen } => {
+                let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
+                Some((8 + sp * ZELLE_W, 8 + ze * zelle_h, ZELLE_W, *zelle_h))
+            }
+            Lage::Frei(a) => {
+                let &(t, c, r) = a.teile.iter().find(|t| matches!(t.0, crate::anordnung::Teil::App(p) if p == programm))?;
+                Some(crate::anordnung::rechteck(t, c, r))
+            }
         }
     }
-    (ZELLE_H, ((h - LEISTE_H - 8) / ZELLE_H).max(1), None)
+
+    /// Kachel-Rechtecke der sichtbaren Widgets (x, y, w, h).
+    fn widgets(&self) -> Vec<(crate::widgets::Kachel, (i32, i32, i32, i32))> {
+        match self {
+            Lage::Alt { .. } => Vec::new(),
+            Lage::Frei(a) => a
+                .teile
+                .iter()
+                .filter_map(|&(t, c, r)| match t {
+                    crate::anordnung::Teil::Widget(k) => {
+                        let (x, y, w, h) = crate::anordnung::rechteck(t, c, r);
+                        Some((k, (x + (w - crate::widgets::BREITE) / 2, y + 2, crate::widgets::BREITE, h - 4)))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Programme mit Desktop-Symbol (in der Reihenfolge der Liste).
+fn desktop_programme() -> Vec<Anwendung> {
+    anwendungen().into_iter().filter(|a| a.auf_desktop).collect()
+}
+
+/// Anordnung aus Programmen, sichtbaren Widgets und der gespeicherten Lage.
+fn anordnung_berechnen(stand: &crate::widgets::Stand) -> crate::anordnung::Anordnung {
+    let namen: Vec<&'static str> = desktop_programme().iter().map(|a| a.programm).collect();
+    let widgets: Vec<crate::widgets::Kachel> = crate::widgets::kacheln(stand, 0, 1 << 20).into_iter().map(|l| l.0).collect();
+    crate::anordnung::Anordnung::berechnen(&namen, &widgets, &crate::anordnung::lesen(&crate::konfig::anordnung()))
+}
+
+/// Z55: Lage des Desktops (siehe [`Lage`]). Passen nicht alle Programme
+/// ins Raster, bleibt es bei der alten Lage.
+pub(crate) fn lage(h: i32, stand: &crate::widgets::Stand) -> Lage {
+    let n = desktop_programme().len();
+    let widgets = !crate::widgets::kacheln(stand, 0, 1 << 20).is_empty();
+    if widgets || !crate::konfig::anordnung().is_empty() {
+        let a = anordnung_berechnen(stand);
+        if a.teile.iter().filter(|t| matches!(t.0, crate::anordnung::Teil::App(_))).count() == n {
+            return Lage::Frei(a);
+        }
+    }
+    Lage::Alt { zelle_h: ZELLE_H, zeilen: ((h - LEISTE_H - 8) / ZELLE_H).max(1) }
 }
 const SYM: u32 = 48;
 
@@ -507,8 +555,33 @@ pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Gru
 /// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
 const WIDGET_KNOPF: u32 = 200;
 
-/// Desktop zeichnen; true = die Widget-Spalte hatte Platz (Z50).
-fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -> bool {
+/// Z55: Bildpunkte im Puffer aufhellen (`anteil` von 255 Richtung Weiss).
+fn aufhellen(p: &mut kern::grafik::Puffer, x: i32, y: i32, w: i32, h: i32, anteil: u32) {
+    let (bw, bh) = (p.w as i32, p.h as i32);
+    for yy in y.max(0)..(y + h).min(bh) {
+        for xx in x.max(0)..(x + w).min(bw) {
+            let i = (yy * bw + xx) as usize;
+            let c = kern::grafik::von565(p.px[i]);
+            let k = |s: u32| (c >> s & 255) + ((255 - (c >> s & 255)) * anteil / 255);
+            p.px[i] = kern::grafik::zu565(k(16) << 16 | k(8) << 8 | k(0));
+        }
+    }
+}
+
+/// Z55: Rahmen (1 px) in den Puffer.
+fn rahmen(p: &mut kern::grafik::Puffer, x: i32, y: i32, w: i32, h: i32, farbe: u32) {
+    let c = kern::grafik::zu565(farbe);
+    let mut z = kern::grafik::Zeichner::neu(p);
+    z.fuellen565(x, y, w, 1, c);
+    z.fuellen565(x, y + h - 1, w, 1, c);
+    z.fuellen565(x, y, 1, h, c);
+    z.fuellen565(x + w - 1, y, 1, h, c);
+}
+
+/// Desktop zeichnen; true = Widgets sind zu sehen (Z50). `ordnen`: im
+/// Modus „Anordnen“ (Z55) mit dem gerade gezogenen Teil – dann Raster und
+/// Rahmen statt Knöpfen; der ganze Desktop ist Zeichenfläche (Finger zieht).
+fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand, lage: &Lage, ordnen: Option<Option<usize>>) -> bool {
     use kern::grafik::zu565;
     let t0 = sys::zeit_ns();
     // Ganzer Desktop erst im eigenen Puffer (RGB565 wie der Fensterpuffer),
@@ -538,17 +611,46 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
         Grund::Verlauf(oben, unten) => verlauf(*oben, *unten, y, h),
         Grund::Bild(b) => kern::grafik::von565(b.px[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]),
     };
-    let (zelle_h, zeilen, spalte) = raster(w, h, stand);
+    // Z55: im Modus „Anordnen“ leere Zellen gestrichelt, Teile gerahmt, das
+    // gezogene hell hinterlegt
+    if let (Some(gezogen), Lage::Frei(a)) = (ordnen, lage) {
+        use crate::anordnung::{SPALTEN, ZEILEN, rechteck};
+        for c in 0..SPALTEN {
+            for r in 0..ZEILEN {
+                if a.bei(c, r).is_none() {
+                    let (x, y, cw, ch) = rechteck(crate::anordnung::Teil::App(""), c, r);
+                    let mut z = kern::grafik::Zeichner::neu(&mut p);
+                    let f = zu565(0xC8D4E8);
+                    for d in (0..cw - 8).step_by(8) {
+                        z.fuellen565(x + 4 + d, y + 2, 4, 1, f);
+                        z.fuellen565(x + 4 + d, y + ch - 3, 4, 1, f);
+                    }
+                    for d in (0..ch - 8).step_by(8) {
+                        z.fuellen565(x + 2, y + 4 + d, 1, 4, f);
+                        z.fuellen565(x + cw - 3, y + 4 + d, 1, 4, f);
+                    }
+                }
+            }
+        }
+        for (i, &(t, c, r)) in a.teile.iter().enumerate() {
+            let (x, y, cw, ch) = rechteck(t, c, r);
+            if Some(i) == gezogen {
+                aufhellen(&mut p, x + 2, y + 2, cw - 4, ch - 4, 110);
+            }
+            rahmen(&mut p, x + 2, y + 2, cw - 4, ch - 4, if Some(i) == gezogen { 0xFFFFFF } else { 0xA8B8D0 });
+        }
+    }
     let mut knoepfe = Vec::new();
-    for (i, a) in anwendungen().iter().filter(|a| a.auf_desktop).enumerate() {
-        let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
-        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * zelle_h);
-        knoepfe.push(((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (zelle_h - 1) as u32, 0x4000_0000 | (10 + i as u32)));
+    for (i, a) in desktop_programme().iter().enumerate() {
+        let Some((x, y, zw, zh)) = lage.app(i, a.programm) else { continue };
+        if ordnen.is_none() {
+            knoepfe.push(((x as u32) << 16 | (zw - 1) as u32, (y as u32) << 16 | (zh - 1) as u32, 0x4000_0000 | (10 + i as u32)));
+        }
         let z0 = sys::zeit_ns();
         let s = symbol(a.symbol, SYM);
         let z1 = sys::zeit_ns();
         // Alpha über den bekannten Untergrund mischen (wie bild_auf)
-        let (sx, sy) = (x + (ZELLE_W - SYM as i32) / 2, y + 4);
+        let (sx, sy) = (x + (zw - SYM as i32) / 2, y + 4);
         for yy in 0..s.h as i32 {
             for xx in 0..s.w as i32 {
                 let (px, py) = (sx + xx, sy + yy);
@@ -574,7 +676,7 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
                 &zeichen,
                 kern::schrift::Kodierung::Utf8,
                 1,
-                x + (ZELLE_W - tw) / 2 + dx,
+                x + (zw - tw) / 2 + dx,
                 y + 8 + SYM as i32 + dx,
                 &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
                 None,
@@ -584,19 +686,29 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
         t_misch += z2 - z1;
         t_text += sys::zeit_ns() - z2;
     }
-    // Z50: Widgets rechts neben den Symbolen, wenn dort Platz ist
-    let widgets_da = match spalte {
-        Some((x0, lagen)) => {
-            let mut z = kern::grafik::Zeichner::neu(&mut p);
-            crate::widgets::zeichnen(&mut z, x0, 0, stand, &lagen);
-            for &(k, y, kh) in &lagen {
-                let i = crate::widgets::ALLE.iter().position(|&a| a == k).unwrap_or(0) as u32;
-                knoepfe.push(((x0 as u32) << 16 | (crate::widgets::BREITE - 1) as u32, (y as u32) << 16 | (kh - 1) as u32, 0x4000_0000 | (WIDGET_KNOPF + i)));
-            }
-            true
+    // Z50/Z55: Widgets an ihrer Stelle im Raster
+    let kacheln = lage.widgets();
+    for &(k, (x, y, kw, kh)) in &kacheln {
+        let mut z = kern::grafik::Zeichner::neu(&mut p);
+        crate::widgets::zeichnen(&mut z, x, 0, stand, &[(k, y, kh)]);
+        if ordnen.is_none() {
+            let i = crate::widgets::ALLE.iter().position(|&a| a == k).unwrap_or(0) as u32;
+            knoepfe.push(((x as u32) << 16 | (kw - 1) as u32, (y as u32) << 16 | (kh - 1) as u32, 0x4000_0000 | (WIDGET_KNOPF + i)));
         }
-        None => false,
-    };
+    }
+    let widgets_da = !kacheln.is_empty();
+    // Z55: Hinweis unten (deckt nur die Beschriftung der letzten Zeile)
+    if ordnen.is_some() {
+        let y0 = h - LEISTE_H - 24;
+        let mut z = kern::grafik::Zeichner::neu(&mut p);
+        z.fuellen565(0, y0, w, 24, zu565(0x1C2838));
+        z.fuellen565(0, y0, w, 1, zu565(0x6F8FC0));
+        let t = kern::sprache::t("Drag to move  -  tap to finish", "Ziehen: verschieben  -  Tippen: fertig");
+        let n = t.chars().count();
+        let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, n);
+        let c = zu565(0xFFFFFF);
+        kern::schrift::zeichnen(&zeichen, kern::schrift::Kodierung::Utf8, 1, (w - 8 * n as i32) / 2, y0 + 4, &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c), None);
+    }
     let z_aus = sys::zeit_ns();
     let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
     sys::neuzeichnen(1);
@@ -605,6 +717,7 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
     for (kx, ky, id) in knoepfe {
         sys::knopf(kx, ky, id, 0);
     }
+    sys::zeichenflaeche_setzen(ordnen.map(|_| (0, 0, w, h - LEISTE_H)));
     sys::neuzeichnen(2);
     ICON_GEZEICHNET.store(true, core::sync::atomic::Ordering::Relaxed);
     sys::debug_text(&format!(
@@ -622,11 +735,9 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
 /// Z50: Bildschirm-Mitte der Widget-Kachel `k` (Lage wie beim Zeichnen);
 /// `None` ohne Platz oder wenn sie aus ist – für Tests und den Autopiloten.
 pub fn widget_mitte(k: crate::widgets::Kachel) -> Option<(i32, i32)> {
-    let (w, h) = bildschirm();
-    let (_, _, spalte) = raster(w, h, &crate::widgets::stand());
-    let (x0, lagen) = spalte?;
-    let (_, y, kh) = lagen.into_iter().find(|l| l.0 == k)?;
-    Some((x0 + crate::widgets::BREITE / 2, y + kh / 2))
+    let (_, h) = bildschirm();
+    let (_, (x, y, kw, kh)) = lage(h, &crate::widgets::stand()).widgets().into_iter().find(|l| l.0 == k)?;
+    Some((x + kw / 2, y + kh / 2))
 }
 
 /// Z50: Programm einer Widget-Kachel starten (Akku: Einstellungen, Seite Akku).
@@ -638,14 +749,114 @@ fn widget_starten(k: crate::widgets::Kachel) {
 }
 
 /// Bildschirm-Mitte des Desktop-Symbols von `programm` – für Tests und den
-/// Autopiloten (Raster wie beim Zeichnen: spaltenweise, 108×84, mit
-/// Widgets 108×76).
+/// Autopiloten (Lage wie beim Zeichnen, siehe [`Lage`]).
 pub fn symbol_mitte(programm: &str) -> Option<(i32, i32)> {
-    let (w, h) = bildschirm();
-    let (zelle_h, zeilen, _) = raster(w, h, &crate::widgets::stand());
-    let i = anwendungen().iter().filter(|a| a.auf_desktop).position(|a| a.programm == programm)? as i32;
-    let (sp, ze) = (i / zeilen, i % zeilen);
-    Some((8 + sp * ZELLE_W + ZELLE_W / 2, 8 + ze * zelle_h + zelle_h / 2))
+    let (_, h) = bildschirm();
+    let i = desktop_programme().iter().position(|a| a.programm == programm)?;
+    let (x, y, zw, zh) = lage(h, &crate::widgets::stand()).app(i, programm)?;
+    Some((x + zw / 2, y + zh / 2))
+}
+
+/// Z55: Läuft der Modus „Anordnen“? (für Tests)
+pub static ORDNEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Z55: Zustand des Modus „Anordnen“.
+struct Ordnen {
+    a: crate::anordnung::Anordnung,
+    /// Laufender Zug: Teil, Griff (Zelle unter dem Finger minus Zelle des
+    /// Teils), Ziel, Vorschau (andere Teile schon nachgerückt), Startpunkt,
+    /// bewegt.
+    zug: Option<Zug>,
+    /// Druck auf eine leere Stelle (Tippen dort beendet den Modus).
+    leer: Option<(i32, i32)>,
+}
+
+struct Zug {
+    i: usize,
+    griff: i32,
+    ziel: (i32, i32),
+    vorschau: Option<crate::anordnung::Anordnung>,
+    start: (i32, i32),
+    bewegt: bool,
+}
+
+/// Z55: Modus „Anordnen“ beginnen (aus dem Kontextmenü).
+fn ordnen_beginnen(stand: &crate::widgets::Stand) -> Ordnen {
+    ORDNEN.store(true, R);
+    sys::maske(0x4000_0027);
+    // alte Maus-Bits (Druck/Loslassen seit dem letzten Abruf) verwerfen
+    let _ = sys::maus(3);
+    Ordnen { a: anordnung_berechnen(stand), zug: None, leer: None }
+}
+
+/// Z55: Mausereignis im Modus „Anordnen“. Rückgabe: (neu zeichnen, fertig).
+fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
+    use crate::anordnung::zelle;
+    let tasten = sys::maus(3);
+    let m = sys::maus(1);
+    let p = ((m >> 16) as i16 as i32, m as i16 as i32);
+    let (unten, neu) = (tasten & 1 != 0, tasten & 1 << 8 != 0);
+    let mut neu_zeichnen = false;
+    if o.zug.is_none() && o.leer.is_none() && (neu || unten) {
+        // nur, wo der Desktop oben liegt (die Maske meldet auch unter Fenstern)
+        if sys::eingabe::zeichenflaeche_bei(p.0, p.1) {
+            let (c, r) = zelle(p.0, p.1);
+            match o.a.bei(c, r) {
+                Some(i) => {
+                    let (_, tc, tr) = o.a.teile[i];
+                    o.zug = Some(Zug { i, griff: c - tc, ziel: (tc, tr), vorschau: None, start: p, bewegt: false });
+                    neu_zeichnen = true;
+                }
+                None => o.leer = Some(p),
+            }
+        }
+    }
+    if let Some(z) = o.zug.as_mut() {
+        if (p.0 - z.start.0).abs() + (p.1 - z.start.1).abs() > crate::gesten::SCHWELLE {
+            z.bewegt = true;
+        }
+        if z.bewegt {
+            let (c, r) = zelle(p.0, p.1);
+            let ziel = (c - z.griff, r);
+            if ziel != z.ziel {
+                z.ziel = ziel;
+                let mut v = o.a.clone();
+                z.vorschau = v.verschieben(z.i, ziel.0, ziel.1).then_some(v);
+                neu_zeichnen = true;
+            }
+        }
+    }
+    if unten {
+        return (neu_zeichnen, false);
+    }
+    // losgelassen
+    if let Some(z) = o.zug.take() {
+        if !z.bewegt {
+            return (true, true);
+        }
+        if let Some(v) = z.vorschau {
+            o.a = v;
+            crate::konfig::anordnung_setzen(&o.a.text());
+            sys::debug_text(&format!("Desktop angeordnet: {}\n", o.a.text()));
+        }
+        return (true, false);
+    }
+    if let Some(s) = o.leer.take() {
+        return (false, (p.0 - s.0).abs() + (p.1 - s.1).abs() <= crate::gesten::SCHWELLE);
+    }
+    (neu_zeichnen, false)
+}
+
+/// Z55: Lage zum Zeichnen: im Modus „Anordnen“ die Vorschau des Zugs.
+fn ordnen_lage(o: &Ordnen) -> (Lage, Option<usize>) {
+    match &o.zug {
+        Some(z) => {
+            let a = z.vorschau.clone().unwrap_or_else(|| o.a.clone());
+            let gezogen = a.teile.iter().position(|t| t.0 == o.a.teile[z.i].0);
+            (Lage::Frei(a), gezogen)
+        }
+        None => (Lage::Frei(o.a.clone()), None),
+    }
 }
 
 /// Desktop: Hintergrund und Symbole (unterste Ebene).
@@ -658,6 +869,18 @@ pub fn icon() {
     // Z50: Stand der Widgets; jede Sekunde prüfen, bei Änderung neu zeichnen
     let mut stand = crate::widgets::stand();
     let mut widgets_da = false;
+    // Z55: Modus „Anordnen“
+    let mut ordnen: Option<Ordnen> = None;
+    let zeichnen = |bild: &Option<(crate::konfig::Hintergrund, Grund)>, stand: &crate::widgets::Stand, ordnen: &Option<Ordnen>| -> bool {
+        let Some((_, b)) = bild else { return false };
+        match ordnen {
+            Some(o) => {
+                let (l, gezogen) = ordnen_lage(o);
+                icon_zeichnen(w, h, b, stand, &l, Some(gezogen))
+            }
+            None => icon_zeichnen(w, h, b, stand, &lage(h, stand), None),
+        }
+    };
     loop {
         match sys::warte_ereignis_max(100) {
             0 => {
@@ -670,9 +893,7 @@ pub fn icon() {
                     let s = crate::widgets::stand();
                     if s != stand {
                         stand = s;
-                        if let Some((_, b)) = &bild {
-                            widgets_da = icon_zeichnen(w, h, b, &stand);
-                        }
+                        widgets_da = zeichnen(&bild, &stand, &ordnen);
                     }
                 }
             }
@@ -684,37 +905,71 @@ pub fn icon() {
                     let b = hintergrund_grund(&hg, w, h);
                     bild = Some((hg, b));
                 }
-                if let Some((_, b)) = &bild {
-                    stand = crate::widgets::stand();
-                    widgets_da = icon_zeichnen(w, h, b, &stand);
-                }
+                stand = crate::widgets::stand();
+                widgets_da = zeichnen(&bild, &stand, &ordnen);
                 if erst {
                     sys::fensterebene(2, u32::MAX, (-2i32) as u32);
                     erst = false;
                 }
             }
+            2 => {
+                // Esc beendet „Anordnen“ (Tastatur am PC)
+                let k = sys::taste();
+                if ordnen.is_some() && k & 0xFF == 0 && (k >> 8) & 0xFF == 27 {
+                    ordnen = None;
+                    ordnen_beenden();
+                    widgets_da = zeichnen(&bild, &stand, &ordnen);
+                }
+            }
             3 => {
                 let k = sys::knopf_id();
                 let (id, rechts) = (k >> 8, k & 2 != 0);
-                let liste: Vec<Anwendung> = anwendungen().into_iter().filter(|a| a.auf_desktop).collect();
+                if ordnen.is_some() {
+                    continue;
+                }
+                let liste = desktop_programme();
+                let wahl = |oeffnen: &str| {
+                    // Langer Druck (Rechtsklick): Kontextmenü
+                    let m = sys::maus(0);
+                    kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &[oeffnen, kern::sprache::t("Arrange desktop", "Desktop anordnen"), kern::sprache::t("Cancel", "Abbrechen")])
+                };
                 if let Some(&k) = id.checked_sub(WIDGET_KNOPF).and_then(|i| crate::widgets::ALLE.get(i as usize)) {
-                    widget_starten(k);
-                } else if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
-                    if rechts {
-                        // Langer Druck (Rechtsklick): Kontextmenü
-                        let m = sys::maus(0);
-                        let wahl = kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &[kern::sprache::t("Open", "Öffnen"), kern::sprache::t("Cancel", "Abbrechen")]);
-                        if wahl == Some(0) {
-                            starten(a.programm);
-                        }
-                    } else {
-                        starten(a.programm);
+                    match if rechts { wahl(kern::sprache::t("Open", "Öffnen")) } else { Some(0) } {
+                        Some(0) => widget_starten(k),
+                        Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
+                        _ => {}
                     }
+                } else if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
+                    match if rechts { wahl(kern::sprache::t("Open", "Öffnen")) } else { Some(0) } {
+                        Some(0) => starten(a.programm),
+                        Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
+                        _ => {}
+                    }
+                }
+                if ordnen.is_some() {
+                    widgets_da = zeichnen(&bild, &stand, &ordnen);
+                }
+            }
+            6 => {
+                let Some(o) = ordnen.as_mut() else { continue };
+                let (neu, fertig) = ordnen_maus(o);
+                if fertig {
+                    ordnen = None;
+                    ordnen_beenden();
+                }
+                if neu || fertig {
+                    widgets_da = zeichnen(&bild, &stand, &ordnen);
                 }
             }
             _ => {}
         }
     }
+}
+
+/// Z55: Modus „Anordnen“ verlassen (Maske wie sonst, keine Zeichenfläche).
+fn ordnen_beenden() {
+    ORDNEN.store(false, R);
+    sys::maske(0x05);
 }
 
 // ------------------------------------------------------------ @taskbar

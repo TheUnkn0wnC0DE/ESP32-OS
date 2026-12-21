@@ -257,9 +257,11 @@ pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel,
                     Some(l) => (format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60), datum_text(l), WEISS),
                     None => ("--:--".to_string(), t("Clock not set", "Uhr nicht gestellt").to_string(), GRAU),
                 };
-                text(z, x0 + (BREITE - breite(&hm, 3)) / 2, y + 8, &hm, f, 3);
+                // Z55: im Raster 72 hoch (sonst 88) – Datum rückt hoch
+                let (ty, dy) = if h >= 88 { (8, 64) } else { (4, h - 20) };
+                text(z, x0 + (BREITE - breite(&hm, 3)) / 2, y + ty, &hm, f, 3);
                 let d = kuerzen(&d, zeichen);
-                text(z, x0 + (BREITE - breite(&d, 1)) / 2, y + 64, &d, GRAU, 1);
+                text(z, x0 + (BREITE - breite(&d, 1)) / 2, y + dy, &d, GRAU, 1);
             }
             Kachel::Wetter => match (&s.ort, &s.wetter) {
                 (Some(o), Some(w)) => {
@@ -282,6 +284,8 @@ pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel,
                 }
             },
             Kachel::Akku => {
+                // Z55: im Raster höher als nötig – Inhalt senkrecht mittig
+                let y = y + (h - k.hoehe()).max(0) / 2;
                 let p = s.akku.unwrap_or(0);
                 // Symbol: Rahmen, Pol, Füllung (rot unter 20 %)
                 z.rechteck(x0 + 10, y + 10, 44, 24, GRAU);
@@ -292,6 +296,7 @@ pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel,
                 text(z, x0 + 68, y + 6, &format!("{p} %"), WEISS, 2);
             }
             Kachel::Wecker => {
+                let y = y + (h - k.hoehe()).max(0) / 2;
                 let m = s.wecker.unwrap_or(0);
                 // Glocke: oben halbrund, unten breiter werdend, Klöppel
                 for zeile in 0..18i32 {

@@ -4522,6 +4522,28 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   `suche_nach_rang_und_sprachen`; Suite FEHLER=0 (64 desktop alle grün nach
   Erneuern von d1_menue); beide Boards geflasht, Start 503/504 ms, Grösse
   WS 5 641 888 (90,6 %), GU 5 639 552 (92,5 %).
+- [x] **Z55 Desktop anordnen (wie bei Android)** – Langer Druck auf ein
+  Symbol oder Widget → „Desktop anordnen“. Der Desktop ist dann ein Raster
+  aus 6 × 4 Zellen (104 × 76; Widgets 2 Zellen breit): leere Zellen
+  gestrichelt, Teile gerahmt, unten der Hinweis „Ziehen: verschieben –
+  Tippen: fertig“. Der Finger zieht (ganzer Desktop ist Zeichenfläche,
+  Gestenerkennung unverändert); Symbol auf Symbol tauscht die beiden, ein
+  Widget auf Symbole schiebt sie in die nächsten freien Zellen – schon
+  während des Ziehens (Vorschau). Über den Rand oder auf ein anderes Widget
+  geht nicht. Lage in der Konfiguration (`layout`), neue Programme in freie
+  Zellen; passen nicht alle Programme, fallen Widgets weg, nie Symbole.
+  Ohne Widgets und ohne gespeicherte Lage bleibt der alte Desktop
+  (108 × 84). Mit Widgets ersetzt das Raster die Widget-Spalte (Uhr-Kachel
+  dafür 72 statt 88 hoch; Akku und Wecker senkrecht mittig).
+  Nachweis: `tests/anordnen.rs` per Touch (langer Druck auf Info →
+  Kontextmenü → „Desktop anordnen“; Info auf Rechner gezogen → getauscht;
+  Uhr-Widget nach links unten → Notizen und Musik rücken in freie Zellen,
+  keine Zelle doppelt; Widget an den rechten Rand bleibt in Spalten 4–5;
+  Tippen beendet ohne Programmstart; `layout` mit `rechner@0,0`, `info@1,0`,
+  `w:clock@4,3`, auch `@spiel_doom` richtig gelesen), Bilder z55_*;
+  Einheitstests `anordnung::tests` (3); Suite FEHLER=0 (64 desktop 187);
+  Board-Fotos (Szene desktop) Guition und Waveshare zeigen das Raster mit
+  Widgets, Start 507/514 ms; Guition 5 652 128 Bytes (92,7 %).
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

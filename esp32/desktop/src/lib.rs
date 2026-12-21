@@ -30,6 +30,7 @@ pub mod netzwerk;
 pub mod shell;
 pub mod sperre;
 pub mod suche;
+pub mod anordnung;
 pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;

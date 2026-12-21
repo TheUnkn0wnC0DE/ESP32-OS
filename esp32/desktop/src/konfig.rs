@@ -477,3 +477,14 @@ pub fn uhr_sichern() -> bool {
     let t = kern::zeit::unix();
     t >= UHR_GUELTIG_AB && speichern("clock", &t.to_string())
 }
+
+/// Z55: Gespeicherte Anordnung des Desktops (`schluessel@spalte,zeile;…`,
+/// siehe `anordnung`); leer = keine.
+pub fn anordnung() -> String {
+    lesen("layout").unwrap_or_default()
+}
+
+/// Z55: Anordnung des Desktops speichern.
+pub fn anordnung_setzen(text: &str) -> bool {
+    speichern("layout", text)
+}
