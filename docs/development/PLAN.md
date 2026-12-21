@@ -4411,6 +4411,17 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Board: Waveshare 6 009 632 Bytes (96,5 %), Guition 6 006 928 (98,6 % von
   6 094 848 – Z49 wird dringend); beide gebootet, Desktop bereit 521/515
   ms, `@icon` zeichnet in 70/67 ms, 0 panic.
+  **Nachtrag (Board-Foto):** Der Desktop ist am Board logisch 640×360
+  (×2) – die Spalte (232 px) passte dort nie neben fünf Symbolspalten,
+  die Widgets fehlten auf beiden Boards. Behoben: Spalte 180 px, Kacheln
+  niedriger (88/72/44/36), mit Widgets Symbolraster 108×76 (vier Zeilen,
+  vier Spalten), Datum kurz („Monday, Dec 21“ / „Montag, 21.12.“); Test
+  jetzt in 640×360. Auf dem PC sind die Widgets standardmässig aus (sonst
+  echte Uhrzeit in jedem Desktop-Bild der Tests), am Board an. Voller
+  Lauf FEHLER=0. Board-Fotos (`presse_lauf.ps1 -Szenen desktop`, bleiben
+  lokal): Waveshare mit Uhr, echtem Wetter über WLAN und Akku 100 %;
+  Guition mit Uhr und „Tap: choose place“ (kein Ort gewählt). Firmware
+  Waveshare , Guition  Bytes; beide wieder mit normaler Firmware.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

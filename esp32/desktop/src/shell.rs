@@ -421,6 +421,25 @@ static ICON_GEZEICHNET: core::sync::atomic::AtomicBool = core::sync::atomic::Ato
 /// Zelle 108 px breit: Beschriftung bis 13 Zeichen („Einstellungen“).
 const ZELLE_W: i32 = 108;
 const ZELLE_H: i32 = 84;
+/// Z50: Zeilenhöhe mit Widgets – vier Zeilen statt drei, damit die
+/// Symbole in vier Spalten und die Widget-Spalte daneben passen.
+const ZELLE_H_ENG: i32 = 76;
+
+/// Z50: Raster des Desktops: (Zeilenhöhe, Zeilen, Widget-Spalte mit
+/// Kachel-Lagen). Mit sichtbaren Widgets enger, wenn die Symbole dann
+/// neben die Spalte passen; sonst wie früher ohne Widgets.
+fn raster(w: i32, h: i32, stand: &crate::widgets::Stand) -> (i32, i32, Option<(i32, Vec<(crate::widgets::Kachel, i32, i32)>)>) {
+    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
+    let r = crate::widgets::RAND;
+    let lagen = crate::widgets::kacheln(stand, r, h - LEISTE_H - 2 * r);
+    if !lagen.is_empty() {
+        let zeilen = ((h - LEISTE_H - 8) / ZELLE_H_ENG).max(1);
+        if let Some(x0) = crate::widgets::spalte_x(w, 8 + (n + zeilen - 1) / zeilen * ZELLE_W) {
+            return (ZELLE_H_ENG, zeilen, Some((x0, lagen)));
+        }
+    }
+    (ZELLE_H, ((h - LEISTE_H - 8) / ZELLE_H).max(1), None)
+}
 const SYM: u32 = 48;
 
 /// Senkrechter Verlauf `oben` → `unten` an Zeile `y` von `h`.
@@ -501,12 +520,12 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
         Grund::Verlauf(oben, unten) => verlauf(*oben, *unten, y, h),
         Grund::Bild(b) => kern::grafik::von565(b.px[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]),
     };
-    let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
+    let (zelle_h, zeilen, spalte) = raster(w, h, stand);
     let mut knoepfe = Vec::new();
     for (i, a) in anwendungen().iter().filter(|a| a.auf_desktop).enumerate() {
         let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
-        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * ZELLE_H);
-        knoepfe.push(((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (ZELLE_H - 1) as u32, 0x4000_0000 | (10 + i as u32)));
+        let (x, y) = (8 + sp * ZELLE_W, 8 + ze * zelle_h);
+        knoepfe.push(((x as u32) << 16 | (ZELLE_W - 1) as u32, (y as u32) << 16 | (zelle_h - 1) as u32, 0x4000_0000 | (10 + i as u32)));
         let z0 = sys::zeit_ns();
         let s = symbol(a.symbol, SYM);
         let z1 = sys::zeit_ns();
@@ -548,12 +567,8 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
         t_text += sys::zeit_ns() - z2;
     }
     // Z50: Widgets rechts neben den Symbolen, wenn dort Platz ist
-    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
-    let spalten = (n + zeilen - 1) / zeilen;
-    let widgets_da = match crate::widgets::spalte_x(w, 8 + spalten * ZELLE_W) {
-        Some(x0) => {
-            let r = crate::widgets::RAND;
-            let lagen = crate::widgets::kacheln(stand, r, h - LEISTE_H - 2 * r);
+    let widgets_da = match spalte {
+        Some((x0, lagen)) => {
             let mut z = kern::grafik::Zeichner::neu(&mut p);
             crate::widgets::zeichnen(&mut z, x0, 0, stand, &lagen);
             for &(k, y, kh) in &lagen {
@@ -590,11 +605,9 @@ fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand) -
 /// `None` ohne Platz oder wenn sie aus ist – für Tests und den Autopiloten.
 pub fn widget_mitte(k: crate::widgets::Kachel) -> Option<(i32, i32)> {
     let (w, h) = bildschirm();
-    let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
-    let n = anwendungen().iter().filter(|a| a.auf_desktop).count() as i32;
-    let x0 = crate::widgets::spalte_x(w, 8 + (n + zeilen - 1) / zeilen * ZELLE_W)?;
-    let r = crate::widgets::RAND;
-    let (_, y, kh) = crate::widgets::kacheln(&crate::widgets::stand(), r, h - LEISTE_H - 2 * r).into_iter().find(|l| l.0 == k)?;
+    let (_, _, spalte) = raster(w, h, &crate::widgets::stand());
+    let (x0, lagen) = spalte?;
+    let (_, y, kh) = lagen.into_iter().find(|l| l.0 == k)?;
     Some((x0 + crate::widgets::BREITE / 2, y + kh / 2))
 }
 
@@ -607,13 +620,14 @@ fn widget_starten(k: crate::widgets::Kachel) {
 }
 
 /// Bildschirm-Mitte des Desktop-Symbols von `programm` – für Tests und den
-/// Autopiloten (Raster wie beim Zeichnen: spaltenweise, 108×84).
+/// Autopiloten (Raster wie beim Zeichnen: spaltenweise, 108×84, mit
+/// Widgets 108×76).
 pub fn symbol_mitte(programm: &str) -> Option<(i32, i32)> {
-    let (_, h) = bildschirm();
-    let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
+    let (w, h) = bildschirm();
+    let (zelle_h, zeilen, _) = raster(w, h, &crate::widgets::stand());
     let i = anwendungen().iter().filter(|a| a.auf_desktop).position(|a| a.programm == programm)? as i32;
     let (sp, ze) = (i / zeilen, i % zeilen);
-    Some((8 + sp * ZELLE_W + ZELLE_W / 2, 8 + ze * ZELLE_H + ZELLE_H / 2))
+    Some((8 + sp * ZELLE_W + ZELLE_W / 2, 8 + ze * zelle_h + zelle_h / 2))
 }
 
 /// Desktop: Hintergrund und Symbole (unterste Ebene).

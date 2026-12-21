@@ -11,8 +11,9 @@ use kern::grafik::Zeichner;
 use kern::sprache::t;
 use std::sync::Mutex;
 
-/// Breite der Kachelspalte.
-pub const BREITE: i32 = 232;
+/// Breite der Kachelspalte (der Desktop ist logisch 640×360: daneben
+/// passen vier Symbolspalten).
+pub const BREITE: i32 = 180;
 /// Abstand zum Rand und zwischen den Kacheln.
 pub const RAND: i32 = 8;
 
@@ -51,16 +52,18 @@ impl Kachel {
 
     fn hoehe(self) -> i32 {
         match self {
-            Kachel::Uhr => 112,
-            Kachel::Wetter => 84,
-            Kachel::Akku => 56,
-            Kachel::Wecker => 48,
+            Kachel::Uhr => 88,
+            Kachel::Wetter => 72,
+            Kachel::Akku => 44,
+            Kachel::Wecker => 36,
         }
     }
 }
 
-/// Eingeschaltete Kacheln (Bits nach [`Kachel::bit`]); Standard: alle.
-pub static AN: AtomicU8 = AtomicU8::new(0x0F);
+/// Eingeschaltete Kacheln (Bits nach [`Kachel::bit`]); Standard am Board:
+/// alle. Auf dem PC (Tests) aus – sie zeigten die echte Uhrzeit in jedem
+/// Desktop-Bild; der Widget-Test schaltet sie selbst ein.
+pub static AN: AtomicU8 = AtomicU8::new(if cfg!(target_os = "espidf") { 0x0F } else { 0 });
 
 /// Kurzform des letzten Wetterabrufs (für die Kachel und den Neustart).
 #[derive(Clone, Debug, PartialEq)]
@@ -194,13 +197,17 @@ const WOCHENTAGE: [(&str, &str); 7] = [
     ("Saturday", "Samstag"),
 ];
 
-/// „Sonntag, 20. Dezember“ / „Sunday, December 20“.
+/// „Sonntag, 20.12.“ / „Sunday, Dec 20“ (passt in die Kachel).
 pub fn datum_text(lokal: i64) -> String {
     let tage = lokal.div_euclid(86_400);
     let (_, m, d) = kern::zeit::datum_aus_tagen(tage);
     let (we, wd) = WOCHENTAGE[kern::zeit::wochentag(tage) as usize % 7];
-    let (me, md) = crate::kalender::MONATE[(m as usize).clamp(1, 12) - 1];
-    if kern::sprache::aktuell() == kern::sprache::Sprache::Deutsch { format!("{wd}, {d}. {md}") } else { format!("{we}, {me} {d}") }
+    let (me, _) = crate::kalender::MONATE[(m as usize).clamp(1, 12) - 1];
+    if kern::sprache::aktuell() == kern::sprache::Sprache::Deutsch {
+        format!("{wd}, {d}.{m}.")
+    } else {
+        format!("{we}, {} {d}", me.chars().take(3).collect::<String>())
+    }
 }
 
 fn text(z: &mut Zeichner, x: i32, y: i32, s: &str, farbe: u32, faktor: i32) {
@@ -226,67 +233,60 @@ const GRAU: u32 = 0xB8C8E0;
 /// [`kacheln`] (y absolut im Puffer, `dy` wird abgezogen – für das
 /// Neuzeichnen nur der Spalte).
 pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel, i32, i32)]) {
+    let zeichen = ((BREITE - 16) / 8) as usize;
     for &(k, y, h) in lagen {
         let y = y - dy;
         z.rechteck(x0, y, BREITE, h, RAHMEN);
         z.rechteck(x0 + 1, y + 1, BREITE - 2, h - 2, HG);
-        let innen = BREITE - 24;
         match k {
-            Kachel::Uhr => match s.minute {
-                Some(l) => {
-                    let hm = format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60);
-                    text(z, x0 + (BREITE - breite(&hm, 4)) / 2, y + 10, &hm, WEISS, 4);
-                    let d = kuerzen(&datum_text(l), (innen / 8) as usize);
-                    text(z, x0 + (BREITE - breite(&d, 1)) / 2, y + 84, &d, GRAU, 1);
-                }
-                None => {
-                    let a = "--:--";
-                    text(z, x0 + (BREITE - breite(a, 4)) / 2, y + 10, a, GRAU, 4);
-                    let d = t("Clock not set", "Uhr nicht gestellt");
-                    text(z, x0 + (BREITE - breite(d, 1)) / 2, y + 84, d, GRAU, 1);
-                }
-            },
+            Kachel::Uhr => {
+                let (hm, d, f) = match s.minute {
+                    Some(l) => (format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60), datum_text(l), WEISS),
+                    None => ("--:--".to_string(), t("Clock not set", "Uhr nicht gestellt").to_string(), GRAU),
+                };
+                text(z, x0 + (BREITE - breite(&hm, 3)) / 2, y + 8, &hm, f, 3);
+                let d = kuerzen(&d, zeichen);
+                text(z, x0 + (BREITE - breite(&d, 1)) / 2, y + 64, &d, GRAU, 1);
+            }
             Kachel::Wetter => match (&s.ort, &s.wetter) {
                 (Some(o), Some(w)) => {
-                    crate::wetter::symbol_mit(x0 + 12, y + 18, 48, w.code, &mut |rx, ry, rw, rh, c| z.rechteck(rx, ry, rw, rh, c));
+                    crate::wetter::symbol_mit(x0 + 8, y + 16, 40, w.code, &mut |rx, ry, rw, rh, c| z.rechteck(rx, ry, rw, rh, c));
                     let tt = format!("{}°", w.temp.round() as i64);
-                    text(z, x0 + 72, y + 12, &tt, WEISS, 2);
-                    text(z, x0 + 72, y + 46, &kuerzen(o, ((BREITE - 84) / 8) as usize), GRAU, 1);
+                    text(z, x0 + 56, y + 6, &tt, WEISS, 2);
+                    text(z, x0 + 56, y + 38, &kuerzen(o, ((BREITE - 64) / 8) as usize), GRAU, 1);
                     if !w.stand.is_empty() {
-                        text(z, x0 + 72, y + 64, &format!("{} {}", t("As of", "Stand"), w.stand), GRAU, 1);
+                        text(z, x0 + 56, y + 54, &format!("{} {}", t("As of", "Stand"), w.stand), GRAU, 1);
                     }
                 }
                 (Some(o), None) => {
-                    text(z, x0 + 12, y + 14, &kuerzen(o, (innen / 8) as usize), WEISS, 1);
-                    text(z, x0 + 12, y + 40, t("No weather data yet", "Noch keine Wetterdaten"), GRAU, 1);
-                    text(z, x0 + 12, y + 58, t("(needs Wi-Fi)", "(braucht WLAN)"), GRAU, 1);
+                    text(z, x0 + 8, y + 8, &kuerzen(o, zeichen), WEISS, 1);
+                    text(z, x0 + 8, y + 30, t("No weather data yet", "Noch keine Daten"), GRAU, 1);
+                    text(z, x0 + 8, y + 48, t("(needs Wi-Fi)", "(braucht WLAN)"), GRAU, 1);
                 }
                 (None, _) => {
-                    text(z, x0 + 12, y + 14, t("Weather", "Wetter"), WEISS, 1);
-                    text(z, x0 + 12, y + 40, t("Tap to choose a place", "Tippen: Ort wählen"), GRAU, 1);
+                    text(z, x0 + 8, y + 12, t("Weather", "Wetter"), WEISS, 1);
+                    text(z, x0 + 8, y + 40, t("Tap: choose place", "Tippen: Ort wählen"), GRAU, 1);
                 }
             },
             Kachel::Akku => {
                 let p = s.akku.unwrap_or(0);
                 // Symbol: Rahmen, Pol, Füllung (rot unter 20 %)
-                z.rechteck(x0 + 12, y + 16, 44, 24, GRAU);
-                z.rechteck(x0 + 14, y + 18, 40, 20, HG);
-                z.rechteck(x0 + 56, y + 23, 4, 10, GRAU);
+                z.rechteck(x0 + 10, y + 10, 44, 24, GRAU);
+                z.rechteck(x0 + 12, y + 12, 40, 20, HG);
+                z.rechteck(x0 + 54, y + 17, 4, 10, GRAU);
                 let c = if p < 20 { 0xE04040 } else { 0x60D070 };
-                z.rechteck(x0 + 16, y + 20, (36 * i32::from(p) / 100).max(1), 16, c);
-                let pt = format!("{p} %");
-                text(z, x0 + 72, y + 12, &pt, WEISS, 2);
+                z.rechteck(x0 + 14, y + 14, (36 * i32::from(p) / 100).max(1), 16, c);
+                text(z, x0 + 68, y + 6, &format!("{p} %"), WEISS, 2);
             }
             Kachel::Wecker => {
                 let m = s.wecker.unwrap_or(0);
-                let a = format!("{} {:02}:{:02}", t("Alarm", "Wecker"), m / 60, m % 60);
                 // Glocke: oben halbrund, unten breiter werdend, Klöppel
                 for zeile in 0..18i32 {
                     let halb = if zeile < 8 { ((64 - (8 - zeile) * (8 - zeile)) as f64).sqrt() as i32 } else { 8 + (zeile - 8) / 3 };
-                    z.rechteck(x0 + 28 - halb, y + 10 + zeile, 2 * halb + 1, 1, GRAU);
+                    z.rechteck(x0 + 24 - halb, y + 6 + zeile, 2 * halb + 1, 1, GRAU);
                 }
-                z.rechteck(x0 + 25, y + 30, 7, 4, GRAU);
-                text(z, x0 + 52, y + 16, &a, WEISS, 1);
+                z.rechteck(x0 + 21, y + 26, 7, 4, GRAU);
+                text(z, x0 + 44, y + 10, &format!("{} {:02}:{:02}", t("Alarm", "Wecker"), m / 60, m % 60), WEISS, 1);
             }
         }
     }
@@ -346,16 +346,17 @@ mod tests {
         s.wecker = Some(7 * 60);
         let l = kacheln(&s, 8, 400);
         assert_eq!(l.iter().map(|k| k.0).collect::<Vec<_>>(), ALLE);
-        assert_eq!(l[1].1, 8 + 112 + RAND);
+        assert_eq!(l[1].1, 8 + 88 + RAND);
         // zu wenig Höhe: was nicht mehr passt, fällt weg (kleinere rücken nach)
-        assert_eq!(kacheln(&s, 8, 200).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Uhr, Kachel::Akku]);
+        assert_eq!(kacheln(&s, 8, 150).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Uhr, Kachel::Akku]);
         s.an = Kachel::Akku.bit();
         assert_eq!(kacheln(&s, 8, 400).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Akku]);
     }
 
     #[test]
     fn spalte_nur_mit_platz() {
-        assert_eq!(spalte_x(800, 332), Some(800 - 8 - BREITE));
+        // 640×360: vier Symbolspalten (8 + 4 × 108 = 440) passen, fünf nicht
+        assert_eq!(spalte_x(640, 440), Some(640 - 8 - BREITE));
         assert_eq!(spalte_x(640, 548), None);
     }
 
@@ -364,6 +365,6 @@ mod tests {
         // 2026-12-20 ist ein Sonntag
         let l = kern::zeit::tage_aus_datum(2026, 12, 20) * 86_400 + 3600;
         let d = datum_text(l);
-        assert!(d == "Sunday, December 20" || d == "Sonntag, 20. Dezember", "{d}");
+        assert!(d == "Sunday, Dec 20" || d == "Sonntag, 20.12.", "{d}");
     }
 }

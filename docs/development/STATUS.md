@@ -9,6 +9,22 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 21.12. (Nacht) – Z48 Akku, Z50 Widgets gepusht; Z51 Sperrbildschirm in Arbeit
+
+- Z46 Netzwerk-Werkzeuge, Z48 Akkuanzeige Waveshare (GPIO20, Faktor 3,
+  am Board 4200 mV / 100 %) und Z50 Widgets (Uhr, Wetter, Akku, Wecker)
+  sind gepusht; beide Boards laufen mit der normalen Z50-Firmware.
+- Platz: Guition-App-Partition zu 98,6 % voll (6 094 848 Bytes, noch
+  ~88 KB), Waveshare 96,5 %. **Entscheidung des Nutzers nötig (Z49):**
+  (a) ohne Datenrisiko: Desktop-Code auf Grösse optimieren (opt-level
+  „s“ nur für das Paket `desktop`) – erst messen (Grösse, Zeichenzeiten);
+  (b) Partitionen: Doom/Quake-Slots verkleinern (je ~0,4 MB frei) und die
+  App-Slots vergrössern – Daten-Partitionen (nvs, daten) bleiben, aber
+  ältere Geräte können dann einmal nicht per OTA aktualisieren (Firmware
+  grösser als ihr alter Slot) → einmal per USB flashen.
+- Wünsche des Nutzers (20.12.) stehen in PLAN unter Z48–Z50 und
+  „Nutzerwünsche“; nächster Punkt Z51 Sperrbildschirm.
+
 ## 20.12. – Z23 bis Z46 gepusht (JavaScript-Anbindung, UI-Runde 4)
 
 - Z23 und Z24 (18 Befunde der Browser-Anbindung) sind committet, `main`

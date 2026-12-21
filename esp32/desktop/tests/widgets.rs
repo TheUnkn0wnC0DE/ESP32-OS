@@ -1,4 +1,4 @@
-//! Z50-Nachweis (PC, 800×480 wie das Guition quer): Widgets auf dem
+//! Z50-Nachweis (PC, 640×360 wie der Desktop am Board): Widgets auf dem
 //! Desktop – Uhr mit Datum, Wetter (letzter Stand aus der Konfiguration),
 //! Akku, Wecker. Per Touch: Uhr-Kachel öffnet die Uhr, Akku-Kachel die
 //! Einstellungen (Seite Akku); dort unter Anzeige → Widgets das Wetter
@@ -83,11 +83,11 @@ fn widgets_per_touch() {
     // Wetter-Ort und letzter Wetterstand wie nach einem Abruf, Wecker an
     std::fs::write(
         wurzel.join("settings/esp32os.ini"),
-        "[system]\nsetup=1\nwetter_ort=Bern\nwetter_lat=46.9480\nwetter_lon=7.4474\nwidget_weather=-2.4;71;14:30\nalarm=06:45\nalarm_on=1\n",
+        "[system]\nsetup=1\nwetter_ort=Bern\nwetter_lat=46.9480\nwetter_lon=7.4474\nwidget_weather=-2.4;71;14:30\nalarm=06:45\nalarm_on=1\nwidgets=15\n",
     )
     .unwrap();
     kern::init(&kern::PC, desktop::PROGRAMME);
-    kern::fenster::bildschirm(800, 480);
+    kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     kern::datei::einhaengen("/sys", &wurzel);
     kern::datei::einhaengen("/rd/1", &wurzel);
