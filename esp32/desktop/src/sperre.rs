@@ -23,6 +23,11 @@ pub const ALWAYS_ON: u8 = 2;
 /// Prüfsumme der PIN (0 = keine PIN).
 pub static PIN: AtomicU32 = AtomicU32::new(0);
 
+/// Z67: sperren nach so vielen Sekunden ohne Berührung (wie Windows; der
+/// Bildschirm bleibt an). Gesperrt wird ausserdem, wenn der Bildschirm
+/// ausgeht.
+pub static SPERREN_NACH: AtomicU32 = AtomicU32::new(300);
+
 /// Der Sperrbildschirm liegt gerade über allem.
 pub static GESPERRT: AtomicBool = AtomicBool::new(false);
 /// Die Firmware hat den Bildschirm abgeschaltet bzw. gedimmt (Schoner).
@@ -52,6 +57,15 @@ pub fn schoner_meldung(an: bool) {
         sperren();
     }
     kern::fenster::wecken();
+}
+
+/// Z67: die Firmware meldet die Sekunden ohne Eingabe (jedes Bild).
+pub fn leerlauf(sekunden: u32) {
+    let nach = SPERREN_NACH.load(Relaxed);
+    if MODUS.load(Relaxed) & SPERRE_AN != 0 && nach > 0 && sekunden >= nach && !GESPERRT.load(Relaxed) {
+        sys::debug_text(&format!("Sperre: {sekunden} s ohne Berührung – gesperrt"));
+        sperren();
+    }
 }
 
 /// Läuft `@sperre`?

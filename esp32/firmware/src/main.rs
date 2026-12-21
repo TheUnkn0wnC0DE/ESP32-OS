@@ -601,6 +601,11 @@ fn main() {
                 desktop::schach::OHNE_SPEICHERN.store(true, Ordering::Relaxed);
                 log::info!("Schach: Testbuild, ohne Speichern");
             }
+            // Z67: Sperre nach Zeit im Testbuild (nicht gespeichert)
+            if let Some(s) = option_env!("ESP32OS_SPERREN_NACH_S").and_then(|s| s.parse::<u32>().ok()) {
+                desktop::sperre::SPERREN_NACH.store(s, Ordering::Relaxed);
+                log::info!("Sperre: Testbuild, sperren nach {s} s");
+            }
             if option_env!("ESP32OS_SPERRE_TEST").is_some() {
                 desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON, Ordering::Relaxed);
                 log::info!("Sperre: Testbuild, Sperrbildschirm mit Always-on");
@@ -951,6 +956,8 @@ fn main() {
             rahmen.schoner(true);
             log::info!("Bildschirmschoner: Hintergrundlicht aus");
         }
+        // Z67: Zeit ohne Eingabe melden (Sperre nach Zeit)
+        rahmen.leerlauf(((start - letzte_eingabe).max(0) / 1_000_000) as u32);
         let ruhe_us = aus_us.zip(rahmen.ruhe_nach_s()).map(|(a, r)| a + i64::from(r) * 1_000_000);
         let jetzt_ruhe = rahmen.ruhe_jetzt();
         if !ruhe && (jetzt_ruhe || (schoner_dunkel && ruhe_us.is_some_and(|r| start - letzte_eingabe > r))) {

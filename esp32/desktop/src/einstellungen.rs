@@ -39,13 +39,25 @@ pub const WLAN: u32 = 110;
 pub const WLAN_ZEILEN: usize = 4;
 /// System (U1): nach Updates suchen, installieren.
 pub const UPDATE_SUCHEN: u32 = 160;
-/// Z51: Sperrbildschirm an/aus, Always-on an/aus, PIN festlegen/entfernen.
-pub const SPERRE: u32 = 180;
+/// Z51/Z67: Always-on an/aus, PIN festlegen/entfernen, jetzt sperren.
 pub const ALWAYS_ON: u32 = 181;
 pub const PIN: u32 = 182;
-/// Lage der drei Sperr-Knöpfe auf der Seite Energie (x, y, w, h).
-pub fn sperre_knopf_lage(id: u32) -> (i32, i32, i32, i32) {
-    (10 + (id - SPERRE) as i32 * 206, 216, 200, 40)
+pub const JETZT_SPERREN: u32 = 183;
+/// Z67: „Sperren nach“ 190 + Index in `konfig::SPERREN_WAHL` (190 = Aus).
+pub const SPERREN: u32 = 190;
+/// Sperrbildschirm aus (= „Sperren nach: Aus“).
+pub const SPERRE: u32 = SPERREN;
+/// Lage eines Knopfs der Seite Energie (x, y, w, h): drei Zeilen mit
+/// Beschriftung links (Sperren nach, Licht aus / Always-on nach,
+/// Ruhezustand), darunter Always-on, PIN, Jetzt sperren.
+pub fn energie_knopf_lage(id: u32) -> (i32, i32, i32, i32) {
+    let zeile = |y: i32, i: u32| (160 + i as i32 * 78, y, 74, 40);
+    match id {
+        id if (SPERREN..SPERREN + 6).contains(&id) => zeile(58, id - SPERREN),
+        id if (AUS..AUS + 6).contains(&id) => zeile(104, id - AUS),
+        id if (RUHE..RUHE + 5).contains(&id) => zeile(150, id - RUHE),
+        id => (10 + id.saturating_sub(ALWAYS_ON).min(2) as i32 * 206, 200, 200, 40),
+    }
 }
 /// Z53: dunkles Design an/aus (Seite Anzeige, neben „Drehen“).
 pub const DUNKEL: u32 = 175;
@@ -351,27 +363,41 @@ fn zeichnen(z: &Zustand) {
             }
         }
         Seite::Energie => {
-            text(20, 60, t("Screen off after (no touch):", "Bildschirm aus nach (ohne Berührung):"), 0x202020);
-            let aus = konfig::BILDSCHIRM_AUS.load(Relaxed);
-            for (i, s) in konfig::AUS_WAHL.iter().enumerate() {
-                let an = aus == *s;
-                knopf(AUS + i as u32, 10 + i as i32 * 102, 82, 96, 44, if an { BLAU } else { 0xD8D8D8 }, &dauer(*s), if an { 0xFFFFFF } else { 0 });
-            }
-            text(20, 142, t("Sleep after screen off (panel off):", "Ruhezustand nach Bildschirm aus (Panel aus):"), 0x202020);
-            let ruhe = konfig::RUHE_NACH.load(Relaxed);
-            for (i, s) in konfig::RUHE_WAHL.iter().enumerate() {
-                let an = ruhe == *s;
-                knopf(RUHE + i as u32, 10 + i as i32 * 102, 164, 96, 44, if an { BLAU } else { 0xD8D8D8 }, &dauer(*s), if an { 0xFFFFFF } else { 0 });
-            }
-            // Z51: Sperrbildschirm, Always-on, PIN
+            // Z67: Zeiten wie bei Windows – erst sperren, später Licht aus
+            // bzw. Always-on, dann Ruhezustand (alles ohne Berührung)
             let m = crate::sperre::MODUS.load(Relaxed);
             let sperre = m & crate::sperre::SPERRE_AN != 0;
             let aod = sperre && m & crate::sperre::ALWAYS_ON != 0;
             let pin = crate::sperre::PIN.load(Relaxed) != 0;
-            let schalter = |id: u32, an: bool, s: &str| knopf(id, sperre_knopf_lage(id).0, 216, 200, 40, if an { BLAU } else { 0xD8D8D8 }, s, if an { 0xFFFFFF } else { 0 });
-            schalter(SPERRE, sperre, if sperre { t("Lock screen: on", "Sperrbildschirm: an") } else { t("Lock screen: off", "Sperrbildschirm: aus") });
-            schalter(ALWAYS_ON, aod, if aod { t("Always-on: on", "Always-on: an") } else { t("Always-on: off", "Always-on: aus") });
-            schalter(PIN, pin, if pin { t("PIN: on (remove)", "PIN: an (entfernen)") } else { t("PIN: set ...", "PIN: festlegen ...") });
+            let k = |id: u32, an: bool, s: &str| {
+                let (x, y, w, h) = energie_knopf_lage(id);
+                knopf(id, x, y, w, h, if an { BLAU } else { 0xD8D8D8 }, s, if an { 0xFFFFFF } else { 0 });
+            };
+            text(14, 70, t("Lock after:", "Sperren nach:"), 0x202020);
+            let nach = crate::sperre::SPERREN_NACH.load(Relaxed);
+            for (i, s) in konfig::SPERREN_WAHL.iter().enumerate() {
+                let an = if *s == 0 { !sperre } else { sperre && nach == *s };
+                k(SPERREN + i as u32, an, &if *s == 0 { t("Off", "Aus").to_string() } else { dauer(*s) });
+            }
+            text(14, 116, if aod { t("Always-on after:", "Always-on nach:") } else { t("Screen off after:", "Licht aus nach:") }, 0x202020);
+            let aus = konfig::BILDSCHIRM_AUS.load(Relaxed);
+            for (i, s) in konfig::AUS_WAHL.iter().enumerate() {
+                k(AUS + i as u32, aus == *s, &dauer(*s));
+            }
+            text(14, 162, t("Sleep after:", "Ruhezustand nach:"), 0x202020);
+            let ruhe = konfig::RUHE_NACH.load(Relaxed);
+            for (i, s) in konfig::RUHE_WAHL.iter().enumerate() {
+                if aod {
+                    // mit Always-on gibt es keinen Ruhezustand: blass
+                    let (x, y, w, h) = energie_knopf_lage(RUHE + i as u32);
+                    knopf(RUHE + i as u32, x, y, w, h, if ruhe == *s { 0xB8C8E0 } else { 0xE8E8E8 }, &dauer(*s), 0x909090);
+                } else {
+                    k(RUHE + i as u32, ruhe == *s, &dauer(*s));
+                }
+            }
+            k(ALWAYS_ON, aod, if aod { t("Always-on: on", "Always-on: an") } else { t("Always-on: off", "Always-on: aus") });
+            k(PIN, pin, if pin { t("PIN: on (remove)", "PIN: an (entfernen)") } else { t("PIN: set ...", "PIN: festlegen ...") });
+            k(JETZT_SPERREN, false, t("Lock now", "Jetzt sperren"));
         }
         Seite::Wlan => crate::wlan::zeichnen(&z.wlan, 6, 58, WLAN_ZEILEN, WLAN),
         // Q2: keine eigene Seite – die Kachel startet die Ortssuche der
@@ -519,7 +545,10 @@ pub fn programm() {
                     NTP => z.meldung = gespeichert(konfig::ntp_setzen(!kern::zeit::ntp_an())),
                     DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
                     DUNKEL => z.meldung = gespeichert(konfig::dunkel_setzen(!kern::dunkel::AN.load(Relaxed))),
-                    SPERRE => z.meldung = gespeichert(konfig::sperre_setzen(crate::sperre::MODUS.load(Relaxed) ^ crate::sperre::SPERRE_AN)),
+                    id if (SPERREN..SPERREN + konfig::SPERREN_WAHL.len() as u32).contains(&id) => {
+                        z.meldung = gespeichert(konfig::sperren_nach_setzen(konfig::SPERREN_WAHL[(id - SPERREN) as usize]));
+                    }
+                    JETZT_SPERREN => crate::sperre::sperren(),
                     ALWAYS_ON => {
                         // Always-on gilt nur mit Sperrbildschirm: schaltet ihn mit ein
                         let m = crate::sperre::MODUS.load(Relaxed);

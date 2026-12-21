@@ -94,6 +94,8 @@ pub trait Spiel {
     }
     /// Die laufende Berührung dient nur dem Aufwecken (nicht weitergeben).
     fn eingabe_sperren(&mut self, _an: bool) {}
+    /// Sekunden ohne Eingabe (jedes Bild; Z67: Sperre nach Zeit).
+    fn leerlauf(&mut self, _sekunden: u32) {}
     /// Bildschirmschoner an (Licht aus bzw. gedimmt) oder wieder aus (Z51:
     /// Sperrbildschirm).
     fn schoner(&mut self, _an: bool) {}
@@ -238,6 +240,11 @@ impl Rahmen {
 
     pub fn eingabe_sperren(&mut self, an: bool) {
         self.spiel.eingabe_sperren(an);
+    }
+
+    /// Z67: Sekunden ohne Eingabe an das Spiel bzw. den Desktop.
+    pub fn leerlauf(&mut self, sekunden: u32) {
+        self.spiel.leerlauf(sekunden);
     }
 
     /// Z51: Schoner an/aus an das Spiel bzw. den Desktop melden.

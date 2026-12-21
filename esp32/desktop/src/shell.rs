@@ -347,6 +347,7 @@ pub fn starten(programm: &str) {
         "@touchpad" => {
             let _ = crate::konfig::touchpad_setzen(!sys::eingabe::touchpad());
         }
+        "@sperren" => crate::sperre::sperren(),
         "@ruhe" => crate::konfig::RUHE_JETZT.store(true, core::sync::atomic::Ordering::Relaxed),
         "@mehr" => {
             menue_starten("mehr");
@@ -1339,6 +1340,8 @@ fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
             (kern::sprache::t("Task manager", "Task-Manager").into(), "taskmanager", 57),
             (kern::sprache::t("Screenshot", "Bildschirmfoto").into(), "@screenshot", 70),
             (if sys::eingabe::touchpad() { kern::sprache::t("Touchpad mode off", "Touchpad-Modus aus") } else { kern::sprache::t("Touchpad mode on", "Touchpad-Modus ein") }.into(), "@touchpad", 54),
+            // Z67: jederzeit in den Sperrbildschirm
+            (kern::sprache::t("Lock", "Sperren").into(), "@sperren", 132),
             // Z54: Neustart hier (im Hauptmenü steht dafür „Suchen...“)
             (kern::sprache::t("Restart", "Neustart").into(), "@neustart", 12),
         ],

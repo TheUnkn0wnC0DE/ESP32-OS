@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Lock like Windows:** Settings > Power has *Lock after* (off, 1–30 min without touch; the screen stays on and shows the lock screen), *Screen off / Always-on after* and *Sleep after*, plus *Lock now*. *Lock* is also in Start > System.
+- **Files over Wi-Fi:** progress bar with percent and speed while uploading or downloading, on the device and in the browser.
 - **Chess (new):** play against the computer (three levels), as White or Black, with take-back and promotion menu; the game is saved.
 - **Files over Wi-Fi:** a slow or stalled browser can no longer keep the window from closing; ending the program from the task manager also closes the port.
 - **Meshtastic (Beta, new):** ESP32-OS can act as a Meshtastic node on the public LongFast channel (EU 868) with an SX1262 LoRa module on the Waveshare pin header: chat, node list, relaying, 10 % airtime limit. Tested on the PC against a chip emulation and a real captured packet; radio not yet tested on hardware.

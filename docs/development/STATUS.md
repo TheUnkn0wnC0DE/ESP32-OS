@@ -9,6 +9,20 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 21.12. (Nacht) – Z66 Fortschritt beim Hochladen, Z67 Sperre wie Windows
+
+- Z66: „Dateien über WLAN“ zeigt am Gerät Balken, Prozent, Bytes, Tempo;
+  die Webseite lädt per XHR mit Fortschrittsbalken je Datei.
+- Z67: Energie-Seite neu (Sperren nach / Licht aus bzw. Always-on nach /
+  Ruhezustand, Always-on, PIN, Jetzt sperren), „Lock“ im Startmenü unter
+  System..., Firmware meldet Leerlauf. Am Guition getestet (Szene
+  `sperre_zeit`).
+- Z68: Antwortentwurf für PR #6 liegt bereit (Prüfung durch Subagent:
+  2 Konflikte mit main, LORA fehlt nach Rebase, Lizenzhinweise, Pins,
+  README, CHANGELOG). Posten erst nach OK des Nutzers.
+- Offen: Z47(d) Funktest mit LoRa-Modul, Z49b (Flash 95 %) – Entscheid
+  Nutzer, N1 am 23.12.2026.
+
 ## 21.12. (Abend) – Z58 bis Z63: alle Wünsche vom 20.12. umgesetzt
 
 Erledigt (Nachweis je Punkt in PLAN):

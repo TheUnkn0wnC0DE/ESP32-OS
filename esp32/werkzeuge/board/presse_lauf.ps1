@@ -38,6 +38,9 @@ $alle = [ordered]@{
     'dunkel'       = @{ Umg = @{ ESP32OS_DUNKEL_TEST = '1'; ESP32OS_START = 'einstellungen display' }; Bilder = '20'; Sek = 40 }
     # Z51: Schoner nach 15 s sperrt (Always-on), Tipp weckt, Tipp auf „Entsperren“
     'sperre'       = @{ Umg = @{ ESP32OS_SCHONER_S = '15'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_AUTOPILOT = '32000:320:150:1,32120:320:150:0,38000:320:291:1,38120:320:291:0' }; Bilder = '28,35,44'; Sek = 60 }
+    # Z67: Sperre nach 20 s ohne Berührung (Bildschirm bleibt an), Always-on
+    # nach 45 s (nur dieser Build, nichts gespeichert)
+    'sperre_zeit'  = @{ Umg = @{ ESP32OS_SCHONER_S = '45'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_SPERREN_NACH_S = '20' }; Bilder = '15,32,55'; Sek = 65 }
     'startmenue'   = @{ Umg = @{ ESP32OS_AUTOPILOT = '20000:40:340:1,20120:40:340:0' }; Bilder = '24'; Sek = 50 }
     'browser'      = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://en.wikipedia.org/wiki/ESP32' }; Bilder = '60,80'; Sek = 110 }
     'browser_hn'   = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://news.ycombinator.com/' }; Bilder = '45,70'; Sek = 100 }

@@ -664,6 +664,11 @@ impl Spiel for Desktop {
         self.gesperrt = an;
     }
 
+    /// Z67: nach der eingestellten Zeit ohne Berührung sperren.
+    fn leerlauf(&mut self, sekunden: u32) {
+        sperre::leerlauf(sekunden);
+    }
+
     /// Helligkeit aus den Einstellungen (1..=10).
     fn helligkeit(&self) -> u8 {
         konfig::HELLIGKEIT.load(Relaxed)

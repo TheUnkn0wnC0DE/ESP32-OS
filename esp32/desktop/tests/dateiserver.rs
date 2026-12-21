@@ -152,6 +152,40 @@ fn dateien_ueber_wlan() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(!sd.join("halb.bin").exists());
 
+    // Z66: Fortschritt beim Hochladen – im Fenster und auf der Seite
+    let (_, _, seite) = get(port, &format!("/{k}/"));
+    let seite = String::from_utf8_lossy(&seite).into_owned();
+    assert!(seite.contains("upload.onprogress") && seite.contains("<progress"), "Balken auf der Seite");
+    let gross: Vec<u8> = (0..400_000u32).map(|i| (i * 13 % 247) as u8).collect();
+    let senden = {
+        let gross = gross.clone();
+        let k = k.clone();
+        std::thread::spawn(move || {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.write_all(format!("PUT /{k}/u?d=&n=gross.bin HTTP/1.1\r\nContent-Length: {}\r\n\r\n", gross.len()).as_bytes()).unwrap();
+            // langsam: 20 Stücke zu 20 KB mit Pausen
+            for teil in gross.chunks(20_000) {
+                s.write_all(teil).unwrap();
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            let mut v = Vec::new();
+            let _ = s.read_to_end(&mut v);
+            String::from_utf8_lossy(&v).into_owned()
+        })
+    };
+    bis(
+        || {
+            let f = dateiserver::fortschritt();
+            f.starts_with("hoch ") && f.trim_end_matches(" %").rsplit(' ').next().and_then(|p| p.parse::<u32>().ok()).is_some_and(|p| (30..=80).contains(&p))
+        },
+        "Fortschritt 30-80 %",
+    );
+    foto("z66_fortschritt");
+    let antwort = senden.join().unwrap();
+    assert!(antwort.starts_with("HTTP/1.1 200"), "{antwort}");
+    assert_eq!(std::fs::read(sd.join("gross.bin")).unwrap(), gross);
+    bis(|| dateiserver::fortschritt().is_empty(), "Fortschritt weg");
+
     // Schutz: falscher Schlüssel, „..“, kein /sys
     assert_eq!(get(port, "/falsch/").0, 403);
     assert_eq!(get(port, "/").0, 403);

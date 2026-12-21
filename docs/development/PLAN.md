@@ -4720,6 +4720,40 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   e7–e5 auf dem gedrehten Brett getippt, Umwandlung zum Springer → Remis
   wegen Material); Suite FEHLER=0 (64 desktop 217); Guition 5 792 832 B
   (95,0 %), Desktop bereit nach 506 ms.
+- [x] **Z66 Fortschritt beim Hochladen über WLAN (Nutzer 21.12.)** –
+  „Dateien über WLAN“: im Fenster am Gerät Balken mit Prozent, Bytes und
+  Tempo während Hoch- und Herunterladen; auf der Webseite im Browser ein
+  Fortschrittsbalken je Datei (XHR `upload.onprogress`, „Datei i von n“).
+  Nachweis: `tests/dateiserver.rs` – Seite enthält Balken und
+  `upload.onprogress`; 400 KB langsam in 20 Stücken hochgeladen, der
+  Fortschritt steht zwischendurch bei 30–80 % (Bild z66_fortschritt:
+  „Receiving: gross.bin“, Balken, „49 % - 191.8 KB / 390.6 KB - 166 KB/s“),
+  Datei danach vollständig, Anzeige wieder weg.
+- [x] **Z67 Sperre wie bei Windows (Nutzer 21.12.: „nach z. B. 3 min
+  ausgeloggt, nach 5 min Always-on, konfigurierbar“)** – Einstellungen →
+  Energie: „Sperren nach“ (Aus, 1, 3, 5, 10, 30 min ohne Berührung; der
+  Bildschirm bleibt dabei an und zeigt den Sperrbildschirm), „Bildschirm
+  aus / Always-on nach“ (wie bisher), Ruhezustand; Always-on und PIN wie
+  bisher. Dazu „Sperren“ im Startmenü (System...), damit man jederzeit in
+  den Sperrbildschirm kommt. Die Firmware meldet die Zeit ohne Eingabe
+  (`leerlauf`), der Desktop sperrt.
+  Nachweis: `tests/energie.rs` – „3 min“ getippt → ini `lock_after=180`,
+  `lock=1`; `leerlauf(179)` nicht gesperrt, `leerlauf(180)` gesperrt (Bild
+  z67_gesperrt), Entsperren getippt; „Jetzt sperren“ getippt → gesperrt;
+  „Aus“ → `lock=0`, `leerlauf(10000)` sperrt nicht; Startmenü → System... →
+  „Lock“ (neues Schloss-Symbol 132) getippt → gesperrt (Bilder z67_energie,
+  z67_menue, p5_energie, z51_einstellungen neu: drei Zeilen mit
+  Beschriftung, Ruhezustand blass bei Always-on). Guition, Szene
+  `sperre_zeit` (sperren nach 20 s, Always-on nach 45 s, nur Testbuild):
+  „20 s ohne Berührung – gesperrt“ bei 22,2 s, Hintergrundlicht aus /
+  Always-on bei 47,2 s, Bilder gesperrt + Always-on, 0 Abstürze; danach
+  normale Firmware, Desktop bereit 518 ms. Suite FEHLER=0 (desktop 217).
+- [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
+  er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
+  Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11
+  Speicheranzeige, #12 Speicher-Apps, #13 Doku/Lizenzen, #14 ESPHome-OTA)
+  und fragt in #6 nach der Lizenz seiner Bilder und Ständer-Dateien
+  (Apache 2.0). Antwort entwerfen, mit dem Nutzer abstimmen, posten.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,

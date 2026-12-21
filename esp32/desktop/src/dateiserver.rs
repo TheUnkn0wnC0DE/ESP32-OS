@@ -34,6 +34,13 @@ pub const TEST_SCHLUESSEL: &str = "esp32test";
 pub static TEST_PORT: AtomicU32 = AtomicU32::new(0);
 static SCHLUESSEL: crate::Textmerker = crate::Textmerker::neu();
 static STAND: crate::Textmerker = crate::Textmerker::neu();
+/// Z66: laufende Übertragung („hoch 45 %“), leer ohne (für Tests).
+static FORTSCHRITT: crate::Textmerker = crate::Textmerker::neu();
+
+/// Z66: Stand der laufenden Übertragung („hoch 45 %“, „herunter 10 %“).
+pub fn fortschritt() -> String {
+    FORTSCHRITT.holen()
+}
 
 /// Für Tests: der Schlüssel der laufenden Sitzung („“ = kein Server).
 pub fn schluessel() -> String {
@@ -170,14 +177,20 @@ a{color:#1a56b0;text-decoration:none}.g{color:#888;float:right}.b{background:#f2
         s.push_str(&format!("<li>{}</li>", t("(empty folder)", "(leerer Ordner)")));
     }
     s.push_str(&format!(
-        "</ul><div class=b><b>{}</b><br><br><input type=file id=f multiple> <button onclick=hoch()>{}</button><p id=s></p></div>\
-<script>const D={};async function hoch(){{const f=document.getElementById('f').files,s=document.getElementById('s');\
-for(const x of f){{s.textContent='{} '+x.name+' ...';const r=await fetch('u?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(x.name),{{method:'PUT',body:x}});\
-if(!r.ok){{s.textContent='{} '+x.name+' ('+r.status+')';return}}}}location.reload()}}</script></body></html>",
+        "</ul><div class=b><b>{}</b><br><br><input type=file id=f multiple> <button onclick=hoch()>{}</button>\
+<progress id=p max=100 value=0 style=\"width:100%;display:none;margin-top:10px\"></progress><p id=s></p></div>\
+<script>const D={};function put(x,i,n,p,s){{return new Promise(ok=>{{const q=new XMLHttpRequest(),t0=Date.now();\
+q.open('PUT','u?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(x.name));\
+q.upload.onprogress=e=>{{if(!e.lengthComputable)return;const v=Math.floor(e.loaded*100/e.total),k=e.loaded/1024/Math.max(.001,(Date.now()-t0)/1000);\
+p.value=v;s.textContent='{} '+i+'/'+n+': '+x.name+' - '+v+' % ('+Math.round(k)+' KB/s)'}};\
+q.onload=()=>ok(q.status);q.onerror=()=>ok(0);q.send(x)}})}}\
+async function hoch(){{const f=document.getElementById('f').files,s=document.getElementById('s'),p=document.getElementById('p');if(!f.length)return;p.style.display='block';\
+for(let i=0;i<f.length;i++){{const x=f[i];p.value=0;const st=await put(x,i+1,f.length,p,s);\
+if(st<200||st>299){{s.textContent='{} '+x.name+' ('+st+')';return}}}}location.reload()}}</script></body></html>",
         t("Upload to this folder", "In diesen Ordner hochladen"),
         t("Upload", "Hochladen"),
         json_text(rel),
-        t("Uploading", "Lade hoch:"),
+        t("File", "Datei"),
         t("Error:", "Fehler:"),
     ));
     s
@@ -292,6 +305,54 @@ impl Verbindung {
     }
 }
 
+/// Z66: Fortschritt einer Übertragung im Fenster (alle 200 ms neu).
+struct Fortschritt {
+    name: String,
+    gesamt: u64,
+    hoch: bool,
+    start: Instant,
+    gezeigt: Option<Instant>,
+}
+
+impl Fortschritt {
+    fn neu(name: &str, gesamt: u64, hoch: bool) -> Self {
+        let mut f = Fortschritt { name: name.to_string(), gesamt, hoch, start: Instant::now(), gezeigt: None };
+        f.zeigen(0);
+        f
+    }
+
+    fn zeigen(&mut self, pos: u64) {
+        let fertig = pos >= self.gesamt;
+        if !fertig && self.gezeigt.is_some_and(|g| g.elapsed() < Duration::from_millis(200)) {
+            return;
+        }
+        self.gezeigt = Some(Instant::now());
+        let prozent = if self.gesamt == 0 { 100 } else { (pos * 100 / self.gesamt) as u32 };
+        let richtung = if self.hoch { "hoch" } else { "herunter" };
+        FORTSCHRITT.setzen(&format!("{richtung} {prozent} %"));
+        let iw = FW - 10;
+        let s = self.start.elapsed().as_secs_f64().max(0.001);
+        let tempo = (pos as f64 / 1024.0 / s) as u64;
+        // Feld über den Zählern (wird nach der Übertragung neu gezeichnet)
+        sys::rechteck(8 << 16 | (iw - 16) as u32, 134 << 16 | 70, 0xF4F5F7);
+        let was = if self.hoch { t("Receiving:", "Empfange:") } else { t("Sending:", "Sende:") };
+        text(12, 136, &format!("{was} {}", self.name).chars().take(64).collect::<String>(), 0x202020, 1);
+        let bw = iw - 24;
+        sys::rechteck(12 << 16 | bw as u32, 156 << 16 | 18, 0xD8DDE4);
+        let voll = (i64::from(bw) * i64::from(prozent) / 100) as u32;
+        if voll > 0 {
+            sys::rechteck(12 << 16 | voll, 156 << 16 | 18, 0x2A6FDB);
+        }
+        text(12, 180, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
+    }
+}
+
+impl Drop for Fortschritt {
+    fn drop(&mut self) {
+        FORTSCHRITT.setzen("");
+    }
+}
+
 impl Drop for Verbindung {
     fn drop(&mut self) {
         let _ = netz::schliessen(self.nr);
@@ -397,12 +458,14 @@ fn senden(s: &mut Verbindung, voll: &str, z: &mut Zustand) {
     }
     let mut puffer = vec![0u8; BLOCK];
     let mut pos = 0u64;
+    let mut fs = Fortschritt::neu(name, groesse, false);
     while pos < groesse {
         let (c, n) = kern::datei::lesen(voll, pos, &mut puffer);
         if (c != kern::datei::OK && c != kern::datei::EOF) || n == 0 || !s.schreiben(&puffer[..n as usize]) {
             break;
         }
         pos += u64::from(n);
+        fs.zeigen(pos);
     }
     // Lesefehler oder Abbruch: nicht als gesendet zählen (Review Z61)
     if pos < groesse {
@@ -434,6 +497,7 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
     let mut puffer = anfang;
     puffer.truncate(laenge as usize);
     let mut block = vec![0u8; BLOCK];
+    let mut fs = Fortschritt::neu(&name, laenge, true);
     let ok = loop {
         if !puffer.is_empty() {
             let (c, n) = kern::datei::schreiben(&ziel, pos, &puffer);
@@ -442,6 +506,7 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
             }
             pos += u64::from(n);
             puffer.clear();
+            fs.zeigen(pos);
         }
         if pos >= laenge {
             break true;

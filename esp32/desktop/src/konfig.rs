@@ -54,6 +54,8 @@ pub static AUTOPILOT_SPIELE: AtomicBool = AtomicBool::new(false);
 
 /// Auswahl „Bildschirm aus nach“ (Sekunden, 0 = nie).
 pub const AUS_WAHL: [u32; 6] = [30, 60, 120, 300, 600, 0];
+/// Z67: Auswahl „Sperren nach“ (Sekunden; 0 = Sperrbildschirm aus).
+pub const SPERREN_WAHL: [u32; 6] = [0, 60, 180, 300, 600, 1800];
 /// Auswahl „Ruhezustand nach“ (Sekunden nach dem Abschalten, 0 = nie).
 pub const RUHE_WAHL: [u32; 5] = [60, 300, 900, 1800, 0];
 
@@ -108,6 +110,17 @@ pub fn widget_lesen(schluessel: &str) -> Option<String> {
 pub fn sperre_setzen(bits: u8) -> bool {
     crate::sperre::MODUS.store(bits & 3, Ordering::Relaxed);
     speichern("lock", &(bits & 3).to_string())
+}
+
+/// Z67: „Sperren nach“ (0 = Sperrbildschirm aus, sonst an und Zeit).
+pub fn sperren_nach_setzen(s: u32) -> bool {
+    let m = crate::sperre::MODUS.load(Ordering::Relaxed);
+    if s == 0 {
+        // ohne Sperre auch kein Always-on (das gilt nur gesperrt)
+        return sperre_setzen(m & !(crate::sperre::SPERRE_AN | crate::sperre::ALWAYS_ON));
+    }
+    crate::sperre::SPERREN_NACH.store(s, Ordering::Relaxed);
+    speichern("lock_after", &s.to_string()) && sperre_setzen(m | crate::sperre::SPERRE_AN)
 }
 
 /// Z51: PIN setzen (nur die Prüfsumme wird gespeichert) oder entfernen.
@@ -191,6 +204,9 @@ pub fn laden() {
     // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
     if let Some(b) = zahl("lock") {
         crate::sperre::MODUS.store((b & 3) as u8, Ordering::Relaxed);
+    }
+    if let Some(s) = zahl("lock_after").filter(|&s| s > 0) {
+        crate::sperre::SPERREN_NACH.store(s.clamp(10, 86_400) as u32, Ordering::Relaxed);
     }
     if let Some(p) = lesen("pin").and_then(|p| u32::from_str_radix(p.trim(), 16).ok()) {
         crate::sperre::PIN.store(p, Ordering::Relaxed);
