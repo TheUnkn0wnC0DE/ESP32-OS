@@ -5029,8 +5029,11 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (`desktop/src/uebersicht.rs`, `kern/src/vorschau.rs`). Test
   `desktop/tests/uebersicht.rs`. Nachweis Board: fünf Fenster als Karten,
   Karte angetippt, alle geschlossen (dieselben Dateien).
-- [ ] **Z87 Musik und Radio auf dem Sperrbildschirm** bedienen
-  (`sperre.rs`). Test in `insel.rs`. Nachweis Board: folgt.
+- [x] **Z87 Musik und Radio auf dem Sperrbildschirm** bedienen
+  (`sperre.rs`). Test in `insel.rs`. Nachweis Board (Szene
+  `sperrradio`): SRF 3 spielt gesperrt, Pause, weiter, nächster Sender,
+  nach dem Entsperren läuft es weiter; 0 Abstürze
+  (`docs/nachweise/z81/guition_sperre_radio.jpg`).
 - [x] **Z88 WLAN-Karte** – Reiter „Karte“ der WLAN-Analyse: Wände mit dem
   Finger, Tipp misst das Signal an der Stelle, Farben dazwischen, gespeichert
   (`desktop/src/wlankarte.rs`). Während der Messung fragt der Treiber den C6

@@ -29,14 +29,24 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
 ## 22.12. (Nachmittag) – neue Oberfläche am Gerät geprüft
 
-- Hauptbaum steht auf dem Release-Commit, die neue Oberfläche (Z81, Z83,
-  Z85–Z90) liegt als Änderung darüber. Web-Flasher bietet 1.3 an.
-- Board-Szenen am Guition (Liquid Glass): Glas-Insel, Karte, Übersicht,
-  WLAN-Karte, Mitteilungen, 0 Abstürze (`docs/nachweise/z81/`).
+- **Die neue Oberfläche (Z81, Z83, Z85–Z90) ist fertig, committet und auf
+  `main` gepusht**; in einem Release ist sie noch nicht (1.4 nur mit OK des
+  Nutzers). Alle Tests: 787 ok, FEHLER=0. Web-Flasher bietet 1.3 an.
+- Beide Geräte laufen mit diesem Stand. Waveshare: vorher `daten` und
+  Journal gesichert, Einstellungen und WLAN erhalten, Stil „KolibriOS“ wie
+  bisher (Umschalten: Einstellungen → Personalisieren → Stil).
+- Guition: 36 + 16 min Dauerlauf durch alle fünf Aussehen, 591
+  Programmstarts, 0 Abstürze; Szenen `neu`, `tempo`, `bewegung`,
+  `sperrradio` (`docs/nachweise/z81/`).
 - Zweites Review: vier Befunde behoben, siehe PLAN. Der schwere: ein Tipp
   auf „Entsperren“ traf „Alle schliessen“ der Übersicht darunter.
 - **Lehre:** `sys::fensterebene` wirkt erst, wenn das Programm sein Fenster
   hat – vorher tut es nichts und meldet nichts.
+- **Lehre:** Der Lecktest meldete TinyHashView – es war die gewollte Liste
+  der Mitteilungen (17 Zeichen je Start). `LECK_SPUR` hängt in 32 Bit; ein
+  Zähler je Blockgrösse im Allokator zeigte es sofort.
+- **Lehre:** Tests derselben Datei laufen in zufälliger Reihenfolge: jeder
+  räumt vorher auf (Glas-Hintergrund, Zähler; `gesten.rs`).
 - Abbild Guition mit der neuen Oberfläche gut 97 % seines Platzes: grössere
   Neuerungen brauchen vorher Platz.
 
