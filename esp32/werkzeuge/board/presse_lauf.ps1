@@ -45,6 +45,10 @@ $alle = [ordered]@{
     'browser'      = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://en.wikipedia.org/wiki/ESP32' }; Bilder = '60,80'; Sek = 110 }
     'browser_hn'   = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://news.ycombinator.com/' }; Bilder = '45,70'; Sek = 100 }
     'browser_wiki' = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://en.m.wikipedia.org/wiki/ESP32' }; Bilder = '60,90,120'; Sek = 150 }
+    # Z74: JavaScript samt Vorspann (js/vorspann.js, komprimiert im Abbild):
+    # erwartet „JS/7/14/21/x/1“ (Event und querySelector kommen aus dem
+    # Vorspann, normalize() aus den Unicode-Tabellen von QuickJS)
+    'browser_js'   = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser data:text/html,<h1>fehlt</h1><script>document.querySelector("h1").textContent="JS/"+[1,2,3].map(x=>x*7).join("/")+"/"+new/**/Event("x").type+"/"+"u\u0308".normalize().length</script>' }; Bilder = '35'; Sek = 50 }
     'dateimanager' = @{ Umg = @{ ESP32OS_START = 'dateimanager /sys' }; Bilder = '20'; Sek = 45 }
     'pdf'          = @{ Umg = @{ ESP32OS_PDF_TEST = '1'; ESP32OS_START = 'pdfbetrachter /sd0/1/ESP32-OS/PDF_Test/quickstart.pdf' }; Bilder = '25'; Sek = 50 }
     'wetter'       = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'wetter zeigen:46.948:7.4474:Bern' }; Bilder = '45,60'; Sek = 90 }

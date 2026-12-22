@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Smaller system:** the OS image is 486 KB smaller (Guition: 88 % instead of 96 % of its slot), with no feature removed.
 - **Internet radio (new):** MP3 stations with title display, volume and automatic reconnect (SRF 3, Radio Swiss Pop, Deutschlandfunk and Radio Paradise preset); add your own stream or .m3u address. Keeps playing when minimised and when the screen is off. MP3 over HTTP only, no AAC. In *Start → More programs → Network*.
 - **Files over Wi-Fi: QR code** – tap *QR code* and scan the address with the phone camera.
 - **Lock like Windows:** Settings > Power has *Lock after* (off, 1–30 min without touch; the screen stays on and shows the lock screen), *Screen off / Always-on after* and *Sleep after*, plus *Lock now*. *Lock* is also in Start > System.

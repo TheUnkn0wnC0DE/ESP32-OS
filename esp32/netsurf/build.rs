@@ -122,6 +122,11 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
             if f.ends_with("html/html_text_area_element.c") || f.ends_with("html/html_document.c") || f.ends_with("core/element.c") {
                 continue;
             }
+            // Z74: Zeichentabelle gepackt (hubbub_zeichen_kopie)
+            if f.ends_with("src/tokeniser/entities.c") {
+                g.f(hubbub_zeichen_kopie(q, &aus.join("dom")));
+                continue;
+            }
             g.f(f);
         }
     }
@@ -130,6 +135,7 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     g.f(dom_dokument_kopie(q, &aus.join("dom")));
     g.f(dom_element_kopie(q, &aus.join("dom")));
     g.proben.push(c("probe.c"));
+    g.proben.push(c("probe_zeichen.c"));
     v.push(g);
 
     // libcss eigens: gleichnamige Dateien wie libhubbub (charset/detect.c …)
@@ -185,7 +191,9 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     // B-Review: ohne NDEBUG bräche assert(gc_obj_list leer) in
     // JS_FreeRuntime das ganze Programm ab, wenn eine JS-Hülle verloren ging
     // (Laufzeit je Dokument seit B10) – lieber ein kleines Leck
-    g.p(&qjs).d("NDEBUG", None).f(qjs.join("quickjs-amalgam.c"));
+    // Z74: über c/qjs/quickjs-amalgam.c (bindet das Amalgam ein und reicht
+    // dessen Unicode-Tabellen an utils/idna.c durch)
+    g.p(&qjs).d("NDEBUG", None).f(c("qjs/quickjs-amalgam.c"));
     g.proben.push(c("probe_js.c"));
     v.push(g);
 
@@ -198,10 +206,15 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     }
     v.push(g);
 
-    let mut g = Gruppe::neu("netsurf_utf8proc", Modus::Voll);
-    g.p(bib("libutf8proc").join("include/libutf8proc")).standard().d("UTF8PROC_STATIC", None);
-    g.f(bib("libutf8proc").join("src/utf8proc.c"));
-    v.push(g);
+    // Z74: utf8proc nur noch am PC, als Gegenprobe zu den Unicode-Tabellen
+    // von QuickJS (295 KB weniger im Abbild)
+    if !board {
+        let mut g = Gruppe::neu("netsurf_utf8proc", Modus::Voll);
+        g.p(bib("libutf8proc").join("include/libutf8proc")).standard().d("UTF8PROC_STATIC", None);
+        g.f(bib("libutf8proc").join("src/utf8proc.c"));
+        g.proben.push(c("probe_unicode.c"));
+        v.push(g);
+    }
 
     // NetSurf-Kern: S_COMMON + S_IMAGE + S_BROWSER der Upstream-Makefiles,
     // kein curl, JavaScript über QuickJS (c/js_quickjs.c), Bilder BMP/ICO/GIF,
@@ -212,8 +225,8 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     for n in ["libwapcaplet", "libparserutils", "libhubbub", "libcss", "libdom", "libnsutils", "libnsbmp", "libnsgif"] {
         g.p(bib(n).join("include"));
     }
-    g.p(bib("libutf8proc").join("include")).p(&zlib).p(ns.join("frontends")).p(&qjs).p(aus);
-    g.standard().d("UTF8PROC_STATIC", None);
+    g.p(&zlib).p(ns.join("frontends")).p(&qjs).p(aus);
+    g.standard();
     for d in ["WITH_BMP", "WITH_GIF", "WITH_JPEG", "WITH_PNG", "WITH_UTF8PROC", "nsframebuffer"] {
         g.d(d, None);
     }
@@ -235,6 +248,11 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
             // Q3: CSS-Text vorbereiten (c/css_vorbereitung.c)
             if *dir == "content/handlers/css" && f == "css.c" {
                 g.f(css_inhalt_kopie(q, aus));
+                continue;
+            }
+            // Z74: internationale Domains ohne utf8proc
+            if *dir == "utils" && f == "idna.c" {
+                g.f(idna_kopie(q, aus));
                 continue;
             }
             if *dir == "content/handlers/css" && f == "select.c" {
@@ -1864,6 +1882,201 @@ fn dom_textarea_kopie(q: &Path, ziel: &Path) -> PathBuf {
 /// Datei `urldb_fix.local.txt` da (nicht im Repo; Zeilen: Originaltext,
 /// Ersatz, erwartete Anzahl), wird sie angewandt und `cfg(ns_cookie_fix)`
 /// gesetzt (zugehöriger Test lokal); sonst unverändert wie bei NetSurf.
+/// libhubbub `src/tokeniser/entities.c` als geprüfte Kopie (Z74): der
+/// Suchbaum der HTML-Zeichennamen (`&auml;` …) hat 11 631 Knoten zu 20 Byte
+/// (vier 32-Bit-Zahlen). Verweise passen in 16 Bit, Zeichen in 24: 10 Byte
+/// je Knoten, 116 KB weniger im Abbild. Der Bau prüft die Grenzen.
+fn hubbub_zeichen_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    let inc = q.join("libhubbub/src/tokeniser/entities.inc");
+    println!("cargo:rerun-if-changed={}", inc.display());
+    let mut knoten = 0;
+    for z in std::fs::read_to_string(&inc).expect("entities.inc").lines() {
+        let Some(z) = z.trim().strip_prefix('{').and_then(|z| z.split('}').next()) else { continue };
+        let w: Vec<i64> = z.split(',').map(|w| w.trim()).map(|w| w.strip_prefix("0x").map_or_else(|| w.parse(), |h| i64::from_str_radix(h, 16)).expect("entities.inc: Zahl")).collect();
+        assert!(w.len() == 5 && (0..256).contains(&w[0]) && w[1..4].iter().all(|v| (-1..32768).contains(v)) && (0..1 << 24).contains(&w[4]), "entities.inc: {z} passt nicht in 10 Byte");
+        knoten += 1;
+    }
+    assert!(knoten > 10_000, "entities.inc: nur {knoten} Knoten gelesen");
+    kopie_aus(
+        &q.join("libhubbub"),
+        ziel,
+        "src/tokeniser/entities.c",
+        "entities.c",
+        &[
+            ("typedef struct hubbub_entity_node {\n", "typedef struct __attribute__((packed)) hubbub_entity_node {\n"),
+            ("\tint32_t lt;\t", "\tint16_t lt;\t"),
+            ("\tint32_t eq;\t", "\tint16_t eq;\t"),
+            ("\tint32_t gt;\t", "\tint16_t gt;\t"),
+            ("\tuint32_t value;\t", "\tuint32_t value : 24;\t"),
+            (
+                "#include \"entities.inc\"\n",
+                "#if defined(__GNUC__) && !defined(_MSC_VER)\n_Static_assert(sizeof(hubbub_entity_node) == 10, \"10 Byte je Knoten\");\n#endif\n\n#define hubbub_entity_node const hubbub_entity_node\n#include \"tokeniser/entities.inc\"\n#undef hubbub_entity_node\n",
+            ),
+        ],
+    )
+}
+
+/// `utils/idna.c` als geprüfte Kopie (Z74): internationale Domains mit den
+/// Unicode-Tabellen von QuickJS (c/qjs/quickjs-amalgam.c) statt utf8proc.
+/// Regeln und Tabellen von IDNA 2008 bleiben wie upstream; dazu – falls
+/// vorhanden – lokale Änderungen (`idna_fix.local.txt`, siehe
+/// [`lokale_aenderungen`]).
+fn idna_kopie(q: &Path, ziel: &Path) -> PathBuf {
+    let datei = kopie_mit(
+        q,
+        ziel,
+        "utils/idna.c",
+        "idna.c",
+        &[
+            ("#include <libutf8proc/utf8proc.h>\n", IDNA_UNICODE),
+            ("\tconst utf8proc_property_t *unicode_props;\n\tidna_unicode_jt joining_type;\n", "\tidna_unicode_jt joining_type;\n"),
+            ("\tconst utf8proc_property_t *unicode_props;\n\tidna_property idna_prop;\n", "\tidna_property idna_prop;\n"),
+            (
+                "\t\tunicode_props = utf8proc_get_property(label[index - 1]);\n\t\tif (unicode_props->combining_class == IDNA_UNICODE_CCC_VIRAMA) {\n\t\t\treturn true;\n\t\t}\n\n\t\tmatch = false;\n",
+                "\t\tif (ns_unicode_klasse(label[index - 1]) == IDNA_UNICODE_CCC_VIRAMA) {\n\t\t\treturn true;\n\t\t}\n\n\t\tmatch = false;\n",
+            ),
+            (
+                "\t\tunicode_props = utf8proc_get_property(label[index - 1]);\n\t\tif (unicode_props->combining_class == IDNA_UNICODE_CCC_VIRAMA) {\n\t\t\treturn true;\n\t\t}\n\t\treturn false;\n",
+                "\t\tif (ns_unicode_klasse(label[index - 1]) == IDNA_UNICODE_CCC_VIRAMA) {\n\t\t\treturn true;\n\t\t}\n\t\treturn false;\n",
+            ),
+            (
+                "\tint32_t *nfc_label;\n\tssize_t nfc_size;\n\n\tnfc_label = malloc(len * 4);\n\tif (nfc_label == NULL) {\n\t\treturn NSERROR_NOMEM;\n\t}\n\n\tnfc_size = utf8proc_decompose((const uint8_t *)utf8_label, len,\n\t\tnfc_label, len * 4, UTF8PROC_STABLE | UTF8PROC_COMPOSE);\n\tif (nfc_size < 0) {\n\t\treturn NSERROR_NOMEM;\n\t}\n\n\tnfc_size = utf8proc_normalize_utf32(nfc_label, nfc_size,\n\t\tUTF8PROC_STABLE | UTF8PROC_COMPOSE);\n\tif (nfc_size < 0) {\n\t\treturn NSERROR_NOMEM;\n\t}\n",
+                "\tint32_t *nfc_label;\n\tssize_t nfc_size;\n\n\tnfc_label = malloc(len * 4);\n\tif (nfc_label == NULL) {\n\t\treturn NSERROR_NOMEM;\n\t}\n\n\tnfc_size = ns_utf8_lesen((const uint8_t *)utf8_label, len, nfc_label);\n\tif (nfc_size >= 0) {\n\t\tnfc_size = ns_nfc(&nfc_label, nfc_size);\n\t}\n\tif (nfc_size < 0) {\n\t\tfree(nfc_label);\n\t\treturn NSERROR_NOMEM;\n\t}\n",
+            ),
+            (
+                "\tnfc_label = malloc(1 + ucs4_len * 4);\n\tif (nfc_label == NULL) {\n\t\treturn NSERROR_NOMEM;\n\t}\n\tmemcpy(nfc_label, ucs4_label, ucs4_len * 4);\n\n\tnfc_size = utf8proc_reencode(nfc_label, ucs4_len,\n\t\tUTF8PROC_STABLE | UTF8PROC_COMPOSE);\n\tif (nfc_size < 0) {\n\t\treturn NSERROR_NOMEM;\n\t}\n",
+                "\tnfc_label = malloc(1 + ucs4_len * 4);\n\tif (nfc_label == NULL) {\n\t\treturn NSERROR_NOMEM;\n\t}\n\tmemcpy(nfc_label, ucs4_label, ucs4_len * 4);\n\n\tnfc_size = ns_nfc(&nfc_label, nfc_size);\n\tif (nfc_size < 0) {\n\t\tfree(nfc_label);\n\t\treturn NSERROR_NOMEM;\n\t}\n\tnfc_size = ns_utf8_schreiben(nfc_label, nfc_size);\n",
+            ),
+            (
+                "\tunicode_props = utf8proc_get_property(label[0]);\n\n\tif ((unicode_props->category == UTF8PROC_CATEGORY_MN) ||\n\t\t(unicode_props->category == UTF8PROC_CATEGORY_MC) ||\n\t\t(unicode_props->category == UTF8PROC_CATEGORY_ME)) {\n",
+                "\tif (len > 0 && ns_unicode_kombinierend(label[0], ns_neu)) {\n",
+            ),
+            (
+                "\tucs4_len = utf8proc_normalize_utf32(ucs4, u_ucs4_len,\n\t\tUTF8PROC_STABLE | UTF8PROC_COMPOSE);\n",
+                "\tucs4_len = ns_nfc(&ucs4, u_ucs4_len);\n",
+            ),
+        ],
+    );
+    lokale_aenderungen(&datei, "idna_fix.local.txt");
+    datei
+}
+
+/// Ersatz für utf8proc in `utils/idna.c`: UTF-8 streng lesen und schreiben,
+/// Normalform C über QuickJS.
+const IDNA_UNICODE: &str = "/* ESP32-OS Z74: c/qjs/quickjs-amalgam.c */
+typedef void *ns_neu_fn(void *egal, void *alt, size_t n);
+int ns_unicode_klasse(uint32_t c);
+int ns_unicode_kombinierend(uint32_t c, ns_neu_fn *neu);
+int ns_unicode_nfc(const uint32_t *src, int n, uint32_t *ziel, int platz, ns_neu_fn *neu);
+
+static void *ns_neu(void *egal, void *alt, size_t n)
+{
+	if (n == 0) {
+		free(alt);
+		return NULL;
+	}
+	return realloc(alt, n);
+}
+
+/* `*s` (mit malloc angelegt, n Zeichen) durch seine Normalform C ersetzen;
+ * liefert die neue Länge, negativ = Fehler (`*s` bleibt). Sie ist höchstens
+ * dreimal so lang. Der Platz reicht danach auch für UTF-8 samt Nullbyte. */
+static ssize_t ns_nfc(int32_t **s, size_t n)
+{
+	int32_t *z;
+	int k;
+	if (n > 4096)
+		return -1;
+	z = malloc(n * 16 + 4);
+	if (z == NULL)
+		return -1;
+	k = ns_unicode_nfc((const uint32_t *)*s, (int)n, (uint32_t *)z, (int)(n * 4), ns_neu);
+	if (k < 0) {
+		free(z);
+		return -1;
+	}
+	free(*s);
+	*s = z;
+	return k;
+}
+
+/* UTF-8 nach UCS-4 (höchstens `len` Zeichen), negativ = ungültig: zu lange
+ * Formen, Ersatzzeichen, über U+10FFFF, abgeschnitten */
+static ssize_t ns_utf8_lesen(const uint8_t *s, size_t len, int32_t *aus)
+{
+	static const int32_t kleinste[] = { 0, 0, 0x80, 0x800, 0x10000 };
+	size_t i = 0;
+	ssize_t n = 0;
+	while (i < len) {
+		uint8_t b = s[i];
+		int k = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 0;
+		int32_t c;
+		int j;
+		if (k == 0 || (size_t)k > len - i)
+			return -1;
+		c = k == 1 ? b : b & (0x7F >> k);
+		for (j = 1; j < k; j++) {
+			if ((s[i + j] & 0xC0) != 0x80)
+				return -1;
+			c = c << 6 | (s[i + j] & 0x3F);
+		}
+		if (c < kleinste[k] || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000))
+			return -1;
+		aus[n++] = c;
+		i += (size_t)k;
+	}
+	return n;
+}
+
+/* `n` Zeichen an Ort und Stelle nach UTF-8 (nie länger als 4 Byte je
+ * Zeichen, der Schreibzeiger überholt also nicht) mit Nullbyte; was es
+ * nicht gibt, fällt weg */
+static ssize_t ns_utf8_schreiben(int32_t *p, ssize_t n)
+{
+	uint8_t *z = (uint8_t *)p;
+	size_t l = 0;
+	ssize_t i;
+	for (i = 0; i < n; i++) {
+		uint32_t c = (uint32_t)p[i];
+		if (c < 0x80) {
+			z[l++] = c;
+		} else if (c < 0x800) {
+			z[l++] = 0xC0 | c >> 6;
+			z[l++] = 0x80 | (c & 0x3F);
+		} else if (c < 0x10000) {
+			z[l++] = 0xE0 | c >> 12;
+			z[l++] = 0x80 | (c >> 6 & 0x3F);
+			z[l++] = 0x80 | (c & 0x3F);
+		} else if (c < 0x110000) {
+			z[l++] = 0xF0 | c >> 18;
+			z[l++] = 0x80 | (c >> 12 & 0x3F);
+			z[l++] = 0x80 | (c >> 6 & 0x3F);
+			z[l++] = 0x80 | (c & 0x3F);
+		}
+	}
+	z[l] = 0;
+	return (ssize_t)l;
+}
+";
+
+/// Lokale Änderungen an einer erzeugten Kopie (Dateien `*.local.txt`, nicht
+/// im Repo; siehe [`urldb_kopie`]): je drei Zeilen – alter Text, neuer
+/// Text, erwartete Anzahl. Ohne die Datei geschieht nichts.
+fn lokale_aenderungen(datei: &Path, name: &str) {
+    let fix = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+    println!("cargo:rerun-if-changed={}", fix.display());
+    let Ok(f) = std::fs::read_to_string(&fix) else { return };
+    let mut t = std::fs::read_to_string(datei).expect("Kopie");
+    let z: Vec<&str> = f.lines().collect();
+    assert!(!z.is_empty() && z.len() % 3 == 0, "{name}: je drei Zeilen erwartet");
+    for a in z.chunks(3) {
+        let anzahl: usize = a[2].trim().parse().unwrap_or_else(|_| panic!("{name}: Anzahl"));
+        assert_eq!(t.matches(a[0]).count(), anzahl, "{name}: Stellen nicht wie erwartet");
+        t = t.replace(a[0], a[1]);
+    }
+    std::fs::write(datei, t).expect("Kopie");
+}
+
 fn urldb_kopie(q: &Path, ziel: &Path) -> PathBuf {
     let quelle = q.join("netsurf/content/urldb.c");
     println!("cargo:rerun-if-changed={}", quelle.display());
@@ -2428,18 +2641,19 @@ const KERN: &[(&str, &str)] = &[
     ),
 ];
 
-/// `js/vorspann.js` als nullterminiertes C-Feld (QuickJS verlangt das
-/// Nullbyte; `sizeof - 1` ist die Länge).
+/// `js/vorspann.js` komprimiert (zlib) als C-Feld – Z74: 24 statt 82 KB im
+/// Abbild; `vorspann_laden` in c/js_quickjs.c packt es aus.
 fn vorspann_erzeugen(ziel: &Path) {
     let js = std::fs::read("js/vorspann.js").expect("js/vorspann.js");
-    let mut t = String::from("/* erzeugt von build.rs aus js/vorspann.js */\nstatic const char ns_vorspann[] = {\n");
-    for z in js.chunks(24) {
+    let z = miniz_oxide::deflate::compress_to_vec_zlib(&js, 10);
+    let mut t = format!("/* erzeugt von build.rs aus js/vorspann.js (zlib) */\n#define NS_VORSPANN_LAENGE {}u\nstatic const unsigned char ns_vorspann_z[] = {{\n", js.len());
+    for z in z.chunks(24) {
         for b in z {
             t.push_str(&format!("{b},"));
         }
         t.push('\n');
     }
-    t.push_str("0};\n");
+    t.push_str("};\n");
     if std::fs::read_to_string(ziel).ok().as_deref() != Some(t.as_str()) {
         std::fs::write(ziel, t).expect("vorspann.h");
     }

@@ -103,6 +103,7 @@ dependencies = [
  "cc",
  "kern",
  "kolibri",
+ "miniz_oxide",
  "spatz",
 ]
 

@@ -4815,14 +4815,32 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Suite Z70–Z73: FEHLER=0 (64 Bit: kern 65, kolibri 24, desktop 229,
   pudding-core 56, netsurf 74; i686: kern 65, kolibri 29, desktop 14,
   netsurf 84).
-- [ ] **Z74 Platz im Abbild ohne neue Partitionen** – die OS-Plätze sind zu
+- [x] **Z74 Platz im Abbild ohne neue Partitionen** – die OS-Plätze sind zu
   96 % voll (Guition 5 851 904 von 6 094 848 B), Z49b (neu partitionieren)
   braucht den Nutzer. Gemessen mit `nm` am fertigen Abbild: `utf8proc`
   295 KB (nur für internationale Domains; QuickJS hat dieselben
   Unicode-Tabellen), Zeichennamen von HTML 232 KB (Knoten zu 20 statt 10
   Byte), JS-Vorspann 82 KB als Klartext. Umbau: `utils/idna.c` über QuickJS
   (`c/qjs/quickjs-amalgam.c`; Gegenprobe zu utf8proc für jedes Zeichen am
-  PC), Zeichentabelle gepackt, Vorspann mit zlib. Erwartet: rund 470 KB.
+  PC), Zeichentabelle gepackt, Vorspann mit zlib.
+  Nachweis: Guition 5 851 904 → 5 366 032 B (−485 872 B, 96,01 % →
+  88,04 %). Gegenproben am PC: Virama, Kategorie M und Normalform C für
+  jedes in utf8proc zugeteilte Zeichen gleich, dazu 300 000 Zufallsfolgen
+  (`unicode_wie_utf8proc`); alle Namen, Anfänge und falschen Zeichen der
+  Zeichentabelle gleich (`zeichennamen_wie_original`); Domains mit
+  zerlegten Umlauten, Hangul, Kyrillisch (`urls_wie_im_browser`). netsurf
+  77 (64 Bit) und 87 (i686) grün. Board: en.m.wikipedia.org in 11,3 s,
+  0 Abstürze; Szene `browser_js` zeigt „JS/7/14/21/x/1“ (Vorspann und
+  normalize() am Gerät), Hacker News mit JavaScript 6,4 s. Suite
+  FEHLER=0. Weitere Reserve, nicht genutzt: `-Os` für die übrigen
+  NetSurf-Dateien (gemessen an 479 davon: −110 KB).
+- [ ] **Z75 Fernbedienung (Idee, 22.12.)** – Programm unter Netzwerk:
+  Solange es läuft (auch minimiert), zeigt ein Browser im selben WLAN den
+  Bildschirm des Geräts und bedient ihn mit Maus, Finger und Tastatur.
+  Adresse mit Zufallsschlüssel und QR-Code wie „Dateien über WLAN“, neu bei
+  jedem Start; Sperrbildschirm und PIN gelten auch dort. WebSocket,
+  übertragen werden nur geänderte Streifen (`desktop/src/fern.rs`,
+  `fern.html`); ferne Tipps laufen durch dieselbe Gestenerkennung.
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11

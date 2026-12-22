@@ -19,3 +19,6 @@ spatz = { path = "../../spatz", default-features = false }
 
 [build-dependencies]
 cc = "1"
+# Z74: js/vorspann.js komprimiert ins Abbild (nur beim Bauen; ausgepackt wird
+# mit der zlib von NetSurf)
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }

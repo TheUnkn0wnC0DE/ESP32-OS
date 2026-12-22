@@ -48,6 +48,7 @@
 #include "content/llcache.h"
 #include "content/urldb.h"
 
+#include <zlib.h>
 #include "vorspann.h"
 
 /* Speichergrenze je Browserfenster (Laufzeit) und Stapelgrenze; am Board
@@ -2569,6 +2570,22 @@ void js_destroyheap(jsheap *heap)
 		heap->weg = true;
 }
 
+/* Z74: js/vorspann.js liegt komprimiert im Abbild. Ausgepackt mit Nullbyte
+ * (das verlangt QuickJS); NULL = kein Speicher. */
+static char *vorspann_laden(void)
+{
+	uLongf n = NS_VORSPANN_LAENGE;
+	char *s = malloc(NS_VORSPANN_LAENGE + 1);
+	if (s == NULL)
+		return NULL;
+	if (uncompress((Bytef *)s, &n, ns_vorspann_z, sizeof ns_vorspann_z) != Z_OK || n != NS_VORSPANN_LAENGE) {
+		free(s);
+		return NULL;
+	}
+	s[n] = '\0';
+	return s;
+}
+
 nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **thread)
 {
 	static const char vorspann_test[] = "throw new Error('Vorspann (Pruefung)');";
@@ -2606,8 +2623,11 @@ nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **th
 	/* Prüfhaken (PC-Tests): Vorspann scheitern lassen */
 	if (vt != NULL && vt[0] != '\0')
 		r = JS_Eval(t->cx, vorspann_test, sizeof(vorspann_test) - 1, "vorspann.js", JS_EVAL_TYPE_GLOBAL);
-	else
-		r = JS_Eval(t->cx, ns_vorspann, sizeof(ns_vorspann) - 1, "vorspann.js", JS_EVAL_TYPE_GLOBAL);
+	else {
+		char *v = vorspann_laden();
+		r = v != NULL ? JS_Eval(t->cx, v, NS_VORSPANN_LAENGE, "vorspann.js", JS_EVAL_TYPE_GLOBAL) : JS_ThrowOutOfMemory(t->cx);
+		free(v);
+	}
 	ok = !JS_IsException(r);
 	if (!ok)
 		ausnahme_melden(t->cx);

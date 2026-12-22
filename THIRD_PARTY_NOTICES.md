@@ -54,7 +54,7 @@ check and are compiled into the firmware.
 | **libnsutils, libnsfb** | same | Vincent Sanders, Michael Drake | MIT |
 | **libnsbmp, libnsgif** | same | Richard Wilson, Sean Fox, Michael Drake | MIT |
 | NetSurf internal bitmap font (`glyph_data`) | same | Tim Tyler, Michael Drake | MIT |
-| **utf8proc** (as shipped with NetSurf) | same | Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, Public Software Group | MIT (plus Unicode data license) |
+| **utf8proc** (as shipped with NetSurf; in the firmware up to 1.2, since then only in the PC tests) | same | Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, Public Software Group | MIT (plus Unicode data license) |
 | **QuickJS-ng 0.18.0** (amalgamation) | same | Fabrice Bellard, Charlie Gordon, the QuickJS-ng contributors | MIT |
 | **zlib 1.4** | same | Jean-loup Gailly, Mark Adler | zlib license |
 | **ESP-IDF v5.5.5** | esp-idf-sys (Cargo build) | Espressif Systems | Apache-2.0 (components with their own licenses) |

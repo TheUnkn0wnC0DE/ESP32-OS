@@ -4872,8 +4872,54 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(url("http://example.org/a/b/", Some("./../c/./d")).as_deref(), Some("http://example.org/a/c/d"));
         assert_eq!(url("https://de.wikipedia.org/wiki/Hauptseite", Some("../w/index.php?search=ESP32")).as_deref(), Some("https://de.wikipedia.org/w/index.php?search=ESP32"));
         assert_eq!(url("file:///sys/netsurf/start.html", Some("bild.png")).as_deref(), Some("file:///sys/netsurf/bild.png"));
-        // internationale Domain → Punycode (IDNA über utf8proc)
+        // internationale Domain → Punycode (IDNA)
         assert_eq!(url("http://münchen.de/", None).as_deref(), Some("http://xn--mnchen-3ya.de/"));
+        // Z74: zerlegt geschrieben (u + U+0308) – Normalform C, dieselbe
+        // Domain; dazu Hangul, Kyrillisch und mehrere Teile
+        assert_eq!(url("http://mu\u{308}nchen.de/", None).as_deref(), Some("http://xn--mnchen-3ya.de/"));
+        assert_eq!(url("http://\u{1112}\u{1161}\u{11ab}국.kr/", None).as_deref(), Some("http://xn--3e0b707e.kr/"));
+        assert_eq!(url("http://почта.рф/a", None).as_deref(), Some("http://xn--80a1acny.xn--p1ai/a"));
+        // beginnt mit einem Kombinationszeichen: keine gültige Domain, bleibt
+        // wie geschrieben
+        assert_eq!(url("http://\u{308}a.de/", None).as_deref(), Some("http://\u{308}a.de/"));
+    }
+
+    /// Z74: die gepackte Tabelle der HTML-Zeichennamen antwortet bei jedem
+    /// Namen, jedem Anfang davon und bei falschen Zeichen wie das Original.
+    #[test]
+    fn zeichennamen_wie_original() {
+        unsafe extern "C" {
+            fn ns_probe_zeichennamen(anzahl: *mut i32) -> i32;
+        }
+        let mut anzahl = 0;
+        // SAFETY: Zeiger auf eine lokale Variable; ohne NetSurf-Zustand.
+        let falsch = unsafe { ns_probe_zeichennamen(&mut anzahl) };
+        assert_eq!(falsch, 0, "{falsch} von {anzahl} anders");
+        assert!(anzahl > 6 * 11_000, "nur {anzahl} Folgen geprüft");
+    }
+
+    /// Z74: Unicode aus QuickJS statt utf8proc – für jedes Zeichen, das
+    /// utf8proc kennt, dieselbe Antwort (Virama, Kombinationszeichen,
+    /// Normalform C), dazu 300 000 Zufallsfolgen.
+    #[test]
+    fn unicode_wie_utf8proc() {
+        c(unicode_wie_utf8proc_innen);
+    }
+
+    fn unicode_wie_utf8proc_innen() {
+        unsafe extern "C" {
+            fn ns_probe_unicode_alle(was: i32, erste: *mut u32, geprueft: *mut u32) -> i32;
+            fn ns_probe_unicode_folgen(runden: u32) -> i32;
+        }
+        for (was, name, mindestens) in [(0, "Virama", 250_000), (1, "Kategorie M", 30_000), (2, "NFC", 250_000)] {
+            let (mut erste, mut geprueft) = (0, 0);
+            // SAFETY: Zeiger auf lokale Variablen.
+            let falsch = unsafe { ns_probe_unicode_alle(was, &mut erste, &mut geprueft) };
+            assert_eq!(falsch, 0, "{name}: {falsch} von {geprueft} anders, zuerst U+{erste:04X}");
+            assert!(geprueft > mindestens, "{name}: nur {geprueft} Zeichen geprüft");
+        }
+        // SAFETY: ohne Zeiger.
+        assert_eq!(unsafe { ns_probe_unicode_folgen(300_000) }, 0);
     }
 
     #[test]
