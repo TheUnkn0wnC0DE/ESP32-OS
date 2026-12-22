@@ -5,6 +5,8 @@
 //! Kern-Fenster (c/flaeche_esp32os.c, Neustart c/programm_daten.c).
 //! Quellen: `werkzeuge/quellen_holen.py` (festgelegte Archive, SHA-256).
 
+pub mod aussehen;
+
 #[cfg(target_os = "espidf")]
 mod ressourcen {
     include!(concat!(env!("OUT_DIR"), "/ressourcen.rs"));
@@ -74,6 +76,8 @@ pub fn programm() {
         kern::sys::debug_text("browser: statische Daten nicht gesichert (Rahmen leer oder kein Speicher)\n");
         return;
     }
+    // Seiten rollen nach einem Wisch aus (eigene Bildlaufleisten)
+    kern::sys::schwung(true);
     // „--daten=<ordner> [adresse]“: eigener Datenordner für Lesezeichen,
     // Verlauf und Cookies (Board-Tests schreiben so nie in die echten
     // Daten des Nutzers; c/lesezeichen.c liest NS_DATEN_ORDNER)
@@ -2723,9 +2727,10 @@ setTimeout(() => {
         // ohne Werkzeugleiste (die Adresszeile zeigt den lokalen Pfad)
         let oben = 42 * bild.breite as usize;
         std::fs::write(dir.join("b2_pc_startseite.png"), spatz::image::encode_png(bild.breite, bild.hoehe - 42, &bild.px[oben..])).unwrap();
-        // Kopfbalken (#3a6ea5) und weisses Suchfeld mit blauem Rand
-        let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x3a_6ea5).count();
-        assert!(blau > 800 * 40, "Kopf/Rahmen blau: {blau}");
+        // blauer Knopf „Suchen“ (#1364e0), daneben das weisse Suchfeld
+        let punkte = |farbe: u32| bild.px.iter().filter(|&&p| p & 0xFF_FFFF == farbe).count();
+        assert!(punkte(0x13_64e0) > 2500, "Knopf blau: {}", punkte(0x13_64e0));
+        assert!(punkte(0xFF_FFFF) > 12_000, "Suchfeld weiss: {}", punkte(0xFF_FFFF));
     }
 
     /// Echte Seite über den PC-Proxy (werkzeuge/proxy.py) nachstellen – nur
@@ -2817,11 +2822,11 @@ document.getElementById('r').innerHTML = '<div style="width:200px;height:100px;b
         assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall");
         let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_00FF).count();
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
-        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
+        // Q2.4: die Meldungsleiste (22 px) liegt über dem oberen Rand der Seite
         assert!(blau >= 200 * 70 && rot == 0, "blau {blau}, rot {rot}");
         // Q2.4: Hinweis in der Meldungsleiste oben (gelb), auf Deutsch
         assert_eq!(meldung(), "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt");
-        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Hinweis), "gelbe Leiste oben im Bild");
         std::fs::write(dir.join("q24_pc_js_speicher_voll.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
 
@@ -2858,7 +2863,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         assert_eq!(r, 0);
         assert_eq!(ohne_js_rueckfaelle(), 1, "ein Rückfall");
         assert_eq!(meldung(), "JavaScript-Speicher voll – Seite ohne JavaScript angezeigt");
-        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste nach dem Neuladen noch da");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Hinweis), "gelbe Leiste nach dem Neuladen noch da");
     }
 
     /// Z24: Prüfserver, der ganze Anfragen (Kopf und Körper) aufzeichnet;
@@ -2921,7 +2926,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 4000, false).expect("Bild");
         assert_eq!(r, 0);
         assert_eq!(meldung(), "Fehler beim Laden: zu wenig Speicher (Seite zu gross)");
-        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Fehler), "rote Leiste oben");
     }
 
     /// Z24: Viele Cookies einer Seite ergeben höchstens COOKIE_MAX (8000)
@@ -3165,6 +3170,44 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         assert_eq!(unsafe { ns_tabs_hoechststand() }, 5, "höchstens 5 Tabs");
     }
 
+    /// Z83: In der Tab-Liste haben auch am Board (Arbeitsbereich 630 × 259)
+    /// alle fünf Tabs Platz: der erste steht zuunterst und lässt sich wählen.
+    #[test]
+    fn tabs_liste_fuenf_im_fenster() {
+        c(tabs_liste_fuenf_im_fenster_innen);
+    }
+
+    fn tabs_liste_fuenf_im_fenster_innen() {
+        if im_eigenen_prozess("tabs_liste_fuenf_im_fenster") {
+            return;
+        }
+        ressourcen();
+        struct Zuruecksetzen;
+        impl Drop for Zuruecksetzen {
+            fn drop(&mut self) {
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _z = Zuruecksetzen;
+        let (port, _log) = mitschreibender_server(|k| {
+            let farbe = if k.starts_with("GET /a ") { "#0000ff" } else { "#ff0000" };
+            let html = format!(
+                "<html><body style='margin:0;background:{farbe}'><a href='/b' target='_blank' style='display:block;width:300px;height:80px'>x</a></body></html>"
+            );
+            format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}", html.len())
+        });
+        let mut tipps: Vec<String> = (0..4).map(|i| format!("{}:200:90", 1000 + i * 600)).collect();
+        let (x, y) = knopf("tabs", 630);
+        tipps.push(format!("4000:{x}:{y}"));
+        // unterste Zeile: (259 - 40 - 10 - 4) / 6 = 34 Punkte je Zeile
+        tipps.push(format!("4800:100:{}", 40 + 4 + 5 * 34 + 16));
+        assert!(c_umgebung("NS_TEST_EINGABE", &tipps.join(";")));
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/a"), 630, 259, 6500, false).expect("Bild");
+        assert_eq!(r, 0);
+        let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_00FF).count();
+        assert!(blau > 60_000, "erster Tab gewählt: blau {blau}");
+    }
+
     /// Z24 (#16): Ein Download über der Grenze (hier per
     /// NS_DOWNLOAD_MAX_TEST 100 000 Bytes, sonst 1 GB) wird abgebrochen,
     /// die halbe Datei gelöscht, und sein Grund bleibt stehen (wurde vorher
@@ -3362,11 +3405,46 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         unsafe { std::ffi::CStr::from_ptr(ns_meldung_text()) }.to_string_lossy().into_owned()
     }
 
-    /// Q2.4: Punkte der Farbe `farbe` in der Zeile der Meldungsleiste
-    /// (Werkzeugleiste bis y 40, Leiste 40–60).
-    fn leistenpunkte(bild: &Bild, farbe: u32) -> usize {
-        let y = 50usize;
-        bild.px[y * bild.breite as usize..(y + 1) * bild.breite as usize].iter().filter(|&&p| p & 0xFF_FFFF == farbe).count()
+    /// Q2.4: Ist die Meldungsleiste zu sehen (Werkzeugleiste bis y 40, Leiste
+    /// 40–62)? Ihr Grund hängt vom Design ab: rechts, neben dem Text, ist
+    /// die Zeile einfarbig und nicht weiss; das Zeichen links hat die Farbe
+    /// der Meldung.
+    fn leiste_sichtbar(bild: &Bild, zeichen: Meldungsfarbe) -> bool {
+        let b = bild.breite as usize;
+        let punkt = |x: usize, y: usize| bild.px[y * b + x] & 0xFF_FFFF;
+        let grund = punkt(b - 40, 50);
+        let kanal = |c: u32| ((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32);
+        let farbig = (44..58).flat_map(|y| (8..26).map(move |x| (x, y))).filter(|&(x, y)| {
+            let (r, g, bl) = kanal(punkt(x, y));
+            match zeichen {
+                Meldungsfarbe::Laden => bl > r + 60,
+                Meldungsfarbe::Hinweis => r > bl + 60 && g > bl + 20,
+                Meldungsfarbe::Fehler => r > g + 80 && r > bl + 80,
+            }
+        });
+        grund != 0xFF_FFFF && (b - 60..b - 20).all(|x| punkt(x, 50) == grund) && farbig.count() >= 12
+    }
+
+    enum Meldungsfarbe {
+        Laden,
+        Hinweis,
+        Fehler,
+    }
+
+    /// Z83: Mitte eines Knopfs der Werkzeugleiste bei `breite` Punkten:
+    /// links Zurück, Vor, Laden; rechts Stern, Tabs, Menü.
+    fn knopf(name: &str, breite: i32) -> (i32, i32) {
+        let x = match name {
+            "zurueck" => 22,
+            "vor" => 64,
+            "laden" => 106,
+            "adresse" => breite / 2,
+            "stern" => breite - 106,
+            "tabs" => breite - 64,
+            "menue" => breite - 22,
+            _ => panic!("{name}"),
+        };
+        (x, 20)
     }
 
     /// Q2.4: „Lädt …“ während des Ladens (Antwort nach 4 s, Bild nach 2 s) –
@@ -3388,7 +3466,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 640, 360, 2000, false).expect("Bild");
         assert_eq!(r, 0);
         assert!(meldung().starts_with("Lädt"), "während des Ladens: {:?}", meldung());
-        assert!(leistenpunkte(&bild, 0xF2_F2F2) >= 200, "graue Leiste oben – keine leere weisse Seite");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Laden), "graue Leiste oben – keine leere weisse Seite");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("q24_pc_laedt.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
@@ -3408,7 +3486,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 6000, false).expect("Bild");
         assert_eq!(r, 0);
         assert_eq!(meldung(), "Fehler beim Laden: keine Verbindung");
-        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Fehler), "rote Leiste oben");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("q24_pc_keine_verbindung.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
@@ -3430,7 +3508,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         let (r, bild) = lauf_mit("http://127.0.0.1:1/", 640, 360, 6000, false).expect("Bild");
         assert_eq!(r, 0);
         assert_eq!(meldung(), "Error loading: no connection");
-        assert!(leistenpunkte(&bild, 0xFD_E2E2) >= 200, "rote Leiste oben");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Fehler), "rote Leiste oben");
         // Detailzeile der Fehlerseite (Text des Abrufs) ebenfalls Englisch
         unsafe extern "C" {
             fn ns_meldung_grund() -> *const core::ffi::c_char;
@@ -3672,10 +3750,10 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
         assert_eq!(rot, 0, "Skript lief nicht mehr");
         let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_00FF).count();
-        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
-        assert!(blau >= 200 * 80, "<noscript> der neu geladenen Seite sichtbar ({blau} px)");
+        // Q2.4: die Meldungsleiste (22 px) liegt über dem oberen Rand der Seite
+        assert!(blau >= 200 * 78, "<noscript> der neu geladenen Seite sichtbar ({blau} px)");
         assert_eq!(meldung(), "Seite erschien nicht – ohne JavaScript angezeigt");
-        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Hinweis), "gelbe Leiste oben im Bild");
     }
 
     /// Seite auf der Liste „ohne JavaScript“ (Knopf „Ohne JS“, Neuladen):
@@ -3833,21 +3911,39 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
             }
         });
         // NS_SKRIPT_KUERZEN=n: nur die ersten n Schritte (Fehlersuche).
-        // Merken (238,15) – Link zu B – Adressleiste antippen (leert sie) und
-        // Adresse von C tippen – Liste (300,15)
+        // Stern (merken) – Link zu B – Adressleiste antippen (leert sie) und
+        // Adresse von C tippen – Menü (ohne Kern: gleich die Liste)
+        let auf = |ms: u32, name: &str| {
+            let (x, y) = knopf(name, 800);
+            format!("{ms}:{x}:{y}")
+        };
         let schritte = [
-            "1000:238:15".to_string(),
+            auf(1000, "stern"),
             "1500:150:170".to_string(),
-            "2500:600:15".to_string(),
+            auf(2500, "adresse"),
             format!("2800:T:http://127.0.0.1:{port}/c\\n"),
             // zweite Eingabe gleich danach: die Leiste muss wieder leer sein
-            "3500:600:15".to_string(),
+            auf(3500, "adresse"),
             format!("3700:T:http://127.0.0.1:{port}/d\\n"),
-            "4500:300:15".to_string(),
+            auf(4500, "menue"),
         ];
         let n = std::env::var("NS_SKRIPT_KUERZEN").ok().and_then(|v| v.parse().ok()).unwrap_or(schritte.len());
         let skript = schritte[..n.min(schritte.len())].join(";");
         assert!(c_umgebung("NS_TEST_EINGABE", &skript));
+        // 32 Bit: das Menü ist ein Fenster des Systems und wartet auf eine
+        // Wahl – ersten Eintrag antippen (Lesezeichen und Verlauf)
+        #[cfg(target_pointer_width = "32")]
+        std::thread::spawn(|| {
+            for _ in 0..1500 {
+                if let Some((x, y)) = kern::fenster::knopf_mitte("netsurf_test", 10) {
+                    kern::sys::eingabe::maus(x, y, 1);
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                    kern::sys::eingabe::maus(x, y, 0);
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/a"), 800, 480, 6000, false).expect("Bild");
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
@@ -3911,7 +4007,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         ressourcen();
         assert!(c_umgebung("NS_DATEN_ORDNER", &ordner));
         // „Liste“ antippen, dann das erste Lesezeichen (Seite A)
-        assert!(c_umgebung("NS_TEST_EINGABE", "1000:300:15;2500:300:167"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1000:778:20;2500:300:167"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/c"), 800, 480, 4000, false).expect("Bild");
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
@@ -4382,7 +4478,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
     }
 
     /// B8: Tabs – ein Link mit target="_blank" öffnet einen zweiten Tab
-    /// (blaue Seite); „Tabs 2“ öffnet die Liste, die zweite Zeile (der erste
+    /// (blaue Seite); der Knopf mit der Zahl öffnet die Liste, die zweite Zeile (der erste
     /// Tab, grüne Seite) wechselt zurück.
     #[test]
     fn tabs_wechseln() {
@@ -4427,8 +4523,9 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
             }
         });
         let farbe = |bild: &Bild, x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
-        // Link, dann „Tabs 2“ (rechts in der Werkzeugleiste), zweite Zeile
-        assert!(c_umgebung("NS_TEST_EINGABE", "1500:100:110;3000:770:15;3600:200:125"));
+        // Link, dann die Tab-Liste (rechts in der Werkzeugleiste), zweite Zeile
+        // (Liste ab y 40, Zeilen zu 42 Punkten)
+        assert!(c_umgebung("NS_TEST_EINGABE", "1500:100:110;3000:736:20;3600:200:148"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 5000, false).expect("Bild");
         assert_eq!(r, 0);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
@@ -4702,7 +4799,7 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         // SAFETY: wie oben.
         let n = unsafe { ns_abruf_gekuerzt() } - vorher;
         println!("Reserve {reserve}: abgeschnitten {n}, rot {rot}, grün {gruen}");
-        assert!(rot >= 300 * 80, "Anfang der Seite sichtbar ({rot} px)");
+        assert!(rot >= 300 * 78, "Anfang der Seite sichtbar ({rot} px)");
         if gekuerzt {
             assert_eq!(n, 1, "bei knappem Heap abgeschnitten");
             assert_eq!(gruen, 0, "Ende der Seite abgeschnitten");
@@ -4740,14 +4837,14 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         assert_eq!(r, 0);
         let rot = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0xFF_0000).count();
         let gruen = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x00_FF00).count();
-        // Q2.4: die Meldungsleiste (20 px) liegt über dem oberen Rand der Seite
-        assert!(rot >= 300 * 80, "Anfang der Seite sichtbar ({rot} px)");
+        // Q2.4: die Meldungsleiste (22 px) liegt über dem oberen Rand der Seite
+        assert!(rot >= 300 * 78, "Anfang der Seite sichtbar ({rot} px)");
         assert_eq!(gruen, 0, "Ende der Seite abgeschnitten");
         // SAFETY: Zähler aus c/abruf.c, NetSurf läuft nicht mehr.
         assert_eq!(unsafe { ns_abruf_gekuerzt() }, 1);
         // Q2.4: Hinweis oben (am Board „nach 512 KB“)
         assert_eq!(meldung(), "Seite zu gross – nach 20 KB abgeschnitten");
-        assert!(leistenpunkte(&bild, 0xFF_F4CE) >= 200, "gelbe Leiste oben im Bild");
+        assert!(leiste_sichtbar(&bild, Meldungsfarbe::Hinweis), "gelbe Leiste oben im Bild");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
         std::fs::write(dir.join("q24_pc_zu_gross.png"), spatz::image::encode_png(bild.breite, bild.hoehe, &bild.px)).unwrap();
     }
@@ -4807,9 +4904,9 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
             }
         });
         let farbe = |bild: &Bild, x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
-        // Link (neuer Tab lädt 3 s), „Tabs 2“, „X“ der ersten Zeile (der neue
+        // Link (neuer Tab lädt 3 s), Tab-Liste, „X“ der ersten Zeile (der neue
         // Tab), dann Formularfeld antippen und tippen, weiterlaufen lassen
-        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:110;1800:770:15;2400:754:93;3200:100:265;3500:T:abc"));
+        assert!(c_umgebung("NS_TEST_EINGABE", "1200:100:110;1800:736:20;2400:762:106;3200:100:265;3500:T:abc"));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/"), 800, 480, 6000, false).expect("Bild");
         assert_eq!(r, 0, "Browser endet normal");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
@@ -4934,8 +5031,14 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
 
     /// Z74: die gepackte Tabelle der HTML-Zeichennamen antwortet bei jedem
     /// Namen, jedem Anfang davon und bei falschen Zeichen wie das Original.
+    /// (Unter der Sperre der übrigen: in 32 Bit setzt ein neu startender
+    /// Browser auch die Zähler der Probe zurück.)
     #[test]
     fn zeichennamen_wie_original() {
+        c(zeichennamen_wie_original_innen);
+    }
+
+    fn zeichennamen_wie_original_innen() {
         unsafe extern "C" {
             fn ns_probe_zeichennamen(anzahl: *mut i32) -> i32;
         }

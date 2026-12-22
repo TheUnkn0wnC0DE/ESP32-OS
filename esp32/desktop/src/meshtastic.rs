@@ -2,17 +2,20 @@
 //! einem SX1262-Modul an der Stiftleiste (Waveshare, siehe
 //! `docs/development/LORA.md`).
 //!
-//! Reiter „Chat“ (öffentlicher Kanal LongFast, eigene Nachrichten mit
-//! „weitergeleitet“, sobald ein anderer Knoten sie weitergibt), „Knoten“
-//! (Name, ID, Sprünge, SNR, zuletzt gehört) und „Info“ (eigener Name,
-//! Funkeinstellungen, Sendezeit, Zähler). Der Funk läuft nur, solange das
-//! Fenster offen ist; ohne Modul sagt die App, was fehlt.
+//! Reiter „Chat“ (öffentlicher Kanal LongFast in Sprechblasen, eigene
+//! rechts mit „weitergeleitet“, sobald ein anderer Knoten sie weitergibt),
+//! „Knoten“ (Name, ID, Sprünge, SNR, zuletzt gehört) und „Info“ (eigener
+//! Name, Funkeinstellungen, Sendezeit, Zähler); Wischen rollt. Der Funk läuft
+//! nur, solange das Fenster offen ist; ohne Modul sagt die App, was fehlt.
 //!
 //! Beta: am PC gegen eine Nachbildung des Chips getestet, mit Funk erst,
 //! wenn das Modul da ist.
 
 use crate::mesh::{self, Mesh, Neu};
 use crate::sx1262::{self, Ereignis, Fehler, Sx1262};
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
+use kern::glatt;
+use kern::grafik::Zeichner;
 use kern::sprache::t;
 use kern::sys;
 
@@ -22,13 +25,33 @@ pub const FW: i32 = 620;
 pub const FH: i32 = 306;
 pub const K_REITER: u32 = 10;
 pub const K_SCHREIBEN: u32 = 20;
-pub const K_HOCH: u32 = 21;
-pub const K_RUNTER: u32 = 22;
 pub const K_NAME: u32 = 23;
 pub const K_NEU_VERSUCHEN: u32 = 24;
-const LISTE_Y: i32 = 44;
-const ZEILE_H: i32 = 38;
-pub const ZEILEN: usize = 5;
+
+// Aufbau (Arbeitsbereich 610 × 253)
+const X: i32 = 8;
+const B: i32 = 594;
+const REITER: Lage = (X, 0, 370, 40);
+/// Inhalt unter den Reitern: bis zum Rand oder bis zur unteren Zeile
+const SICHT_Y: i32 = 46;
+const SICHT_GANZ: i32 = 253 - SICHT_Y;
+const SICHT_KURZ: i32 = UNTEN_Y - 4 - SICHT_Y;
+/// Untere Zeile: Eingabefeld, ohne Funk daneben „Erneut prüfen“
+const UNTEN_Y: i32 = 205;
+const UNTEN_H: i32 = 42;
+const PRUEFEN_W: i32 = 150;
+/// Zeilenhöhen
+const KNOTEN_H: i32 = 50;
+const WERT_H: i32 = 34;
+const NAME_H: i32 = 44;
+const KOPF_H: i32 = 32;
+/// Marke mit dem Kurznamen
+const MARKE: (i32, i32) = (52, 28);
+/// Sprechblase: grösste Textbreite, Zeile, Rand, Abstand zur nächsten
+const BLASE_TEXT: i32 = 430;
+const BLASE_ZEILE: i32 = 20;
+const BLASE_RAND: (i32, i32) = (13, 7);
+const BLASE_LUFT: i32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reiter {
@@ -41,11 +64,27 @@ struct Zustand {
     mesh: Mesh,
     funk: Result<Sx1262, Fehler>,
     reiter: Reiter,
-    /// Chat: so viele Nachrichten über der neuesten; Knoten: erste Zeile.
-    oben: usize,
-    meldung: Option<(String, u32)>,
+    /// Gerollte Punkte – Chat: über der neuesten Nachricht, sonst von oben
+    oben: i32,
+    /// Meldung und ob alles gut ist
+    meldung: Option<(String, bool)>,
     /// Länge des gerade gesendeten Pakets.
     sendet: Option<usize>,
+    /// Umbrochene Nachrichten und wofür sie gelten
+    blasen: Vec<Blase>,
+    blasen_von: BlasenStand,
+}
+
+/// Zahl der Nachrichten, letzte, weitergeleitete, Pixelschrift, englisch.
+type BlasenStand = (usize, u32, usize, bool, bool);
+
+/// Sprechblase, fertig umbrochen.
+struct Blase {
+    zeilen: Vec<String>,
+    /// Uhrzeit und Stand, in der letzten Zeile rechts oder darunter
+    neben: String,
+    b: i32,
+    h: i32,
 }
 
 static ZUSTAND: crate::Textmerker = crate::Textmerker::neu();
@@ -105,62 +144,6 @@ fn zufall() -> u32 {
     h.finish() as u32
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-fn kuerzen(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        s.to_string()
-    } else {
-        let mut k: String = s.chars().take(n.saturating_sub(3)).collect();
-        k.push_str("...");
-        k
-    }
-}
-
-/// Lage (Arbeitsbereich) der Knöpfe.
-pub fn knopf_lage(id: u32) -> (i32, i32, i32, i32) {
-    let unten = innen_h() - 40;
-    match id {
-        K_SCHREIBEN => (4, unten, 220, 36),
-        K_NEU_VERSUCHEN => (232, unten, 160, 36),
-        K_NAME => (FW - 10 - 180, LISTE_Y, 176, 34),
-        K_HOCH => (FW - 10 - 38, LISTE_Y, 34, 90),
-        K_RUNTER => (FW - 10 - 38, LISTE_Y + 98, 34, 90),
-        id => (4 + (id - K_REITER) as i32 * 134, 4, 130, 34),
-    }
-}
-
-/// Bildschirm-Mitte eines Knopfs (für Tests).
-pub fn knopf_mitte(id: u32) -> (i32, i32) {
-    let skin = kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.skin.hoehe));
-    let (x, y, w, h) = knopf_lage(id);
-    (FX + 5 + x + w / 2, FY + skin + y + h / 2)
-}
-
-fn innen_h() -> i32 {
-    FH - sys::stil(4, 0, 0, &mut []).0 as i32 - 5
-}
-
-fn knopf(id: u32, farbe: u32, s: &str, tf: u32) {
-    let (x, y, w, h) = knopf_lage(id);
-    crate::shell::knopf_mit_text(id, x, y, w, h, farbe, &kuerzen(s, ((w - 8) / 8) as usize), tf);
-}
-
-fn pfeile(hoch: bool, runter: bool) {
-    for (id, an, oben) in [(K_HOCH, hoch, true), (K_RUNTER, runter, false)] {
-        let (x, y, w, h) = knopf_lage(id);
-        sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, if an { 0xD8DDE4 } else { 0xECEEF1 });
-        let farbe = if an { 0x303A48 } else { 0xB0B6BE };
-        let (mx, my) = (x + w / 2, y + h / 2);
-        for i in 0..7 {
-            let yy = if oben { my - 3 + i } else { my + 3 - i };
-            sys::rechteck(((mx - i) as u32) << 16 | (2 * i + 1) as u32, (yy as u32) << 16 | 1, farbe);
-        }
-    }
-}
-
 /// Uhrzeit (lokal); leer, wenn die Uhr nicht gestellt ist.
 fn zeit_text(unix: i64) -> String {
     if unix == 0 {
@@ -179,136 +162,304 @@ fn vor_text(ms: u64, jetzt: u64) -> String {
     }
 }
 
-fn funk_text(f: &Result<Sx1262, Fehler>) -> (String, u32) {
+fn funk_text(f: &Result<Sx1262, Fehler>) -> &'static str {
     match f {
-        Ok(_) => (t("LoRa on: LongFast, EU 868", "LoRa an: LongFast, EU 868").into(), 0x1E7B45),
-        Err(Fehler::KeinBus) => (t("No LoRa connection on this board (Waveshare only)", "Kein LoRa-Anschluss auf diesem Board (nur Waveshare)").into(), 0xB03030),
-        Err(Fehler::KeinModul) => (t("No LoRa module found (SX1262 at the pin header)", "Kein LoRa-Modul gefunden (SX1262 an der Stiftleiste)").into(), 0xB03030),
-        Err(Fehler::Haengt) => (t("LoRa module does not respond (BUSY)", "LoRa-Modul antwortet nicht (BUSY)").into(), 0xB03030),
+        Ok(_) => t("LoRa on: LongFast, EU 868", "LoRa an: LongFast, EU 868"),
+        Err(Fehler::KeinBus) => t("No LoRa connection on this board (Waveshare only)", "Kein LoRa-Anschluss auf diesem Board (nur Waveshare)"),
+        Err(Fehler::KeinModul) => t("No LoRa module found (SX1262 at the pin header)", "Kein LoRa-Modul gefunden (SX1262 an der Stiftleiste)"),
+        Err(Fehler::Haengt) => t("LoRa module does not respond (BUSY)", "LoRa-Modul antwortet nicht (BUSY)"),
     }
 }
 
-fn zeichnen(z: &Zustand) {
-    sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some("Meshtastic (Beta)"));
+/// Nachrichten umbrechen und ausmessen (nur, wenn sich etwas geändert hat).
+fn blasen_ordnen(z: &mut Zustand) {
+    let v = &z.mesh.nachrichten;
+    let stand = (v.len(), v.last().map_or(0, |n| n.id), v.iter().filter(|n| n.weitergeleitet).count(), kern::thema::oldschool(), t("e", "d") == "e");
+    if stand == z.blasen_von {
+        return;
+    }
+    z.blasen_von = stand;
+    z.blasen = v
+        .iter()
+        .map(|m| {
+            let mut neben = zeit_text(m.zeit);
+            let mut dazu = |s: &str| {
+                if !neben.is_empty() {
+                    neben.push_str(" · ");
+                }
+                neben.push_str(s);
+            };
+            if m.direkt {
+                dazu(t("direct", "direkt"));
+            }
+            if m.eigene {
+                dazu(if m.weitergeleitet { t("relayed", "weitergeleitet") } else { t("sent", "gesendet") });
+            }
+            let zeilen = glatt::umbrechen(Schrift::Text, &crate::rss::darstellbar(&m.text), BLASE_TEXT);
+            let breit = zeilen.iter().map(|s| glatt::breite(Schrift::Text, s)).max().unwrap_or(0);
+            let letzte = zeilen.last().map_or(0, |s| glatt::breite(Schrift::Text, s));
+            let n = glatt::breite(Schrift::Klein, &neben);
+            // passt der Stand neben die letzte Zeile?
+            let (b, h) = if n == 0 {
+                (breit, 0)
+            } else if letzte + 14 + n <= BLASE_TEXT {
+                (breit.max(letzte + 14 + n), 0)
+            } else {
+                (breit.max(n), BLASE_ZEILE - 4)
+            };
+            let h = h + zeilen.len() as i32 * BLASE_ZEILE + 2 * BLASE_RAND.1;
+            Blase { zeilen, neben, b: b + 2 * BLASE_RAND.0, h }
+        })
+        .collect();
+}
+
+/// Zeile der Seite „Info“.
+enum Zeile {
+    Kopf(&'static str),
+    Wert(u32, &'static str, String),
+    Hinweis(&'static str),
+}
+
+impl Zeile {
+    fn hoehe(&self) -> i32 {
+        match self {
+            Zeile::Kopf(_) => KOPF_H,
+            Zeile::Wert(0, ..) => WERT_H,
+            Zeile::Wert(..) => NAME_H,
+            Zeile::Hinweis(_) => 44,
+        }
+    }
+}
+
+fn info_zeilen(z: &Zustand) -> Vec<Zeile> {
+    let (m, e) = (&z.mesh, &z.mesh.e);
+    let wert = |name, w| Zeile::Wert(0, name, w);
+    vec![
+        Zeile::Kopf(t("This node", "Dieser Knoten")),
+        Zeile::Wert(K_NAME, "Name", format!("{} ({})", crate::rss::darstellbar(&m.lang), m.kurz)),
+        wert("ID", mesh::knoten_id(m.ich)),
+        Zeile::Kopf(t("Radio", "Funk")),
+        wert("LoRa", if z.funk.is_ok() { t("On", "An").into() } else { funk_text(&z.funk).into() }),
+        wert(t("Channel", "Kanal"), "LongFast".into()),
+        wert(t("Frequency", "Frequenz"), format!("EU 868, {}.{:03} MHz", e.frequenz_hz / 1_000_000, e.frequenz_hz / 1000 % 1000)),
+        wert(t("Modulation", "Modulation"), format!("SF {}, {} kHz, 4/{}", e.sf, e.bandbreite_hz / 1000, e.coderate)),
+        wert(t("Transmit power", "Sendeleistung"), format!("{} dBm", e.leistung_dbm)),
+        Zeile::Kopf(t("Traffic", "Verkehr")),
+        wert(t("Airtime last hour", "Sendezeit letzte Stunde"), format!("{:.1} % ({} 10 %)", m.sendezeit(jetzt_ms()) * 100.0, t("max", "höchstens"))),
+        wert(t("Received", "Empfangen"), m.zaehler.empfangen.to_string()),
+        wert(t("Sent", "Gesendet"), m.zaehler.gesendet.to_string()),
+        wert(t("Relayed", "Weitergeleitet"), m.zaehler.weitergeleitet.to_string()),
+        wert(t("Unreadable", "Nicht lesbar"), m.zaehler.fremd.to_string()),
+        Zeile::Hinweis(t("Beta: radio only while this window is open; public channel only.", "Beta: Funk nur bei offenem Fenster; nur der öffentliche Kanal.")),
+    ]
+}
+
+impl Zustand {
+    /// Zeile unten: im Chat das Eingabefeld, ohne Funk „Erneut prüfen“.
+    fn mit_unten(&self) -> bool {
+        self.reiter == Reiter::Chat || (self.reiter == Reiter::Info && self.funk.is_err())
+    }
+
+    /// Höhe des Inhalts und der Sicht darauf.
+    fn masse(&self) -> (i32, i32) {
+        let inhalt = match self.reiter {
+            Reiter::Chat => self.blasen.iter().map(|b| b.h + BLASE_LUFT).sum(),
+            Reiter::Knoten => self.mesh.knoten.len() as i32 * KNOTEN_H,
+            Reiter::Info => info_zeilen(self).iter().map(Zeile::hoehe).sum(),
+        };
+        (inhalt, if self.mit_unten() { SICHT_KURZ } else { SICHT_GANZ })
+    }
+}
+
+/// Kurzname weiss auf der Farbe des Knotens (aus seiner Nummer).
+fn marke_malen(z: &mut Zeichner<'_>, x: i32, cy: i32, nummer: u32, kurz: &str) {
+    ui::z_schleier(z, (x, cy - MARKE.1 / 2, MARKE.0, MARKE.1), MARKE.1 / 2, (0x404040 | (nummer & 0x7F7F7F), 256));
+    let platz = MARKE.0 - 8;
+    let stil = if glatt::breite(Schrift::KleinFett, kurz) <= platz { Schrift::KleinFett } else { Schrift::Klein };
+    ui::z_mitte(z, x + 4, cy, platz, stil, kurz, 0xFFFFFF);
+}
+
+/// Zeichen, Überschrift und Nebentext mittig in der Sicht.
+fn leer_zeichnen(y: i32, h: i32, was: Zeichen, titel: &str, neben: &str) {
+    let f = ui::farben();
+    let cy = y + h / 2 - if neben.is_empty() { 0 } else { 10 };
+    sys::malen(|z| {
+        ui::z_zeichen(z, X + B / 2, cy - 18, 30, was, f.text3);
+        ui::z_mitte(z, X, cy + 14, B, Schrift::TextFett, titel, f.text);
+        ui::z_mitte(z, X, cy + 36, B, Schrift::Klein, neben, f.text2);
+    });
+}
+
+fn chat_zeichnen(z: &Zustand, oben: i32) {
+    let f = ui::farben();
+    if z.blasen.is_empty() {
+        match &z.funk {
+            Ok(_) => leer_zeichnen(SICHT_Y, SICHT_KURZ, Zeichen::Funk, t("No messages yet", "Noch keine Nachrichten"), t("Messages on the public channel appear here.", "Nachrichten im öffentlichen Kanal erscheinen hier.")),
+            Err(Fehler::KeinBus) => leer_zeichnen(SICHT_Y, SICHT_KURZ, Zeichen::Funk, funk_text(&z.funk), ""),
+            Err(_) => {
+                // was fehlt, darunter der Anschluss: Signal und Pin, zwei
+                // Reihen zu fünf (eine Meldung hat darunter noch Platz)
+                sys::malen(|m| {
+                    ui::z_mitte(m, X, SICHT_Y + 20, B, Schrift::TextFett, funk_text(&z.funk), f.text);
+                    ui::z_mitte(m, X, SICHT_Y + 42, B, Schrift::Klein, t("Module: Waveshare Pico-LoRa-SX1262 (868 MHz). Pin header:", "Modul: Waveshare Pico-LoRa-SX1262 (868 MHz). Stiftleiste:"), f.text2);
+                    let (y, h) = (SICHT_Y + 58, 58);
+                    ui::z_karte(m, f, (X, y, B, h));
+                    for (i, p) in VERDRAHTUNG.split(", ").enumerate() {
+                        let (signal, pin) = p.split_once(' ').unwrap_or((p, ""));
+                        let (x, cy) = (X + 18 + i as i32 % 5 * 116, y + 17 + i as i32 / 5 * 24);
+                        ui::z_text(m, x, cy, 52, Schrift::Klein, signal, f.text2);
+                        ui::z_text(m, x + 56, cy, 40, Schrift::KleinFett, pin, f.text);
+                    }
+                });
+            }
+        }
+        return;
+    }
+    // Kurznamen der sichtbaren Absender vorab (beim Malen nichts belegen)
+    let mut y = SICHT_Y - oben;
+    let mut sichtbar = Vec::new();
+    for (m, b) in z.mesh.nachrichten.iter().zip(&z.blasen) {
+        if y + b.h > SICHT_Y && y < SICHT_Y + SICHT_KURZ {
+            let kurz = if m.eigene { String::new() } else { crate::rss::darstellbar(&z.mesh.name_von(m.von)) };
+            sichtbar.push((m, b, y, kurz));
+        }
+        y += b.h + BLASE_LUFT;
+    }
+    sys::malen(|m| {
+        for (n, b, y, kurz) in &sichtbar {
+            let y = *y;
+            let (x, grund, text, neben) = if n.eigene {
+                let a = kern::thema::akzent();
+                (X + B - b.b, (a, 256), 0xFFFFFF, kern::thema::misch(a, 0xFFFFFF, 205))
+            } else {
+                (X + MARKE.0 + 8, f.fuellung, f.text, f.text2)
+            };
+            ui::z_schleier(m, (x, y, b.b, b.h), 16, grund);
+            let zeile = |i: usize| y + BLASE_RAND.1 + BLASE_ZEILE / 2 + i as i32 * BLASE_ZEILE;
+            if !n.eigene {
+                marke_malen(m, X, zeile(0), n.von, kurz);
+            }
+            for (i, s) in b.zeilen.iter().enumerate() {
+                ui::z_text(m, x + BLASE_RAND.0, zeile(i), BLASE_TEXT, Schrift::Text, s, text);
+            }
+            // unten rechts, neben oder unter der letzten Zeile
+            let cy = y + b.h - BLASE_RAND.1 - BLASE_ZEILE / 2 + if b.h == b.zeilen.len() as i32 * BLASE_ZEILE + 2 * BLASE_RAND.1 { 1 } else { 2 };
+            ui::z_rechts(m, x + b.b - BLASE_RAND.0, cy, BLASE_TEXT, Schrift::Klein, &b.neben, neben);
+        }
+    });
+}
+
+fn knoten_zeichnen(z: &Zustand, oben: i32) {
+    if z.mesh.knoten.is_empty() {
+        leer_zeichnen(SICHT_Y, SICHT_GANZ, Zeichen::Funk, t("No other nodes heard yet.", "Noch keine anderen Knoten gehört."), "");
+        return;
+    }
+    let f = ui::farben();
     let jetzt = jetzt_ms();
-    let reiter = [
-        (Reiter::Chat, format!("Chat ({})", z.mesh.nachrichten.len())),
-        (Reiter::Knoten, format!("{} ({})", t("Nodes", "Knoten"), z.mesh.knoten.len())),
-        (Reiter::Info, "Info".to_string()),
-    ];
-    for (i, (r, s)) in reiter.iter().enumerate() {
-        let an = *r == z.reiter;
-        knopf(K_REITER + i as u32, if an { 0x3A7BD5 } else { 0xD8DDE4 }, s, if an { 0xFFFFFF } else { 0x202020 });
+    let mut knoten: Vec<&mesh::Knoten> = z.mesh.knoten.iter().collect();
+    knoten.sort_by_key(|k| std::cmp::Reverse(k.zuletzt_ms));
+    let zeilen: Vec<_> = ui::Bildlauf { oben }
+        .zeilen(knoten.len(), KNOTEN_H, SICHT_GANZ)
+        .map(|(i, y)| {
+            let kn = knoten[i];
+            let hops = match kn.hops {
+                Some(0) => t("direct", "direkt").to_string(),
+                Some(1) => t("1 hop", "1 Sprung").to_string(),
+                Some(n) => format!("{n} {}", t("hops", "Sprünge")),
+                None => "?".into(),
+            };
+            let info = format!("{} · {hops} · SNR {:.1} dB", mesh::knoten_id(kn.nummer), kn.snr);
+            (SICHT_Y + y, kn.nummer, crate::rss::darstellbar(&kn.kurz), crate::rss::darstellbar(&kn.lang), info, vor_text(kn.zuletzt_ms, jetzt), i + 1 == knoten.len())
+        })
+        .collect();
+    sys::malen(|m| {
+        for (y, nummer, kurz, lang, info, vor, letzte) in &zeilen {
+            let cy = y + KNOTEN_H / 2;
+            marke_malen(m, X + 4, cy, *nummer, kurz);
+            ui::z_text(m, X + 68, cy - 10, B - 68 - 110, Schrift::TextFett, lang, f.text);
+            ui::z_text(m, X + 68, cy + 11, B - 68 - 110, Schrift::Klein, info, f.text2);
+            ui::z_rechts(m, X + B - 12, cy, 96, Schrift::Klein, vor, f.text2);
+            if !letzte {
+                ui::z_linie(m, f, X + 68, y + KNOTEN_H - 1, B - 80);
+            }
+        }
+    });
+}
+
+fn info_zeichnen(z: &Zustand, oben: i32, sicht: Lage) {
+    let f = ui::farben();
+    let zeilen = info_zeilen(z);
+    let mut y = SICHT_Y - oben;
+    for (i, zeile) in zeilen.iter().enumerate() {
+        let h = zeile.hoehe();
+        if y + h > sicht.1 && y < sicht.1 + sicht.3 {
+            match zeile {
+                Zeile::Kopf(s) => ui::text(X + 6, y + h - 12, B - 20, Schrift::KleinFett, s, f.text2),
+                Zeile::Wert(id, name, wert) => {
+                    let linie = matches!(zeilen.get(i + 1), Some(Zeile::Wert(..)));
+                    ui::wert_zeile_in(*id, (X + 6, y, B - 18, h), name, wert, linie, sicht);
+                }
+                Zeile::Hinweis(s) => ui::text(X + 6, y + h / 2 + 2, B - 20, Schrift::Klein, s, f.text2),
+            }
+        }
+        y += h;
     }
-    // Funkzustand oben rechts: grüner oder roter Punkt
+}
+
+fn zeichnen(z: &mut Zustand) {
+    let f = ui::farben();
+    blasen_ordnen(z);
+    let (inhalt, hoch) = z.masse();
+    z.oben = z.oben.clamp(0, (inhalt - hoch).max(0));
+    sys::neuzeichnen(1);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some("Meshtastic (Beta)"));
+    ui::seite();
+    let zahl = |s: &str, n: usize| if n > 0 { format!("{s} ({n})") } else { s.to_string() };
+    let namen = [zahl("Chat", z.mesh.nachrichten.len()), zahl(t("Nodes", "Knoten"), z.mesh.knoten.len()), "Info".to_string()];
+    ui::reiter(K_REITER, REITER, &namen.each_ref().map(|s| s.as_str()), z.reiter as usize);
+    // Funkzustand oben rechts
     let an = z.funk.is_ok();
-    let (px, py) = (4 + 3 * 134 + 8, 14);
-    sys::rechteck((px as u32) << 16 | 12, (py as u32) << 16 | 12, if an { 0x2EAD5B } else { 0xD04040 });
-    text(px + 18, 13, if an { "LoRa" } else { t("no LoRa", "kein LoRa") }, 0x404850);
-    text(FW - 10 - 40, 13, "Beta", 0xC07000);
-    let h = innen_h();
+    let (wort, farbe) = if an { ("LoRa", f.gruen) } else { (t("No LoRa", "Kein LoRa"), f.orange) };
+    sys::malen(|m| {
+        let xr = X + B - 12;
+        ui::z_rechts(m, xr, REITER.3 / 2, 140, Schrift::KleinFett, wort, f.text2);
+        ui::z_zeichen(m, xr - glatt::breite(Schrift::KleinFett, wort) - 18, REITER.3 / 2, 20, Zeichen::Funk, farbe);
+    });
+    // Inhalt, beschnitten auf seine Sicht
+    let sicht = (X - 4, SICHT_Y, B + 12, hoch);
+    // Chat: 0 = neueste ganz unten; kurzer Verlauf beginnt oben
+    let oben = if z.reiter == Reiter::Chat { (inhalt - hoch).max(0) - z.oben } else { z.oben };
+    sys::malbereich(Some(sicht));
     match z.reiter {
-        Reiter::Chat => {
-            let n = z.mesh.nachrichten.len();
-            let ende = n.saturating_sub(z.oben);
-            let anfang = ende.saturating_sub(ZEILEN);
-            if n == 0 {
-                let (s, f) = match &z.funk {
-                    Ok(_) => (t("No messages yet. Messages on the public channel appear here.", "Noch keine Nachrichten. Nachrichten im öffentlichen Kanal erscheinen hier.").to_string(), 0x505050),
-                    Err(_) => funk_text(&z.funk),
-                };
-                let mut zeilen = crate::rss::umbrechen(&s, 70);
-                if matches!(z.funk, Err(Fehler::KeinModul | Fehler::Haengt)) {
-                    zeilen.push(String::new());
-                    zeilen.push(t("Module: Waveshare Pico-LoRa-SX1262 (868 MHz). Pin header:", "Modul: Waveshare Pico-LoRa-SX1262 (868 MHz). Stiftleiste:").into());
-                    zeilen.extend(crate::rss::umbrechen(VERDRAHTUNG, 70));
-                }
-                for (i, l) in zeilen.iter().enumerate() {
-                    text(10, LISTE_Y + 10 + i as i32 * 18, l, if i < 2 { f } else { 0x505860 });
-                }
-            }
-            for (k, m) in z.mesh.nachrichten[anfang..ende].iter().enumerate() {
-                let y = LISTE_Y + k as i32 * ZEILE_H;
-                let grund = if m.eigene { 0xE3EEFB } else if k % 2 == 0 { 0xFFFFFF } else { 0xF0F2F5 };
-                sys::rechteck(4 << 16 | (FW - 10 - 50) as u32, (y as u32) << 16 | (ZEILE_H - 2) as u32, grund);
-                let wer = if m.eigene { t("You", "Du").to_string() } else { z.mesh.name_von(m.von) };
-                let mut kopf = format!("{wer}  {}", zeit_text(m.zeit));
-                if m.direkt {
-                    kopf.push_str(t("  (direct)", "  (direkt)"));
-                }
-                if m.eigene {
-                    kopf.push_str(if m.weitergeleitet { t("  - relayed", "  - weitergeleitet") } else { t("  - sent", "  - gesendet") });
-                }
-                text(10, y + 2, &kopf, if m.eigene { 0x2A5DA8 } else { 0x6A4FB0 });
-                text(10, y + 19, &kuerzen(&crate::rss::darstellbar(&m.text), 68), 0x101010);
-            }
-            pfeile(anfang > 0, z.oben > 0);
-            knopf(K_SCHREIBEN, if an { 0x3A7BD5 } else { 0xD8DDE4 }, t("Write message...", "Nachricht schreiben..."), if an { 0xFFFFFF } else { 0x8A929C });
-        }
-        Reiter::Knoten => {
-            if z.mesh.knoten.is_empty() {
-                text(10, LISTE_Y + 10, t("No other nodes heard yet.", "Noch keine anderen Knoten gehört."), 0x505050);
-            }
-            let mut knoten: Vec<&mesh::Knoten> = z.mesh.knoten.iter().collect();
-            knoten.sort_by_key(|k| std::cmp::Reverse(k.zuletzt_ms));
-            for (k, kn) in knoten.iter().skip(z.oben).take(ZEILEN).enumerate() {
-                let y = LISTE_Y + k as i32 * ZEILE_H;
-                sys::rechteck(4 << 16 | (FW - 10 - 50) as u32, (y as u32) << 16 | (ZEILE_H - 2) as u32, if k % 2 == 0 { 0xFFFFFF } else { 0xF0F2F5 });
-                // Kurzname im farbigen Kästchen (Farbe aus der Nummer)
-                let farbe = 0x404040 | (kn.nummer & 0x7F7F7F);
-                sys::rechteck(8 << 16 | 46, ((y + 4) as u32) << 16 | 28, farbe);
-                let kurz = kuerzen(&crate::rss::darstellbar(&kn.kurz), 4);
-                text(8 + (46 - 8 * kurz.chars().count() as i32) / 2, y + 10, &kurz, 0xFFFFFF);
-                text(62, y + 2, &kuerzen(&crate::rss::darstellbar(&kn.lang), 40), 0x101010);
-                let hops = match kn.hops {
-                    Some(0) => t("direct", "direkt").to_string(),
-                    Some(1) => t("1 hop", "1 Sprung").to_string(),
-                    Some(n) => format!("{n} {}", t("hops", "Sprünge")),
-                    None => "?".into(),
-                };
-                let info = format!("{}  {hops}  SNR {:.1} dB  {}", mesh::knoten_id(kn.nummer), kn.snr, vor_text(kn.zuletzt_ms, jetzt));
-                text(62, y + 19, &info, 0x707A88);
-            }
-            pfeile(z.oben > 0, z.oben + ZEILEN < z.mesh.knoten.len());
-        }
-        Reiter::Info => {
-            let m = &z.mesh;
-            knopf(K_NAME, 0xD8DDE4, t("Change name...", "Name ändern..."), 0x202020);
-            let e = &m.e;
-            let zeilen: Vec<(String, u32)> = vec![
-                (format!("{} {} ({})", t("This node:", "Dieser Knoten:"), crate::rss::darstellbar(&m.lang), m.kurz), 0x101010),
-                (format!("ID {}", mesh::knoten_id(m.ich)), 0x505860),
-                (funk_text(&z.funk).0, funk_text(&z.funk).1),
-                (format!("{} LongFast  {} EU 868, {}.{:03} MHz", t("Channel", "Kanal"), t("Region", "Region"), e.frequenz_hz / 1_000_000, e.frequenz_hz / 1000 % 1000), 0x303840),
-                (format!("SF {}, {} kHz, 4/{}, {} dBm", e.sf, e.bandbreite_hz / 1000, e.coderate, e.leistung_dbm), 0x505860),
-                (format!("{} {:.1} % ({} 10 %)", t("Airtime last hour:", "Sendezeit letzte Stunde:"), m.sendezeit(jetzt_ms()) * 100.0, t("max", "höchstens")), 0x303840),
-                (
-                    format!(
-                        "{} {}  {} {}  {} {}  {} {}",
-                        t("Received", "Empfangen"),
-                        m.zaehler.empfangen,
-                        t("sent", "gesendet"),
-                        m.zaehler.gesendet,
-                        t("relayed", "weitergeleitet"),
-                        m.zaehler.weitergeleitet,
-                        t("unreadable", "nicht lesbar"),
-                        m.zaehler.fremd
-                    ),
-                    0x505860,
-                ),
-                (t("Beta: radio only while this window is open; public channel only.", "Beta: Funk nur bei offenem Fenster; nur der öffentliche Kanal.").into(), 0xA06000),
-            ];
-            for (i, (s, f)) in zeilen.iter().enumerate() {
-                text(10, LISTE_Y + 4 + i as i32 * 24, &kuerzen(s, if i == 0 { 50 } else { 74 }), *f);
-            }
-        }
+        Reiter::Chat => chat_zeichnen(z, oben),
+        Reiter::Knoten => knoten_zeichnen(z, oben),
+        Reiter::Info => info_zeichnen(z, oben, sicht),
     }
-    if z.funk.is_err() && z.reiter != Reiter::Knoten {
-        knopf(K_NEU_VERSUCHEN, 0xD8DDE4, t("Try again", "Erneut prüfen"), 0x202020);
+    sys::malen(|m| ui::z_bildlauf(m, f, (X + B + 4, SICHT_Y + 4, 3, hoch - 8), inhalt, hoch, oben));
+    sys::malbereich(None);
+    if z.reiter == Reiter::Chat {
+        // Eingabefeld; ohne Funk auch antippbar (sagt, was fehlt)
+        let l = (X, UNTEN_Y, if an { B } else { B - PRUEFEN_W - 8 }, UNTEN_H);
+        sys::malen(|m| {
+            ui::z_schleier(m, l, UNTEN_H / 2, f.fuellung);
+            let farbe = if an { f.text2 } else { f.text3 };
+            ui::z_zeichen(m, l.0 + 24, l.1 + l.3 / 2, 20, Zeichen::Stift, farbe);
+            ui::z_text(m, l.0 + 44, l.1 + l.3 / 2, l.2 - 60, Schrift::Text, t("Write message...", "Nachricht schreiben..."), farbe);
+        });
+        ui::ziel(K_SCHREIBEN, l);
     }
-    if let Some((s, f)) = &z.meldung {
-        text(z.reiter_unten_x(), h - 28, &kuerzen(s, 40), *f);
+    if !an && z.reiter != Reiter::Knoten {
+        ui::knopf(K_NEU_VERSUCHEN, (X + B - PRUEFEN_W, UNTEN_Y, PRUEFEN_W, UNTEN_H), Art::Haupt, t("Try again", "Erneut prüfen"));
+    }
+    if let Some((s, gut)) = &z.meldung {
+        // Info ohne Funk: neben dem Knopf, sonst über der unteren Zeile
+        let l = match (z.reiter, an) {
+            (Reiter::Info, false) => (X, UNTEN_Y + 4, B - PRUEFEN_W - 8, 34),
+            (Reiter::Chat, _) => (X, UNTEN_Y - 38, B, 34),
+            _ => (X, UNTEN_Y + 6, B, 34),
+        };
+        ui::grund(l);
+        ui::meldung(l, s, *gut);
     }
     ZUSTAND.setzen(&format!(
         "{:?} {} N{} K{} S{} W{} o{} R{}",
@@ -328,16 +479,9 @@ fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(2);
 }
 
-impl Zustand {
-    /// Meldungen stehen rechts neben den Knöpfen unten.
-    fn reiter_unten_x(&self) -> i32 {
-        if self.funk.is_err() { 400 } else { 236 }
-    }
-}
-
 fn schreiben(z: &mut Zustand) {
     if z.funk.is_err() {
-        z.meldung = Some((funk_text(&z.funk).0, 0xB03030));
+        z.meldung = Some((funk_text(&z.funk).into(), false));
         return;
     }
     let Some(s) = crate::dateimanager::name_dialog(t("Message to everyone (public channel)", "Nachricht an alle (öffentlicher Kanal)"), "") else { return };
@@ -346,8 +490,8 @@ fn schreiben(z: &mut Zustand) {
             z.oben = 0;
             None
         }
-        Err("zu lang") => Some((format!("{} ({} {})", t("Too long", "Zu lang"), mesh::MAX_TEXT, t("bytes max", "Bytes höchstens")), 0xB03030)),
-        Err("Sendezeit") => Some((t("Airtime limit (10 %) reached - later", "Sendezeit-Grenze (10 %) erreicht - später").into(), 0xB03030)),
+        Err("zu lang") => Some((format!("{} ({} {})", t("Too long", "Zu lang"), mesh::MAX_TEXT, t("bytes max", "Bytes höchstens")), false)),
+        Err("Sendezeit") => Some((t("Airtime limit (10 %) reached - later", "Sendezeit-Grenze (10 %) erreicht - später").into(), false)),
         Err(_) => None,
     };
 }
@@ -369,7 +513,7 @@ fn name_aendern(z: &mut Zustand) {
     if z.funk.is_ok() {
         z.mesh.knoteninfo_senden(jetzt_ms(), mesh::RUNDRUF, 0);
     }
-    z.meldung = Some((t("Name saved", "Name gespeichert").into(), 0x1E7B45));
+    z.meldung = Some((t("Name saved", "Name gespeichert").into(), true));
 }
 
 /// Funk abfragen und Fälliges senden; true = neu zeichnen.
@@ -430,13 +574,13 @@ fn funk_starten() -> Result<Sx1262, Fehler> {
 /// Programm „meshtastic“.
 pub fn programm() {
     let (ich, lang, kurz) = eigene_daten();
-    let mut z = Zustand { mesh: Mesh::neu(ich, &lang, &kurz, zufall()), funk: funk_starten(), reiter: Reiter::Chat, oben: 0, meldung: None, sendet: None };
+    let mut z = Zustand { mesh: Mesh::neu(ich, &lang, &kurz, zufall()), funk: funk_starten(), reiter: Reiter::Chat, oben: 0, meldung: None, sendet: None, blasen: Vec::new(), blasen_von: (0, 0, 0, false, false) };
     sys::maske(0x27);
-    zeichnen(&z);
+    zeichnen(&mut z);
     loop {
         let ereignis = if z.funk.is_ok() { sys::warte_ereignis_max(5) } else { sys::warte_ereignis() };
         match ereignis {
-            1 => zeichnen(&z),
+            1 => zeichnen(&mut z),
             3 => {
                 let id = sys::knopf_id() >> 8;
                 z.meldung = None;
@@ -453,45 +597,37 @@ pub fn programm() {
                         z.funk = funk_starten();
                         z.sendet = None;
                         if z.funk.is_err() {
-                            z.meldung = Some((t("Still no module", "Immer noch kein Modul").into(), 0xB03030));
+                            z.meldung = Some((t("Still no module", "Immer noch kein Modul").into(), false));
                         }
                     }
-                    K_HOCH | K_RUNTER => blaettern(&mut z, if id == K_HOCH { -1 } else { 1 }),
                     id if (K_REITER..K_REITER + 3).contains(&id) => {
                         z.reiter = [Reiter::Chat, Reiter::Knoten, Reiter::Info][(id - K_REITER) as usize];
                         z.oben = 0;
                     }
                     _ => {}
                 }
-                zeichnen(&z);
+                zeichnen(&mut z);
             }
             6 => {
                 let s = sys::maus(7) as i16 as i32;
-                if s != 0 {
-                    blaettern(&mut z, s.signum());
-                    zeichnen(&z);
+                if s != 0 && rollen(&mut z, s * ui::SCROLL_SCHRITT) {
+                    zeichnen(&mut z);
                 }
             }
             _ => {}
         }
         if funk_schritt(&mut z) {
-            zeichnen(&z);
+            zeichnen(&mut z);
         }
     }
 }
 
-/// Hoch = ältere Nachrichten bzw. weiter oben in der Knotenliste.
-fn blaettern(z: &mut Zustand, richtung: i32) {
-    let schritt = ZEILEN as i32 - 1;
-    match z.reiter {
-        Reiter::Chat => {
-            let max = z.mesh.nachrichten.len().saturating_sub(ZEILEN) as i32;
-            z.oben = (z.oben as i32 - richtung * schritt).clamp(0, max) as usize;
-        }
-        Reiter::Knoten => {
-            let max = z.mesh.knoten.len().saturating_sub(ZEILEN) as i32;
-            z.oben = (z.oben as i32 + richtung * schritt).clamp(0, max) as usize;
-        }
-        Reiter::Info => {}
-    }
+/// Inhalt um `weg` Punkte rollen (nach unten = Richtung Ende); true = hat
+/// sich bewegt.
+fn rollen(z: &mut Zustand, weg: i32) -> bool {
+    let (inhalt, hoch) = z.masse();
+    // der Chat zählt von der neuesten Nachricht aus
+    let neu = if z.reiter == Reiter::Chat { z.oben - weg } else { z.oben + weg };
+    let neu = neu.clamp(0, (inhalt - hoch).max(0));
+    std::mem::replace(&mut z.oben, neu) != neu
 }

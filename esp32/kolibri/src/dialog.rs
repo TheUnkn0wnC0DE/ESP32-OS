@@ -4,11 +4,13 @@
 //! eigener Faden mit eigenem Touch-Fenster im aufrufenden Programm, der
 //! Aufrufer wartet wie beim Original auf das Ergebnis.
 //!
-//! Touch: grosse Zeilen (32 px), Wischen/Pfeiltasten zum Blättern, Tippen auf
-//! Ordner öffnet ihn, auf Datei wählt sie; beim Speichern Eingabefeld
-//! (Bildschirmtastatur über box_lib).
+//! Touch: grosse Zeilen zum Wischen, Tippen auf einen Ordner öffnet ihn, auf
+//! eine Datei wählt sie; beim Speichern Eingabefeld (Bildschirmtastatur über
+//! box_lib).
 
 use crate::boxlib::{EditBox, edit_box_draw, edit_box_key, edit_box_mouse};
+use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
+use kern::sprache::t as sp;
 use kern::{datei, sys};
 use std::sync::{Arc, Mutex};
 
@@ -19,13 +21,15 @@ pub enum Modus {
     Ordner = 2,
 }
 
-const ZEILE: i32 = 32;
-const KNOPF_OK: u32 = 2;
-const KNOPF_AB: u32 = 3;
+/// Zeilenhöhe der Dateiliste.
+const ZEILE: i32 = 42;
+pub const KNOPF_OK: u32 = 2;
+pub const KNOPF_AB: u32 = 3;
+/// Blättern (nur im Stil „KolibriOS“, sonst wischt man).
 const KNOPF_HOCH: u32 = 4;
 const KNOPF_RUNTER: u32 = 5;
-const KNOPF_ELTERN: u32 = 6;
-const KNOPF_EINTRAG: u32 = 100;
+pub const KNOPF_ELTERN: u32 = 6;
+pub const KNOPF_EINTRAG: u32 = 100;
 
 fn eintraege(pfad: &str) -> Vec<(String, bool)> {
     let mut v = Vec::new();
@@ -51,19 +55,32 @@ fn eintraege(pfad: &str) -> Vec<(String, bool)> {
     v
 }
 
+/// Name eines Ordners für die Überschrift; Laufwerke heissen wie im
+/// Dateimanager.
+fn ordnername(pfad: &str) -> &str {
+    match pfad.trim_matches('/') {
+        "" => sp("Device", "Gerät"),
+        "sd0/1" | "sd0" => sp("SD card", "SD-Karte"),
+        "rd/1" | "rd" => sp("Internal", "Intern"),
+        p => p.rsplit('/').next().unwrap_or(p),
+    }
+}
+
 fn eltern(p: &str) -> String {
     let t = datei::normalisieren(p, "/");
     format!("/{}", t[..t.len().saturating_sub(1)].join("/"))
 }
 
-fn text(x: i32, y: i32, t: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32, 0x3000_0000 | farbe, t.as_bytes(), t.chars().count() as u32, 0);
-}
-
-fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, farbe: u32, beschriftung: &str, tf: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    let n = beschriftung.chars().count() as i32 * 8;
-    text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, tf);
+/// Zeichen zum Dateinamen.
+pub fn zeichen_von(name: &str, ordner: bool) -> Zeichen {
+    if ordner {
+        return Zeichen::Ordner;
+    }
+    match name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
+        Some("jpg" | "jpeg" | "png" | "gif" | "bmp") => Zeichen::Bild,
+        Some("mp3" | "wav" | "ogg" | "mid" | "midi") => Zeichen::Note,
+        _ => Zeichen::Datei,
+    }
 }
 
 /// Datei-Dialog (blockiert, bis gewählt oder abgebrochen). Liefert den
@@ -103,11 +120,11 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         width: (w - 20) as u32,
         left: 5,
         top: 0,
-        color: 0xFFFFFF,
-        shift_color: 0x94AECE,
-        focus_border_color: 0x3A7AC0,
-        blur_border_color: 0x8A8A8A,
-        text_color: 0x3000_0000, // Z21: UTF-8 (cp866 machte Umlaute im Namen zu Ersatzzeichen)
+        color: ui::farben().flaeche,
+        shift_color: kern::thema::misch(ui::farben().flaeche, kern::thema::akzent(), 90),
+        focus_border_color: kern::thema::akzent(),
+        blur_border_color: ui::farben().text3,
+        text_color: 0x3000_0000 | ui::farben().text, // Z21: UTF-8 (cp866 machte Umlaute im Namen zu Ersatzzeichen)
         max: 255,
         text: namenpuffer.as_mut_ptr(),
         mouse_variable: core::ptr::null_mut(),
@@ -123,42 +140,89 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         char_width: 0,
     };
     crate::boxlib::edit_box_set_text(&mut feld, name.as_bytes());
+    // eigene Farben für das Eingabefeld (schon passend zum Design)
+    sys::hell_bleiben();
     let mut liste = eintraege(&pfad);
-    let mut oben = 0usize;
+    let mut lauf = Bildlauf::default();
     sys::maske(0x27);
     loop {
         let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-        let innen_h = h - skin - 5;
-        let unten_h = if modus == Modus::Speichern { 2 * 40 + 10 } else { 50 };
-        let liste_y = 4 + ZEILE;
-        let sichtbar = ((innen_h - liste_y - unten_h) / ZEILE).max(1) as usize;
-        let zeichnen = |liste: &[(String, bool)], oben: usize, pfad: &str, feld: &mut EditBox| {
+        let (b, hoch) = (w - 10, h - skin - 5);
+        // unten: Knöpfe, beim Speichern darüber das Feld
+        let alt = kern::thema::oldschool();
+        let speichern = modus == Modus::Speichern;
+        let (fuss, zeile_h) = match (alt, speichern) {
+            (false, true) => (96, ZEILE),
+            (false, false) => (54, ZEILE),
+            (true, true) => (90, ALT_ZEILE),
+            (true, false) => (50, ALT_ZEILE),
+        };
+        // früher ganze Zeilen, daneben die Knöpfe zum Blättern
+        let zeilen = ((hoch - 4 - ALT_ZEILE - fuss) / ALT_ZEILE).max(1);
+        let sicht: Lage = if alt { (4, 4 + ALT_ZEILE, b - 50, zeilen * ALT_ZEILE) } else { (6, 46, b - 12, hoch - 46 - fuss) };
+        let zeichnen = |liste: &[(String, bool)], lauf: Bildlauf, pfad: &str, feld: &mut EditBox| {
+            let f = ui::farben();
             sys::neuzeichnen(1);
-            sys::fenster(lage.0 << 16 | (w - 1) as u32, lage.1 << 16 | (h - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(titel));
-            knopf(KNOPF_ELTERN, 4, 2, 40, ZEILE - 4, 0xD8D8D8, "..", 0);
-            text(52, 2 + (ZEILE - 4 - 16) / 2, pfad, 0x202020);
-            for (i, (n, ordner)) in liste.iter().skip(oben).take(sichtbar).enumerate() {
-                let y = liste_y + i as i32 * ZEILE;
-                let farbe = if i % 2 == 0 { 0xFFFFFF } else { 0xF4F4F4 };
-                sys::knopf(4 << 16 | (w - 10 - 50 - 1) as u32, (y as u32) << 16 | (ZEILE - 2) as u32, (KNOPF_EINTRAG + oben as u32 + i as u32) | 0x2000_0000, farbe);
-                text(12, y + (ZEILE - 16) / 2, &format!("{}{}", if *ordner { "[+] " } else { "" }, n), if *ordner { 0x1A4A8A } else { 0x101010 });
+            sys::fenster(lage.0 << 16 | (w - 1) as u32, lage.1 << 16 | (h - 1) as u32, 0x33 << 24 | ui::dialoggrund(), 0, Some(titel));
+            if alt {
+                alt_zeichnen(liste, lauf, pfad, sicht, b);
+                if speichern {
+                    (feld.left, feld.top) = (5, (hoch - fuss + 5) as u32);
+                    edit_box_draw(feld);
+                }
+                let by = hoch - 45;
+                ui::knopf(KNOPF_AB, (b - 230, by, 110, 40), Art::Normal, sp("Cancel", "Abbrechen"));
+                if modus != Modus::Oeffnen {
+                    ui::knopf(KNOPF_OK, (b - 110, by, 110, 40), Art::Haupt, if speichern { sp("Save", "Speichern") } else { sp("Select", "Wählen") });
+                }
+                sys::neuzeichnen(2);
+                return;
             }
-            knopf(KNOPF_HOCH, w - 10 - 46, liste_y, 44, 44, 0xD8D8D8, "^", 0);
-            knopf(KNOPF_RUNTER, w - 10 - 46, liste_y + sichtbar as i32 * ZEILE - 44, 44, 44, 0xD8D8D8, "v", 0);
-            let uy = innen_h - unten_h + 5;
+            ui::seite();
+            let oberst = eltern(pfad) == pfad || pfad.len() <= 1;
+            ui::knopf_mit(KNOPF_ELTERN, (6, 2, 44, 38), if oberst { Art::Aus } else { Art::Normal }, Some(Zeichen::Zurueck), "");
+            // das Ende des Pfads ist das Wichtige
+            let name = ordnername(pfad);
+            ui::text(60, 13, b - 70, Schrift::TextFett, name, f.text);
+            ui::text(60, 31, b - 70, Schrift::Klein, pfad, f.text2);
+            sys::malbereich(Some(sicht));
+            for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
+                let (n, ordner) = &liste[i];
+                let y = sicht.1 + y;
+                sys::malen(|z| {
+                    ui::z_zeichen(z, 24, y + ZEILE / 2, 20, zeichen_von(n, *ordner), if *ordner { kern::thema::akzent_text() } else { f.text2 });
+                    ui::z_text(z, 46, y + ZEILE / 2, b - 80, Schrift::Text, n, f.text);
+                    if *ordner {
+                        ui::z_zeichen(z, b - 28, y + ZEILE / 2, 16, Zeichen::Vor, f.text3);
+                    }
+                    ui::z_linie(z, f, 46, y + ZEILE - 1, b - 64);
+                });
+            }
+            sys::malbereich(None);
+            for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
+                ui::ziel_in(KNOPF_EINTRAG + i as u32, (sicht.0, sicht.1 + y, sicht.2 - 8, ZEILE - 1), sicht);
+            }
+            if liste.is_empty() {
+                ui::mitte(6, sicht.1 + sicht.3 / 2, b - 12, Schrift::Text, sp("Empty folder", "Leerer Ordner"), f.text2);
+            }
+            sys::malen(|z| ui::z_bildlauf(z, f, (b - 9, sicht.1 + 4, 4, sicht.3 - 8), liste.len() as i32 * ZEILE, sicht.3, lauf.oben));
             if modus == Modus::Speichern {
-                feld.top = uy as u32;
+                feld.top = (hoch - fuss + 8) as u32;
+                feld.left = 10;
                 edit_box_draw(feld);
             }
-            let by = innen_h - 45;
-            knopf(KNOPF_AB, w - 10 - 2 * 110 - 10, by, 110, 40, 0xC8C8C8, kern::sprache::t("Cancel", "Abbrechen"), 0);
+            let by = hoch - 46;
+            let kb = 124;
+            let mut x = b - 8 - kb;
             if modus != Modus::Oeffnen {
-                knopf(KNOPF_OK, w - 10 - 110, by, 110, 40, 0x3A7AC0, if modus == Modus::Speichern { kern::sprache::t("Save", "Speichern") } else { kern::sprache::t("Select", "Wählen") }, 0xFFFFFF);
+                ui::knopf(KNOPF_OK, (x, by, kb, 40), Art::Haupt, if modus == Modus::Speichern { sp("Save", "Speichern") } else { sp("Select", "Wählen") });
+                x -= kb + 8;
             }
+            ui::knopf(KNOPF_AB, (x, by, kb, 40), Art::Normal, sp("Cancel", "Abbrechen"));
             sys::neuzeichnen(2);
         };
         match sys::warte_ereignis() {
-            1 => zeichnen(&liste, oben, &pfad, &mut feld),
+            1 => zeichnen(&liste, lauf, &pfad, &mut feld),
             2 => {
                 let k = sys::taste();
                 if modus == Modus::Speichern {
@@ -170,15 +234,21 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     edit_box_mouse(&mut feld);
                 }
                 let s = sys::maus(7) as i16 as i32;
-                if s != 0 {
-                    oben = (oben as i32 + s.signum() * 3).clamp(0, liste.len().saturating_sub(sichtbar) as i32) as usize;
-                    zeichnen(&liste, oben, &pfad, &mut feld);
+                let inhalt = liste.len() as i32 * zeile_h;
+                // im Stil „KolibriOS“ zeilenweise
+                let bewegt = if alt { lauf.setzen((lauf.oben / ALT_ZEILE + s.signum() * 3) * ALT_ZEILE, inhalt, sicht.3) } else { lauf.rollen(s, inhalt, sicht.3) };
+                if s != 0 && bewegt {
+                    zeichnen(&liste, lauf, &pfad, &mut feld);
                 }
             }
             3 => {
                 let id = sys::knopf_id() >> 8;
                 match id {
                     1 | KNOPF_AB => return None,
+                    KNOPF_HOCH | KNOPF_RUNTER => {
+                        let d = if id == KNOPF_HOCH { -sicht.3 } else { sicht.3 };
+                        let _ = lauf.setzen(lauf.oben + d, liste.len() as i32 * zeile_h, sicht.3);
+                    }
                     KNOPF_OK => {
                         let n = String::from_utf8_lossy(&namenpuffer[..feld.size as usize]).into_owned();
                         return match modus {
@@ -187,12 +257,10 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                             _ => continue,
                         };
                     }
-                    KNOPF_HOCH => oben = oben.saturating_sub(sichtbar),
-                    KNOPF_RUNTER => oben = (oben + sichtbar).min(liste.len().saturating_sub(sichtbar)),
                     KNOPF_ELTERN => {
                         pfad = eltern(&pfad);
                         liste = eintraege(&pfad);
-                        oben = 0;
+                        lauf = Bildlauf::default();
                     }
                     id if id >= KNOPF_EINTRAG => {
                         if let Some((n, ordner)) = liste.get((id - KNOPF_EINTRAG) as usize).cloned() {
@@ -200,7 +268,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                             if ordner {
                                 pfad = ganz;
                                 liste = eintraege(&pfad);
-                                oben = 0;
+                                lauf = Bildlauf::default();
                             } else if modus == Modus::Oeffnen {
                                 return Some(ganz);
                             } else if modus == Modus::Speichern {
@@ -210,18 +278,70 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     }
                     _ => {}
                 }
-                zeichnen(&liste, oben, &pfad, &mut feld);
+                zeichnen(&liste, lauf, &pfad, &mut feld);
             }
             _ => {}
         }
     }
 }
 
+/// Zeilenhöhe der Dateiliste im Stil „KolibriOS“.
+const ALT_ZEILE: i32 = 32;
+
+/// Dateiliste im Stil „KolibriOS“: ganze Zeilen, rechts Knöpfe zum Blättern.
+fn alt_zeichnen(liste: &[(String, bool)], lauf: Bildlauf, pfad: &str, sicht: Lage, b: i32) {
+    use kern::thema::alt;
+    ui::seite();
+    ui::knopf(KNOPF_ELTERN, (4, 2, 40, ALT_ZEILE - 4), Art::Normal, "..");
+    ui::text(52, 16, b - 60, Schrift::Text, pfad, alt(0x202020));
+    for (i, y) in lauf.zeilen(liste.len(), ALT_ZEILE, sicht.3) {
+        let (n, ordner) = &liste[i];
+        let l = (sicht.0, sicht.1 + y, sicht.2, ALT_ZEILE - 1);
+        let (vorn, farbe) = if *ordner { ("[+] ", 0x1A4A8A) } else { ("", 0x101010) };
+        sys::malen(|z| {
+            ui::alt_knopf(z, l, if i % 2 == 0 { 0xFFFFFF } else { 0xF4F4F4 });
+            let farbe = kern::dunkel::textfarbe(farbe, alt(0xFFFFFF));
+            let x = 12 + ui::z_text(z, 12, l.1 + 16, 40, Schrift::Text, vorn, farbe);
+            ui::z_text(z, x, l.1 + 16, l.2 - x, Schrift::Text, n, farbe);
+        });
+        ui::ziel(KNOPF_EINTRAG + i as u32, l);
+    }
+    ui::knopf(KNOPF_HOCH, (b - 46, sicht.1, 44, 44), Art::Normal, "^");
+    ui::knopf(KNOPF_RUNTER, (b - 46, sicht.1 + sicht.3 - 44, 44, 44), Art::Normal, "v");
+}
+
 // ------------------------------------------------------------ Kontextmenü
 
-/// Zeile 44 px, Knopf 42 px ≈ 7,3 mm.
+/// Zeilenhöhe; die Breite richtet sich nach dem längsten Eintrag.
 const KM_ZEILE: i32 = 44;
-const KM_BREITE: i32 = 180;
+/// Rand für den Schatten und Innenrand.
+const KM_RAND: i32 = 8;
+
+/// Innenrand (im Stil „KolibriOS“ nur der Rahmen).
+fn km_innen() -> i32 {
+    if kern::thema::oldschool() { 2 } else { 5 }
+}
+
+/// Lage des Menüs für einen Klick bei (x, y): (x, y, Breite, Höhe) der Platte
+/// auf dem Bildschirm.
+pub fn kontextmenue_lage(x: i32, y: i32, namen: &[&str]) -> Lage {
+    let g = sys::bildschirmgroesse();
+    let (w, h) = ((g >> 16) as i32 + 1, (g & 0xFFFF) as i32 + 1);
+    let b = namen.iter().map(|n| kern::glatt::breite(Schrift::Text, n)).max().unwrap_or(0);
+    let mh = namen.len() as i32 * KM_ZEILE + 2 * km_innen();
+    if kern::thema::oldschool() {
+        let b = (b + 28).clamp(180, 320);
+        return (x.clamp(0, w - b), y.clamp(0, h - mh), b, mh);
+    }
+    let b = b.clamp(120, 260) + 40;
+    (x.clamp(4, w - b - 4), y.clamp(4, h - mh - 4), b, mh)
+}
+
+/// Bildschirm-Mitte des Eintrags `i` (Tests, Autopilot).
+pub fn kontextmenue_mitte(x: i32, y: i32, namen: &[&str], i: usize) -> (i32, i32) {
+    let (mx, my, b, _) = kontextmenue_lage(x, y, namen);
+    (mx + b / 2, my + km_innen() + i as i32 * KM_ZEILE + KM_ZEILE / 2)
+}
 
 /// Kontextmenü an (x, y) (Bildschirm): blockiert, bis ein Eintrag gewählt
 /// oder daneben getippt wurde. Läuft als eigener Faden mit eigenem Fenster
@@ -243,27 +363,58 @@ pub fn kontextmenue(x: i32, y: i32, eintraege: &[&str]) -> Option<usize> {
 }
 
 fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
+    let kurz: Vec<&str> = namen.iter().map(String::as_str).collect();
+    let (x, y, b, mh) = kontextmenue_lage(x, y, &kurz);
+    // Fenster ringsum um den Schatten grösser, ohne über den Schirm zu ragen
+    let alt = kern::thema::oldschool();
+    let (rand, innen) = (if alt { 0 } else { KM_RAND }, km_innen());
+    let (fx, fy) = ((x - rand).max(0), (y - rand).max(0));
     let g = sys::bildschirmgroesse();
-    let (w, h) = ((g >> 16) as i32 + 1, (g & 0xFFFF) as i32 + 1);
-    let mh = namen.len() as i32 * KM_ZEILE + 4;
-    let x = x.clamp(0, w - KM_BREITE);
-    let y = y.clamp(0, h - mh);
+    let fw = (x + b + rand).min((g >> 16) as i32 + 1) - fx;
+    let fh = (y + mh + rand).min((g & 0xFFFF) as i32 + 1) - fy;
     sys::maske(0x27);
+    // was unter dem Glas liegt
+    let k = if alt { None } else { sys::unterlage(fx, fy, fw, fh, 14) };
     let mut gezeigt = false;
     loop {
         match sys::warte_ereignis() {
             1 => {
+                let f = ui::farben();
                 sys::neuzeichnen(1);
-                sys::fenster((x as u32) << 16 | (KM_BREITE - 1) as u32, (y as u32) << 16 | (mh - 1) as u32, 0x01_000000, 0, None);
+                sys::fenster((fx as u32) << 16 | (fw - 1) as u32, (fy as u32) << 16 | (fh - 1) as u32, 0x01_000000, 0, None);
                 if !gezeigt {
                     sys::fensterebene(2, u32::MAX, 1);
                 }
-                sys::rechteck(KM_BREITE as u32, mh as u32, 0x6B6B6B);
-                sys::rechteck(1 << 16 | (KM_BREITE - 2) as u32, 1 << 16 | (mh - 2) as u32, 0xF8F8F8);
-                for (i, n) in namen.iter().enumerate() {
-                    let yy = 2 + i as i32 * KM_ZEILE;
-                    sys::knopf(2 << 16 | (KM_BREITE - 5) as u32, (yy as u32) << 16 | (KM_ZEILE - 2) as u32, 10 + i as u32, 0xF8F8F8);
-                    text(14, yy + (KM_ZEILE - 16) / 2, n, 0x101010);
+                let (ox, oy) = (x - fx, y - fy);
+                sys::malen(|z| {
+                    if alt {
+                        // weisse Zeilen mit Kante in einem grauen Rahmen; immer
+                        // hell wie die übrigen Dienste
+                        let c = kern::grafik::zu565;
+                        z.fuellen565(0, 0, fw, fh, c(0x6B6B6B));
+                        z.fuellen565(1, 1, fw - 2, fh - 2, c(0xF8F8F8));
+                        for (i, n) in namen.iter().enumerate() {
+                            let yy = innen + i as i32 * KM_ZEILE;
+                            kern::fenster::knopf_zeichnen(z, 2, yy, fw - 4, KM_ZEILE - 1, 0xF8F8F8);
+                            ui::z_text(z, 14, yy + KM_ZEILE / 2, fw - 20, Schrift::Text, n, 0x101010);
+                        }
+                        return;
+                    }
+                    match &k {
+                        Some(k) => k.einsetzen(z, (0, 0, fw, fh), (fx, fy)),
+                        None => z.fuellen565(0, 0, fw, fh, kern::grafik::zu565(f.grund)),
+                    }
+                    ui::z_glas(z, (ox, oy, b, mh), 18, &f.feld, k.as_ref(), (fx, fy), true);
+                    for (i, n) in namen.iter().enumerate() {
+                        let yy = oy + innen + i as i32 * KM_ZEILE;
+                        ui::z_text(z, ox + 20, yy + KM_ZEILE / 2, b - 34, Schrift::Text, n, f.text);
+                        if i > 0 {
+                            ui::z_linie(z, f, ox + 20, yy, b - 40);
+                        }
+                    }
+                });
+                for i in 0..namen.len() {
+                    ui::ziel(10 + i as u32, (ox + innen, oy + innen + i as i32 * KM_ZEILE + 1, b - 2 * innen, KM_ZEILE - 2));
                 }
                 sys::neuzeichnen(2);
                 gezeigt = true;
@@ -279,7 +430,7 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
                 let m = sys::maus(0);
                 let (mx, my) = ((m >> 16) as i32, (m & 0xFFFF) as i32);
                 let gedrueckt = sys::maus(2) & 3 != 0;
-                if gezeigt && gedrueckt && !(mx >= x && my >= y && mx < x + KM_BREITE && my < y + mh) {
+                if gezeigt && gedrueckt && !(mx >= x && my >= y && mx < x + b && my < y + mh) {
                     return None;
                 }
             }
@@ -287,7 +438,6 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
         }
     }
 }
-
 
 /// Grundfarben des Farbdialogs (6 Helligkeiten × 8 Farbtöne + Grautöne).
 fn farben() -> Vec<u32> {
@@ -322,33 +472,44 @@ pub fn farb_dialog(lage: (u32, u32)) -> Option<u32> {
 }
 
 fn farb_lauf(lage: (u32, u32)) -> Option<u32> {
-    let f = farben();
-    let mut gewaehlt = None;
+    let palette = farben();
+    let mut gewaehlt: Option<u32> = None;
+    let (w, h) = (8 * 44 + 26, 5 * 44 + 48 + 5 + 62);
     loop {
-        match sys::warte_ereignis() {
-            1 => {
-                sys::neuzeichnen(1);
-                sys::fenster(lage.0 << 16 | 8 * 44 + 20, lage.1 << 16 | 5 * 44 + 110, 0x33 << 24 | 0xF0F0F0, 0, Some(kern::sprache::t("Select colour", "Farbe wählen")));
-                for (i, &c) in f.iter().enumerate() {
-                    let (x, y) = (5 + (i % 8) as i32 * 44, 5 + (i / 8) as i32 * 44);
-                    sys::knopf((x as u32) << 16 | 41, (y as u32) << 16 | 41, 10 + i as u32, c);
-                }
-                let y = 5 + 5 * 44 + 8;
-                if let Some(c) = gewaehlt {
-                    sys::rechteck(5 << 16 | 120, (y as u32) << 16 | 40, c);
-                }
-                knopf(KNOPF_AB, 135, y, 110, 40, 0xC8C8C8, kern::sprache::t("Cancel", "Abbrechen"), 0);
-                knopf(KNOPF_OK, 250, y, 110, 40, 0x3A7AC0, "OK", 0xFFFFFF);
-                sys::neuzeichnen(2);
+        let zeichnen = |gewaehlt: Option<u32>| {
+            let f = ui::farben();
+            sys::neuzeichnen(1);
+            sys::fenster(lage.0 << 16 | (w - 1) as u32, lage.1 << 16 | (h - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(sp("Select colour", "Farbe wählen")));
+            ui::seite();
+            for (i, &c) in palette.iter().enumerate() {
+                let (x, y) = (8 + (i % 8) as i32 * 44, 4 + (i / 8) as i32 * 44);
+                sys::malen(|z| {
+                    if gewaehlt == Some(c) {
+                        ui::z_schleier(z, (x, y, 42, 42), 13, (f.text, 256));
+                    }
+                    ui::z_schleier(z, (x + 3, y + 3, 36, 36), 10, (c, 256));
+                });
+                ui::ziel(10 + i as u32, (x, y, 43, 43));
             }
+            let y = 4 + 5 * 44 + 8;
+            sys::malen(|z| {
+                ui::z_schleier(z, (8, y, 100, 42), 13, f.fuellung);
+                if let Some(c) = gewaehlt {
+                    ui::z_schleier(z, (8, y, 100, 42), 13, (c, 256));
+                }
+            });
+            ui::knopf(KNOPF_AB, (120, y, 118, 42), Art::Normal, sp("Cancel", "Abbrechen"));
+            ui::knopf(KNOPF_OK, (246, y, 110, 42), if gewaehlt.is_some() { Art::Haupt } else { Art::Aus }, "OK");
+            sys::neuzeichnen(2);
+        };
+        match sys::warte_ereignis() {
+            1 => zeichnen(gewaehlt),
             3 => match sys::knopf_id() >> 8 {
                 1 | KNOPF_AB => return None,
                 KNOPF_OK if gewaehlt.is_some() => return gewaehlt,
                 id if id >= 10 => {
-                    gewaehlt = f.get((id - 10) as usize).copied();
-                    if let Some(c) = gewaehlt {
-                        sys::rechteck(5 << 16 | 120, ((5 + 5 * 44 + 8) as u32) << 16 | 40, c);
-                    }
+                    gewaehlt = palette.get((id - 10) as usize).copied();
+                    zeichnen(gewaehlt);
                 }
                 _ => {}
             },

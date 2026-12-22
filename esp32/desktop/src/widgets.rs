@@ -1,19 +1,18 @@
-//! Z50: Widgets auf dem Desktop – Kacheln rechts neben den Symbolen:
-//! Uhr mit Datum, Wetter (letzter Abruf, alle 30 min neu), Akku und der
-//! nächste Wecker. Gezeichnet in denselben Puffer wie der Desktop (ein
-//! Aufruf, kein Flackern); `@icon` zeichnet sie neu, sobald sich ihr
-//! [`Stand`] ändert (jede Minute die Uhr). Antippen öffnet das passende
-//! Programm. Welche Kacheln sichtbar sind, steht in den Einstellungen
-//! (Anzeige → Widgets).
+//! Z50: Widgets auf dem Desktop – Glaskacheln (Z81) im Raster der Symbole:
+//! Uhr mit Datum, Wetter (letzter Abruf, alle 30 min neu), Akku, der
+//! nächste Wecker und der nächste Termin (Z89, nicht im Stil „KolibriOS“). `@icon` zeichnet eine Kachel neu, sobald sich ihr Inhalt
+//! ändert (jede Minute die Uhr). Antippen öffnet das passende Programm.
+//! Welche Kacheln sichtbar sind, steht in den Einstellungen (Personalisieren).
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
+use crate::ui::{self, Schrift, Zeichen};
+use kern::glas::Kulisse;
 use kern::grafik::Zeichner;
 use kern::sprache::t;
 use std::sync::Mutex;
 
-/// Breite der Kachelspalte (der Desktop ist logisch 640×360: daneben
-/// passen vier Symbolspalten).
-pub const BREITE: i32 = 180;
+/// Breite einer Kachel (zwei Zellen des Rasters).
+pub const BREITE: i32 = 196;
 /// Abstand zum Rand und zwischen den Kacheln.
 pub const RAND: i32 = 8;
 
@@ -23,9 +22,12 @@ pub enum Kachel {
     Wetter,
     Akku,
     Wecker,
+    Termin,
 }
 
-pub const ALLE: [Kachel; 4] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker];
+pub const ALLE: [Kachel; 5] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin];
+/// So viele der ersten gibt es im Stil „KolibriOS“.
+pub const ALLE_ALT: usize = 4;
 
 impl Kachel {
     pub fn bit(self) -> u8 {
@@ -38,6 +40,7 @@ impl Kachel {
             Kachel::Wetter => t("Weather", "Wetter"),
             Kachel::Akku => t("Battery", "Akku"),
             Kachel::Wecker => t("Alarm", "Wecker"),
+            Kachel::Termin => t("Next appointment", "Nächster Termin"),
         }
     }
 
@@ -47,23 +50,39 @@ impl Kachel {
             Kachel::Uhr | Kachel::Wecker => ("uhr", ""),
             Kachel::Wetter => ("wetter", ""),
             Kachel::Akku => ("einstellungen", "battery"),
+            Kachel::Termin => ("kalender", ""),
         }
     }
 
-    fn hoehe(self) -> i32 {
+    /// Was die Kachel aus dem Stand zeigt – ändert es sich, muss sie neu.
+    pub fn inhalt(self, s: &Stand) -> (Option<i64>, String) {
         match self {
-            Kachel::Uhr => 88,
-            Kachel::Wetter => 72,
-            Kachel::Akku => 44,
-            Kachel::Wecker => 36,
+            Kachel::Uhr => (s.minute, String::new()),
+            Kachel::Wetter => (None, format!("{:?}{:?}", s.ort, s.wetter)),
+            Kachel::Akku => (s.akku.map(i64::from), String::new()),
+            // „heute“ oder „morgen“ hängt an der Uhrzeit
+            Kachel::Wecker => (s.wecker.map(i64::from), wecker_tag(s).into()),
+            Kachel::Termin => (None, format!("{:?}", s.termin)),
         }
     }
 }
 
+/// Klingelt der Wecker noch heute oder morgen?
+fn wecker_tag(s: &Stand) -> &'static str {
+    match (s.minute, s.wecker) {
+        (Some(l), Some(w)) if l.rem_euclid(86_400) / 60 >= i64::from(w) => t("tomorrow", "morgen"),
+        (Some(_), Some(_)) => t("today", "heute"),
+        _ => "",
+    }
+}
+
+/// Höhe einer Kachel (eine Zeile des Rasters mit Luft).
+pub const HOEHE: i32 = 72;
+
 /// Eingeschaltete Kacheln (Bits nach [`Kachel::bit`]); Standard am Board:
 /// alle. Auf dem PC (Tests) aus – sie zeigten die echte Uhrzeit in jedem
 /// Desktop-Bild; der Widget-Test schaltet sie selbst ein.
-pub static AN: AtomicU8 = AtomicU8::new(if cfg!(target_os = "espidf") { 0x0F } else { 0 });
+pub static AN: AtomicU8 = AtomicU8::new(if cfg!(target_os = "espidf") { 0x1F } else { 0 });
 
 /// Kurzform des letzten Wetterabrufs (für die Kachel und den Neustart).
 #[derive(Clone, Debug, PartialEq)]
@@ -162,25 +181,64 @@ pub struct Stand {
     pub akku: Option<u8>,
     /// Weckzeit (Minute des Tages), nur wenn der Wecker an ist.
     pub wecker: Option<u32>,
+    /// Nächster Termin heute oder morgen.
+    pub termin: Option<TerminKurz>,
+}
+
+/// Termin für die Kachel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerminKurz {
+    pub morgen: bool,
+    pub zeit: String,
+    pub titel: String,
+}
+
+static TERMIN: Mutex<Option<TerminKurz>> = Mutex::new(None);
+/// Für welche Minute und welchen Stand der Datei [`TERMIN`] gilt.
+static TERMIN_FUER: (AtomicU32, AtomicU32) = (AtomicU32::new(0), AtomicU32::new(u32::MAX));
+
+/// Nächster Termin für die lokale Minute `jetzt` (seit 1970); die Datei wird
+/// nur einmal je Minute gelesen, und nach jeder Änderung.
+fn termin(jetzt: i64) -> Option<TerminKurz> {
+    let fuer = (jetzt as u32, crate::termine::GEAENDERT.load(Relaxed));
+    if (TERMIN_FUER.0.load(Relaxed), TERMIN_FUER.1.load(Relaxed)) != fuer {
+        TERMIN_FUER.0.store(fuer.0, Relaxed);
+        TERMIN_FUER.1.store(fuer.1, Relaxed);
+        let v = crate::termine::alle();
+        setzen(&TERMIN, crate::termine::naechster(&v, jetzt).map(|t| TerminKurz { morgen: t.tag > jetzt.div_euclid(1440), zeit: t.zeit_text(), titel: t.titel.clone() }));
+    }
+    holen(&TERMIN)
+}
+
+impl Stand {
+    /// Welche Kacheln zu sehen sind.
+    pub fn sichtbar(&self) -> Vec<Kachel> {
+        kacheln(self, 0, 1 << 20).into_iter().map(|k| k.0).collect()
+    }
 }
 
 pub fn stand() -> Stand {
     let unix = kern::zeit::unix();
     let akku = crate::konfig::AKKU.load(Relaxed);
     let w = crate::konfig::WECKER.load(Relaxed);
+    let an = AN.load(Relaxed);
+    let minute = (unix >= crate::konfig::UHR_GUELTIG_AB).then(|| kern::zeit::lokal(unix).div_euclid(60) * 60);
+    let mit_termin = an & Kachel::Termin.bit() != 0 && !kern::thema::oldschool();
     Stand {
-        an: AN.load(Relaxed),
-        minute: (unix >= crate::konfig::UHR_GUELTIG_AB).then(|| kern::zeit::lokal(unix).div_euclid(60) * 60),
+        an,
+        minute,
         ort: ort(),
         wetter: wetter(),
         akku: (akku <= 100).then_some(akku),
         wecker: (w & 1 << 16 != 0).then_some(w & 0xFFFF),
+        termin: minute.filter(|_| mit_termin).and_then(|m| termin(m / 60)),
     }
 }
 
 /// Sichtbare Kacheln mit Lage (y, Höhe) ab `y0`: Akku nur, wenn die
-/// Firmware misst; Wecker nur, wenn er an ist. Was unten nicht mehr in
-/// `hoehe` passt, fällt weg (eine kleinere Kachel danach darf nachrücken).
+/// Firmware misst; Wecker nur, wenn er an ist; Termin nur, wenn heute oder
+/// morgen einer ansteht. Was unten nicht mehr in
+/// `hoehe` passt, fällt weg.
 pub fn kacheln(s: &Stand, y0: i32, hoehe: i32) -> Vec<(Kachel, i32, i32)> {
     let mut v = Vec::new();
     let mut y = y0;
@@ -189,21 +247,15 @@ pub fn kacheln(s: &Stand, y0: i32, hoehe: i32) -> Vec<(Kachel, i32, i32)> {
             && match k {
                 Kachel::Akku => s.akku.is_some(),
                 Kachel::Wecker => s.wecker.is_some(),
+                Kachel::Termin => s.termin.is_some(),
                 _ => true,
             };
-        if da && y + k.hoehe() <= y0 + hoehe {
-            v.push((k, y, k.hoehe()));
-            y += k.hoehe() + RAND;
+        if da && y + HOEHE <= y0 + hoehe {
+            v.push((k, y, HOEHE));
+            y += HOEHE + RAND;
         }
     }
     v
-}
-
-/// Linker Rand der Kachelspalte, wenn sie rechts neben die Symbole passt
-/// (`symbole_rechts` = rechter Rand der letzten Symbolspalte).
-pub fn spalte_x(w: i32, symbole_rechts: i32) -> Option<i32> {
-    let x = w - RAND - BREITE;
-    (x >= symbole_rechts + RAND).then_some(x)
 }
 
 const WOCHENTAGE: [(&str, &str); 7] = [
@@ -229,89 +281,79 @@ pub fn datum_text(lokal: i64) -> String {
     }
 }
 
-fn text(z: &mut Zeichner, x: i32, y: i32, s: &str, farbe: u32, faktor: i32) {
-    let zeichen = kern::schrift::zeichen(s.as_bytes(), kern::schrift::Kodierung::Utf8, false, s.chars().count());
-    kern::schrift::zeichnen(&zeichen, kern::schrift::Kodierung::Utf8, faktor, x, y, &mut |rx, ry, rw, rh| z.rechteck(rx, ry, rw, rh, farbe), None);
+/// Kachel `art` bei `l` ins eigene Fenster zeichnen (erst der Hintergrund,
+/// dann das Glas darüber); `k` = Hintergrundbild.
+pub fn malen(art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>) {
+    kern::sys::malen(|z| {
+        if let Some(k) = k {
+            k.einsetzen(z, l, (0, 0));
+        }
+        zeichnen(z, art, l, s, k, (0, 0));
+    });
 }
 
-fn breite(s: &str, faktor: i32) -> i32 {
-    8 * faktor * s.chars().count() as i32
-}
-
-/// Text auf `max` Zeichen kürzen („..“ am Ende; „…“ fehlt in der Schrift).
-fn kuerzen(s: &str, max: usize) -> String {
-    if s.chars().count() <= max { s.to_string() } else { s.chars().take(max.saturating_sub(2)).chain("..".chars()).collect() }
-}
-
-const HG: u32 = 0x18243A;
-const RAHMEN: u32 = 0x3A5A8A;
-const WEISS: u32 = 0xFFFFFF;
-const GRAU: u32 = 0xB8C8E0;
-
-/// Kacheln in `z` zeichnen; `x0` = linker Rand der Spalte, Lagen aus
-/// [`kacheln`] (y absolut im Puffer, `dy` wird abgezogen – für das
-/// Neuzeichnen nur der Spalte).
-pub fn zeichnen(z: &mut Zeichner, x0: i32, dy: i32, s: &Stand, lagen: &[(Kachel, i32, i32)]) {
-    let zeichen = ((BREITE - 16) / 8) as usize;
-    for &(k, y, h) in lagen {
-        let y = y - dy;
-        z.rechteck(x0, y, BREITE, h, RAHMEN);
-        z.rechteck(x0 + 1, y + 1, BREITE - 2, h - 2, HG);
-        match k {
-            Kachel::Uhr => {
-                let (hm, d, f) = match s.minute {
-                    Some(l) => (format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60), datum_text(l), WEISS),
-                    None => ("--:--".to_string(), t("Clock not set", "Uhr nicht gestellt").to_string(), GRAU),
-                };
-                // Z55: im Raster 72 hoch (sonst 88) – Datum rückt hoch
-                let (ty, dy) = if h >= 88 { (8, 64) } else { (4, h - 20) };
-                text(z, x0 + (BREITE - breite(&hm, 3)) / 2, y + ty, &hm, f, 3);
-                let d = kuerzen(&d, zeichen);
-                text(z, x0 + (BREITE - breite(&d, 1)) / 2, y + dy, &d, GRAU, 1);
+/// Kachel zeichnen; `schirm` = Bildschirmpunkt des Zeichner-Ursprungs.
+pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>, schirm: (i32, i32)) {
+    if kern::thema::oldschool() {
+        return crate::alt::widget_zeichnen(z, art, l, s);
+    }
+    let f = ui::farben();
+    let (x, y, w, h) = l;
+    ui::z_glas(z, l, 22, &f.leiste, k, schirm, false);
+    let (tx, oben, unten) = (x + 16, y + 17, y + h - 27);
+    let platz = w - 32;
+    // kleine Überschrift oben, Wert gross darunter
+    let kopf = |z: &mut Zeichner<'_>, t: &str, platz: i32| {
+        ui::z_text(z, tx, oben, platz, Schrift::KleinFett, t, f.text2);
+    };
+    match art {
+        Kachel::Uhr => {
+            let (hm, d) = match s.minute {
+                Some(l) => (format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60), datum_text(l)),
+                None => ("--:--".to_string(), t("Clock not set", "Uhr nicht gestellt").to_string()),
+            };
+            kopf(z, &d, platz);
+            ui::z_text(z, tx - 2, unten, platz + 4, Schrift::Mittel, &hm, f.text);
+        }
+        Kachel::Wetter => match (&s.ort, &s.wetter) {
+            (Some(o), Some(w0)) => {
+                kopf(z, o, platz - 56);
+                let tt = format!("{}°", w0.temp.round() as i64);
+                let b = ui::z_text(z, tx - 1, unten, 90, Schrift::Riesig, &tt, f.text);
+                ui::z_text(z, tx + b + 6, unten + 4, platz - b - 62, Schrift::Klein, crate::wetter::art_text(w0.code), f.text2);
+                crate::wetter::z_symbol(z, x + w - 64, y + (h - 52) / 2, 52, w0.code);
             }
-            Kachel::Wetter => match (&s.ort, &s.wetter) {
-                (Some(o), Some(w)) => {
-                    crate::wetter::symbol_mit(x0 + 8, y + 16, 40, w.code, &mut |rx, ry, rw, rh, c| z.rechteck(rx, ry, rw, rh, c));
-                    let tt = format!("{}°", w.temp.round() as i64);
-                    text(z, x0 + 56, y + 6, &tt, WEISS, 2);
-                    text(z, x0 + 56, y + 38, &kuerzen(o, ((BREITE - 64) / 8) as usize), GRAU, 1);
-                    if !w.stand.is_empty() {
-                        text(z, x0 + 56, y + 54, &format!("{} {}", t("As of", "Stand"), w.stand), GRAU, 1);
-                    }
-                }
-                (Some(o), None) => {
-                    text(z, x0 + 8, y + 8, &kuerzen(o, zeichen), WEISS, 1);
-                    text(z, x0 + 8, y + 30, t("No weather data yet", "Noch keine Daten"), GRAU, 1);
-                    text(z, x0 + 8, y + 48, t("(needs Wi-Fi)", "(braucht WLAN)"), GRAU, 1);
-                }
-                (None, _) => {
-                    text(z, x0 + 8, y + 12, t("Weather", "Wetter"), WEISS, 1);
-                    text(z, x0 + 8, y + 40, t("Tap: choose place", "Tippen: Ort wählen"), GRAU, 1);
-                }
-            },
-            Kachel::Akku => {
-                // Z55: im Raster höher als nötig – Inhalt senkrecht mittig
-                let y = y + (h - k.hoehe()).max(0) / 2;
-                let p = s.akku.unwrap_or(0);
-                // Symbol: Rahmen, Pol, Füllung (rot unter 20 %)
-                z.rechteck(x0 + 10, y + 10, 44, 24, GRAU);
-                z.rechteck(x0 + 12, y + 12, 40, 20, HG);
-                z.rechteck(x0 + 54, y + 17, 4, 10, GRAU);
-                let c = if p < 20 { 0xE04040 } else { 0x60D070 };
-                z.rechteck(x0 + 14, y + 14, (36 * i32::from(p) / 100).max(1), 16, c);
-                text(z, x0 + 68, y + 6, &format!("{p} %"), WEISS, 2);
+            (Some(o), None) => {
+                kopf(z, o, platz);
+                ui::z_text(z, tx, unten, platz, Schrift::Text, t("Waiting for Wi-Fi", "Wartet auf WLAN"), f.text);
             }
-            Kachel::Wecker => {
-                let y = y + (h - k.hoehe()).max(0) / 2;
-                let m = s.wecker.unwrap_or(0);
-                // Glocke: oben halbrund, unten breiter werdend, Klöppel
-                for zeile in 0..18i32 {
-                    let halb = if zeile < 8 { ((64 - (8 - zeile) * (8 - zeile)) as f64).sqrt() as i32 } else { 8 + (zeile - 8) / 3 };
-                    z.rechteck(x0 + 24 - halb, y + 6 + zeile, 2 * halb + 1, 1, GRAU);
-                }
-                z.rechteck(x0 + 21, y + 26, 7, 4, GRAU);
-                text(z, x0 + 44, y + 10, &format!("{} {:02}:{:02}", t("Alarm", "Wecker"), m / 60, m % 60), WEISS, 1);
+            (None, _) => {
+                kopf(z, t("Weather", "Wetter"), platz);
+                ui::z_text(z, tx, unten, platz, Schrift::Text, t("Choose a place", "Ort wählen"), f.text);
             }
+        },
+        Kachel::Akku => {
+            let p = s.akku.unwrap_or(0);
+            kopf(z, t("Battery", "Akku"), platz);
+            ui::z_text(z, tx - 1, unten, 110, Schrift::Riesig, &format!("{p} %"), f.text);
+            // liegende Batterie rechts, Füllung in Grün oder Rot
+            let (bx, cy) = (x + w - 70, y + h / 2);
+            ui::z_schleier(z, (bx, cy - 13, 48, 26), 8, f.bahn);
+            ui::z_schleier(z, (bx + 50, cy - 5, 4, 10), 2, f.bahn);
+            let b = (42 * i32::from(p.min(100)) / 100).max(6);
+            ui::z_schleier(z, (bx + 3, cy - 10, b, 20), 5, (if p < 20 { f.rot } else { f.gruen }, 256));
+        }
+        Kachel::Wecker => {
+            let m = s.wecker.unwrap_or(0);
+            kopf(z, &format!("{} {}", t("Alarm", "Wecker"), wecker_tag(s)), platz);
+            ui::z_text(z, tx - 1, unten, 120, Schrift::Riesig, &format!("{:02}:{:02}", m / 60, m % 60), f.text);
+            ui::z_zeichen(z, x + w - 40, y + h / 2, 24, Zeichen::Glocke, kern::thema::akzent_text());
+        }
+        Kachel::Termin => {
+            let Some(e) = &s.termin else { return };
+            kopf(z, &format!("{} {}", if e.morgen { t("Tomorrow", "Morgen") } else { t("Today", "Heute") }, e.zeit), platz - 34);
+            ui::z_text(z, tx, unten, platz, Schrift::Titel, &e.titel, f.text);
+            ui::z_zeichen(z, x + w - 26, oben + 1, 20, Zeichen::Kalender, kern::thema::akzent_text());
         }
     }
 }
@@ -390,25 +432,35 @@ mod tests {
 
     #[test]
     fn kacheln_je_nach_stand() {
-        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None };
+        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, termin: None };
         let k: Vec<Kachel> = kacheln(&s, 8, 400).iter().map(|k| k.0).collect();
         assert_eq!(k, [Kachel::Uhr, Kachel::Wetter], "ohne Akkumessung und Wecker");
         s.akku = Some(80);
         s.wecker = Some(7 * 60);
         let l = kacheln(&s, 8, 400);
-        assert_eq!(l.iter().map(|k| k.0).collect::<Vec<_>>(), ALLE);
-        assert_eq!(l[1].1, 8 + 88 + RAND);
-        // zu wenig Höhe: was nicht mehr passt, fällt weg (kleinere rücken nach)
-        assert_eq!(kacheln(&s, 8, 150).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Uhr, Kachel::Akku]);
+        assert_eq!(l.iter().map(|k| k.0).collect::<Vec<_>>(), ALLE[..4]);
+        s.an = 0x1F;
+        s.termin = Some(TerminKurz { morgen: false, zeit: "14:30".into(), titel: "Zahnarzt".into() });
+        assert_eq!(kacheln(&s, 8, 400).last().map(|k| k.0), Some(Kachel::Termin));
+        s.termin = None;
+        assert_eq!(l[1].1, 8 + HOEHE + RAND);
+        // zu wenig Höhe: was nicht mehr passt, fällt weg
+        assert_eq!(kacheln(&s, 8, 160).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Uhr, Kachel::Wetter]);
         s.an = Kachel::Akku.bit();
         assert_eq!(kacheln(&s, 8, 400).iter().map(|k| k.0).collect::<Vec<_>>(), [Kachel::Akku]);
     }
 
+    /// Neu gezeichnet wird nur, was sich geändert hat.
     #[test]
-    fn spalte_nur_mit_platz() {
-        // 640×360: vier Symbolspalten (8 + 4 × 108 = 440) passen, fünf nicht
-        assert_eq!(spalte_x(640, 440), Some(640 - 8 - BREITE));
-        assert_eq!(spalte_x(640, 548), None);
+    fn inhalt_je_kachel() {
+        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), termin: None };
+        let mut b = a.clone();
+        b.minute = Some(6 * 3600 + 60);
+        let anders = |x: &Stand, y: &Stand| ALLE.into_iter().filter(|k| k.inhalt(x) != k.inhalt(y)).collect::<Vec<_>>();
+        assert_eq!(anders(&a, &b), [Kachel::Uhr]);
+        // nach dem Klingeln: der nächste Wecker ist morgen
+        b.minute = Some(7 * 3600);
+        assert_eq!(anders(&a, &b), [Kachel::Uhr, Kachel::Wecker]);
     }
 
     #[test]

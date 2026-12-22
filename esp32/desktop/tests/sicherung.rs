@@ -4,8 +4,8 @@
 //! PIN bleibt am Gerät, automatisch wird nur bei Änderungen geschrieben.
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use desktop::einstellungen::{AUTO_SICHERN, SICHERN, ZURUECKHOLEN, sicherung_knopf_lage};
-use desktop::ersteinrichtung::HOLEN_LAGE;
+use desktop::einstellungen::{AUTO_SICHERN, SICHERN, ZURUECKHOLEN};
+use desktop::ersteinrichtung::HOLEN;
 use desktop::gesten::Gesten;
 use desktop::{konfig, sicherung};
 use kern::{KernAlloc, sys};
@@ -32,9 +32,9 @@ struct Finger {
 }
 
 impl Finger {
-    /// Mitte eines Knopfs (x, y, w, h) im Arbeitsbereich ab (5, 48).
-    fn knopf(&mut self, (x, y, w, h): (i32, i32, i32, i32)) {
-        let p = (5 + x + w / 2, 48 + y + h / 2);
+    /// Knopf `id` im Fenster von `programm` (rollt dorthin).
+    fn knopf(&mut self, programm: &str, id: u32) {
+        let p = desktop::ui::knopf_holen(programm, id).unwrap_or_else(|| panic!("Knopf {id} in {programm}"));
         let mut d = 0;
         while d <= 80 {
             self.g.schritt(self.t + d, [Some(p), None]);
@@ -112,7 +112,7 @@ fn sichern_und_zurueckholen() {
 
     // Jetzt sichern
     let esb = karte.join("ESP32-OS/Sicherung/einstellungen.esb");
-    f.knopf(sicherung_knopf_lage(SICHERN));
+    f.knopf("einstellungen", SICHERN);
     bis(|| esb.exists(), "Sicherung geschrieben");
     foto("z78_gesichert");
     let d = std::fs::read(&esb).unwrap();
@@ -143,11 +143,11 @@ fn sichern_und_zurueckholen() {
     };
     verlieren();
     // ein Tipp fragt nur nach, der zweite holt zurück und startet neu
-    f.knopf(sicherung_knopf_lage(ZURUECKHOLEN));
+    f.knopf("einstellungen", ZURUECKHOLEN);
     foto("z78_frage");
     assert_eq!(konfig_zeile(&intern, "volume").as_deref(), Some("volume=9"), "erst fragen");
     assert_eq!(NEUSTARTS.load(Relaxed), 0);
-    f.knopf(sicherung_knopf_lage(ZURUECKHOLEN));
+    f.knopf("einstellungen", ZURUECKHOLEN);
     bis(|| NEUSTARTS.load(Relaxed) == 1, "Neustart");
     zurueck("Einstellungen");
     assert_eq!(konfig_zeile(&intern, "pin").as_deref(), Some(pin.as_str()), "PIN bleibt");
@@ -225,7 +225,7 @@ fn sichern_und_zurueckholen() {
     assert!(!alt.exists(), "nichts geändert, nichts geschrieben");
     kern::datei::starten("/sys/einstellungen", "storage");
     bis(|| offen("Settings"), "Einstellungen offen");
-    f.knopf(sicherung_knopf_lage(AUTO_SICHERN));
+    f.knopf("einstellungen", AUTO_SICHERN);
     bis(|| sicherung::AUTOMATISCH.load(Relaxed), "automatisch an");
     assert_eq!(konfig_zeile(&intern, "backup_auto").as_deref(), Some("backup_auto=1"));
     foto("z78_automatisch");
@@ -248,7 +248,7 @@ fn sichern_und_zurueckholen() {
     kern::starte_name("ersteinrichtung").unwrap();
     bis(|| offen("Welcome to ESP32-OS"), "Ersteinrichtung offen");
     foto("z78_einrichtung");
-    f.knopf(HOLEN_LAGE);
+    f.knopf("ersteinrichtung", HOLEN);
     bis(|| NEUSTARTS.load(Relaxed) == 2, "Neustart nach dem Zurückholen");
     zurueck("Ersteinrichtung");
     assert!(konfig_zeile(&intern, "pin").is_none(), "keine PIN aus der Sicherung");

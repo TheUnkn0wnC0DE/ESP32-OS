@@ -5,7 +5,7 @@ use desktop::gesten::Gesten;
 use kern::{KernAlloc, ProgrammEintrag, sys};
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 #[global_allocator]
@@ -15,6 +15,8 @@ static KNOPF: AtomicU32 = AtomicU32::new(0);
 static SCROLL: AtomicI32 = AtomicI32::new(0);
 static ZOOM: AtomicU32 = AtomicU32::new(1000);
 static SERIELL: Mutex<()> = Mutex::new(());
+/// Zeigt „ziel“ eine Liste mit Bildlauf?
+static LISTE: AtomicBool = AtomicBool::new(false);
 
 fn ziel() {
     sys::maske(0x27);
@@ -24,6 +26,9 @@ fn ziel() {
                 sys::neuzeichnen(1);
                 sys::fenster(100 << 16 | 299, 60 << 16 | 199, 0x33 << 24 | 0xE6E6E6, 0, Some("Gesten"));
                 sys::knopf(20 << 16 | 99, 20 << 16 | 39, 7, 0x3A7AC0);
+                if LISTE.load(Ordering::SeqCst) {
+                    sys::malen(|z| desktop::ui::z_bildlauf(z, desktop::ui::farben(), (280, 4, 3, 130), 1000, 130, 0));
+                }
                 sys::neuzeichnen(2);
             }
             3 => KNOPF.store(sys::knopf_id(), Ordering::SeqCst),
@@ -47,13 +52,20 @@ fn liste() {
 static P: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "ziel", heap_kb: 256, stapel_kb: 128, start: ziel },
     ProgrammEintrag { name: "liste", heap_kb: 512, stapel_kb: 128, start: liste },
-    ProgrammEintrag { name: "@icon", heap_kb: 1024, stapel_kb: 128, start: desktop::shell::icon },
+    ProgrammEintrag { name: "@icon", heap_kb: 1792, stapel_kb: 128, start: desktop::shell::icon },
     ProgrammEintrag { name: "info", heap_kb: 256, stapel_kb: 128, start: desktop::shell::info },
 ];
 
 fn init() -> std::sync::MutexGuard<'static, ()> {
     let g = SERIELL.lock().unwrap_or_else(|e| e.into_inner());
     kern::init(&kern::PC, P);
+    // Programme des vorigen Tests (gleicher Prozess) beenden
+    for p in kern::liste() {
+        kern::zwangsbeenden(p.pid, 2000);
+    }
+    // auch den Glas-Hintergrund ihres Schreibtischs (die Reihenfolge der
+    // Tests ist zufällig)
+    kern::glas::desktop_setzen(None);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     g
@@ -201,8 +213,9 @@ fn wischen_blaettert_liste_und_kontextmenue() {
     folge(&mut g, &mut t, &s);
     std::thread::sleep(Duration::from_millis(200));
     bild("d4_kontextmenue");
-    // erster Eintrag „Öffnen“ (Menü an der Druckstelle, Zeile 40 px)
-    folge(&mut g, &mut t, &[(500, AUF(50 + 40, 40 + 20)), (60, LOS)]);
+    // erster Eintrag „Öffnen“
+    let (mx, my) = desktop::ui::knopf_holen("@icon", 10).expect("Kontextmenü");
+    folge(&mut g, &mut t, &[(500, AUF(mx, my)), (60, LOS)]);
     bis(|| fenster("About ESP32-OS").is_some(), "Info über Kontextmenü geöffnet");
     kern::beende(icon);
     // Info wieder schließen: sonst steht das Fenster im Bild des anderen
@@ -212,4 +225,142 @@ fn wischen_blaettert_liste_und_kontextmenue() {
     }
     bis(|| fenster("About ESP32-OS").is_none(), "Info geschlossen");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Z81: Nach schnellem Wischen rollt eine Liste aus, ein Tipp hält sie an und
+/// klickt nicht; langsam losgelassen bleibt sie stehen. Ohne Bildlauf
+/// (Wischen als Geste: Blättern, Lenken, Entsperren) rollt nichts nach.
+#[test]
+fn ausrollen_nach_dem_wischen() {
+    let _g = init();
+    let mut g = Gesten::default();
+    g.mit_schwung = true;
+    let mut t = 1000u64;
+    kern::starte_name("ziel").unwrap();
+    bis(|| fenster("Gesten").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(200));
+    // Rest des vorigen Tests (die Reihenfolge ist zufällig)
+    SCROLL.store(0, Ordering::SeqCst);
+    let (x, y0) = (300, 230);
+    for i in 0..8 {
+        t += 16;
+        g.schritt(t, AUF(x, y0 - i * 10));
+    }
+    for _ in 0..40 {
+        t += 16;
+        g.schritt(t, LOS);
+    }
+    bis(|| SCROLL.load(Ordering::SeqCst).abs() >= 4, "Weg des Fingers");
+    std::thread::sleep(Duration::from_millis(100));
+    let weg = SCROLL.swap(0, Ordering::SeqCst);
+    assert!((4..=7).contains(&weg.abs()), "ohne Liste nur der Weg des Fingers: {weg}");
+    LISTE.store(true, Ordering::SeqCst);
+    kern::fenster::neu_zeichnen(kern::liste().iter().find(|p| p.name == "ziel").unwrap().pid);
+    std::thread::sleep(Duration::from_millis(200));
+    let wischen = |g: &mut Gesten, t: &mut u64, dt: u64, warten: u64| {
+        for i in 0..8 {
+            *t += dt;
+            g.schritt(*t, AUF(x, y0 - i * 10));
+        }
+        *t += warten;
+        if warten > 60 {
+            g.schritt(*t, AUF(x, y0 - 70));
+            *t += 10;
+        }
+        g.schritt(*t, LOS);
+        std::thread::sleep(Duration::from_millis(120));
+        SCROLL.swap(0, Ordering::SeqCst)
+    };
+    // schnell (10 px je 16 ms): etwa 5 Schritte mit dem Finger, dann rollt es
+    let mit_finger = wischen(&mut g, &mut t, 16, 10);
+    assert!((4..=7).contains(&mit_finger.abs()), "{mit_finger}");
+    let mut stand = Vec::new();
+    for _ in 0..200 {
+        t += 16;
+        g.schritt(t, LOS);
+        if t % 160 < 16 {
+            std::thread::sleep(Duration::from_millis(15));
+            stand.push(SCROLL.load(Ordering::SeqCst));
+        }
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let gerollt = SCROLL.swap(0, Ordering::SeqCst);
+    // Weg = Tempo mal Abklingzeit: 0,625 px/ms * 325 ms = 200 px = 16 Schritte
+    assert!(gerollt.signum() == mit_finger.signum() && (12..=18).contains(&gerollt.abs()), "ausgerollt {gerollt}, Verlauf {stand:?}");
+    // langsam losgelassen (Finger lag still): kein Ausrollen
+    let _ = wischen(&mut g, &mut t, 16, 200);
+    for _ in 0..30 {
+        t += 16;
+        g.schritt(t, LOS);
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(SCROLL.swap(0, Ordering::SeqCst), 0, "steht");
+    // anhalten: Tipp auf den Knopf während des Rollens klickt nicht
+    let _ = wischen(&mut g, &mut t, 16, 10);
+    for _ in 0..5 {
+        t += 16;
+        g.schritt(t, LOS);
+    }
+    KNOPF.store(0, Ordering::SeqCst);
+    let (fx, fy, _, _) = fenster("Gesten").unwrap();
+    let knopf = (fx + 5 + 60, fy + 48 + 30);
+    t += 16;
+    g.schritt(t, AUF(knopf.0, knopf.1));
+    t += 80;
+    g.schritt(t, LOS);
+    t += 100;
+    g.schritt(t, LOS);
+    std::thread::sleep(Duration::from_millis(150));
+    SCROLL.store(0, Ordering::SeqCst);
+    for _ in 0..30 {
+        t += 16;
+        g.schritt(t, LOS);
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!((KNOPF.load(Ordering::SeqCst), SCROLL.load(Ordering::SeqCst)), (0, 0), "angehalten, nicht geklickt");
+    // der nächste Tipp klickt wieder
+    folge(&mut g, &mut t, &[(300, AUF(knopf.0, knopf.1)), (80, LOS)]);
+    bis(|| KNOPF.load(Ordering::SeqCst) != 0, "Klick danach");
+    LISTE.store(false, Ordering::SeqCst);
+}
+
+/// Z81: Ein Knopf leuchtet, solange der Finger liegt, und kurz danach; beim
+/// Wischen nicht.
+#[test]
+fn knopf_leuchtet_beim_druecken() {
+    let _g = init();
+    let mut g = Gesten::default();
+    let mut t = 1000u64;
+    kern::starte_name("ziel").unwrap();
+    bis(|| fenster("Gesten").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(300));
+    let (fx, fy, _, _) = fenster("Gesten").unwrap();
+    let knopf = (fx + 5 + 60, fy + 48 + 30);
+    let punkt = |(x, y): (i32, i32)| {
+        let (w, _, px) = sys::foto();
+        px[y as usize * w + x as usize]
+    };
+    let probe = (knopf.0 + 20, knopf.1);
+    let ruhig = punkt(probe);
+    let daneben = punkt((knopf.0 + 90, knopf.1));
+    t += 16;
+    g.schritt(t, AUF(knopf.0, knopf.1));
+    let gedrueckt = punkt(probe);
+    assert_ne!(gedrueckt, ruhig, "leuchtet beim Aufsetzen");
+    assert_eq!(punkt((knopf.0 + 90, knopf.1)), daneben, "nur der Knopf");
+    // wischen: aus
+    t += 30;
+    g.schritt(t, AUF(knopf.0, knopf.1 + 30));
+    std::thread::sleep(Duration::from_millis(130));
+    assert_eq!(punkt(probe), ruhig, "beim Wischen aus");
+    t += 16;
+    g.schritt(t, LOS);
+    // Tipp: leuchtet nach und geht von selbst aus
+    t += 300;
+    g.schritt(t, AUF(knopf.0, knopf.1));
+    t += 40;
+    g.schritt(t, LOS);
+    assert_eq!(punkt(probe), gedrueckt, "leuchtet nach");
+    std::thread::sleep(Duration::from_millis(130));
+    assert_eq!(punkt(probe), ruhig, "danach aus");
 }

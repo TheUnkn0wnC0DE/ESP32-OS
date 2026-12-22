@@ -12,8 +12,9 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 use kern::sprache::t;
-use crate::sperrbild as sb;
-use kern::grafik::Puffer;
+use crate::ui::{self, Lage, Schrift, Zeichen};
+use kern::glas::{Kulisse, Material};
+use kern::grafik::{Puffer, Zeichner};
 use kern::sys;
 
 /// Einstellungen: Bit 0 = Sperrbildschirm, Bit 1 = Always-on.
@@ -140,29 +141,31 @@ pub fn versatz(m: i64, spiel_x: i32, spiel_y: i32) -> (i32, i32) {
 
 // ------------------------------------------------------------ @sperre
 
-const K_ENTSPERREN: u32 = 2;
-const K_ZIFFER: u32 = 10;
-const K_LOESCHEN: u32 = 20;
-const K_OK: u32 = 21;
-const K_ABBRUCH: u32 = 22;
-/// Wecker/Timer klingelt: abstellen, ohne zu entsperren.
-const K_STOPP: u32 = 23;
+pub(crate) const K_ENTSPERREN: u32 = 2;
+pub(crate) const K_ZIFFER: u32 = 10;
+pub(crate) const K_LOESCHEN: u32 = 20;
+pub(crate) const K_OK: u32 = 21;
+pub(crate) const K_ABBRUCH: u32 = 22;
+/// Wecker/Timer klingelt: abstellen, ohne zu entsperren; oder später noch
+/// einmal klingeln lassen.
+pub(crate) const K_STOPP: u32 = 23;
+pub(crate) const K_SCHLUMMERN: u32 = 24;
+/// Z87: Tasten für Musik und Radio (voriger, Pause, nächster), ohne zu
+/// entsperren.
+pub const K_MEDIEN: u32 = 30;
 /// Nach so vielen Fehlversuchen 30 s warten.
 const MAX_FEHLER: u32 = 5;
 
-/// Oberkante des Ziffernfelds (darüber Titel, Punkte, Meldung).
-const ZIFFERN_Y: i32 = 96;
-
-/// Lage der Ziffernknöpfe (x, y, w, h): 3 × 4, darunter Zurück.
-pub fn ziffer_lage(w: i32, h: i32, id: u32) -> (i32, i32, i32, i32) {
-    let (kw, kh) = (112, ((h - ZIFFERN_Y - 8) / 5 - 8).clamp(30, 64));
-    let x0 = (w - 3 * kw - 2 * 12) / 2;
-    let y0 = ZIFFERN_Y;
-    let feld = |sp: i32, ze: i32| (x0 + sp * (kw + 12), y0 + ze * (kh + 8), kw, kh);
+/// Lage der Ziffernknöpfe (x, y, w, h): 3 × 4, darüber Titel und Punkte;
+/// Zurück links oben.
+pub fn ziffer_lage(w: i32, h: i32, id: u32) -> Lage {
+    let (kw, kh) = (92, 56);
+    let (x0, y0) = ((w - 3 * kw - 2 * 10) / 2, h - 4 * (kh + 8) - 8);
+    let feld = |sp: i32, ze: i32| (x0 + sp * (kw + 10), y0 + ze * (kh + 8), kw, kh);
     match id {
         K_LOESCHEN => feld(0, 3),
         K_OK => feld(2, 3),
-        K_ABBRUCH => (x0, y0 + 4 * (kh + 8), 3 * kw + 24, kh.min(40)),
+        K_ABBRUCH => (20, 20, 48, 48),
         id if id == K_ZIFFER => feld(1, 3),
         id => {
             let n = (id - K_ZIFFER - 1) as i32;
@@ -175,107 +178,213 @@ pub fn ziffer_lage(w: i32, h: i32, id: u32) -> (i32, i32, i32, i32) {
 pub fn knopf_mitte(id: u32) -> (i32, i32) {
     let (w, h) = crate::shell::bildschirm();
     let (x, y, kw, kh) = match id {
+        id if kern::thema::oldschool() => crate::alt::sperrbild::lage(w, h, id),
         K_ENTSPERREN => entsperren_lage(w, h),
-        K_STOPP => stopp_lage(w),
+        K_STOPP | K_SCHLUMMERN => klingel_lage(w, id),
+        id if (K_MEDIEN..K_MEDIEN + 3).contains(&id) => medien_taste(w, (id - K_MEDIEN) as i32),
         id => ziffer_lage(w, h, id),
     };
     (x + kw / 2, y + kh / 2)
 }
 
-fn entsperren_lage(w: i32, h: i32) -> (i32, i32, i32, i32) {
-    (w / 2 - 140, h - 96, 280, 56)
+fn entsperren_lage(w: i32, h: i32) -> Lage {
+    (w / 2 - 110, h - 98, 220, 50)
 }
 
-fn stopp_lage(w: i32) -> (i32, i32, i32, i32) {
-    (w / 2 - 140, 8, 280, 48)
+/// Stopp und Schlummern nebeneinander, an der Stelle der Zustandskapsel.
+fn klingel_lage(w: i32, id: u32) -> Lage {
+    (if id == K_STOPP { w / 2 - 196 } else { w / 2 + 8 }, 194, 188, 56)
+}
+
+/// Karte für Musik und Radio, an der Stelle der Zustandskapsel, und ihre
+/// Tasten.
+fn medien_lage(w: i32) -> Lage {
+    (w / 2 - 190, 190, 380, 60)
+}
+
+fn medien_taste(w: i32, i: i32) -> Lage {
+    let (x, y, b, h) = medien_lage(w);
+    (x + b - 14 - (3 - i) * 46, y + (h - 46) / 2, 46, 46)
 }
 
 /// Wecker oder Timer klingelt gerade.
-fn klingelt() -> bool {
+pub(crate) fn klingelt() -> bool {
     crate::uhr::KLINGELN.load(Relaxed) != 0
 }
 
 pub const ENTSPERREN: u32 = K_ENTSPERREN;
 pub const STOPP: u32 = K_STOPP;
+pub const SCHLUMMERN: u32 = K_SCHLUMMERN;
 pub const OK: u32 = K_OK;
 pub const ZIFFER: u32 = K_ZIFFER;
 
 #[derive(Default)]
-struct Zustand {
+pub(crate) struct Zustand {
     /// Eingegebene Ziffern (Some = Ziffernfeld offen).
-    pin: Option<String>,
+    pub(crate) pin: Option<String>,
     fehler: u32,
     /// Zeitzähler (1/100 s), bis zu dem nach Fehlversuchen gewartet wird.
     warten_bis: Option<u32>,
-    meldung: Option<&'static str>,
+    pub(crate) meldung: Option<&'static str>,
     /// Z80: nächster Termin (Minute, für die er gilt; mit PIN?; Zeile) –
     /// die Datei nur einmal je Minute lesen
     termin: Option<(i64, bool, Option<String>)>,
-    /// Z56: Hintergrund des Desktops (einmal geladen, abgedunkelt gezeigt).
-    grund: Option<crate::shell::Grund>,
-}
-
-/// Unsichtbarer Knopf (gezeichnet wird er im Puffer, Z56).
-fn knopf(id: u32, (x, y, w, h): (i32, i32, i32, i32)) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, 0x4000_0000 | id, 0);
-}
-
-/// Pille mit Text mittig (Knopf des Puffers).
-fn pillen_knopf(p: &mut Puffer, (x, y, w, h): (i32, i32, i32, i32), farbe: u32, alpha: u32, s: &str, tf: u32, faktor: i32) {
-    sb::pille(p, x, y, w, h, h / 2, farbe, alpha);
-    sb::text(p, x + (w - sb::text_breite(s, faktor)) / 2, y + (h - 16 * faktor) / 2, s, tf, faktor);
 }
 
 /// Z80: Zeile mit dem nächsten Termin, höchstens `zeichen` lang.
-fn termin_zeile(z: &mut Zustand, minute: Option<i64>, zeichen: usize) -> Option<String> {
+fn termin_zeile(z: &mut Zustand, minute: Option<i64>) -> Option<String> {
     let jetzt = minute?.div_euclid(60);
     let geheim = PIN.load(Relaxed) != 0;
     if z.termin.as_ref().is_none_or(|(m, g, _)| (*m, *g) != (jetzt, geheim)) {
         let v = crate::termine::alle();
         z.termin = Some((jetzt, geheim, crate::termine::naechster(&v, jetzt).map(|t| crate::termine::sperrzeile(t, jetzt, geheim))));
     }
-    let s = z.termin.as_ref()?.2.as_ref()?;
-    Some(if s.chars().count() > zeichen { s.chars().take(zeichen.saturating_sub(2)).chain("..".chars()).collect() } else { s.clone() })
+    z.termin.as_ref()?.2.clone()
 }
 
 /// Z80: Wetter kurz („7° Regen“), wenn das Widget an ist und Werte hat.
-fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
+pub(crate) fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
     let w = s.wetter.as_ref().filter(|_| s.an & crate::widgets::Kachel::Wetter.bit() != 0)?;
     Some(format!("{}° {}", w.temp.round() as i64, crate::wetter::art_text(w.code)))
 }
 
-/// Wetter, Akku und Wecker als kleine Zeile mit Symbolen; Breite für die
-/// Mitte.
-fn status_breite(s: &crate::widgets::Stand) -> i32 {
-    let mut b = 0;
-    if let Some(w) = wetter_kurz(s) {
-        b += sb::text_breite(&w, 1) + 16;
-    }
-    if let Some(p) = s.akku {
-        b += 26 + sb::text_breite(&format!("{p} %"), 1) + 16;
-    }
-    if let Some(m) = s.wecker {
-        b += 18 + sb::text_breite(&format!("{:02}:{:02}", m / 60, m % 60), 1) + 16;
-    }
-    (b - 16).max(0)
+/// Teil der Zustandszeile: Zeichen davor (Akku mit Füllstand) und Text.
+enum Teil {
+    Nur(String),
+    Akku(u8, String),
+    Mit(Zeichen, String),
 }
 
-fn status(p: &mut Puffer, x: i32, y: i32, s: &crate::widgets::Stand, farbe: u32) {
-    let mut x = x;
-    if let Some(w) = wetter_kurz(s) {
-        sb::text(p, x, y, &w, farbe, 1);
-        x += sb::text_breite(&w, 1) + 16;
+impl Teil {
+    fn breite(&self) -> i32 {
+        let b = |s: &str| kern::glatt::breite(Schrift::KleinFett, s);
+        match self {
+            Teil::Nur(s) => b(s),
+            Teil::Akku(_, s) => 34 + b(s),
+            Teil::Mit(_, s) => 21 + b(s),
+        }
     }
-    if let Some(a) = s.akku {
-        sb::akku(p, x, y + 3, a, farbe);
-        let tx = format!("{a} %");
-        sb::text(p, x + 26, y, &tx, farbe, 1);
-        x += 26 + sb::text_breite(&tx, 1) + 16;
+    fn zeichnen(&self, z: &mut Zeichner<'_>, x: i32, cy: i32, farbe: u32) {
+        let text = |z: &mut Zeichner<'_>, x: i32, s: &str| {
+            ui::z_text(z, x, cy, 400, Schrift::KleinFett, s, farbe);
+        };
+        match self {
+            Teil::Nur(s) => text(z, x, s),
+            Teil::Akku(p, s) => {
+                // auf jedem Grund weiss gezeichnet (Rot nur bei wenig)
+                let c = if *p < 20 { 0xFF8A80 } else { farbe };
+                ui::z_schleier(z, (x, cy - 6, 25, 12), 4, (c, 90));
+                ui::z_schleier(z, (x + 2, cy - 4, (21 * i32::from((*p).min(100)) / 100).max(3), 8), 2, (c, 256));
+                ui::z_schleier(z, (x + 26, cy - 2, 2, 4), 1, (c, 160));
+                text(z, x + 34, s);
+            }
+            Teil::Mit(was, s) => {
+                ui::z_zeichen(z, x + 8, cy, 16, *was, farbe);
+                text(z, x + 21, s);
+            }
+        }
     }
-    if let Some(m) = s.wecker {
-        sb::glocke(p, x, y + 2, farbe);
-        sb::text(p, x + 18, y, &format!("{:02}:{:02}", m / 60, m % 60), farbe, 1);
+}
+
+/// Wetter, Akku und Wecker.
+fn zustandsteile(s: &crate::widgets::Stand) -> Vec<Teil> {
+    let mut v = Vec::new();
+    v.extend(wetter_kurz(s).map(Teil::Nur));
+    v.extend(s.akku.map(|p| Teil::Akku(p, format!("{p} %"))));
+    v.extend(s.wecker.map(|m| Teil::Mit(Zeichen::Glocke, format!("{:02}:{:02}", m / 60, m % 60))));
+    v
+}
+
+/// Abstand der Teile (mit Trennstrich in der Kapsel).
+const TEILE_LUFT: i32 = 26;
+
+fn teile_breite(v: &[Teil], luft: i32) -> i32 {
+    (v.iter().map(|t| t.breite() + luft).sum::<i32>() - luft).max(0)
+}
+
+fn teile_zeichnen(z: &mut Zeichner<'_>, v: &[Teil], mut x: i32, cy: i32, luft: i32, farbe: u32, striche: bool) {
+    for (i, t) in v.iter().enumerate() {
+        if i > 0 && striche {
+            z.schleier(x - luft / 2, cy - 9, 1, 18, farbe, 9);
+        }
+        t.zeichnen(z, x, cy, farbe);
+        x += t.breite() + luft;
     }
+}
+
+const WEISS: u32 = 0xFFFFFF;
+
+/// Glas auf dem abgedunkelten Bild: hell getönt, unabhängig vom Design.
+fn glas() -> Material {
+    Material { ton: WEISS, deckung: 44, randklar: 60, ..kern::thema::HELL.leiste }
+}
+
+/// Glasfläche; ohne Kulisse (Speicher) oder im Stil ohne Glas ein Schleier.
+fn z_flaeche(z: &mut Zeichner<'_>, l: Lage, r: i32, k: Option<&Kulisse>) {
+    match k.filter(|_| kern::thema::STIL.load(Relaxed) == kern::thema::GLAS) {
+        Some(k) => {
+            z.schatten(l.0, l.1, l.2, l.3, r, 9, 3, 9);
+            kern::glas::flaeche(z, l, kern::grafik::Ecken::rund(r), &glas(), k, (0, 0));
+        }
+        None => ui::z_schleier(z, l, r, (WEISS, 56)),
+    }
+}
+
+/// Uhrzeit gross um die Mitte `cx`, Oberkante der Ziffern bei `y`: aus Glas,
+/// sonst weiss mit Schatten.
+fn z_grosse_uhr(z: &mut Zeichner<'_>, cx: i32, y: i32, zeit: &str, k: Option<&Kulisse>) {
+    let stil = Schrift::Sperre;
+    let oben = y - (kern::glatt::grundlinie(stil) - kern::glatt::versal(stil));
+    if let (Some(k), Some((b, h, form))) = (k.filter(|_| kern::thema::STIL.load(Relaxed) == kern::thema::GLAS), kern::glatt::maske(stil, zeit)) {
+        let x = cx - b / 2;
+        // weicher Schatten: dieselbe Form versetzt, sehr zart
+        let dunkel = kern::grafik::zu565(0x0A1630);
+        for (d, a) in [(5, 3), (3, 4), (2, 5)] {
+            for (i, f) in form.iter().enumerate() {
+                if *f > 7 {
+                    z.mischen565_bei(x + i as i32 % b, oben + i as i32 / b + d, dunkel, a);
+                }
+            }
+        }
+        let m = Material { ton: WEISS, deckung: 200, randklar: 90, saettigung: 300, rand: 7, brechung: 14, scharf: 200, farbig: 12, licht: 256, glanz: 60 };
+        kern::glas::maske(z, (x, oben, b, h), &form, &m, k, (0, 0));
+        return;
+    }
+    let b = kern::glatt::breite(stil, zeit);
+    kern::glatt::zeichnen(z, stil, cx - b / 2 + 2, oben + 3, zeit, 0x0A1630);
+    kern::glatt::zeichnen(z, stil, cx - b / 2, oben, zeit, WEISS);
+}
+
+fn mitte(z: &mut Zeichner<'_>, cx: i32, cy: i32, stil: Schrift, s: &str, farbe: u32) {
+    let b = kern::glatt::breite(stil, s).min(600);
+    ui::z_text(z, cx - b / 2, cy, 600, stil, s, farbe);
+}
+
+/// Bild unter der Sperre: der Hintergrund des Desktops oder ein Foto,
+/// abgedunkelt (für die PIN stärker).
+fn grund(w: i32, h: i32, foto: Option<Puffer>, stark: bool) -> Puffer {
+    let mut p = match (foto, kern::glas::desktop()) {
+        (Some(p), _) => p,
+        (None, Some(k)) => {
+            let mut p = Puffer::neu(w.max(1) as usize, h.max(1) as usize, 0);
+            k.einsetzen(&mut Zeichner::neu(&mut p), (0, 0, w, h), (0, 0));
+            p
+        }
+        // noch kein Desktop (Tests): Bild selbst rechnen
+        _ => crate::shell::hintergrund_puffer(&crate::konfig::hintergrund(), crate::konfig::dunkel_soll(), w, h),
+    };
+    for (y, zeile) in p.px.chunks_exact_mut(w.max(1) as usize).enumerate() {
+        // Mitte offen, oben und unten kräftiger: dort steht kleine Schrift;
+        // gerastert, sonst sieht man die Stufen
+        let y = y as i32;
+        let rand = (110 - y).max(y - (h - 120)).clamp(0, 110);
+        let a = if stark { 150 } else { 76 } + rand * 56 / 110;
+        for (x, q) in zeile.iter_mut().enumerate() {
+            let c = kern::thema::misch(kern::grafik::von565(*q), 0x0A1C46, a);
+            *q = kern::glas::raster565((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32, x as i32, y);
+        }
+    }
+    p
 }
 
 fn zeichnen(z: &mut Zustand) {
@@ -284,134 +393,191 @@ fn zeichnen(z: &mut Zustand) {
     let s = crate::widgets::stand();
     let zeit = s.minute.map_or("--:--".to_string(), |l| format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60));
     let datum = s.minute.map(crate::widgets::datum_text).unwrap_or_default();
-    let termin = termin_zeile(z, s.minute, (w / 8 - 6).max(10) as usize);
-    let mut knoepfe: Vec<(u32, (i32, i32, i32, i32))> = Vec::new();
-    // Z56: Grund – Always-on schwarz, sonst der Desktop-Hintergrund abgedunkelt
+    let termin = termin_zeile(z, s.minute);
+    if kern::thema::oldschool() {
+        return crate::alt::sperrbild::zeichnen(z, (w, h), aod, &s, &zeit, &datum, termin.as_deref());
+    }
+    let teile = zustandsteile(&s);
+    let mut knoepfe: Vec<(u32, Lage)> = Vec::new();
     let foto = crate::fotorahmen::puffer(w, h);
-    let mit_foto = foto.is_some();
-    let mut p = if let Some(mut p) = foto {
-        if !aod {
-            if z.pin.is_some() { sb::abdunkeln(&mut p, 90, 60) } else { sb::abdunkeln(&mut p, 130, 60) }
-        }
-        p
-    } else if aod {
-        Puffer::neu(w.max(1) as usize, h.max(1) as usize, 0)
-    } else {
-        let g = z.grund.get_or_insert_with(|| crate::shell::hintergrund_grund(&crate::konfig::hintergrund(), w, h));
-        let mut p = crate::shell::grund_puffer(g, w, h);
-        if z.pin.is_some() { sb::abdunkeln(&mut p, 90, 60) } else { sb::abdunkeln(&mut p, 130, 60) }
-        p
-    };
-    if aod && mit_foto {
-        // Z79 Bilderrahmen: Uhr klein unten links auf einem Schatten
-        let zh = (h / 8).clamp(40, 90);
-        let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, 16, 8);
-        let (x, y) = (28 + dx, h - zh - 50 + dy);
-        sb::schatten_unten(&mut p, h - zh - 90, 190);
-        sb::ziffern(&mut p, x + 2, y + 2, &zeit, zh, 0x101010);
-        sb::ziffern(&mut p, x, y, &zeit, zh, 0xFFFFFF);
-        sb::text(&mut p, x, y + zh + 10, &datum, 0xE6ECF5, 1);
-        if let Some(t) = &termin {
-            // rechts über der Statuszeile, höchstens bis zur Uhr
-            let platz = ((w - 28 + dx - x - sb::ziffern_breite(&zeit, zh) - 24) / 8).max(0) as usize;
-            let t: String = if t.chars().count() > platz { t.chars().take(platz.saturating_sub(2)).chain("..".chars()).collect() } else { t.clone() };
-            sb::text(&mut p, w - 28 - sb::text_breite(&t, 1) + dx, y + zh - 12, &t, 0xE6ECF5, 1);
-        }
-        status(&mut p, w - 28 - status_breite(&s) + dx, y + zh + 10, &s, 0xE6ECF5);
-    } else if aod {
-        // Always-on: Grau auf Schwarz, Block wandert jede Minute
-        let zh = (h / 5).clamp(48, 120);
-        let block_h = zh + 56 + if termin.is_some() { 24 } else { 0 };
-        let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, w / 3, (h - block_h) / 2);
-        let y = (h - block_h) / 2 + dy;
-        let grau = 0x9AA4B0;
-        sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2 + dx, y, &zeit, zh, grau);
-        sb::text(&mut p, (w - sb::text_breite(&datum, 1)) / 2 + dx, y + zh + 14, &datum, 0x707A86, 1);
-        status(&mut p, (w - status_breite(&s)) / 2 + dx, y + zh + 38, &s, 0x707A86);
-        if let Some(t) = &termin {
-            // darf nicht über den Rand, wenn der Block wandert
-            let b = sb::text_breite(t, 1);
-            let x = ((w - b) / 2 + dx).clamp(8, (w - b - 8).max(8));
-            sb::text(&mut p, x, y + zh + 62, t, 0x707A86, 1);
-        }
-    } else if let Some(pin) = &z.pin {
-        sb::mitte(&mut p, w, 12, t("Enter PIN", "PIN eingeben"), 0xFFFFFF, 2);
-        // Punkte: gefüllt je Ziffer, Ringe bis mindestens 4
-        let n = pin.len().max(4) as i32;
-        let x0 = (w - (n - 1) * 26) / 2;
-        for i in 0..n {
-            sb::kreis(&mut p, x0 + i * 26, 60, 7, if (i as usize) < pin.len() { None } else { Some(2) }, 0xFFFFFF, 230);
-        }
-        if let Some(m) = z.meldung {
-            sb::mitte(&mut p, w, 74, m, 0xFF8A8A, 1);
-        }
-        let wartet = wartet(z);
-        let tf = if wartet { 0x7A8494 } else { 0xFFFFFF };
-        for n in 0..=9u32 {
-            let l = ziffer_lage(w, h, K_ZIFFER + n);
-            pillen_knopf(&mut p, l, 0xFFFFFF, if wartet { 14 } else { 34 }, &n.to_string(), tf, 2);
-            knoepfe.push((K_ZIFFER + n, l));
-        }
-        let l = ziffer_lage(w, h, K_LOESCHEN);
-        pillen_knopf(&mut p, l, 0xFFFFFF, 20, "<-", 0xFFFFFF, 2);
-        knoepfe.push((K_LOESCHEN, l));
-        let l = ziffer_lage(w, h, K_OK);
-        pillen_knopf(&mut p, l, 0x3A8AE0, if wartet { 90 } else { 230 }, "OK", tf, 2);
-        knoepfe.push((K_OK, l));
-        let l = ziffer_lage(w, h, K_ABBRUCH);
-        pillen_knopf(&mut p, l, 0xFFFFFF, 14, t("Back", "Zurück"), 0xC8D4E8, 1);
-        knoepfe.push((K_ABBRUCH, l));
-    } else {
-        // oben Akku und Wecker (wenn der Wecker klingelt: Stopp-Knopf)
-        if !klingelt() {
-            let b = status_breite(&s);
-            if b > 0 {
-                sb::pille(&mut p, (w - b) / 2 - 14, 12, b + 28, 26, 13, 0x000000, 70);
-                status(&mut p, (w - b) / 2, 17, &s, 0xE6ECF5);
+    let mut p;
+    if aod {
+        match foto {
+            Some(f) => {
+                p = f;
+                foto_uhr(&mut p, w, h, &s, &zeit, &datum, termin.as_deref(), &teile);
+            }
+            None => {
+                p = Puffer::neu(w.max(1) as usize, h.max(1) as usize, 0);
+                schwarze_uhr(&mut p, w, h, &s, &zeit, &datum, termin.as_deref(), &teile);
             }
         }
-        let zh = (h * 27 / 100).clamp(56, 160);
-        // klingelt der Wecker, liegt oben „Stopp“: Uhr etwas tiefer
-        let y = if klingelt() { 66 } else { 52 };
-        sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2 + 2, y + 2, &zeit, zh, 0x101820);
-        sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2, y, &zeit, zh, 0xFFFFFF);
-        sb::mitte(&mut p, w, y + zh + 14, &datum, 0xE6ECF5, 2);
-        if let Some(t) = &termin {
-            sb::mitte(&mut p, w, y + zh + 50, t, 0xC8D4E8, 1);
+    } else {
+        p = grund(w, h, foto, z.pin.is_some());
+        // Kulisse für das Glas: das abgedunkelte Bild
+        let k = Kulisse::neu(Puffer { w: p.w, h: p.h, px: p.px.clone() }, 0, 0, 10);
+        let mut m = Zeichner::neu(&mut p);
+        if z.pin.is_some() {
+            pin_zeichnen(&mut m, z, w, h, k.as_ref(), &mut knoepfe);
+        } else {
+            wach_zeichnen(&mut m, w, h, k.as_ref(), &zeit, &datum, termin.as_deref(), &teile, &mut knoepfe);
         }
-        // Entsperren: Pille mit Schloss
-        let pin = PIN.load(Relaxed) != 0;
-        let a = if pin { t("Unlock with PIN", "Mit PIN entsperren") } else { t("Unlock", "Entsperren") };
-        let l = entsperren_lage(w, h);
-        sb::pille(&mut p, l.0, l.1, l.2, l.3, l.3 / 2, 0xFFFFFF, 46);
-        let faktor = if sb::text_breite(a, 2) <= l.2 - 96 { 2 } else { 1 };
-        let tb = sb::text_breite(a, faktor);
-        let x0 = l.0 + (l.2 - tb - 36) / 2;
-        sb::schloss(&mut p, x0 + 12, l.1 + (l.3 - 28) / 2, 0xFFFFFF);
-        sb::text(&mut p, x0 + 36, l.1 + (l.3 - 16 * faktor) / 2, a, 0xFFFFFF, faktor);
-        knoepfe.push((K_ENTSPERREN, l));
-        sb::mitte(&mut p, w, h - 28, t("or swipe", "oder wischen"), 0xB0BCD0, 1);
     }
-    // Wecker/Timer klingelt: oben „Stopp“ (die Uhr liegt unter der Sperre)
-    if klingelt() && !aod {
-        let l = stopp_lage(w);
-        pillen_knopf(&mut p, l, 0xD04848, 240, t("Stop alarm", "Wecker stoppen"), 0xFFFFFF, 2);
-        knoepfe.push((K_STOPP, l));
-    }
-    // RGB565 als Bytes ohne Kopie (beide Ziele little-endian; spart 450 KB)
-    // SAFETY: u16-Puffer, Länge in Bytes = 2 × Anzahl, Ausrichtung von u8 = 1.
-    let roh: &[u8] = unsafe { core::slice::from_raw_parts(p.px.as_ptr().cast::<u8>(), p.px.len() * 2) };
     sys::neuzeichnen(1);
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
-    sys::palettenbild(roh, (p.w as u32) << 16 | p.h as u32, 0, 16, &[], 0);
+    sys::malen(|m| m.puffer(&p, 0, 0));
     for (id, l) in knoepfe {
-        knopf(id, l);
+        ui::ziel(id, l);
     }
     sys::neuzeichnen(2);
 }
 
+/// Z79 Bilderrahmen: Uhr klein unten links auf einem Schatten.
+#[allow(clippy::too_many_arguments)]
+fn foto_uhr(p: &mut Puffer, w: i32, h: i32, s: &crate::widgets::Stand, zeit: &str, datum: &str, termin: Option<&str>, teile: &[Teil]) {
+    for y in (h - 130).max(0)..h {
+        let a = ((y - (h - 130)) * 22 / 130) as u32;
+        for q in &mut p.px[(y * w) as usize..((y + 1) * w) as usize] {
+            *q = kern::glas::mischen(*q, 0, a);
+        }
+    }
+    let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, 16, 8);
+    let (x, y) = (26 + dx, h - 62 + dy);
+    let mut z = Zeichner::neu(p);
+    ui::z_text(&mut z, x - 2, y - 8, 300, Schrift::Uhr, zeit, WEISS);
+    ui::z_text(&mut z, x, y + 34, 240, Schrift::KleinFett, datum, 0xE6ECF5);
+    let rechts = w - 28 + dx;
+    let b = teile_breite(teile, 18);
+    teile_zeichnen(&mut z, teile, rechts - b, y + 34, 18, 0xE6ECF5, false);
+    if let Some(t) = termin {
+        // rechts über der Zustandszeile, höchstens bis zur Uhr
+        ui::z_rechts(&mut z, rechts, y + 10, rechts - x - kern::glatt::breite(Schrift::Uhr, zeit) - 24, Schrift::KleinFett, t, 0xE6ECF5);
+    }
+}
+
+/// Always-on: Grau auf Schwarz, der Block wandert jede Minute.
+#[allow(clippy::too_many_arguments)]
+fn schwarze_uhr(p: &mut Puffer, w: i32, h: i32, s: &crate::widgets::Stand, zeit: &str, datum: &str, termin: Option<&str>, teile: &[Teil]) {
+    let block_h = 66 + 62 + if termin.is_some() { 24 } else { 0 };
+    let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, w / 3, h - block_h - 60);
+    let (cx, y) = (w / 2 + dx, (h - block_h) / 2 + dy);
+    let mut z = Zeichner::neu(p);
+    mitte(&mut z, cx, y + 32, Schrift::UhrGross, zeit, 0xA8B0BC);
+    mitte(&mut z, cx, y + 90, Schrift::Text, datum, 0x7C8694);
+    teile_zeichnen(&mut z, teile, cx - teile_breite(teile, 18) / 2, y + 116, 18, 0x7C8694, false);
+    if let Some(t) = termin {
+        // darf nicht über den Rand, wenn der Block wandert
+        let b = kern::glatt::breite(Schrift::KleinFett, t).min(w - 16);
+        ui::z_text(&mut z, (cx - b / 2).clamp(8, (w - b - 8).max(8)), y + 140, w - 16, Schrift::KleinFett, t, 0x7C8694);
+    }
+}
+
+/// Wach und gesperrt: Datum, grosse Glasziffern, Kapsel mit Termin und
+/// Zustand (klingelt der Wecker: Stopp und Schlummern), Entsperren.
+#[allow(clippy::too_many_arguments)]
+fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, zeit: &str, datum: &str, termin: Option<&str>, teile: &[Teil], knoepfe: &mut Vec<(u32, Lage)>) {
+    let cx = w / 2;
+    mitte(z, cx, 40, Schrift::Titel, datum, WEISS);
+    z_grosse_uhr(z, cx, 66, zeit, k);
+    if klingelt() {
+        for (id, text) in [(K_STOPP, t("Stop", "Stoppen")), (K_SCHLUMMERN, t("Snooze", "Schlummern"))] {
+            let l = klingel_lage(w, id);
+            if id == K_STOPP {
+                ui::z_schleier(z, l, l.3 / 2, (0xD8453E, 256));
+            } else {
+                z_flaeche(z, l, l.3 / 2, k);
+            }
+            ui::z_mitte(z, l.0, l.1 + l.3 / 2, l.2, Schrift::Titel, text, WEISS);
+            knoepfe.push((id, l));
+        }
+    } else if let Some(m) = crate::insel::medien() {
+        // Musik oder Radio: Karte mit Tasten, Zustand und Termin nach oben
+        teile_zeichnen(z, teile, w - 18 - teile_breite(teile, TEILE_LUFT), 24, TEILE_LUFT, WEISS, true);
+        if let Some(t) = termin {
+            ui::z_text(z, 20, 24, cx - 20 - kern::glatt::breite(Schrift::Titel, datum) / 2 - 14, Schrift::KleinFett, t, WEISS);
+        }
+        let l = medien_lage(w);
+        z_flaeche(z, l, 22, k);
+        let cy = l.1 + l.3 / 2;
+        z.scheibe(l.0 + 33, cy, 40, kern::thema::akzent());
+        ui::z_zeichen(z, l.0 + 33, cy, 24, if m.art == crate::insel::Art::Radio { Zeichen::Funk } else { Zeichen::Note }, WEISS);
+        let platz = l.2 - 64 - 14 - 3 * 46 - 8;
+        ui::z_text(z, l.0 + 64, cy - 10, platz, Schrift::TextFett, &m.titel, WEISS);
+        ui::z_text(z, l.0 + 64, cy + 10, platz, Schrift::Klein, &m.zeile, 0xDCE4F2);
+        for (i, (was, _)) in crate::insel::tasten(&m).iter().enumerate() {
+            let t = medien_taste(w, i as i32);
+            ui::z_zeichen(z, t.0 + t.2 / 2, cy, 26, *was, WEISS);
+            knoepfe.push((K_MEDIEN + i as u32, t));
+        }
+    } else {
+        // eine Kapsel; mit Termin zweizeilig
+        let b = teile_breite(teile, TEILE_LUFT).max(termin.map_or(0, |t| kern::glatt::breite(Schrift::TextFett, t))).min(w - 90);
+        let hoch = match (termin.is_some(), teile.is_empty()) {
+            (true, false) => 62,
+            (false, true) => 0,
+            _ => 40,
+        };
+        if hoch > 0 {
+            let l = (cx - b / 2 - 24, 192, b + 48, hoch);
+            z_flaeche(z, l, if hoch > 40 { 24 } else { 20 }, k);
+            if let Some(t) = termin {
+                ui::z_mitte(z, cx - b / 2, l.1 + if hoch > 40 { 20 } else { 20 }, b, Schrift::TextFett, t, WEISS);
+            }
+            teile_zeichnen(z, teile, cx - teile_breite(teile, TEILE_LUFT) / 2, l.1 + hoch - if hoch > 40 { 19 } else { 20 }, TEILE_LUFT, WEISS, true);
+        }
+    }
+    let mit_pin = PIN.load(Relaxed) != 0;
+    let a = if mit_pin { t("Unlock with PIN", "Mit PIN entsperren") } else { t("Unlock", "Entsperren") };
+    let l = entsperren_lage(w, h);
+    z_flaeche(z, l, l.3 / 2, k);
+    let tb = kern::glatt::breite(Schrift::TextFett, a);
+    let x0 = cx - (tb + 28) / 2;
+    ui::z_zeichen(z, x0 + 10, l.1 + l.3 / 2, 20, Zeichen::Schloss, WEISS);
+    ui::z_text(z, x0 + 28, l.1 + l.3 / 2, l.2, Schrift::TextFett, a, WEISS);
+    knoepfe.push((K_ENTSPERREN, l));
+    mitte(z, cx, h - 26, Schrift::Klein, t("or swipe", "oder wischen"), 0xDCE4F2);
+    ui::z_schleier(z, (cx - 60, h - 10, 120, 4), 2, (WEISS, 220));
+}
+
+/// Ziffernfeld für die PIN.
+fn pin_zeichnen(m: &mut Zeichner<'_>, z: &Zustand, w: i32, h: i32, k: Option<&Kulisse>, knoepfe: &mut Vec<(u32, Lage)>) {
+    let cx = w / 2;
+    let laenge = z.pin.as_ref().map_or(0, String::len);
+    mitte(m, cx, 26, Schrift::Titel, t("Enter PIN", "PIN eingeben"), WEISS);
+    match z.meldung {
+        Some(s) => mitte(m, cx, 54, Schrift::KleinFett, s, 0xFFB0A8),
+        None => {
+            // Punkte: gefüllt je Ziffer, blass bis mindestens 4
+            let n = laenge.max(4) as i32;
+            for i in 0..n {
+                let x = cx - (n - 1) * 13 + i * 26;
+                ui::z_schleier(m, (x - 6, 48, 12, 12), 6, (WEISS, if (i as usize) < laenge { 256 } else { 80 }));
+            }
+        }
+    }
+    let wartet = wartet(z);
+    let farbe = if wartet { 0x9AA6BC } else { WEISS };
+    for n in 0..=9u32 {
+        let l = ziffer_lage(w, h, K_ZIFFER + n);
+        z_flaeche(m, l, l.3 / 2, k);
+        ui::z_mitte(m, l.0, l.1 + l.3 / 2, l.2, Schrift::Gross, &n.to_string(), farbe);
+        knoepfe.push((K_ZIFFER + n, l));
+    }
+    let l = ziffer_lage(w, h, K_LOESCHEN);
+    ui::z_zeichen(m, l.0 + l.2 / 2, l.1 + l.3 / 2, 24, Zeichen::Zurueck, WEISS);
+    knoepfe.push((K_LOESCHEN, l));
+    let l = ziffer_lage(w, h, K_OK);
+    ui::z_schleier(m, l, l.3 / 2, (kern::thema::akzent(), if wartet { 110 } else { 256 }));
+    ui::z_mitte(m, l.0, l.1 + l.3 / 2, l.2, Schrift::Titel, "OK", farbe);
+    knoepfe.push((K_OK, l));
+    let l = ziffer_lage(w, h, K_ABBRUCH);
+    z_flaeche(m, l, l.3 / 2, k);
+    ui::z_zeichen(m, l.0 + l.2 / 2, l.1 + l.3 / 2, 20, Zeichen::Zu, WEISS);
+    knoepfe.push((K_ABBRUCH, l));
+}
+
 /// Nach zu vielen Fehlversuchen: Wartezeit läuft noch.
-fn wartet(z: &Zustand) -> bool {
+pub(crate) fn wartet(z: &Zustand) -> bool {
     z.warten_bis.is_some_and(|b| sys::zeitzaehler().wrapping_sub(b) > u32::MAX / 2)
 }
 
@@ -435,10 +601,13 @@ pub fn programm() {
     let mut erst = true;
     let foto = || crate::fotorahmen::NUMMER.load(Relaxed);
     crate::fotorahmen::gleich_weiter();
-    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false, foto());
+    // Musik und Radio nur auf dem wachen Schirm und in den neuen Stilen
+    let medien = || if SCHONER.load(Relaxed) || kern::thema::oldschool() { None } else { crate::insel::medien() };
+    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false, foto(), medien());
     sys::debug_text("Sperre: gesperrt");
     loop {
-        let frei = match sys::warte_ereignis_max(100) {
+        let ereignis = sys::warte_ereignis_max(if zuletzt.5.is_some() { 25 } else { 100 });
+        let frei = match ereignis {
             0 => {
                 crate::fotorahmen::takt();
                 // Ende der Wartezeit: Ziffernfeld wieder normal zeichnen
@@ -446,7 +615,7 @@ pub fn programm() {
                     z.warten_bis = None;
                     z.meldung = None;
                 }
-                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some(), foto());
+                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some(), foto(), medien());
                 if jetzt != zuletzt {
                     // aufgeweckt: Ziffernfeld neu, alte Eingabe weg
                     if zuletzt.1 && !jetzt.1 {
@@ -481,6 +650,20 @@ pub fn programm() {
                         sys::debug_text("Sperre: Wecker gestoppt");
                         false
                     }
+                    K_SCHLUMMERN => {
+                        crate::uhr::schlummern();
+                        sys::debug_text("Sperre: Wecker schlummert");
+                        false
+                    }
+                    // Wirkung kommt gleich darauf (Ereignis 0)
+                    id if (K_MEDIEN..K_MEDIEN + 3).contains(&id) => {
+                        if let Some(m) = crate::insel::medien()
+                            && let Some((_, knopf)) = crate::insel::tasten(&m).get((id - K_MEDIEN) as usize)
+                        {
+                            kern::fenster::knopf_druecken(m.art.programm(), *knopf);
+                        }
+                        continue;
+                    }
                     K_ABBRUCH => {
                         z.pin = None;
                         false
@@ -509,7 +692,7 @@ pub fn programm() {
                             if z.fehler >= MAX_FEHLER {
                                 z.fehler = 0;
                                 z.warten_bis = Some(sys::zeitzaehler().wrapping_add(3000));
-                                z.meldung = Some(t("Too many tries - wait 30 s", "Zu viele Versuche - 30 s warten"));
+                                z.meldung = Some(t("Too many tries, wait 30 s", "Zu viele Versuche, 30 s warten"));
                             } else {
                                 z.meldung = Some(t("Wrong PIN", "Falsche PIN"));
                             }
@@ -540,10 +723,11 @@ pub fn programm() {
         if frei {
             // Erst gehen, wenn die Wischbewegung zu Ende ist (0,3 s ohne
             // Scrollen, Finger los; höchstens 3 s): sonst bekäme die App
-            // darunter den Rest des Wischs (Review Z51)
+            // darunter den Rest des Wischs (Review Z51). Nach dem Knopf oder
+            // der PIN gibt es keinen Rest: gleich gehen
             let t0 = sys::zeitzaehler();
             let mut ruhig_seit = t0;
-            while sys::zeitzaehler().wrapping_sub(t0) < 300 {
+            while ereignis == 6 && sys::zeitzaehler().wrapping_sub(t0) < 300 {
                 if sys::warte_ereignis_max(5) == 6 {
                     let _ = sys::maus(7);
                     ruhig_seit = sys::zeitzaehler();

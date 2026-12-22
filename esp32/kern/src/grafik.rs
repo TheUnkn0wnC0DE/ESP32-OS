@@ -112,6 +112,17 @@ impl Clip {
     }
 }
 
+/// Welche Umrechnung für Farben eines Programmfensters gilt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Farbwelt {
+    /// Farben, wie sie sind (Dienste, neu gestaltete Programme, Browser)
+    Echt,
+    Hell,
+    Dunkel,
+    /// Stil „KolibriOS“ im dunklen Design (`dunkel`)
+    AltDunkel,
+}
+
 /// Zeichnet in einen Puffer: Koordinaten relativ zum Ursprung (`ox`, `oy`),
 /// beschnitten auf `clip`.
 pub struct Zeichner<'a> {
@@ -121,8 +132,16 @@ pub struct Zeichner<'a> {
     pub clip: Clip,
     /// Umrandung aller geschriebenen Pixel (Pufferkoordinaten, Dirty-Rect).
     pub beruehrt: Clip,
-    /// Dunkles Design für dieses Fenster: Farben umrechnen ([`crate::dunkel`]).
-    pub dunkel: bool,
+    /// Umrechnung der Farben für dieses Fenster ([`crate::thema`]).
+    pub welt: Farbwelt,
+    /// Bildschirmlage des Puffers (Z81: Glas zeigt, was dort darunter liegt).
+    pub schirm: (i32, i32),
+    /// Grund des Fensters, wenn es eine Titelleiste hat (Stil „KolibriOS“:
+    /// jedes Programm hat seinen eigenen Grauton).
+    pub grund: Option<u32>,
+    /// Hier steht ein Bildlauf (die Liste ist länger als ihre Sicht): nach
+    /// einem schnellen Wisch rollt sie aus ([`crate::sys::schwung`]).
+    pub rollt: bool,
 }
 
 /// Leere Umrandung (für `beruehrt`).
@@ -158,17 +177,22 @@ pub const VERLAUF: u32 = 0x8000_0000;
 impl Zeichner<'_> {
     pub fn neu(p: &mut Puffer) -> Zeichner<'_> {
         let clip = Clip { x0: 0, y0: 0, x1: p.w as i32, y1: p.h as i32 };
-        Zeichner { p, ox: 0, oy: 0, clip, beruehrt: LEER, dunkel: false }
+        Zeichner { p, ox: 0, oy: 0, clip, beruehrt: LEER, welt: Farbwelt::Echt, schirm: (0, 0), grund: None, rollt: false }
     }
 
-    /// Farbe eines Zeichenaufrufs (im dunklen Design umgerechnet).
+    /// Farbe eines Zeichenaufrufs, in die Farbwelt des Fensters umgerechnet.
     pub fn farbe(&self, c: u32) -> u32 {
-        if self.dunkel { crate::dunkel::farbe(c) } else { c }
+        crate::thema::umrechnen(c, self.welt)
     }
 
     /// Textfarbe auf dem Grund bei `(x, y)` (Zeichenkoordinaten).
     pub fn textfarbe(&self, c: u32, x: i32, y: i32) -> u32 {
-        if self.dunkel { crate::dunkel::textfarbe(c, self.lesen(x, y)) } else { c }
+        crate::thema::textfarbe(c, self.lesen(x, y), self.welt)
+    }
+
+    /// Der ganze Puffer hat sich geändert (direkt beschrieben).
+    pub fn alles_beruehrt(&mut self) {
+        self.beruehrt = Clip { x0: 0, y0: 0, x1: self.p.w as i32, y1: self.p.h as i32 };
     }
 
     /// Rechteck (Koordinaten wie Zeichenaufrufe) als berührt merken.
@@ -179,7 +203,7 @@ impl Zeichner<'_> {
 
     /// Sichtbarer Teil (Pufferkoordinaten) des Rechtecks `x, y, w, h` –
     /// ohne Überlauf auch bei Werten nahe `i32::MAX` aus C-Programmen.
-    fn sichtbar(&self, x: i32, y: i32, w: i32, h: i32) -> Clip {
+    pub(crate) fn sichtbar(&self, x: i32, y: i32, w: i32, h: i32) -> Clip {
         let (x0, y0) = (x.saturating_add(self.ox), y.saturating_add(self.oy));
         Clip { x0, y0, x1: x0.saturating_add(w.max(0)), y1: y0.saturating_add(h.max(0)) }.schnitt(self.clip)
     }
@@ -404,9 +428,375 @@ impl Zeichner<'_> {
     }
 }
 
+// ------------------------------------------- Z81: glatte Kanten, Schatten
+
+/// Zwei RGB565-Farben mischen: `a` von 32 Teilen `f` über `u`.
+#[inline]
+pub fn mischen565(u: u16, f: u16, a: u32) -> u16 {
+    let breit = |p: u16| (u32::from(p) | u32::from(p) << 16) & 0x07E0_F81F;
+    let (u, f) = (breit(u), breit(f));
+    let m = u.wrapping_add(f.wrapping_sub(u).wrapping_mul(a) >> 5) & 0x07E0_F81F;
+    (m | m >> 16) as u16
+}
+
+/// Radien der vier Ecken: oben links, oben rechts, unten rechts, unten links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Ecken {
+    pub ol: i32,
+    pub or: i32,
+    pub ur: i32,
+    pub ul: i32,
+}
+
+impl Ecken {
+    pub const fn rund(r: i32) -> Ecken {
+        Ecken { ol: r, or: r, ur: r, ul: r }
+    }
+    /// Federform, das Zeichen der Oberfläche: oben links und unten rechts
+    /// gross, die beiden anderen Ecken klein.
+    pub const fn feder(gross: i32, klein: i32) -> Ecken {
+        Ecken { ol: gross, or: klein, ur: gross, ul: klein }
+    }
+    pub const fn oben(self) -> Ecken {
+        Ecken { ur: 0, ul: 0, ..self }
+    }
+    pub fn kleiner(self, n: i32) -> Ecken {
+        let k = |r: i32| (r - n).max(0);
+        Ecken { ol: k(self.ol), or: k(self.or), ur: k(self.ur), ul: k(self.ul) }
+    }
+    pub fn max(self) -> i32 {
+        self.ol.max(self.or).max(self.ur).max(self.ul)
+    }
+    /// So verkleinert, dass sich keine zwei Ecken einer Seite überschneiden.
+    fn passend(self, w: i32, h: i32) -> Ecken {
+        let teil = |a: i32, b: i32, n: i32| if a + b > n && a + b > 0 { n.max(0) as f32 / (a + b) as f32 } else { 1.0 };
+        let f = teil(self.ol, self.or, w).min(teil(self.ul, self.ur, w)).min(teil(self.ol, self.ul, h)).min(teil(self.or, self.ur, h));
+        if f >= 1.0 {
+            return self;
+        }
+        let k = |r: i32| (r as f32 * f) as i32;
+        Ecken { ol: k(self.ol), or: k(self.or), ur: k(self.ur), ul: k(self.ul) }
+    }
+}
+
+/// Deckung (0–32) eines Bildpunkts in der Ecke eines runden Rechtecks:
+/// `dx`, `dy` = Abstand des Punkts von den Kanten, `r` = Radius. Gerechnet
+/// mit der Punktmitte gegen den Kreis, also eine Kante von einem Punkt
+/// Breite.
+#[inline]
+pub fn eckendeckung(dx: i32, dy: i32, r: i32) -> u32 {
+    if dx >= r || dy >= r {
+        return 32;
+    }
+    let (x, y) = ((r - dx) as f32 - 0.5, (r - dy) as f32 - 0.5);
+    let d = r as f32 + 0.5 - (x * x + y * y).sqrt();
+    (d.clamp(0.0, 1.0) * 32.0 + 0.5) as u32
+}
+
+impl Zeichner<'_> {
+    /// Fläche mit 4 Bit Deckung je Punkt einfärben (geglättete Schrift,
+    /// einfarbige Symbole); Zeilen von `px` auf Byte gerundet.
+    pub fn deckung(&mut self, x: i32, y: i32, b: i32, h: i32, px: &[u8], farbe: u16) {
+        let r = self.sichtbar(x, y, b, h);
+        if r.leer() {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(r);
+        let zb = (b as usize).div_ceil(2);
+        let (x0, y0) = (x + self.ox, y + self.oy);
+        for yy in r.y0..r.y1 {
+            let q = &px[(yy - y0) as usize * zb..][..zb];
+            let a0 = yy as usize * self.p.w;
+            for xx in r.x0..r.x1 {
+                let i = (xx - x0) as usize;
+                let a = u32::from(q[i / 2] >> (4 * (i & 1)) & 15);
+                if a != 0 {
+                    let p = &mut self.p.px[a0 + xx as usize];
+                    *p = if a == 15 { farbe } else { mischen565(*p, farbe, (a * 32 + 7) / 15) };
+                }
+            }
+        }
+    }
+
+    /// Bildpunkt zu `d`/32 behalten, den Rest aus `unten` (Z81, Fensterecken).
+    pub fn mischen_px(&mut self, x: i32, y: i32, unten: u16, d: u32) {
+        if let Some(i) = self.index(x, y) {
+            self.p.px[i] = mischen565(unten, self.p.px[i], d);
+        }
+    }
+
+    /// Bildpunkt setzen (Farbe schon in RGB565).
+    pub fn setzen565(&mut self, x: i32, y: i32, c: u16) {
+        if let Some(i) = self.index(x, y) {
+            self.p.px[i] = c;
+            self.merke(x, y, 1, 1);
+        }
+    }
+
+    /// Bildpunkt mit `a`/32 Deckung über den Grund legen.
+    pub fn mischen565_bei(&mut self, x: i32, y: i32, c: u16, a: u32) {
+        if let Some(i) = self.index(x, y) {
+            self.p.px[i] = if a >= 32 { c } else { mischen565(self.p.px[i], c, a) };
+            self.merke(x, y, 1, 1);
+        }
+    }
+
+    /// Rechteck mit `a`/32 Deckung über den Grund legen.
+    pub fn schleier(&mut self, x: i32, y: i32, w: i32, h: i32, farbe: u32, a: u32) {
+        let r = self.sichtbar(x, y, w, h);
+        if r.leer() || a == 0 {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(r);
+        let f = zu565(farbe);
+        for yy in r.y0..r.y1 {
+            let z = yy as usize * self.p.w;
+            for p in &mut self.p.px[z + r.x0 as usize..z + r.x1 as usize] {
+                *p = mischen565(*p, f, a.min(32));
+            }
+        }
+    }
+
+    /// Kasten mit runden Ecken: je Zeile eine Farbe (`farbe(zeile)`), Kanten
+    /// geglättet, insgesamt `a`/32 deckend.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rund_mit(&mut self, x: i32, y: i32, w: i32, h: i32, e: Ecken, a: u32, farbe: &dyn Fn(i32) -> u16) {
+        let s = self.sichtbar(x, y, w, h);
+        if s.leer() || a == 0 {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let e = e.passend(w, h);
+        let (x0, y0) = (x + self.ox, y + self.oy);
+        for yy in s.y0..s.y1 {
+            let v = yy - y0;
+            let c = farbe(v);
+            // Radius und Abstand zur Kante links und rechts in dieser Zeile
+            let (rl, dl) = if v < e.ol { (e.ol, v) } else if h - 1 - v < e.ul { (e.ul, h - 1 - v) } else { (0, 0) };
+            let (rr, dr) = if v < e.or { (e.or, v) } else if h - 1 - v < e.ur { (e.ur, h - 1 - v) } else { (0, 0) };
+            let zeile = &mut self.p.px[yy as usize * self.p.w..][..self.p.w];
+            // links gerundet, Mitte, rechts gerundet
+            for xx in s.x0..(x0 + rl).min(s.x1) {
+                let p = &mut zeile[xx as usize];
+                *p = mischen565(*p, c, eckendeckung(xx - x0, dl, rl) * a.min(32) / 32);
+            }
+            let (m0, m1) = ((x0 + rl).max(s.x0), (x0 + w - rr).min(s.x1));
+            if m1 > m0 {
+                let mitte = &mut zeile[m0 as usize..m1 as usize];
+                if a >= 32 {
+                    mitte.fill(c);
+                } else {
+                    for p in mitte {
+                        *p = mischen565(*p, c, a);
+                    }
+                }
+            }
+            for xx in (x0 + w - rr).max(s.x0)..s.x1 {
+                let p = &mut zeile[xx as usize];
+                *p = mischen565(*p, c, eckendeckung(x0 + w - 1 - xx, dr, rr) * a.min(32) / 32);
+            }
+        }
+    }
+
+    /// Kasten mit runden Ecken in einer Farbe.
+    pub fn rund(&mut self, x: i32, y: i32, w: i32, h: i32, e: Ecken, farbe: u32) {
+        let c = zu565(farbe);
+        self.rund_mit(x, y, w, h, e, 32, &|_| c);
+    }
+
+    /// Kasten mit runden Ecken und 1 Punkt Rand.
+    pub fn rund_rand(&mut self, x: i32, y: i32, w: i32, h: i32, e: Ecken, flaeche: u32, rand: u32) {
+        self.rund(x, y, w, h, e, rand);
+        self.rund(x + 1, y + 1, w - 2, h - 2, e.kleiner(1), flaeche);
+    }
+
+    /// Bild mit Alpha (0xAARRGGBB, `b` breit) über den Grund mischen.
+    pub fn bild_alpha(&mut self, px: &[u32], b: i32, h: i32, x: i32, y: i32) {
+        let r = self.sichtbar(x, y, b, h);
+        if r.leer() || px.len() < (b * h) as usize {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(r);
+        let (x0, y0) = (x + self.ox, y + self.oy);
+        for yy in r.y0..r.y1 {
+            let q = &px[((yy - y0) * b) as usize..][..b as usize];
+            let ziel = &mut self.p.px[yy as usize * self.p.w..][..self.p.w];
+            for xx in r.x0..r.x1 {
+                let c = q[(xx - x0) as usize];
+                match c >> 24 {
+                    0 => {}
+                    255 => ziel[xx as usize] = zu565(c),
+                    a => {
+                        // in voller Tiefe mischen: feine Kanten der Symbole
+                        let u = von565(ziel[xx as usize]);
+                        let k = |s: u32| ((c >> s & 255) * a + (u >> s & 255) * (255 - a) + 127) / 255 << s;
+                        ziel[xx as usize] = zu565(k(16) | k(8) | k(0));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Strich mit runden Enden, geglättet; Koordinaten in Zehntelpunkten.
+    pub fn strich(&mut self, von: (i32, i32), nach: (i32, i32), dicke: i32, farbe: u32) {
+        let k = |v: i32| v as f32 / 10.0;
+        let (x0, y0, x1, y1, r) = (k(von.0), k(von.1), k(nach.0), k(nach.1), k(dicke) / 2.0);
+        let (ax, ay) = ((x0.min(x1) - r - 1.0).floor() as i32, (y0.min(y1) - r - 1.0).floor() as i32);
+        let (bx, by) = ((x0.max(x1) + r + 1.0).ceil() as i32, (y0.max(y1) + r + 1.0).ceil() as i32);
+        let s = self.sichtbar(ax, ay, bx - ax, by - ay);
+        if s.leer() {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let c = zu565(farbe);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let l2 = dx * dx + dy * dy;
+        for yy in s.y0..s.y1 {
+            for xx in s.x0..s.x1 {
+                let (px, py) = ((xx - self.ox) as f32 + 0.5, (yy - self.oy) as f32 + 0.5);
+                // Abstand zur Strecke
+                let t = if l2 > 0.0 { (((px - x0) * dx + (py - y0) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                let (ex, ey) = (px - x0 - t * dx, py - y0 - t * dy);
+                let d = r + 0.5 - (ex * ex + ey * ey).sqrt();
+                if d > 0.0 {
+                    let p = &mut self.p.px[yy as usize * self.p.w + xx as usize];
+                    *p = mischen565(*p, c, (d.min(1.0) * 32.0 + 0.5) as u32);
+                }
+            }
+        }
+    }
+
+    /// Kreis um die Mitte (`cx`, `cy`) in halben Punkten genau: `d` =
+    /// Durchmesser.
+    pub fn scheibe(&mut self, cx: i32, cy: i32, d: i32, farbe: u32) {
+        self.rund(cx - d / 2, cy - d / 2, d, d, Ecken::rund(d / 2), farbe);
+    }
+
+    /// Weicher Schatten um den Kasten `x, y, w, h` (Radius `r`): `n` Punkte
+    /// breit, innen `staerke`/32, nach aussen auslaufend. Der Kasten selbst
+    /// bleibt frei; `versatz` schiebt den Schatten nach unten.
+    pub fn schatten(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, n: i32, versatz: i32, staerke: u32) {
+        let s = self.sichtbar(x - n, y - n + versatz, w + 2 * n, h + 2 * n);
+        if s.leer() || n <= 0 {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let (x0, y0) = (x + self.ox, y + self.oy);
+        // Deckung im Abstand `d` vom geraden Teil der Kante (r = Kante)
+        let deckung = |d: f32| {
+            let d = d - r as f32;
+            if d >= n as f32 {
+                return 0;
+            }
+            let t = 1.0 - d.max(0.0) / n as f32;
+            (staerke as f32 * t * t + 0.5) as u32
+        };
+        // Der Compositor zeichnet den Schatten bei jedem Bild: gerechnet wird
+        // nur in den Ecken, an den Kanten gilt ein Wert je Spalte bzw. Zeile
+        let gerade: Vec<u32> = (0..=r + n).map(|d| deckung(d as f32)).collect();
+        let bei = |d: i32| gerade.get(d.max(0) as usize).copied().unwrap_or(0);
+        for yy in s.y0..s.y1 {
+            // Abstand zur Kante des (verschobenen) Kastens, mit runden Ecken
+            let v = yy - y0 - versatz;
+            let ey = (r - v).max(v - (h - 1 - r)).max(0);
+            let vv = yy - y0;
+            let ziel = &mut self.p.px[yy as usize * self.p.w..][..self.p.w];
+            // unter dem Kasten nichts: was darüber kommt, kann durchscheinen –
+            // ausser in seinen runden Ecken
+            let im_kasten = (0..h).contains(&vv);
+            let eckzeile = im_kasten && vv.min(h - 1 - vv) < r;
+            let frei = |u: i32| {
+                let du = u.min(w - 1 - u);
+                im_kasten && du >= 0 && !(eckzeile && du < r && eckendeckung(du, vv.min(h - 1 - vv), r) < 16)
+            };
+            // Spalten ohne Rundung: links und rechts davon einzeln
+            let (m0, m1) = ((x0 + r).clamp(s.x0, s.x1), (x0 + w - r).clamp(s.x0, s.x1));
+            let (m0, m1) = if m1 > m0 { (m0, m1) } else { (s.x1, s.x1) };
+            for xx in (s.x0..m0).chain(m1..s.x1) {
+                let u = xx - x0;
+                if frei(u) {
+                    continue;
+                }
+                let ex = (r - u).max(u - (w - 1 - r)).max(0);
+                let a = if ex == 0 {
+                    bei(ey)
+                } else if ey == 0 {
+                    bei(ex)
+                } else {
+                    deckung(((ex * ex + ey * ey) as f32).sqrt())
+                };
+                if a > 0 {
+                    ziel[xx as usize] = mischen565(ziel[xx as usize], 0, a);
+                }
+            }
+            let a = bei(ey);
+            if m1 > m0 && !im_kasten && a > 0 {
+                for p in &mut ziel[m0 as usize..m1 as usize] {
+                    *p = mischen565(*p, 0, a);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Schatten Punkt für Punkt, wie er gemeint ist.
+    impl Zeichner<'_> {
+        #[allow(clippy::too_many_arguments)]
+        fn schatten_genau(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, n: i32, versatz: i32, staerke: u32) {
+            let s = self.sichtbar(x - n, y - n + versatz, w + 2 * n, h + 2 * n);
+            if s.leer() || n <= 0 {
+                return;
+            }
+            self.beruehrt = self.beruehrt.vereinigung(s);
+            let (x0, y0) = (x + self.ox, y + self.oy);
+            for yy in s.y0..s.y1 {
+                // Abstand zur Kante des (verschobenen) Kastens, mit runden Ecken
+                let v = yy - y0 - versatz;
+                let ey = (r - v).max(v - (h - 1 - r)).max(0);
+                let innen_y = (y0 + r..y0 + h - r).contains(&yy);
+                let a0 = yy as usize * self.p.w;
+                for xx in s.x0..s.x1 {
+                    let u = xx - x0;
+                    // unter dem Kasten nichts: was darüber kommt, kann
+                    // durchscheinen
+                    if (0..w).contains(&u) {
+                        if innen_y {
+                            continue;
+                        }
+                        let vv = yy - y0;
+                        if (0..h).contains(&vv) && !(u.min(w - 1 - u) < r && vv.min(h - 1 - vv) < r && eckendeckung(u.min(w - 1 - u), vv.min(h - 1 - vv), r) < 16) {
+                            continue;
+                        }
+                    }
+                    let ex = (r - u).max(u - (w - 1 - r)).max(0);
+                    let d = if ex == 0 { ey as f32 } else if ey == 0 { ex as f32 } else { ((ex * ex + ey * ey) as f32).sqrt() };
+                    let d = d - r as f32;
+                    if d >= n as f32 {
+                        continue;
+                    }
+                    let t = 1.0 - d.max(0.0) / n as f32;
+                    let a = (staerke as f32 * t * t + 0.5) as u32;
+                    let p = &mut self.p.px[a0 + xx as usize];
+                    *p = mischen565(*p, 0, a);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn schatten_wie_punkt_fuer_punkt() {
+        for (x, y, w, h, r, n, v, a) in [(20, 16, 90, 50, 16, 18, 6, 12), (-10, 5, 60, 70, 20, 9, 3, 6), (40, 30, 20, 20, 10, 6, 3, 9), (3, 3, 150, 90, 8, 18, 6, 6), (100, 60, 48, 48, 12, 3, 1, 5)] {
+            let (mut p, mut q) = (Puffer::neu(150, 110, 0xC0D0E0), Puffer::neu(150, 110, 0xC0D0E0));
+            Zeichner::neu(&mut p).schatten(x, y, w, h, r, n, v, a);
+            Zeichner::neu(&mut q).schatten_genau(x, y, w, h, r, n, v, a);
+            let anders = p.px.iter().zip(&q.px).filter(|(a, b)| a != b).count();
+            assert_eq!(anders, 0, "{x},{y} {w}x{h} r{r} n{n}");
+        }
+    }
 
     #[test]
     fn bild_16bpp_zeilen_beschnitten() {

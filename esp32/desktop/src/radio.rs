@@ -3,7 +3,8 @@
 //! Musikplayer.
 //!
 //! Links die Sender (Schlüssel `radio` der Konfiguration, `Name=URL;…`;
-//! ohne Eintrag vier Vorgaben), rechts Sender, Titel, Zustand und Knöpfe.
+//! ohne Eintrag vier Vorgaben), rechts Sender, Titel, Zustand, Tasten und
+//! Lautstärke im selben Aufbau wie der Musikplayer ([`crate::musik`]).
 //! Das Programm läuft minimiert und bei dunklem Bildschirm weiter.
 //!
 //! Ablauf: verbinden (Umleitungen und .m3u/.pls-Listen werden verfolgt) →
@@ -13,41 +14,30 @@
 //!
 //! Grenzen: nur MP3 (kein AAC, kein Ogg, kein HLS) und nur
 //! unverschlüsselt: `https://` wird als `http://` versucht, was die meisten
-//! Sender anbieten. Solange ein Dialog offen ist („+ Sender“, „Entfernen“),
+//! Sender anbieten. Solange ein Dialog offen ist (Sender hinzufügen, entfernen),
 //! füllt niemand den Ring – der Ton setzt nach 0,7 s aus und läuft danach
 //! weiter. Ein Verbindungsaufbau blockiert höchstens 10 s je Adresse, so
 //! lange wirkt „Stopp“ verzögert.
 
-use crate::musik::Wandler;
+use crate::musik::{self, FH, FW, FX, FY, RW, RX, STREIFEN, Wandler, ZEILE_H};
+use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
 use core::sync::atomic::Ordering::Relaxed;
 use kern::netz;
 use kern::sprache::t;
 use kern::sys;
 use std::net::SocketAddrV4;
 
-pub const FX: i32 = 60;
-pub const FY: i32 = 4;
-pub const FW: i32 = 520;
-pub const FH: i32 = 306;
-const LISTE_X: i32 = 6;
-const LISTE_W: i32 = 200;
-const LISTE_Y: i32 = 6;
-/// Zeilen ≥ 7 mm (wie der Musikplayer)
-const ZEILE_H: i32 = 42;
-const ZEILEN: usize = 5;
-/// Rechte Seite
-const RX: i32 = 216;
-const RW: i32 = 288;
-/// Zeichen je Zeile rechts (8 px breit)
-const SPALTEN: usize = 36;
+/// Senderliste, darunter „+ Sender“ und der Papierkorb.
+const LISTE: Lage = (8, 4, 224, 189);
+const NEU: Lage = (8, 201, 172, 44);
+const ENTFERNEN: Lage = (188, 201, 44, 44);
 
 pub const K_VORIGER: u32 = 2;
 pub const K_SPIELEN: u32 = 3;
 pub const K_NAECHSTER: u32 = 4;
-pub const K_LEISER: u32 = 5;
-pub const K_LAUTER: u32 = 6;
 pub const K_NEU: u32 = 7;
 pub const K_ENTFERNEN: u32 = 8;
+/// Sender (+ Nummer in der Liste)
 pub const K_SENDER: u32 = 100;
 
 pub const MAX_SENDER: usize = 12;
@@ -705,8 +695,10 @@ struct Zustand {
     versuche: u32,
     fehler: Option<String>,
     titel: String,
-    oben: usize,
-    gezeigt: String,
+    lauf: Bildlauf,
+    laut: musik::Lautregler,
+    /// zuletzt gezeichnet: Sender und Titel, Zustand
+    gezeigt: (String, String),
 }
 
 static STAND: crate::Textmerker = crate::Textmerker::neu();
@@ -723,59 +715,26 @@ pub fn titel() -> String {
     TITEL.holen()
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32, mal: u32) {
-    let f = 0x3000_0000 | (mal.clamp(1, 8) - 1) << 24;
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-fn kurz(s: &str, max: usize) -> String {
-    if s.chars().count() <= max { s.to_string() } else { format!("{}..", s.chars().take(max.saturating_sub(2)).collect::<String>()) }
-}
-
-/// Lage der Knöpfe rechts und der Senderzeilen (Arbeitsbereich).
-pub fn knopf_lage(k: u32) -> (i32, i32, i32, i32) {
-    match k {
-        K_VORIGER => (RX, 112, 80, 42),
-        K_SPIELEN => (RX + 88, 112, 112, 42),
-        K_NAECHSTER => (RX + 208, 112, 80, 42),
-        K_LEISER => (RX, 160, 80, 40),
-        K_LAUTER => (RX + 208, 160, 80, 40),
-        K_NEU => (RX, 206, 140, 40),
-        K_ENTFERNEN => (RX + 148, 206, 140, 40),
-        k => (LISTE_X, LISTE_Y + (k.saturating_sub(K_SENDER)) as i32 * ZEILE_H, LISTE_W, ZEILE_H - 3),
-    }
-}
-
-/// Bildschirm-Mitte eines Knopfs (für Tests). Sender: `K_SENDER` + Zeile.
-pub fn knopf_mitte(k: u32) -> (i32, i32) {
-    let skin = kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.skin.hoehe));
-    let (x, y, w, h) = knopf_lage(k);
-    (FX + 5 + x + w / 2, FY + skin + y + h / 2)
-}
-
-fn knopf(k: u32, s: &str, farbe: u32, tf: u32, mal: u32) {
-    let (x, y, w, h) = knopf_lage(k);
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, k, farbe);
-    let b = s.chars().count() as i32 * 8 * mal as i32;
-    text(x + (w - b) / 2, y + (h - 16 * mal as i32) / 2, s, tf, mal);
-}
-
 impl Zustand {
-    /// Zustand in einem Wort (Text, Farbe, für Tests).
-    fn lage(&self) -> (String, u32, &'static str) {
+    /// Zustand in einem Wort (Text, für Tests) und beim Puffern der Stand in
+    /// Prozent.
+    fn lage(&self) -> (String, &'static str, Option<usize>) {
         if let Some(f) = &self.fehler {
-            return (f.clone(), 0xB03020, "Fehler");
+            return (f.clone(), "Fehler", None);
         }
         match &self.strom {
             Some(s) if s.laeuft => {
-                let khz = format!("{}.{}", s.rate / 1000, s.rate % 1000 / 100);
-                (format!("{} kbit/s, {khz} kHz, {} {} s", s.kbit, t("buffer", "Puffer"), s.sekunden()), 0x303A48, "spielt")
+                let khz = format!("{}{}{}", s.rate / 1000, t(".", ","), s.rate % 1000 / 100);
+                (format!("{} kbit/s · {khz} kHz · {} {} s", s.kbit, t("Buffer", "Puffer"), s.sekunden()), "spielt", None)
             }
-            Some(s) if s.filter.is_some() => (format!("{} {} %", t("Buffering", "Puffert"), (s.vorrat() * 100 / s.vorlauf).min(100)), 0x505A68, "puffert"),
-            None if !self.an => (t("Stopped", "Gestoppt").into(), 0x505A68, "aus"),
-            None if self.warten.is_some() && wlan_fehlt() => (t("Waiting for Wi-Fi ...", "Warte auf WLAN ...").into(), 0x505A68, "wartet"),
-            _ if self.versuche > 0 => (format!("{} ({}/{MAX_VERSUCHE})", t("Reconnecting ...", "Verbinde neu ..."), self.versuche), 0x505A68, "verbindet"),
-            _ => (t("Connecting ...", "Verbinde ...").into(), 0x505A68, "verbindet"),
+            Some(s) if s.filter.is_some() => {
+                let p = (s.vorrat() * 100 / s.vorlauf).min(100);
+                (format!("{} {p} %", t("Buffering", "Puffert")), "puffert", Some(p))
+            }
+            None if !self.an => (t("Stopped", "Gestoppt").into(), "aus", None),
+            None if self.warten.is_some() && wlan_fehlt() => (t("Waiting for Wi-Fi ...", "Warte auf WLAN ...").into(), "wartet", None),
+            _ if self.versuche > 0 => (format!("{} ({}/{MAX_VERSUCHE})", t("Reconnecting ...", "Verbinde neu ..."), self.versuche), "verbindet", None),
+            _ => (t("Connecting ...", "Verbinde ...").into(), "verbindet", None),
         }
     }
 
@@ -784,60 +743,117 @@ impl Zustand {
     }
 }
 
-/// Oben rechts: Sender, Titel, Zustand – nur bei Änderung.
-fn anzeige_zeichnen(z: &mut Zustand) {
-    let (lage, farbe, wort) = z.lage();
-    let neu = format!("{}|{}|{lage}", z.aktuell.map_or(-1, |i| i as i32), z.titel);
-    if z.gezeigt == neu {
+/// Oben rechts: Sender und Titel, im Streifen darunter der Zustand (ohne Titel
+/// steht er gleich beim Sender) – nur, was sich geändert hat; `allein`:
+/// ausserhalb des ganzen Aufbaus.
+fn anzeige_zeichnen(z: &mut Zustand, allein: bool) {
+    let (lage, wort, puffert) = z.lage();
+    let name = z.name();
+    let beim_sender = !name.is_empty() && z.titel.is_empty() && z.fehler.is_none() && puffert.is_none();
+    let unten = match (name.is_empty(), z.sender.len()) {
+        _ if beim_sender => lage.clone(),
+        (true, 0) => t("Add a station on the left.", "Links einen Sender hinzufügen.").to_string(),
+        (true, 1) => t("1 station", "1 Sender").to_string(),
+        (true, n) => format!("{n} {}", t("stations", "Sender")),
+        _ => crate::rss::darstellbar(&z.titel),
+    };
+    let oben = format!("{}|{unten}|{}", z.aktuell.map_or(-1, |i| i as i32), puffert.is_some());
+    let (oben_neu, lage_neu) = (z.gezeigt.0 != oben, z.gezeigt.1 != lage);
+    if !oben_neu && !lage_neu {
         return;
     }
-    z.gezeigt = neu;
+    z.gezeigt = (oben, lage.clone());
     TITEL.setzen(&z.titel);
+    // der Merker fasst 64 Byte: lange Namen kürzen, der Zustand muss hinein
+    let mut n = name.len().min(44);
+    while !name.is_char_boundary(n) {
+        n -= 1;
+    }
+    let kurz = &name[..n];
     STAND.setzen(&match &z.fehler {
-        Some(f) => format!("{}|Fehler: {f}", z.name()),
-        None => format!("{}|{wort}", z.name()),
+        Some(f) => format!("{kurz}|Fehler: {f}"),
+        None => format!("{kurz}|{wort}"),
     });
-    sys::rechteck((RX as u32) << 16 | RW as u32, 2 << 16 | 104, 0xF4F4F4);
-    let name = z.name();
-    if name.is_empty() {
-        text(RX, 4, t("Choose a station", "Sender wählen"), 0x606060, 2);
-    } else {
-        text(RX, 4, &kurz(&name, 18), 0x101010, 2);
+    let f = ui::farben();
+    if allein {
+        sys::neuzeichnen(3);
     }
-    for (i, zeile) in crate::rss::umbrechen(&crate::rss::darstellbar(&z.titel), SPALTEN).iter().take(2).enumerate() {
-        text(RX, 42 + i as i32 * 18, zeile, 0x1A4A8A, 1);
+    if oben_neu {
+        ui::grund((RX, 0, RW, STREIFEN.1));
+        let cy = if name.is_empty() {
+            musik::ueberschrift(if z.sender.is_empty() { t("No station", "Kein Sender") } else { t("Choose a station", "Sender wählen") }, f.text2)
+        } else {
+            musik::ueberschrift(&crate::rss::darstellbar(&name), f.text)
+        };
+        let zeilen = crate::rss::umbruch(Schrift::Text, &unten, RW);
+        let zweite = zeilen.get(1..).map(|r| r.join(" ")).unwrap_or_default();
+        // zwei Zeilen etwas höher, sonst berühren sie den Streifen; unter
+        // einem zweizeiligen Namen und über dem Balken passt nur eine
+        let (cy, platz) = if cy > 52 || zweite.is_empty() || puffert.is_some() { (cy, 1) } else { (cy - 4, 2) };
+        let eine = if platz == 1 { unten.as_str() } else { zeilen.first().map_or("", |s| s) };
+        sys::malen(|m| {
+            for (i, s) in [eine, zweite.as_str()].into_iter().take(platz).enumerate() {
+                crate::rss::z_zeile(m, RX, cy + i as i32 * 19, RW, Schrift::Text, s, f.text2);
+            }
+        });
     }
-    text(RX, 84, &kurz(&lage, SPALTEN), farbe, 1);
+    ui::grund(STREIFEN);
+    let (x, y, w, _) = STREIFEN;
+    if z.fehler.is_some() {
+        ui::meldung((x, y, w, 30), &lage, false);
+    } else if !name.is_empty() && !beim_sender {
+        sys::malen(|m| {
+            if let Some(p) = puffert {
+                ui::z_balken(m, f, (x, y + 4, w, 6), p as i32 * 10);
+            }
+            ui::z_text(m, x, y + 22, w, Schrift::Klein, &lage, f.text2);
+        });
+    }
+    if allein {
+        sys::neuzeichnen(2);
+    }
 }
 
 fn zeichnen(z: &mut Zustand) {
+    zeichnen_teil(z, true);
+}
+
+/// `alles` false: nur die Liste malen (Bildlauf); die Knöpfe entstehen neu.
+fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(t("Internet radio", "Internetradio")));
-    for (zeile, i) in (z.oben..z.sender.len()).take(ZEILEN).enumerate() {
-        let (x, y, w, h) = knopf_lage(K_SENDER + zeile as u32);
-        // Knopfnummer = Zeile: beim Blättern bleibt sie im gültigen Bereich
-        sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_SENDER + zeile as u32, if z.aktuell == Some(i) { 0xCFE0F5 } else { 0xFFFFFF });
-        text(x + 6, y + (h - 16) / 2, &kurz(&crate::rss::darstellbar(&z.sender[i].0), 23), 0x101010, 1);
+    if alles {
+        sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(t("Internet radio", "Internetradio")));
+        ui::seite();
+    } else {
+        sys::malbereich(Some(LISTE));
     }
-    if z.sender.is_empty() {
-        text(LISTE_X + 6, 20, t("No stations.", "Keine Sender."), 0x606060, 1);
+    let namen: Vec<String> = z.sender.iter().map(|s| crate::rss::darstellbar(&s.0)).collect();
+    let was = match (z.an, &z.fehler) {
+        (true, _) => Zeichen::Lautsprecher,
+        (_, Some(_)) => Zeichen::Warnung,
+        _ => Zeichen::Stopp,
+    };
+    musik::liste_zeichnen(LISTE, &z.lauf, namen.len(), &|i| &namen[i], z.aktuell.map(|i| (i, was)));
+    musik::liste_ziele(LISTE, &z.lauf, namen.len(), K_SENDER);
+    if namen.is_empty() {
+        let (x, y, w, h) = LISTE;
+        sys::malen(|m| ui::z_zeichen(m, x + w / 2, y + h / 2, 30, Zeichen::Funk, ui::farben().text3));
     }
-    knopf(K_VORIGER, "<", 0xC9D6EA, 0x202020, 2);
-    knopf(K_SPIELEN, if z.an { t("Stop", "Stopp") } else { t("Play", "Hören") }, if z.an { 0xC0504A } else { 0x3A7BD5 }, 0xFFFFFF, 2);
-    knopf(K_NAECHSTER, ">", 0xC9D6EA, 0x202020, 2);
-    knopf(K_LEISER, "-", 0xE4E9F2, 0x202020, 2);
-    knopf(K_LAUTER, "+", 0xE4E9F2, 0x202020, 2);
-    let v = crate::konfig::LAUTSTAERKE.load(Relaxed).min(10);
-    let s = format!("{} {v}", t("Volume", "Lautstärke"));
-    text(RX + 88 + (112 - s.chars().count() as i32 * 8) / 2, 172, &s, 0x303030, 1);
-    if z.sender.len() < MAX_SENDER {
-        knopf(K_NEU, t("+ Station", "+ Sender"), 0x2E9E6F, 0xFFFFFF, 1);
+    // ohne Sender ist Hinzufügen das Einzige, was man hier will
+    let neu = match namen.len() {
+        0 => Art::Haupt,
+        MAX_SENDER.. => Art::Aus,
+        _ => Art::Normal,
+    };
+    ui::knopf_mit(K_NEU, NEU, neu, Some(Zeichen::Plus), t("Station", "Sender"));
+    ui::knopf_mit(K_ENTFERNEN, ENTFERNEN, if z.aktuell.is_some() { Art::Normal } else { Art::Aus }, Some(Zeichen::Papierkorb), "");
+    musik::tasten([K_VORIGER, K_SPIELEN, K_NAECHSTER], if z.an { Zeichen::Stopp } else { Zeichen::Start }, !namen.is_empty() || z.an);
+    if alles {
+        z.laut.zeigen(true);
+        z.gezeigt = Default::default();
+        anzeige_zeichnen(z, false);
     }
-    if z.aktuell.is_some() {
-        knopf(K_ENTFERNEN, t("Remove", "Entfernen"), 0xE4E9F2, 0x202020, 1);
-    }
-    z.gezeigt.clear();
-    anzeige_zeichnen(z);
+    sys::malbereich(None);
     sys::neuzeichnen(2);
 }
 
@@ -888,9 +904,7 @@ fn starten(z: &mut Zustand, i: usize) {
     stoppen(z);
     z.fehler = None;
     z.aktuell = Some(i);
-    if i < z.oben || i >= z.oben + ZEILEN {
-        z.oben = i.saturating_sub(ZEILEN - 1);
-    }
+    z.lauf.zeigen(i as i32, ZEILE_H, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE));
     if !kern::ton::belegen() {
         z.fehler = Some(t("Sound is in use by another program", "Ton ist von anderem Programm belegt").into());
         return;
@@ -925,7 +939,7 @@ fn neu(z: &mut Zustand) {
 
 fn entfernen(z: &mut Zustand) {
     let Some(i) = z.aktuell.filter(|&i| i < z.sender.len()) else { return };
-    let (x, y) = knopf_mitte(K_ENTFERNEN);
+    let (x, y) = kern::kern_abschnitt(|| ui::knopf_mitte("radio", K_ENTFERNEN)).unwrap_or((FX + 5 + ENTFERNEN.0, FY + ENTFERNEN.1));
     if kolibri::dialog::kontextmenue(x, y, &[t("Remove station", "Sender entfernen"), t("Cancel", "Abbrechen")]) != Some(0) {
         return;
     }
@@ -933,7 +947,7 @@ fn entfernen(z: &mut Zustand) {
     z.sender.remove(i);
     z.aktuell = None;
     z.fehler = None;
-    z.oben = z.oben.min(z.sender.len().saturating_sub(ZEILEN));
+    z.lauf.setzen(z.lauf.oben, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE));
     speichern(z);
 }
 
@@ -951,7 +965,12 @@ pub fn programm() {
     let mut frames = Vec::with_capacity(kern::ton::FRAMES);
     let mut log = 0u32;
     loop {
-        let e = if z.an { sys::warte_ereignis_max(2) } else { sys::warte_ereignis() };
+        // Finger auf dem Regler: auch ohne Ereignis nachsehen (Loslassen)
+        let e = match (z.an, z.laut.aktiv()) {
+            (true, _) => sys::warte_ereignis_max(2),
+            (_, true) => sys::warte_ereignis_max(5),
+            _ => sys::warte_ereignis(),
+        };
         match e {
             1 => zeichnen(&mut z),
             2 => while sys::taste() & 0xFF != 1 {},
@@ -976,32 +995,22 @@ pub fn programm() {
                         };
                         starten(&mut z, i);
                     }
-                    K_LEISER | K_LAUTER => {
-                        let v = crate::konfig::LAUTSTAERKE.load(Relaxed);
-                        crate::konfig::lautstaerke_still_setzen(if id == K_LAUTER { v + 1 } else { v.saturating_sub(1) });
-                    }
                     K_NEU if n < MAX_SENDER => neu(&mut z),
                     K_ENTFERNEN => entfernen(&mut z),
-                    k if (K_SENDER..K_SENDER + ZEILEN as u32).contains(&k) => {
-                        let i = z.oben + (k - K_SENDER) as usize;
-                        if i < n {
-                            starten(&mut z, i);
-                        }
-                    }
+                    k if k >= K_SENDER && ((k - K_SENDER) as usize) < n => starten(&mut z, (k - K_SENDER) as usize),
                     _ => {}
                 }
                 zeichnen(&mut z);
             }
             6 => {
                 let s = sys::maus(7) as i16 as i32;
-                if s != 0 {
-                    let max = z.sender.len().saturating_sub(ZEILEN);
-                    z.oben = (z.oben as i32 + s.signum()).clamp(0, max as i32) as usize;
-                    zeichnen(&mut z);
+                if s != 0 && z.lauf.rollen(s, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE)) {
+                    zeichnen_teil(&mut z, false);
                 }
             }
             _ => {}
         }
+        z.laut.schritt();
         if !z.an {
             continue;
         }
@@ -1015,7 +1024,7 @@ pub fn programm() {
                     zeichnen(&mut z);
                 }
             }
-            anzeige_zeichnen(&mut z);
+            anzeige_zeichnen(&mut z, true);
             continue;
         }
         let Some(s) = z.strom.as_mut() else { continue };
@@ -1047,7 +1056,7 @@ pub fn programm() {
                 zeichnen(&mut z);
             }
         }
-        anzeige_zeichnen(&mut z);
+        anzeige_zeichnen(&mut z, true);
         // alle 5 s ein Nachweis im Log
         if sys::zeitzaehler().wrapping_sub(log) >= 500
             && let Some(s) = &z.strom

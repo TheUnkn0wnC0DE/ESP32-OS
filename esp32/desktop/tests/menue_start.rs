@@ -22,6 +22,8 @@ fn jeder_eintrag_hat_sein_programm() {
 
 #[test]
 fn menue_startet_programm() {
+    // wie am Gerät ohne eigene Wahl; Lagen und Abläufe gelten für diesen Stil
+    kern::thema::vorgabe_setzen(kern::thema::OLDSCHOOL);
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
@@ -45,7 +47,7 @@ fn menue_startet_programm() {
     // Menü (vorher blieb es offen, bis ein neues Fenster den Fokus nahm)
     tippen(40, 340);
     std::thread::sleep(Duration::from_millis(500));
-    assert!(titel().iter().any(|t| t == desktop::shell::NAME), "Menü offen: {:?}", titel());
+    assert!(titel().iter().any(|t| t == desktop::shell::name()), "Menü offen: {:?}", titel());
     // über dem Menü: oberer Bildschirmrand (Menü samt Titelleiste beginnt
     // tiefer – erster Eintrag mindestens 60 px unter dem Rand)
     let (_, y0) = desktop::shell::menue_eintrag_mitte("info").expect("Info");
@@ -58,17 +60,17 @@ fn menue_startet_programm() {
     // bleibt vorne, und der Tipp auf einen Eintrag startet das Programm
     tippen(40, 340);
     std::thread::sleep(Duration::from_millis(500));
-    assert!(titel().iter().any(|t| t == desktop::shell::NAME), "Menü offen: {:?}", titel());
+    assert!(titel().iter().any(|t| t == desktop::shell::name()), "Menü offen: {:?}", titel());
     assert!(kern::datei::starten("/sys/kalender", "") > 0);
     std::thread::sleep(Duration::from_millis(800));
     let liste = sys::fenster_liste();
     assert!(liste.iter().any(|f| f.titel.starts_with("Calendar")), "Kalender-Fenster: {:?}", titel());
-    assert!(liste.iter().any(|f| f.aktiv && f.titel == desktop::shell::NAME), "Menü aktiv und offen: {:?}", titel());
+    assert!(liste.iter().any(|f| f.aktiv && f.titel == desktop::shell::name()), "Menü aktiv und offen: {:?}", titel());
     let (x, y) = desktop::shell::menue_eintrag_mitte("rechner").expect("Rechner");
     tippen(x, y);
     std::thread::sleep(Duration::from_millis(800));
     let t = titel();
-    assert!(t.iter().any(|t| t.starts_with("Calculator")) && !t.iter().any(|t| t == desktop::shell::NAME), "Rechner gestartet, Menü zu: {t:?}");
+    assert!(t.iter().any(|t| t.starts_with("Calculator")) && !t.iter().any(|t| t == desktop::shell::name()), "Rechner gestartet, Menü zu: {t:?}");
     // X4 Lauf 7: ein schon offenes Fenster wird ohne Tipp aktiv (Programm
     // holt sich nach vorn) – Menü bleibt offen und vorn
     tippen(40, 340);
@@ -76,12 +78,12 @@ fn menue_startet_programm() {
     let kalender = sys::fenster_liste().into_iter().find(|f| f.titel.starts_with("Calendar")).expect("Kalender").slot;
     sys::eingabe::aktivieren(kalender);
     std::thread::sleep(Duration::from_millis(300));
-    assert!(sys::fenster_liste().iter().any(|f| f.aktiv && f.titel == desktop::shell::NAME), "Menü bleibt vorn: {:?}", titel());
+    assert!(sys::fenster_liste().iter().any(|f| f.aktiv && f.titel == desktop::shell::name()), "Menü bleibt vorn: {:?}", titel());
     // Tipp auf einen Taskleisten-Eintrag (nur die Taskleiste bekommt das
     // Ereignis) aktiviert ein Fenster – das kommt vom Nutzer: Menü zu
     tippen(desktop::shell::fenster_eintrag_mitte(0, 2).0, desktop::shell::fenster_eintrag_mitte(0, 2).1);
     std::thread::sleep(Duration::from_millis(500));
-    assert!(!titel().iter().any(|t| t == desktop::shell::NAME), "Menü nach Taskleisten-Tipp zu: {:?}", titel());
+    assert!(!titel().iter().any(|t| t == desktop::shell::name()), "Menü nach Taskleisten-Tipp zu: {:?}", titel());
     // Startmenü → „Mehr Programme...“ → Programm (Lagen aus dem Menü selbst,
     // damit neue Einträge den Test nicht verschieben)
     let mut aus_mehr = |programm: &str, fenster: &str| {

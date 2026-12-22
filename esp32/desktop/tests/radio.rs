@@ -6,7 +6,7 @@
 
 use desktop::gesten::Gesten;
 use desktop::radio;
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::tastenmitte;
 use kern::{KernAlloc, sys};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -167,7 +167,7 @@ impl Finger {
     }
 
     fn knopf(&mut self, k: u32) {
-        self.tippen(radio::knopf_mitte(k));
+        self.tippen(desktop::ui::knopf_holen("radio", k).unwrap_or_else(|| panic!("Knopf {k} fehlt; {}", radio::stand())));
     }
 }
 
@@ -182,15 +182,15 @@ fn offen(titel: &str) -> bool {
     sys::fenster_liste().iter().any(|w| w.titel == titel)
 }
 
+/// Oberkante der Bildschirmtastatur (sie weicht dem Eingabefeld aus).
+fn tastatur_oben() -> i32 {
+    desktop::tastatur::oben()
+}
+
 fn tippe(f: &mut Finger, text: &str) {
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = tastatur_oben();
     let sonder = |n: &str| {
         let (x, y) = desktop::tastatur::sondertaste(n, 640);
         (x, oben + y)
@@ -215,18 +215,10 @@ fn tippe(f: &mut Finger, text: &str) {
 
 const DIALOG_OK: (i32, i32) = (20 + 5 + 380 + 45, 48 + 3 + 21);
 
+/// Eintrag `i` des offenen Kontextmenüs (seine Kennungen hat sonst kein
+/// Knopf des Radios).
 fn kontext_eintrag(i: u32) -> Option<(i32, i32)> {
-    kern::kern_abschnitt(|| {
-        kern::fenster::mit_welt(|w| {
-            let fe = w
-                .fenster_liste()
-                .into_iter()
-                .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                .find(|fe| fe.titel.is_empty() && fe.w == 180)?;
-            let k = fe.knoepfe.iter().find(|k| k.id == 10 + i)?;
-            Some((fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2))
-        })
-    })
+    desktop::ui::knopf_mitte("radio", 10 + i)
 }
 
 #[test]
@@ -252,15 +244,11 @@ fn radio_per_touch() {
     std::thread::sleep(Duration::from_millis(2500));
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
-    // Startmenü → Mehr Programme → Netzwerk → Internetradio
+    // Startmenü → Radio
     f.tippen((40, 340));
-    std::thread::sleep(Duration::from_millis(500));
-    f.tippen(desktop::shell::menue_eintrag_mitte("@mehr").expect("Mehr"));
-    std::thread::sleep(Duration::from_millis(600));
-    f.tippen(desktop::shell::menue_eintrag_mitte_in("mehr", "@netz").expect("Netzwerk"));
     std::thread::sleep(Duration::from_millis(600));
     foto("z72_menue");
-    f.tippen(desktop::shell::menue_eintrag_mitte_in("netz", "radio").expect("Radio"));
+    f.tippen(desktop::shell::menue_eintrag_mitte("radio").expect("Radio im Startmenü"));
     bis(|| offen("Internet radio"), "Fenster");
     foto("z72_leer");
 
@@ -273,7 +261,7 @@ fn radio_per_touch() {
     foto("z72_spielt");
 
     // leiser: wirkt und wird gespeichert, ohne Probeton
-    f.knopf(radio::K_LEISER);
+    f.wischen(desktop::musik::regler_punkt(6), desktop::musik::regler_punkt(5));
     bis(|| ini().contains("volume=5"), "Lautstärke gespeichert");
     assert!(!desktop::konfig::TON_PROBE.load(SeqCst), "kein Probeton im Radio");
 
@@ -306,20 +294,23 @@ fn radio_per_touch() {
     // Review Z72: MP2 heisst auch audio/mpeg – Fehler statt ewig „Puffert“
     f.knopf(radio::K_NAECHSTER);
     bis(|| radio::stand() == "MP2-Sender|Fehler: No MP3 data from this station", "MP2 erkannt");
-    // sieben Sender, fünf Zeilen: der letzte ist sichtbar, Wischen nach
-    // unten blättert zum Anfang – die erste Zeile ist wieder „Testfunk“
-    let (x, y) = radio::knopf_mitte(radio::K_SENDER);
+    // sieben Sender, gut vier Zeilen: der letzte ist sichtbar, der erste
+    // nicht; Wischen nach unten schiebt die Liste wieder zum Anfang
+    let zeile = |i: u32| desktop::ui::knopf_mitte("radio", radio::K_SENDER + i);
+    assert!(zeile(0).is_none(), "Testfunk ist hinausgeschoben");
+    let (x, y) = zeile(6).expect("der laufende Sender ist zu sehen");
     for _ in 0..2 {
-        f.wischen((x, y), (x, y + 120));
+        f.wischen((x, y - 120), (x, y));
     }
-    f.knopf(radio::K_SENDER);
+    f.tippen(zeile(0).expect("Testfunk nach dem Wischen zu sehen"));
     bis(|| radio::stand().starts_with("Testfunk|"), "nach oben gewischt");
     f.knopf(radio::K_SPIELEN);
     bis(|| radio::stand() == "Testfunk|aus", "wieder aus");
+    assert!(zeile(5).is_none(), "Leer liegt noch ausserhalb");
     for _ in 0..3 {
-        f.wischen((x, y + 120), (x, y));
+        f.wischen((x, y), (x, y - 120));
     }
-    f.knopf(radio::K_SENDER + 3);
+    f.tippen(zeile(5).expect("Leer nach dem Wischen zu sehen"));
     bis(|| radio::stand() == "Leer|Fehler: Connection lost", "nach unten gewischt");
 
     // Sender entfernen (mit Rückfrage)

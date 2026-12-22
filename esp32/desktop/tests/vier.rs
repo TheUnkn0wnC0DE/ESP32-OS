@@ -3,7 +3,7 @@
 //! Ende, Stufe wechseln (neues Spiel, Computer beginnt), Bildschirmfoto.
 
 use desktop::gesten::Gesten;
-use desktop::vier::{FX, FY, K_STUFE, feld_mitte, knopf_mitte, zuletzt};
+use desktop::vier::{FX, FY, K_NEU, K_STUFE, feld_mitte, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -22,9 +22,20 @@ fn bis(mut f: impl FnMut() -> bool, was: &str) {
 const AX: i32 = FX + 5;
 const AY: i32 = FY + 48;
 
+/// Feld (Arbeitsbereich) antippen.
 fn tippen(g: &mut Gesten, t: &mut u64, (x, y): (i32, i32)) {
+    tippen_bei(g, t, (AX + x, AY + y));
+}
+
+fn knopf(g: &mut Gesten, t: &mut u64, id: u32) {
+    let p = desktop::ui::knopf_mitte("vier", id).unwrap_or_else(|| panic!("Knopf {id}"));
+    tippen_bei(g, t, p);
+}
+
+/// Bildschirmpunkt antippen.
+fn tippen_bei(g: &mut Gesten, t: &mut u64, (x, y): (i32, i32)) {
     for d in [0, 50] {
-        g.schritt(*t + d, [Some((AX + x, AY + y)), None]);
+        g.schritt(*t + d, [Some((x, y)), None]);
         std::thread::sleep(Duration::from_millis(5));
     }
     *t += 100;
@@ -111,7 +122,14 @@ fn vier_tippen_bis_zum_ende() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("vier.png"), &spatz::image::encode_png(w, h, &px));
     // Stufe wechseln: neues Spiel auf „Schwer“, jetzt beginnt der Computer
-    tippen(&mut g, &mut t, knopf_mitte(K_STUFE));
+    knopf(&mut g, &mut t, K_STUFE + 2);
     bis(|| zuletzt().contains("Schwer") && zahl("Zuege ") == 1 && zuletzt().contains("DuDran"), "Computer beginnt");
+    // die gewählte Stufe nochmals: das Spiel bleibt
+    knopf(&mut g, &mut t, K_STUFE + 2);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(zahl("Zuege "), 1, "gleiche Stufe: {}", zuletzt());
+    // Neues Spiel: gleiche Stufe, jetzt beginnst du
+    knopf(&mut g, &mut t, K_NEU);
+    bis(|| zuletzt().contains("Schwer") && zahl("Zuege ") == 0 && zuletzt().contains("DuDran"), "neues Spiel");
     eprintln!("Vier: {}", zuletzt());
 }

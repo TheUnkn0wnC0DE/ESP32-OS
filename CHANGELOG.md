@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **New look, your choice:** Settings > Personalise has three styles. *KolibriOS* is the look you know, with the hummingbird, and stays the default. *Liquid Glass* is new: clear glass panels that bend and blur the wallpaper behind them, smooth fonts, round controls. *Plain* is the same layout without transparency. Light, dark or automatic in all three.
+- **Personalise:** nine accent colours, five new wallpapers (each light and dark), gradients or your own picture, glass clarity from clear to solid, and seven icon sets: classic, new, on glass, single colour, and clear glass tiles in dark, accent or many colours.
+- **New start menu, taskbar and quick settings** in the new styles: a grid of all programs with folders, search on top; a floating taskbar; Wi-Fi, dark mode, lock, brightness and volume one tap away.
+- **All programs redrawn:** larger touch targets, lists that scroll with momentum, clearer empty states and messages. This includes Settings, Files, Notes, Calendar, Clock, Weather, Music, Radio, News, Paint, the viewers, the network tools, all games, the on-screen keyboard and the KolibriOS C programs.
+- **Animations:** in Liquid Glass and Plain, windows fade in and out, pages and switches cross-fade, folders and months slide a little, and changing the style, theme or wallpaper fades the whole screen. Half-drawn pages are never visible. Switch it off in Settings > Personalise.
+- **Glass island (new):** music, radio, a running timer or a file transfer in the background shows as a small pill in the taskbar. Tap it: it grows into a card with pause, next, stop. Not in the style KolibriOS.
+- **App overview (new):** swipe up from the taskbar to see all open windows side by side. Tap one to bring it to the front, swipe it up or tap the cross to close it, or close all at once.
+- **Lock screen:** shows the playing title with previous, pause and next.
+- **Widget (new):** the next appointment of today or tomorrow on the desktop; tap it to open the calendar.
+- **Notifications:** they no longer vanish for good: the quick settings list the last 20, with a dot at the clock while something is unread. They now stay in front of all windows, and several files received one after the other make one notification.
+- **Wi-Fi analyzer, map (new):** draw the walls of your home with your finger, walk around and tap where you stand; the map colours in where the signal is good or weak. Saved on the device.
+- **Guition:** the picture is scaled smoothly in the new styles, so text and thin lines are even.
+- **Browser:** new toolbar (back, forward, reload, address, bookmark star, tabs, menu), slim scroll bars, smooth text, a new start page and shorter error messages.
+- **Mine Field:** new level *Easy* (the default, unless you already have a best time); the old board is *Hard*.
+
 ## 1.3 (2026-12-22)
 
 - **Wi-Fi:** the whole system could restart when a second program searched for networks after the first one had been closed (for example Settings, then the Wi-Fi analyzer). This also affected 1.2.

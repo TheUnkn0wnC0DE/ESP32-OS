@@ -5,25 +5,32 @@
 //! Packet“ (6 × 0xFF, dann 16 × die MAC) per UDP an Port 9 – an die
 //! Rundsendeadresse 255.255.255.255 und an die des eigenen Netzes. Ob der
 //! Rechner aufwacht, hängt an seinen Einstellungen (BIOS, Netzwerkkarte);
-//! eine Antwort gibt es nicht. „Neues Gerät“ fragt Name und MAC ab,
-//! „Löschen“ will einen zweiten Tipp.
+//! eine Antwort gibt es nicht. „Neues Gerät“ fragt Name und MAC ab. Der
+//! Papierkorb fragt in der Zeile nach: „Löschen“ steht dann an der Stelle von
+//! „Wecken“, unter dem Finger liegt „Abbrechen“ (ein Doppeltipp löscht nichts).
 
+use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
 use kern::sprache::t;
 use kern::sys;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
 
-const FX: i32 = 60;
-const FY: i32 = 10;
-const FW: i32 = 520;
-const FH: i32 = 296;
+// Fenster – Arbeitsbereich 590 × 253
+const FX: i32 = 20;
+const FY: i32 = 4;
+const FW: i32 = 600;
+const FH: i32 = 306;
 pub const MAX: usize = 5;
-const K_NEU: u32 = 2;
-/// Wecken: 10 + Zeile, Löschen: 20 + Zeile.
+pub const K_NEU: u32 = 2;
+/// Wecken: 10 + Zeile, Papierkorb und danach „Löschen“: 20 + Zeile,
+/// „Abbrechen“: 30 + Zeile.
 pub const K_WECKEN: u32 = 10;
 pub const K_LOESCHEN: u32 = 20;
-const ZEILE_Y: i32 = 46;
-const ZEILE_H: i32 = 34;
+pub const K_ABBRECHEN: u32 = 30;
+const NEU: Lage = (10, 6, 160, 44);
+/// Geräteliste (rollt ab dem fünften Gerät)
+const LISTE: Lage = (10, 58, 570, 184);
+const ZEILE_H: i32 = 46;
 
 /// Für Tests: statt der Rundsendeadressen an diese Adresse senden (0 = aus).
 pub static TEST_ZIEL_IP: AtomicU32 = AtomicU32::new(0);
@@ -108,60 +115,78 @@ fn senden(m: &[u8; 6]) -> Result<usize, String> {
     })
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-/// Lage (Arbeitsbereich) des Knopfs Wecken/Löschen der Zeile `i`.
-pub fn knopf_lage(id: u32) -> (i32, i32, i32, i32) {
-    match id {
-        K_NEU => (8, 4, 180, 34),
-        id if id >= K_LOESCHEN => (FW - 10 - 96, ZEILE_Y + (id - K_LOESCHEN) as i32 * ZEILE_H, 86, ZEILE_H - 4),
-        id => (FW - 10 - 96 - 106, ZEILE_Y + (id - K_WECKEN) as i32 * ZEILE_H, 100, ZEILE_H - 4),
-    }
-}
-
-/// Bildschirm-Mitte eines Knopfs (für Tests).
-pub fn knopf_mitte(id: u32) -> (i32, i32) {
-    let skin = kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.skin.hoehe));
-    let (x, y, w, h) = knopf_lage(id);
-    (FX + 5 + x + w / 2, FY + skin + y + h / 2)
-}
-
 struct Zustand {
     geraete: Vec<(String, [u8; 6])>,
-    /// Zeile, deren „Löschen“ einmal angetippt wurde.
+    /// Zeile, die gerade nachfragt, ob sie gelöscht werden soll.
     loeschen: Option<usize>,
-    meldung: Option<(String, u32)>,
-}
-
-fn knopf(id: u32, farbe: u32, s: &str, tf: u32) {
-    let (x, y, w, h) = knopf_lage(id);
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    text(x + (w - 8 * s.chars().count() as i32) / 2, y + (h - 16) / 2, s, tf);
+    /// Meldung und ob es gut ging
+    meldung: Option<(String, bool)>,
+    lauf: Bildlauf,
 }
 
 fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF2F4F7, 0, Some("Wake-on-LAN"));
-    knopf(K_NEU, 0x3A7BD5, t("New device", "Neues Gerät"), 0xFFFFFF);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some("Wake-on-LAN"));
+    ui::seite();
+    ui::knopf_mit(K_NEU, NEU, Art::Haupt, Some(Zeichen::Plus), t("New device", "Neues Gerät"));
+    if let Some((m, gut)) = &z.meldung {
+        ui::meldung((NEU.0 + NEU.2 + 10, NEU.1 + 4, LISTE.2 - NEU.2 - 10, 36), m, *gut);
+    }
     if z.geraete.is_empty() {
-        text(12, ZEILE_Y + 8, t("No devices yet. Add one with its MAC", "Noch keine Geräte. Mit „Neues Gerät“"), 0x505050);
-        text(12, ZEILE_Y + 28, t("address (network settings of the PC).", "und der MAC-Adresse (aus dem PC) anlegen."), 0x505050);
-    }
-    for (i, (n, m)) in z.geraete.iter().enumerate() {
-        let y = ZEILE_Y + i as i32 * ZEILE_H;
-        let n: String = n.chars().take(22).collect();
-        text(12, y + 2, &n, 0x101010);
-        text(12, y + 18, &mac_text(m), 0x606A78);
-        knopf(K_WECKEN + i as u32, 0x2E9E6F, t("Wake", "Wecken"), 0xFFFFFF);
-        let sicher = z.loeschen == Some(i);
-        knopf(K_LOESCHEN + i as u32, if sicher { 0xC04040 } else { 0xD8DDE4 }, if sicher { t("Sure?", "Sicher?") } else { t("Delete", "Löschen") }, if sicher { 0xFFFFFF } else { 0x202020 });
-    }
-    if let Some((m, f)) = &z.meldung {
-        text(12, ZEILE_Y + MAX as i32 * ZEILE_H + 8, m, *f);
+        let satz = t("Add one with its MAC address (network settings of the PC).", "Mit der MAC-Adresse aus den Netzwerkeinstellungen des PCs anlegen.");
+        crate::netzwerk::leerzustand(LISTE, Zeichen::Monitor, t("No devices yet", "Noch keine Geräte"), satz, false);
+    } else {
+        liste_zeichnen(z);
     }
     sys::neuzeichnen(2);
+}
+
+fn liste_zeichnen(z: &Zustand) {
+    let f = ui::farben();
+    let (x, y, b, h) = LISTE;
+    let n = z.geraete.len();
+    let hoch = h.min(n as i32 * ZEILE_H);
+    let zeilen: Vec<(usize, i32, String, String)> = z
+        .lauf
+        .zeilen(n, ZEILE_H, h)
+        .map(|(i, zy)| {
+            let (name, mac) = &z.geraete[i];
+            // gerade Anführungszeichen: die Pixelschrift kennt keine anderen
+            let name = if z.loeschen == Some(i) { format!("{}\"{name}\"{}", t("Delete ", ""), t("?", " löschen?")) } else { name.clone() };
+            (i, y + zy, name, mac_text(mac))
+        })
+        .collect();
+    // links die Hauptsache der Zeile, rechts Papierkorb bzw. Abbrechen
+    let lagen = |zy: i32| ((x + b - 180, zy + 3, 116, 40), (x + b - 56, zy + 3, 44, 40));
+    sys::malen(|m| {
+        ui::z_karte(m, f, (x, y, b, hoch));
+        let alt = m.clip;
+        m.clip = alt.schnitt(kern::grafik::Clip { x0: x + m.ox, y0: y + m.oy, x1: x + b + m.ox, y1: y + hoch + m.oy });
+        for (i, zy, name, mac) in &zeilen {
+            if *zy > y {
+                ui::z_linie(m, f, x + 16, *zy, b - 28);
+            }
+            ui::z_text(m, x + 16, zy + 16, b - 212, Schrift::TextFett, name, f.text);
+            ui::z_text(m, x + 16, zy + 33, b - 212, Schrift::Klein, mac, f.text2);
+            let (links, rechts) = lagen(*zy);
+            if z.loeschen == Some(*i) {
+                ui::z_knopf(m, f, links, Art::Gefahr, None, t("Delete", "Löschen"));
+                ui::z_knopf(m, f, rechts, Art::Normal, Some(Zeichen::Zu), "");
+            } else {
+                ui::z_knopf(m, f, links, Art::Normal, Some(Zeichen::Aus), t("Wake", "Wecken"));
+                ui::z_knopf(m, f, rechts, Art::Flach, Some(Zeichen::Papierkorb), "");
+            }
+        }
+        m.clip = alt;
+        ui::z_bildlauf(m, f, (x + b - 6, y + 10, 3, hoch - 20), n as i32 * ZEILE_H, h, z.lauf.oben);
+    });
+    for (i, zy, ..) in &zeilen {
+        let (links, rechts) = lagen(*zy);
+        let i = *i as u32;
+        let fragt = z.loeschen == Some(i as usize);
+        ui::ziel_in(if fragt { K_LOESCHEN } else { K_WECKEN } + i, links, LISTE);
+        ui::ziel_in(if fragt { K_ABBRECHEN } else { K_LOESCHEN } + i, rechts, LISTE);
+    }
 }
 
 fn speichern(z: &Zustand) {
@@ -171,7 +196,7 @@ fn speichern(z: &Zustand) {
 /// Neues Gerät: Name, dann MAC abfragen.
 fn neu(z: &mut Zustand) {
     if z.geraete.len() >= MAX {
-        z.meldung = Some((t("List is full (5 devices)", "Liste ist voll (5 Geräte)").into(), 0xB03030));
+        z.meldung = Some((t("List is full (5 devices)", "Liste ist voll (5 Geräte)").into(), false));
         return;
     }
     let Some(name) = crate::dateimanager::name_dialog(t("Device name", "Name des Geräts"), "") else { return };
@@ -180,15 +205,18 @@ fn neu(z: &mut Zustand) {
         Some(m) => {
             z.geraete.push((name.replace([';', '='], " "), m));
             speichern(z);
-            z.meldung = Some((format!("{} {}", t("Saved:", "Gespeichert:"), mac_text(&m)), 0x206030));
+            z.lauf.zeigen(z.geraete.len() as i32 - 1, ZEILE_H, z.geraete.len() as i32 * ZEILE_H, LISTE.3);
+            z.meldung = Some((format!("{} {}", t("Saved:", "Gespeichert:"), mac_text(&m)), true));
         }
-        None => z.meldung = Some((t("Invalid MAC address", "Ungültige MAC-Adresse").into(), 0xB03030)),
+        None => z.meldung = Some((t("Invalid MAC address", "Ungültige MAC-Adresse").into(), false)),
     }
 }
 
 /// Programm „wol“.
 pub fn programm() {
-    let mut z = Zustand { geraete: geraete_lesen(&crate::konfig::wol()), loeschen: None, meldung: None };
+    let mut z = Zustand { geraete: geraete_lesen(&crate::konfig::wol()), loeschen: None, meldung: None, lauf: Bildlauf::default() };
+    // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen in der Liste)
+    sys::maske(0x27);
     loop {
         match sys::warte_ereignis() {
             1 => zeichnen(&z),
@@ -204,9 +232,9 @@ pub fn programm() {
                             z.meldung = Some(match senden(&m) {
                                 Ok(_) => {
                                     sys::debug_text(&format!("Wake-on-LAN: Paket an {}", mac_text(&m)));
-                                    (format!("{} {n}", t("Wake-up packet sent to", "Weckpaket gesendet an")), 0x206030)
+                                    (format!("{} {n}", t("Wake-up packet sent to", "Weckpaket gesendet an")), true)
                                 }
-                                Err(e) => (format!("{} {e}", t("Error:", "Fehler:")), 0xB03030),
+                                Err(e) => (format!("{} {e}", t("Error:", "Fehler:")), false),
                             });
                         }
                     }
@@ -215,7 +243,8 @@ pub fn programm() {
                         if loeschen_vorher == Some(i) && i < z.geraete.len() {
                             let (n, _) = z.geraete.remove(i);
                             speichern(&z);
-                            z.meldung = Some((format!("{} {n}", t("Deleted:", "Gelöscht:")), 0x505050));
+                            z.lauf.rollen(0, z.geraete.len() as i32 * ZEILE_H, LISTE.3);
+                            z.meldung = Some((format!("{} {n}", t("Deleted:", "Gelöscht:")), true));
                         } else {
                             z.loeschen = Some(i);
                             z.meldung = None;
@@ -226,6 +255,11 @@ pub fn programm() {
                 zeichnen(&z);
             }
             _ => {}
+        }
+        // Wischen rollt die Liste
+        let s = sys::maus(7) as i16 as i32;
+        if s != 0 && z.lauf.rollen(s, z.geraete.len() as i32 * ZEILE_H, LISTE.3) {
+            zeichnen(&z);
         }
     }
 }

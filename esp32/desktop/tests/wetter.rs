@@ -3,7 +3,8 @@
 //! gespeichert; ohne Netz eine verständliche Meldung. Der Abrufer liefert
 //! feste Open-Meteo-Antworten (kein Netz im Test).
 use desktop::gesten::Gesten;
-use desktop::tastatur::{HOEHE, sondertaste, tastenmitte};
+use desktop::tastatur::{sondertaste, tastenmitte};
+use desktop::wetter::{K_ORT, K_TREFFER, K_ZURUECK};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,10 +111,7 @@ fn wetter_per_touch() {
     let pid = kern::starte_name("wetter").unwrap();
     bis(|| sys::tastatur_soll().0, "Suchfeld mit Tastatur");
     std::thread::sleep(Duration::from_millis(300));
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > 360 - desktop::shell::LEISTE_H - HOEHE => (c.y1 + 2).min(360 - HOEHE),
-        _ => 360 - desktop::shell::LEISTE_H - HOEHE,
-    };
+    let oben = desktop::tastatur::oben();
     for c in "zuerich".chars() {
         let (_, x, y) = tastenmitte(c, 640).unwrap();
         tipp(&mut g, &mut t, x, oben + y);
@@ -124,8 +122,10 @@ fn wetter_per_touch() {
     bis(|| titel_da("Weather") && !sys::tastatur_soll().0, "Trefferliste");
     std::thread::sleep(Duration::from_millis(400));
     foto("q2_treffer");
-    // erster Treffer (Fenster 20,8 + Arbeitsbereich 5,48; Zeile 32..72)
-    tipp(&mut g, &mut t, 20 + 5 + 200, 8 + 48 + 32 + 20);
+    // erster Treffer
+    let knopf = |id: u32| desktop::ui::knopf_holen("wetter", id).unwrap_or_else(|| panic!("Knopf {id}"));
+    let (x, y) = knopf(K_TREFFER);
+    tipp(&mut g, &mut t, x, y);
     std::thread::sleep(Duration::from_millis(600));
     foto("q2_wetter");
     if std::env::var_os("Q2_AUTOPILOT_NEU").is_some() {
@@ -139,19 +139,16 @@ fn wetter_per_touch() {
     let ort = desktop::konfig::wetter_ort().expect("Ort gespeichert");
     assert_eq!(ort.name, "Zürich, Schweiz");
 
-    // Trefferliste verlassen mit „Zurück“ (Review Q4): Knopf „Ort“
-    // (Arbeitsbereich 354..464 × 4..36), suchen, Zurück (470..580 × 0..28)
-    // → wieder die Wetteranzeige wie vorher, Ort unverändert
+    // Trefferliste verlassen mit „Zurück“ (Review Q4): Knopf „Ort“, suchen,
+    // Zurück → wieder die Wetteranzeige wie vorher, Ort unverändert
     let fenster = |px: &[u32]| -> Vec<u32> { (8..308).flat_map(|y| px[y * 640 + 20..y * 640 + 620].to_vec()).collect() };
     std::thread::sleep(Duration::from_millis(300));
     let vorher = fenster(&sys::foto().2);
-    tipp(&mut g, &mut t, 25 + 354 + 55, 56 + 4 + 16);
+    let (x, y) = knopf(K_ORT);
+    tipp(&mut g, &mut t, x, y);
     bis(|| sys::tastatur_soll().0, "Suchfeld mit Tastatur (2)");
     std::thread::sleep(Duration::from_millis(300));
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > 360 - desktop::shell::LEISTE_H - HOEHE => (c.y1 + 2).min(360 - HOEHE),
-        _ => 360 - desktop::shell::LEISTE_H - HOEHE,
-    };
+    let oben = desktop::tastatur::oben();
     for c in "zuerich".chars() {
         let (_, x, y) = tastenmitte(c, 640).unwrap();
         tipp(&mut g, &mut t, x, oben + y);
@@ -163,7 +160,8 @@ fn wetter_per_touch() {
     let liste = fenster(&sys::foto().2);
     assert_ne!(liste, vorher, "Trefferliste sichtbar");
     foto("q2_treffer_zurueck");
-    tipp(&mut g, &mut t, 25 + 470 + 55, 56 + 14);
+    let (x, y) = knopf(K_ZURUECK);
+    tipp(&mut g, &mut t, x, y);
     std::thread::sleep(Duration::from_millis(400));
     assert!(fenster(&sys::foto().2) == vorher, "nach Zurück wieder die Wetteranzeige");
     assert_eq!(desktop::konfig::wetter_ort().map(|o| o.name), Some("Zürich, Schweiz".to_string()));
@@ -171,27 +169,19 @@ fn wetter_per_touch() {
     // Review 19.12. (Z16): leere Suche (nur Eingabe) fragt den Dienst nicht –
     // der Eingabedialog nimmt sie gar nicht an
     let anfragen = SUCHEN.load(Ordering::SeqCst);
-    tipp(&mut g, &mut t, 25 + 354 + 55, 56 + 4 + 16);
+    let (x, y) = knopf(K_ORT);
+    tipp(&mut g, &mut t, x, y);
     bis(|| sys::tastatur_soll().0, "Suchfeld mit Tastatur (3)");
     std::thread::sleep(Duration::from_millis(300));
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > 360 - desktop::shell::LEISTE_H - HOEHE => (c.y1 + 2).min(360 - HOEHE),
-        _ => 360 - desktop::shell::LEISTE_H - HOEHE,
-    };
+    let oben = desktop::tastatur::oben();
     let (x, y) = sondertaste("enter", 640);
     tipp(&mut g, &mut t, x, oben + y);
     std::thread::sleep(Duration::from_millis(400));
     assert!(titel_da("Search place"), "Eingabe bei leerem Feld: Dialog bleibt offen");
     assert_eq!(SUCHEN.load(Ordering::SeqCst), anfragen, "leere Suche ohne Anfrage");
-    // „Abbrechen“ (Arbeitsbereich 476..586 × 3..45 des Dialogs)
-    let (dx, dy) = kern::fenster::mit_welt(|w| {
-        w.stapel.iter().find_map(|&s| {
-            let fe = w.slots[s].as_ref()?.fenster.as_ref()?;
-            (fe.titel == "Search place").then(|| (fe.x, fe.y))
-        })
-    })
-    .expect("Suchdialog");
-    tipp(&mut g, &mut t, dx + 5 + 531, dy + 48 + 24);
+    // „Abbrechen“
+    let (x, y) = knopf(3);
+    tipp(&mut g, &mut t, x, y);
     bis(|| !titel_da("Search place") && !sys::tastatur_soll().0, "Suche abgebrochen");
     assert_eq!(desktop::konfig::wetter_ort().map(|o| o.name), Some("Zürich, Schweiz".to_string()));
     kern::zwangsbeenden(pid, 2000);

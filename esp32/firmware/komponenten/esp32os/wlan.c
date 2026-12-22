@@ -40,6 +40,8 @@ static volatile int64_t eigene_trennung_zeit;
 // Signal/Kanal/PHY zwischengespeichert (Abfrage geht über SDIO zum C6)
 static int64_t ap_zeit;
 static int ap_rssi, ap_kanal, ap_phy;
+// Z88: so alt darf das Signal höchstens sein (µs); die WLAN-Karte misst öfter
+volatile int esp32os_signal_alter = 3000000;
 // Ältere C6-Firmware kennt die Abfrage des ausgehandelten PHY-Modus nicht
 // (wartet 5 s auf eine Antwort). Erst fragen, wenn die Versionsabfrage
 // beantwortet wurde (gleiche RPC-Generation); bis dahin gilt, was der
@@ -282,7 +284,7 @@ int esp32os_wlan_zustand(esp32os_wlan_zustand_t *z) {
     if (!verbunden) return 0;
     // Signal höchstens alle 3 s beim C6 abfragen
     int64_t jetzt = esp_timer_get_time();
-    if (ap_zeit == 0 || jetzt - ap_zeit > 3000000) {
+    if (ap_zeit == 0 || jetzt - ap_zeit > esp32os_signal_alter) {
         wifi_ap_record_t ap;
         if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
             ap_rssi = ap.rssi;

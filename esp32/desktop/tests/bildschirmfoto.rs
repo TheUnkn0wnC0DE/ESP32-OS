@@ -95,7 +95,8 @@ fn bildschirmfoto_per_uhr_und_menue() {
     pruefen(&dateien(&ordner)[0]);
     bis(|| sys::fenster_liste().iter().any(|w| w.titel == "Screenshot"), "Meldung");
     let n = std::fs::metadata(&dateien(&ordner)[0]).unwrap().len();
-    assert!(n < 60_000, "PNG klein: {n} Bytes");
+    // mit dem weichen Hintergrundbild rund 190 KB
+    assert!(n < 260_000, "PNG klein: {n} Bytes");
     // Meldung schliessen (OK), dann über das Startmenü
     let ok = sys::fenster_liste().into_iter().find(|w| w.titel == "Screenshot").unwrap();
     let (mx, my, mw, mh) = kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.slots[ok.slot].as_ref().and_then(|s| s.fenster.as_ref()).map(|f| (f.x, f.y, f.w, f.h)).unwrap()));

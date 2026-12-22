@@ -3,7 +3,8 @@
 //! „nächster“ hin.
 
 use desktop::gesten::Gesten;
-use desktop::musik::{FX, FY, titel_mitte, zustand};
+use desktop::musik::{K_TITEL, zustand};
+use desktop::ui::knopf_mitte;
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -42,10 +43,11 @@ fn titelliste_wischen() {
     std::thread::sleep(Duration::from_millis(400));
 
     let mut g = Gesten::default();
-    let (x, y) = titel_mitte(0);
-    let (x, y) = (FX + 5 + x, FY + 48 + y);
+    let (x, y) = knopf_mitte("musik", K_TITEL).expect("Titel 1 zu sehen");
+    let halb = knopf_mitte("musik", K_TITEL + 5).map(|p| p.1);
+    assert!(knopf_mitte("musik", K_TITEL + 7).is_none() && halb.is_none_or(|h| h > y + 180), "die letzten Titel liegen ausserhalb");
     let mut t = 1000;
-    // dreimal nach oben wischen: ganz unten stehen die Titel 4 bis 8
+    // dreimal nach oben wischen: ganz unten steht der letzte Titel
     for _ in 0..3 {
         for i in 0..=12 {
             g.schritt(t, [Some((x, y + 120 - 10 * i)), None]);
@@ -56,6 +58,8 @@ fn titelliste_wischen() {
         t += 800;
         std::thread::sleep(Duration::from_millis(400));
     }
+    assert!(knopf_mitte("musik", K_TITEL).is_none(), "Titel 1 ist hinausgeschoben");
+    let (x, y) = knopf_mitte("musik", K_TITEL + 7).expect("Titel 8 zu sehen");
     for d in [0, 50] {
         g.schritt(t + d, [Some((x, y)), None]);
         std::thread::sleep(Duration::from_millis(5));
@@ -63,5 +67,5 @@ fn titelliste_wischen() {
     g.schritt(t + 100, [None, None]);
     std::thread::sleep(Duration::from_millis(60));
     g.schritt(t + 200, [None, None]);
-    bis(|| zustand().0 == "Titel 4.mp3", "erste Zeile ist nach dem Wischen Titel 4");
+    bis(|| zustand().0 == "Titel 8.mp3", "unterste Zeile ist nach dem Wischen Titel 8");
 }

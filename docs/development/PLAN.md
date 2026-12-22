@@ -4975,22 +4975,100 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Seite damit fertig ist. Nachweis: `umbau_mit_wartendem_bild` und
   `umbau_entfernt_wartendes_bild` (ohne Behebung schlägt der erste jedes
   Mal fehl), NetSurf-Suiten 79 (64 Bit) und 89 (i686) grün.
-- [ ] **Z81 Neue Oberfläche (Nutzer 22.12.: „Setze mehr Fokus auf das UI.
-  Ich möchte wirklich ein sehr gutes UI haben.“)** – Reihenfolge:
-  (a) Durchsicht aller Bildschirme (100 Befunde) und Entwürfe als Bilder;
-  die ersten drei lehnte der Nutzer am 22.12. ab („zu vibecoded … vielleicht
-  liquidglass oder so“) – Stil ist jetzt **Liquid Glass**;
-  (b) zentral im Kern: geglättete Schrift (Inter, OFL), Knöpfe,
-  Fensterrahmen, Farben für hell und dunkel; (c) Symbole: die alten
-  KolibriOS-Symbole bleiben Standard (Nutzer 22.12.: die neuen gefallen
-  „absolut gar nicht“), die gläsernen nur als Wahl; neue Seite
-  **Personalisieren** in den Einstellungen (Symbole, hell/dunkel, Klarheit
-  des Glases, Akzentfarbe, Hintergrundbild, Widgets);
-  (d) Desktop, Taskleiste, Startmenü, Schnelleinstellungen; (e) gemeinsame
-  Bausteine (Schalter, Regler, Listen mit Wischen) und die Programme
-  nacheinander darauf umstellen; (f) Review, Board: Zeichenzeiten und
-  Bildschirmfotos auf beiden Geräten. Die Geometrie (Titelleiste, Ränder,
-  Taskleiste) bleibt, damit auch die C-Programme passen.
+- [x] **Z81 Neue Oberfläche (Nutzer 22.12.: „Setze mehr Fokus auf das UI.
+  Ich möchte wirklich ein sehr gutes UI haben.“)** – Verlauf der
+  Entscheide: drei erste Entwürfe „zu vibecoded“ → **Liquid Glass**;
+  Symbole „Klarglas“ verworfen → einfache Formen (Material Icons) auf dünner
+  klarer Kachel; alles soll frei wählbar sein, auch „oldschool, so wie es
+  früher war“; und am Schluss klar getrennt: der alte Stil heisst
+  **„KolibriOS“** (Kolibri, Name, alte Symbole, Vorgabe am Gerät), alle
+  anderen Stile tragen Logo und Namen von **ESP32-OS**.
+  - Kern: geglättete Schrift (Inter, JetBrains Mono; `glatt.rs`,
+    `packen.rs`, `werkzeuge/schrift_bauen.py`), Glas mit Brechung am Rand
+    (`glas.rs`), Farben je Stil und Design (`thema.rs`), runde Fenster mit
+    Schatten, Aufleuchten beim Antippen, Einblenden neuer Fenster
+    (abschaltbar), Schwung beim Wischen.
+  - Desktop: Startmenü als Raster mit Ordnern, schwebende Taskleiste,
+    Schnelleinstellungen (`schnell.rs`), Sperrbild, Tastatur, Einstellungen
+    mit Seitenleiste und „Personalisieren“ (Stil, Design, Glas,
+    Animationen, 9 Akzentfarben, 7 Symbolsätze, 5 neue Hintergründe je hell
+    und dunkel, Verläufe, eigenes Bild, Widgets).
+  - Alle Programme auf gemeinsame Bausteine umgestellt (`kolibri/src/ui.rs`),
+    auch PasswordGen und TinyHashView. Minenfeld hat neu die Stufe „Leicht“.
+  - Stil „KolibriOS“: `desktop/src/alt.rs`, `alt/` – Oberfläche, Fenster,
+    Dialoge, Einstellungen, Sperrbild wie in 11b3ca2; nur das
+    Wetter-Symbol ist neu.
+  - Umfang: Bilder und Schriften gepackt, NetSurf mit -Os übersetzt (Layout,
+    Zeichnen und Zerleger bleiben -O2), Zeichennamen (116 → 27 KB) und
+    IDNA-Tabellen (40 → 5 KB) dichter gepackt.
+  - Nachweis: alle Tests (787 ok, FEHLER=0), rund 240 erneuerte
+    Erwartungsbilder einzeln angesehen; Guition 36 + 16 min durch alle fünf
+    Aussehen und alle Programme, 591 Programmstarts, 0 Abstürze, Speicher
+    stabil (`docs/nachweise/z81/guition_dauerlauf.txt`); Fotos vom Gerät
+    `docs/nachweise/z81/guition_stile.jpg`. Umfang: Waveshare 5.932.800 B,
+    Guition 5.928.112 B (97,3 % seines Platzes).
+  - Übergänge (Nutzer 22.12.: „animationen hatt es keine oder ?“,
+    `kern/src/abgang.rs`): Das alte Bild liegt über dem neuen und blendet
+    aus – beim Schliessen, Minimieren, nach einem Tipp, der die Seite ändert
+    (halb gezeichnete Seiten sind nie zu sehen), und beim Wechsel von Stil,
+    Design oder Hintergrund über den ganzen Schirm. Die Programme selbst
+    kennen das nicht. Am Guition 3–15 Stufen je Übergang, im Mittel 46
+    Bilder/s (vor dem Beschränken auf den geänderten Teil 40). Schneller
+    gezeichnet: Fensterschatten 13,7 → 3,7 ms, Fenstergrund 44 → 29 ms.
+- [x] **Z85 Glas-Insel** (Idee nach „meh, finde ich nicht so cool“ zur
+  ersten Liste: Game Boy, zweiter Bildschirm usw.) – Musik, Radio, Timer
+  und Übertragungen im Hintergrund als Pille in der Taskleiste; ein
+  Tipp öffnet eine Karte mit Tasten (Wischen zeigt auch hier die
+  Übersicht; am Gerät ging je nach Fingerlage mal das eine, mal das andere auf) (`desktop/src/insel.rs`,
+  `kern::fenster::knopf_druecken`). Test `desktop/tests/insel.rs`.
+  Nachweis Board (Guition, 22.12.): Timer als Pille, Karte per Tipp, Pause
+  hält den Timer an (`docs/nachweise/z81/guition_insel_uebersicht_karte.jpg`,
+  `guition_neu_log.txt`).
+- [x] **Z86 App-Übersicht** – Wischen von der Taskleiste nach oben oder „+N“:
+  alle Fenster als Karten, antippen, wegwischen, alle schliessen
+  (`desktop/src/uebersicht.rs`, `kern/src/vorschau.rs`). Test
+  `desktop/tests/uebersicht.rs`. Nachweis Board: fünf Fenster als Karten,
+  Karte angetippt, alle geschlossen (dieselben Dateien).
+- [ ] **Z87 Musik und Radio auf dem Sperrbildschirm** bedienen
+  (`sperre.rs`). Test in `insel.rs`. Nachweis Board: folgt.
+- [x] **Z88 WLAN-Karte** – Reiter „Karte“ der WLAN-Analyse: Wände mit dem
+  Finger, Tipp misst das Signal an der Stelle, Farben dazwischen, gespeichert
+  (`desktop/src/wlankarte.rs`). Während der Messung fragt der Treiber den C6
+  alle 0,35 s statt alle 3 s. Test `desktop/tests/wlananalyse.rs`.
+  Nachweis Board: zwei Messungen mit −73 dBm eingezeichnet, danach
+  zurückgenommen (dieselben Dateien).
+- [x] **Z89 Widget „Nächster Termin“** auf dem Desktop (heute oder morgen,
+  Tipp öffnet den Kalender) und einmaliger Hinweis auf die App-Übersicht
+  beim zweiten Fenster. Tests `widgets.rs`, `uebersicht.rs`. Die
+  Glas-Insel lässt sich unter „Personalisieren“ abschalten.
+- [x] **Z90 Mitteilungen** – Meldungen verschwanden nach 4 s für immer. Die
+  letzten 20 stehen jetzt in den Schnelleinstellungen (blättern, löschen),
+  ein Punkt bei der Uhr zeigt Ungelesenes (`notify.rs`, `schnell.rs`).
+  Test `desktop/tests/mitteilungen.rs`. Nachweis Board: Meldung und Punkt
+  bei der Uhr (dieselben Dateien).
+- Review Z85–Z88 (22.12., Subagent): elf Befunde, alle behoben – u. a. lief
+  die Pille leer, solange das Programm vorn war; ein Tipp auf die
+  Taskleiste verdeckte sie; die Übersicht bemerkte „Start“ nicht.
+- Zweites Review Z85–Z90 (22.12., Subagent): vier Befunde, alle behoben und
+  mit Test. (1) Schwer: „Entsperren“ liegt genau über „Alle schliessen“ der
+  Übersicht darunter, der Tipp schloss alle Programme; jetzt erfährt sie nur
+  noch Drücke auf die Taskleiste und endet mit der Sperre. (2) Die
+  Schnelleinstellungen blieben hinter dem Kalender stehen. (3) Mehrere
+  empfangene Dateien ergeben eine Mitteilung statt je eine. (4) Lange
+  Dateinamen stehen in der Liste an einem Stück.
+  Dabei gefunden: Mitteilungen lagen nie über den anderen Fenstern, weil sie
+  das verlangten, bevor es ihr Fenster gab; und ein sehr kurzer Tipp
+  schloss sie nicht. Beides behoben (`notify.rs`).
+- Startmenü beim ersten Öffnen: 100–120 ms gingen fürs Auspacken der Symbole
+  weg. Die Taskleiste holt sie jetzt vorab (`startmenue::vorrat`), und das
+  Menü malt seine Zellen reihenweise statt einzeln (jedes `sys::malen`
+  wartet auf die Fensterwelt). Am Guition erstes Öffnen 468 → 330 ms, im
+  Mittel über drei 383 → 331 ms.
+- [x] **Z83 Browser im neuen Aussehen** – Werkzeugleiste (Zurück, Vor,
+  Neu laden/Anhalten, Adresse, Stern, Tabs, Menü), schmale Bildlaufleisten,
+  geglättete Schrift, neue Startseite, kurze deutsche Fehlermeldungen; im
+  Stil „KolibriOS“ die Pixelschrift. Nachweis: NetSurf-Suiten (64 Bit und
+  i686) grün, `browser_menue`; in jeder Runde der Dauerläufe zu Z81 offen.
 - [x] **Z84 Absturz nach zwei WLAN-Suchen** (22.12., steckt auch in 1.2) –
   Die Liste der Netznamen im WLAN-Treiber (`firmware/src/wlan.rs`,
   `ROH_NAMEN`) legte ihr Sperrobjekt im Heap des Programms an, das zuerst

@@ -1,12 +1,13 @@
 //! Z63-Nachweis (PC, 640×360): Schach per Touch. Start → Spiele → Schach
 //! setzt eine gespeicherte Partie fort (Schäfermatt in einem Zug: Dh5xf7#);
 //! „Neues Spiel“, e2 antippen (Feld grün, Zielpunkte), e4 antippen, der
-//! Computer antwortet; „Zurück“ nimmt beides zurück; Umwandlung a7-a8 mit
-//! Auswahl „Springer“ im Menü; „Schwarz spielen“ dreht das Brett, der
-//! Computer eröffnet; die Partie steht in der Konfiguration.
+//! Computer antwortet; „Zug zurück“ nimmt beides zurück; Umwandlung a7-a8 mit
+//! Auswahl „Springer“ neben dem Brett (daneben getippt: abgebrochen);
+//! „Schwarz spielen“ dreht das Brett, der Computer eröffnet; die Partie steht
+//! in der Konfiguration.
 
 use desktop::gesten::Gesten;
-use desktop::schach::{self, FX, FY, K_FARBE, K_NEU, K_ZURUECK, feld_mitte, knopf_mitte, zuletzt};
+use desktop::schach::{self, FX, FY, K_FARBE, K_NEU, K_UMWANDLUNG, K_ZURUECK, WAHL, ZIEL, feld_mitte, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -45,6 +46,13 @@ impl Finger {
 
 fn skin() -> i32 {
     kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.skin.hoehe))
+}
+
+/// Mitte eines Knopfs auf dem Bildschirm.
+fn knopf(id: u32) -> (i32, i32) {
+    // das Fenster kann schon offen, aber noch nicht gezeichnet sein
+    bis(|| desktop::ui::knopf_mitte("schach", id).is_some(), "Knopf gezeichnet");
+    desktop::ui::knopf_mitte("schach", id).unwrap_or_else(|| panic!("Knopf {id}"))
 }
 
 /// Arbeitsbereich → Bildschirm.
@@ -98,11 +106,22 @@ fn schach_per_touch() {
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
     // Start → Spiele → Schach
+    // (auf die Knöpfe warten statt auf die Uhr: unter Last dauert es länger)
     f.tippen((40, 340));
-    std::thread::sleep(Duration::from_millis(500));
-    f.tippen(desktop::shell::menue_eintrag_mitte("@spiele").expect("Spiele"));
+    let steht = |p: (i32, i32)| {
+        kern::fenster::mit_welt(|w| {
+            w.slots.iter().flatten().any(|f| {
+                f.name == "@menu" && f.neuzeichnen_seit.is_none() && f.fenster.as_ref().is_some_and(|w| w.knoepfe.iter().any(|k| (k.x..k.x + k.w).contains(&(p.0 - w.x)) && (k.y..k.y + k.h).contains(&(p.1 - w.y))))
+            })
+        })
+    };
+    let p = desktop::shell::menue_eintrag_mitte("@spiele").expect("Spiele");
+    bis(|| steht(p), "Startmenü");
+    f.tippen(p);
+    let p = desktop::shell::menue_eintrag_mitte_in("spiele", "schach").expect("schach");
     std::thread::sleep(Duration::from_millis(600));
-    f.tippen(desktop::shell::menue_eintrag_mitte_in("spiele", "schach").expect("schach"));
+    bis(|| steht(p), "Ordner Spiele");
+    f.tippen(p);
     bis(|| offen() && zuletzt().contains("Zug 0, DuDran"), "gespeicherte Partie");
 
     // Matt in einem Zug: Dh5xf7#
@@ -116,14 +135,14 @@ fn schach_per_touch() {
     assert!(zuletzt().starts_with("Zug 1, Vorbei"), "{}", zuletzt());
 
     // Neues Spiel: e2 wählen – Feld grün, Punkt auf e4
-    f.tippen(b(knopf_mitte(K_NEU)));
+    f.tippen(knopf(K_NEU));
     bis(|| zuletzt().starts_with("Zug 0, DuDran"), "neues Spiel");
     f.tippen(b(feld_mitte("e2", true)));
     std::thread::sleep(Duration::from_millis(300));
     let (ex, ey) = b(feld_mitte("e2", true));
-    assert!(nah(pixel((ex - 13, ey - 13)), 0x8CC56B), "e2 gewählt: {:06X}", pixel((ex - 13, ey - 13)));
-    assert!(nah(pixel(b(feld_mitte("e4", true))), 0x5A7D45), "Zielpunkt e4");
-    assert!(!nah(pixel(b(feld_mitte("e5", true))), 0x5A7D45), "kein Punkt auf e5");
+    assert!(nah(pixel((ex - 13, ey - 13)), WAHL), "e2 gewählt: {:06X}", pixel((ex - 13, ey - 13)));
+    assert!(nah(pixel(b(feld_mitte("e4", true))), ZIEL), "Zielpunkt e4");
+    assert!(!nah(pixel(b(feld_mitte("e5", true))), ZIEL), "kein Punkt auf e5");
     foto("z63_auswahl");
     f.tippen(b(feld_mitte("e4", true)));
     bis(|| zuletzt().starts_with("Zug 2, DuDran"), "Computer antwortet");
@@ -154,7 +173,7 @@ fn schach_per_touch() {
     bis(|| offen() && zuletzt() == vorher, "Partie mit letztem Zug wieder da");
 
     // Zurück: eigener Zug und Antwort
-    f.tippen(b(knopf_mitte(K_ZURUECK)));
+    f.tippen(knopf(K_ZURUECK));
     bis(|| zuletzt().starts_with("Zug 0, DuDran"), "zurückgenommen");
     assert!(ini(&wurzel).contains("schach=1;w;rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"));
 
@@ -165,36 +184,31 @@ fn schach_per_touch() {
     bis(|| offen() && zuletzt().contains("Zug 0, DuDran"), "Umwandlungsstellung");
     f.tippen(b(feld_mitte("a7", true)));
     f.tippen(b(feld_mitte("a8", true)));
-    // Menü: Dame, Turm, Läufer, Springer
-    let menue = || {
-        kern::kern_abschnitt(|| {
-            kern::fenster::mit_welt(|w| {
-                let fe = w
-                    .fenster_liste()
-                    .into_iter()
-                    .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                    .find(|fe| fe.titel.is_empty() && fe.w == 180)?;
-                let k = fe.knoepfe.iter().find(|k| k.id == 13)?;
-                Some((fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2))
-            })
-        })
-    };
-    bis(|| menue().is_some(), "Umwandlungsmenü");
+    // Auswahl neben dem Brett: Dame, Turm, Läufer, Springer
+    let auswahl = || desktop::ui::knopf_mitte("schach", K_UMWANDLUNG + 3);
+    bis(|| auswahl().is_some(), "Umwandlungsauswahl");
+    // aufs Brett getippt: abgebrochen, der Bauer steht noch auf a7
+    f.tippen(b(feld_mitte("e5", true)));
+    bis(|| auswahl().is_none(), "Auswahl abgebrochen");
+    assert!(zuletzt().contains("Zug 0, DuDran"), "{}", zuletzt());
+    f.tippen(b(feld_mitte("a7", true)));
+    f.tippen(b(feld_mitte("a8", true)));
+    bis(|| auswahl().is_some(), "Umwandlungsauswahl wieder");
     foto("z63_umwandlung");
-    f.tippen(menue().unwrap());
+    f.tippen(auswahl().unwrap());
     // König und Springer gegen König: Remis
     bis(|| zuletzt().contains("Vorbei, Some(Material)"), "umgewandelt, zu wenig Material");
     assert!(ini(&wurzel).contains("schach=1;w;N"), "Springer auf a8: {}", ini(&wurzel));
     assert!(ini(&wurzel).contains(";a7a8n"), "Zug gespeichert: {}", ini(&wurzel));
 
     // Schwarz spielen: Brett gedreht, Computer eröffnet mit Weiss
-    f.tippen(b(knopf_mitte(K_FARBE)));
+    f.tippen(knopf(K_FARBE));
     bis(|| zuletzt().starts_with("Zug 1, DuDran"), "Computer eröffnet");
     assert!(ini(&wurzel).contains("schach=1;b;"));
     // nur der Zug des Computers: nichts zurückzunehmen (er zöge sonst gleich
     // wieder)
     let eroeffnet = zuletzt();
-    f.tippen(b(knopf_mitte(K_ZURUECK)));
+    f.tippen(knopf(K_ZURUECK));
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(zuletzt(), eroeffnet);
     // auf dem gedrehten Brett tippen: e7–e5

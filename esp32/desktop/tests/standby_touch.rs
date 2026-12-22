@@ -23,6 +23,8 @@ fn titel() -> Vec<String> {
 
 #[test]
 fn ruhezustand_aus_dem_menue() {
+    // wie am Gerät ohne eigene Wahl; Lagen und Abläufe gelten für diesen Stil
+    kern::thema::vorgabe_setzen(kern::thema::OLDSCHOOL);
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();

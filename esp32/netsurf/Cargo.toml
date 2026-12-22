@@ -9,9 +9,8 @@ license = "GPL-2.0-only"
 [dependencies]
 # B8: Bilddekoder des Systems (JPEG inkl. progressiv, PNG) für c/bild.c
 kolibri = { path = "../kolibri" }
-
-# 32 Bit (i686, Board): NetSurf als ESP32-OS-Programm „browser“
-[target.'cfg(target_pointer_width = "32")'.dependencies]
+# Z83: Schrift und Farben der Oberfläche; 32 Bit (i686, Board): NetSurf als
+# ESP32-OS-Programm „browser“
 kern = { path = "../kern" }
 
 [dev-dependencies]

@@ -75,7 +75,7 @@ fn beenden() -> (i32, i32) {
     (AX + BEENDEN.0 + BEENDEN.2 / 2, AY + BEENDEN.1 + BEENDEN.3 / 2)
 }
 
-/// Statuszeile (links vom Knopf) zeigt roten Text (Hinweis/Fehler)?
+/// Statuszeile (links vom Knopf) zeigt das Warnzeichen (orange)?
 fn status_rot() -> bool {
     let (w, _, px) = sys::foto();
     let y0 = (AY + BEENDEN.1) as usize;
@@ -83,7 +83,7 @@ fn status_rot() -> bool {
         (AX as usize + 8..AX as usize + 420).any(|x| {
             let p = px[y * w as usize + x];
             let (r, g, b) = ((p >> 16 & 255) as i32, (p >> 8 & 255) as i32, (p & 255) as i32);
-            r > g + 80 && r > b + 80
+            r > g + 50 && r > b + 80
         })
     })
 }

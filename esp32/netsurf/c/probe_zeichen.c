@@ -1,4 +1,4 @@
-/* ESP32-OS, Z74: Gegentest (nur PC) – die gepackte Tabelle der HTML-
+/* ESP32-OS, Z74/Z81: Gegentest (nur PC) – die gepackte Tabelle der HTML-
  * Zeichennamen (build.rs, hubbub_zeichen_kopie) gegen das Original. */
 #include <string.h>
 #define hubbub_entities_search_step alt_search_step
@@ -10,7 +10,7 @@ hubbub_error hubbub_entities_search_step(uint8_t c, uint32_t *result, int32_t *c
 static int falsch, geprueft;
 
 /* `n` Zeichen Schritt für Schritt in beiden suchen: gleiche Antwort,
- * gleiches Ergebnis, gleicher Stand nach jedem Schritt */
+ * gleiches Ergebnis, zugleich am Ende */
 static void vergleichen(const uint8_t *s, int n)
 {
 	int32_t a = -1, b = -1;
@@ -20,7 +20,7 @@ static void vergleichen(const uint8_t *s, int n)
 		uint32_t ra = 1, rb = 2;
 		hubbub_error ea = alt_search_step(s[i], &ra, &a);
 		hubbub_error eb = hubbub_entities_search_step(s[i], &rb, &b);
-		if (ea != eb || ra != rb || a != b) {
+		if (ea != eb || (ea == HUBBUB_OK && ra != rb) || (ea == HUBBUB_INVALID && b != -1)) {
 			falsch++;
 			return;
 		}

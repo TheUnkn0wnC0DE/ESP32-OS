@@ -1,7 +1,9 @@
 //! Z18 (Review 19.12.): mehr Fenster, als Einträge in die Taskleiste
 //! passen. Vorher hatten die übrigen gar keinen Eintrag – minimiert waren
 //! sie nicht mehr zu erreichen. Jetzt wird der letzte Platz „+N“, jeder Tipp
-//! darauf holt das nächste verdeckte Fenster nach vorn (reihum).
+//! darauf holt das nächste verdeckte Fenster nach vorn (reihum). Das gilt im
+//! Stil „KolibriOS“; in den neuen Stilen öffnet „+N“ die App-Übersicht mit
+//! allen Fenstern (Z86).
 use kern::{KernAlloc, sys};
 use std::time::{Duration, Instant};
 
@@ -53,24 +55,26 @@ fn ueberzaehlige_fenster_ueber_plus_n() {
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     desktop::shell::anwendungen_setzen(&desktop::anwendungen());
+    kern::thema::STIL.store(kern::thema::OLDSCHOOL, std::sync::atomic::Ordering::SeqCst);
     let leiste = kern::starte_name("@taskbar").unwrap();
     std::thread::sleep(Duration::from_millis(1000));
-    let programme = ["rechner", "uhr", "kalender", "info", "umrechner", "zahlenschieber", "minenfeld", "sudoku", "vier"];
+    let programme = ["rechner", "uhr", "kalender", "info", "umrechner", "zahlenschieber", "minenfeld", "sudoku", "vier", "schlange", "solitaer", "notizen", "taskmanager"];
     let mut pids = Vec::new();
     for p in programme {
         let pid = kern::starte_name(p).unwrap();
         bis(|| sys::fenster_liste().iter().any(|f| f.pid == pid), p);
         pids.push(pid);
     }
-    // PC ohne Akku und WLAN: 416 px frei, Einträge 56 px → 7 Plätze: 6
-    // Einträge und „+3“
-    bis(|| knoepfe(leiste).0 == 6 && knoepfe(leiste).1.is_some(), "6 Einträge und +N");
+    // mehr Fenster als Plätze: der letzte Platz ist „+N“
+    bis(|| knoepfe(leiste).1.is_some() && knoepfe(leiste).0 < programme.len(), "Einträge und +N");
     std::thread::sleep(Duration::from_millis(300));
+    let sichtbar = knoepfe(leiste).0;
+    assert!(sichtbar >= 6, "nur {sichtbar} Einträge");
     let (w, h, px) = sys::foto();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("z18_taskleiste_plus.png"), &spatz::image::encode_png(w, h, &px));
     // alle verdeckten minimieren: ohne „+N“ wären sie nicht mehr erreichbar
-    let verdeckt = &pids[6..];
+    let verdeckt = &pids[sichtbar..];
     for &p in verdeckt {
         assert!(sys::minimieren(1, p) != u32::MAX);
     }
@@ -86,8 +90,22 @@ fn ueberzaehlige_fenster_ueber_plus_n() {
             bis(|| aktiv() == Some(p), &format!("Runde {runde}: +N holt {p}"));
         }
     }
-    // ein Fenster weniger: alle haben wieder einen Eintrag (7 ≤ 7 Plätze)
-    kern::zwangsbeenden(pids[8], 2000);
-    kern::zwangsbeenden(pids[7], 2000);
-    bis(|| knoepfe(leiste) == (7, None), "7 Einträge ohne +N");
+    // im Glas: „+N“ zeigt die Übersicht mit allen dreizehn
+    desktop::konfig::stil_setzen(kern::thema::GLAS);
+    bis(|| kern::fenster::mit_welt(|w| w.slots.iter().flatten().any(|f| f.pid == leiste && f.neuzeichnen_seit.is_none() && !f.redraw)), "Leiste neu");
+    std::thread::sleep(Duration::from_millis(1200));
+    let mehr = knoepfe(leiste).1.expect("+N im Glas");
+    tippen(mehr);
+    bis(|| desktop::uebersicht::karte_mitte(programme.len() - 1).is_some(), "dreizehn Karten");
+    let (x, y) = desktop::uebersicht::karte_mitte(12).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    tippen((x, y));
+    bis(|| aktiv() == Some(pids[12]), "die letzte Karte geholt");
+    desktop::konfig::stil_setzen(kern::thema::OLDSCHOOL);
+    std::thread::sleep(Duration::from_millis(1200));
+    // so viele Fenster wie Plätze: alle haben wieder einen Eintrag
+    for &p in &pids[sichtbar + 1..] {
+        kern::zwangsbeenden(p, 2000);
+    }
+    bis(|| knoepfe(leiste) == (sichtbar + 1, None), "alle Einträge ohne +N");
 }

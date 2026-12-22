@@ -10,6 +10,7 @@ pub mod boxlib;
 pub mod dekoder;
 pub mod kodierer;
 pub mod konsole;
+pub mod ui;
 pub mod dialog;
 pub mod libimg;
 pub mod libini;

@@ -18,7 +18,8 @@
 //! Tipps gehen denselben Weg wie die des Bildschirms: [`finger`] liefert
 //! sie der Gestenerkennung in `Desktop::update`.
 
-use crate::dateiserver::{Verbindung, antwort, eigene_adresse, neuer_schluessel};
+use crate::dateiserver::{FH, FW, FX, FY, K_STOPP, K_WLAN, Verbindung, antwort, eigene_adresse, neuer_schluessel, stand_lage, stopp_lage};
+use crate::ui::{self, Art, Schrift};
 use core::sync::atomic::{
     AtomicBool, AtomicU32,
     Ordering::{Acquire, Relaxed, Release},
@@ -31,10 +32,6 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 8081;
-const FX: i32 = 40;
-const FY: i32 = 10;
-const FW: i32 = 560;
-const FH: i32 = 290;
 /// Mindestabstand zweier Bilder
 const TAKT: Duration = Duration::from_millis(40);
 /// Höhe eines Streifens beim Vergleichen
@@ -628,45 +625,31 @@ fn beantworten(v: &mut Verbindung, kopf: &str, schluessel: &str, w: usize, h: us
     }
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, gast: Option<&Gast>, fehler: Option<&str>) {
     sys::neuzeichnen(1);
     let titel = if gast.is_some() { t("Remote control - connected", "Fernbedienung - verbunden") } else { t("Remote control", "Fernbedienung") };
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some(titel));
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(titel));
     // der Titel aus `fenster` gilt nur beim Öffnen
     sys::titel(titel);
-    if let Some(f) = fehler {
-        text(12, 12, f, 0xB03030);
-    } else if let Some(ip) = adresse {
-        let url = format!("http://{ip}:{port}/{schluessel}/");
-        text(12, 8, t("Open in a browser (PC or phone, same Wi-Fi):", "Im Browser öffnen (PC oder Handy, selbes WLAN):"), 0x303030);
-        if let Some(q) = crate::qr::kodieren(&url) {
-            let s = (156 / (q.groesse + 8)).max(2);
-            let seite = ((q.groesse + 8) * s) as u32;
-            sys::bild(&q.bild(s), seite << 16 | seite, 12 << 16 | 30);
-        }
-        // Text rechts neben dem QR-Code (höchstens 156 px breit)
-        let x = 176;
-        text(x, 36, &url, 0x1A4A8A);
-        match gast {
-            Some(g) => text(x, 64, &format!("{} {}", t("Connected:", "Verbunden:"), g.von), 0x206030),
-            None => text(x, 64, t("Nobody connected", "Niemand verbunden"), 0x505A68),
-        }
+    ui::seite();
+    if !crate::dateiserver::hindernis_zeichnen(adresse.is_some(), fehler) {
+        crate::dateiserver::adresse_zeichnen(&format!("http://{}:{port}/{schluessel}/", adresse.unwrap_or_default()), false);
+        let f = ui::farben();
+        let (x, y, w, _) = stand_lage(false);
+        let wer = gast.map_or_else(|| t("Nobody connected", "Niemand verbunden").to_string(), |g| format!("{} {}", t("Connected:", "Verbunden:"), g.von));
         let hinweise = [
-            t("Minimise this window to use the desktop.", "Fenster minimieren, um den Desktop zu sehen."),
-            t("Closing it ends the access.", "Schliessen beendet den Zugriff."),
+            t("Minimise to see the desktop.", "Minimieren zeigt den Desktop."),
+            t("Closing ends the access.", "Schliessen beendet den Zugriff."),
             t("Not encrypted: own Wi-Fi only.", "Unverschlüsselt: nur im eigenen WLAN."),
         ];
-        for (i, z) in hinweise.iter().enumerate() {
-            text(x, 96 + i as i32 * 20, z, 0x505A68);
-        }
-    } else {
-        text(12, 12, t("No Wi-Fi - connect in Settings > Wi-Fi", "Kein WLAN - in Einstellungen > WLAN verbinden"), 0xB03030);
+        sys::malen(|z| {
+            crate::dateiserver::z_punkt(z, x, y + 9, w, &wer, gast.is_some());
+            for (i, s) in hinweise.iter().enumerate() {
+                ui::z_text(z, x, y + 31 + i as i32 * 18, w, Schrift::Klein, s, f.text2);
+            }
+        });
+        ui::knopf(K_STOPP, stopp_lage(), Art::Normal, t("Stop", "Beenden"));
     }
-    crate::shell::knopf_mit_text(2, FW - 10 - 130, FH - 48 - 5 - 46, 120, 40, 0xD8DDE4, t("Stop", "Beenden"), 0);
     sys::neuzeichnen(2);
 }
 
@@ -710,7 +693,13 @@ pub fn programm() {
         let mut ende = false;
         match e {
             2 => while sys::taste() & 0xFF != 1 {},
-            3 => ende = matches!(sys::knopf_id() >> 8, 1 | 2),
+            3 => match sys::knopf_id() >> 8 {
+                1 | K_STOPP => ende = true,
+                K_WLAN => {
+                    crate::einstellungen::oeffnen("wifi");
+                }
+                _ => {}
+            },
             _ => {}
         }
         let jetzt = eigene_adresse();

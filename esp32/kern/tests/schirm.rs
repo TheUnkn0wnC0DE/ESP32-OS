@@ -53,6 +53,7 @@ fn vergleiche(schirm: &mut Schirm) -> i64 {
 
 #[test]
 fn dirty_rects_gleich_vollbild_und_klein() {
+    kern::thema::STIL.store(kern::thema::OLDSCHOOL, std::sync::atomic::Ordering::Relaxed);
     kern::init(&kern::PC, P);
     kern::fenster::bildschirm(640, 360);
     let mut schirm = Schirm::default();

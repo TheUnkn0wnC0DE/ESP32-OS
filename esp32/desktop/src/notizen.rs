@@ -14,6 +14,7 @@
 //! der SD-Karte), ohne SD-Karte `/rd/1/Notizen` (interne Partition).
 
 use crate::dateimanager;
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use kern::{datei, sys};
 
 // Fenster (Arbeitsbereich-Koordinaten)
@@ -47,11 +48,11 @@ pub const KNOPF_H: i32 = 40;
 /// ebenfalls bei 64 KB (in UTF-8 gerechnet).
 const MAX_DATEI: usize = 64 * 1024;
 
-const K_NEU: u32 = 2;
-const K_SPEICHERN: u32 = 3;
-const K_TEXT: u32 = 4;
-const K_LOESCHEN: u32 = 5;
-const K_EINTRAG: u32 = 100;
+pub const K_NEU: u32 = 2;
+pub const K_SPEICHERN: u32 = 3;
+pub const K_TEXT: u32 = 4;
+pub const K_LOESCHEN: u32 = 5;
+pub const K_EINTRAG: u32 = 100;
 
 const ZEICHEN_B: i32 = 8;
 const ZEILE_T: i32 = 18;
@@ -78,7 +79,8 @@ struct Zustand {
     text: Vec<char>,
     marke: usize,
     geaendert: bool,
-    status: Option<(String, u32)>,
+    /// Meldung und ob es gut ging
+    status: Option<(String, bool)>,
     /// Tastatur offen: die Zeile der Schreibmarke steht oben (die Tastatur
     /// liegt direkt darunter und ist höher als der Platz darunter)
     fokus: bool,
@@ -120,10 +122,6 @@ fn t(en: &'static str, de: &'static str) -> &'static str {
 
 fn text(x: i32, y: i32, s: &str, farbe: u32) {
     sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, farbe: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
 }
 
 fn verbinden(ordner: &str, name: &str) -> String {
@@ -261,52 +259,75 @@ pub fn zeichen_zuletzt() -> u32 {
 }
 
 fn zeichnen(z: &Zustand) {
+    let f = ui::farben();
     sys::neuzeichnen(1);
     let titel = match &z.name {
-        Some(n) => format!("{} - {n}{}", t("Notes", "Notizen"), if z.geaendert { " *" } else { "" }),
-        None => format!("{} - {}{}", t("Notes", "Notizen"), t("new", "neu"), if z.geaendert { " *" } else { "" }),
+        Some(n) => format!("{n}{}", if z.geaendert { " *" } else { "" }),
+        None => format!("{}{}", t("New note", "Neue Notiz"), if z.geaendert { " *" } else { "" }),
     };
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF2F0EA, 0, Some(&titel));
+    let titel = format!("{} - {titel}", t("Notes", "Notizen"));
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | ui::fenstergrund(0xF2F0EA), 0, Some(&titel));
     // Funktion 0 setzt den Titel nur beim Anlegen (71.1 danach)
     sys::titel(&titel);
+    ui::seite();
     let tipp = schreibmodus(z);
     z.modus.set(tipp);
     let (neu, speichern) = if tipp { (NEU_TIPP, SPEICHERN_TIPP) } else { (NEU, SPEICHERN) };
-    // Beschriftung: normal mit Rand links, im Schreibmodus mittig
-    let tx = |(x, w): (i32, i32), s: &str| if tipp { x + (w - s.chars().count() as i32 * ZEICHEN_B) / 2 } else { x + 8 };
-    knopf(K_NEU, neu.0, KNOPF_Y, neu.1, KNOPF_H, 0xD8D8D8);
-    let s = t("New", "Neu");
-    text(tx(neu, s), KNOPF_Y + 12, s, 0x202020);
+    let lage = |(x, w): (i32, i32)| -> Lage { (x, KNOPF_Y, w, KNOPF_H) };
+    ui::knopf(K_NEU, lage(neu), Art::Normal, t("New", "Neu"));
     let speicherbar = z.geaendert && !z.nur_lesen;
-    knopf(K_SPEICHERN, speichern.0, KNOPF_Y, speichern.1, KNOPF_H, if speicherbar { 0x3A7BD5 } else { 0xD8D8D8 });
-    let s = t("Save", "Speichern");
-    text(tx(speichern, s), KNOPF_Y + 12, s, if speicherbar { 0xFFFFFF } else { 0x202020 });
+    // auch ohne Änderung antippbar (sagt, warum nichts geschieht)
+    ui::knopf(K_SPEICHERN, lage(speichern), if speicherbar { Art::Haupt } else { Art::Normal }, t("Save", "Speichern"));
     // Z41: Löschen – zweimal tippen (wie beim Verwerfen), dann Papierkorb
     if !tipp && z.name.is_some() && !z.nur_lesen {
         let scharf = z.verwerfen == Some(K_LOESCHEN);
-        knopf(K_LOESCHEN, LOESCHEN.0, KNOPF_Y, LOESCHEN.1, KNOPF_H, if scharf { 0xC03030 } else { 0xD8D8D8 });
-        let s = t("Delete", "Löschen");
-        text(LOESCHEN.0 + 8, KNOPF_Y + 12, s, if scharf { 0xFFFFFF } else { 0x202020 });
+        ui::knopf(K_LOESCHEN, lage(LOESCHEN), if scharf { Art::Gefahr } else { Art::Normal }, t("Delete", "Löschen"));
     }
     // Liste (ab `oben`; Wischen blättert) – im Schreibmodus läge sie unter
     // der Tastatur
-    for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(if tipp { 0 } else { LISTE_ZEILEN }) {
-        let y = LISTE_Y + (i - z.oben) as i32 * ZEILE_H;
-        let gewaehlt = z.name.as_deref() == Some(n.as_str());
-        knopf(K_EINTRAG + i as u32, LISTE_X, y, LISTE_W, ZEILE_H - 3, if gewaehlt { 0xCFE0F5 } else { 0xFFFFFF });
-        let kurz: String = n.trim_end_matches(".txt").chars().take(17).collect();
-        text(LISTE_X + 6, y + (ZEILE_H - 3 - 16) / 2, &kurz, 0x202020);
-    }
-    if z.notizen.is_empty() && !tipp {
-        text(LISTE_X + 4, LISTE_Y + 6, t("(no notes)", "(keine Notizen)"), 0x808080);
+    if !tipp {
+        let hoch = LISTE_ZEILEN as i32 * ZEILE_H;
+        let k = kern::glas::desktop();
+        let alt = kern::thema::oldschool();
+        sys::malen(|m| {
+            for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN).filter(|_| alt) {
+                // früher: je Notiz ein weisser Knopf, die offene blau getönt
+                let l = (LISTE_X, LISTE_Y + (i - z.oben) as i32 * ZEILE_H, LISTE_W, ZEILE_H - 2);
+                ui::alt_knopf(m, l, if z.name.as_deref() == Some(n.as_str()) { 0xCFE0F5 } else { 0xFFFFFF });
+                ui::z_text(m, l.0 + 8, l.1 + l.3 / 2, l.2 - 12, Schrift::Text, n.trim_end_matches(".txt"), kern::thema::alt(0x202020));
+            }
+            if alt {
+                if z.notizen.is_empty() {
+                    ui::z_text(m, LISTE_X + 4, LISTE_Y + 14, LISTE_W, Schrift::Text, t("(no notes)", "(keine Notizen)"), f.text3);
+                }
+                return;
+            }
+            let schirm = (m.schirm.0 + m.ox, m.schirm.1 + m.oy);
+            ui::z_glas(m, (LISTE_X - 2, LISTE_Y - 3, LISTE_W + 4, hoch + 5), 14, &f.seite, k.as_deref(), schirm, false);
+            for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN) {
+                let y = LISTE_Y + (i - z.oben) as i32 * ZEILE_H;
+                let gewaehlt = z.name.as_deref() == Some(n.as_str());
+                if gewaehlt {
+                    ui::z_schleier(m, (LISTE_X + 2, y, LISTE_W - 4, ZEILE_H - 2), 11, (f.text, if f.dunkel { 36 } else { 26 }));
+                }
+                ui::z_text(m, LISTE_X + 12, y + ZEILE_H / 2 - 1, LISTE_W - 22, if gewaehlt { Schrift::TextFett } else { Schrift::Text }, n.trim_end_matches(".txt"), f.text);
+            }
+            if z.notizen.is_empty() {
+                ui::z_zeichen(m, LISTE_X + LISTE_W / 2, LISTE_Y + hoch / 2 - 14, 24, Zeichen::Stift, f.text3);
+                ui::z_mitte(m, LISTE_X, LISTE_Y + hoch / 2 + 12, LISTE_W, Schrift::Klein, t("No notes yet", "Noch keine Notizen"), f.text2);
+            }
+            ui::z_bildlauf(m, f, (LISTE_X + LISTE_W - 3, LISTE_Y + 4, 3, hoch - 8), z.notizen.len() as i32, LISTE_ZEILEN as i32, z.oben as i32);
+        });
+        for i in (z.oben..z.notizen.len()).take(LISTE_ZEILEN) {
+            ui::ziel(K_EINTRAG + i as u32, (LISTE_X, LISTE_Y + (i - z.oben) as i32 * ZEILE_H, LISTE_W, ZEILE_H - 1));
+        }
     }
     // Textbereich (als Knopf: Antippen öffnet die Tastatur)
-    let (ty, th, _) = lage(z);
-    knopf(K_TEXT | 0x4000_0000, TEXT_X, ty, TEXT_W, th, 0xFFFFFF);
+    let (ty, th, _) = self::lage(z);
+    ui::ziel(K_TEXT, (TEXT_X, ty, TEXT_W, th));
     text_zeichnen(z);
-    if let Some((s, f)) = z.status.as_ref().filter(|_| !tipp) {
-        let s: String = s.chars().take((TEXT_W / ZEICHEN_B) as usize).collect();
-        text(TEXT_X, TEXT_Y + TEXT_H + 8, &s, *f);
+    if let Some((s, gut)) = z.status.as_ref().filter(|_| !tipp) {
+        ui::meldung((TEXT_X, TEXT_Y + TEXT_H + 3, TEXT_W, 28), s, *gut);
     }
     sys::neuzeichnen(2);
 }
@@ -317,7 +338,13 @@ fn zeichnen(z: &Zustand) {
 fn text_zeichnen(z: &Zustand) {
     ZEICHEN.store(z.text.len() as u32, core::sync::atomic::Ordering::Relaxed);
     let (ty, th, n) = lage(z);
-    sys::rechteck((TEXT_X as u32) << 16 | TEXT_W as u32, (ty as u32) << 16 | th as u32, 0xFFFFFF);
+    let f = ui::farben();
+    sys::neuzeichnen(3);
+    ui::grund((TEXT_X, ty, TEXT_W, th));
+    sys::malen(|m| ui::z_schleier(m, (TEXT_X, ty, TEXT_W, th), 12, (f.flaeche, 256)));
+    if z.text.is_empty() && !z.fokus && !kern::thema::oldschool() {
+        ui::text(TEXT_X + 14, ty + 18, TEXT_W - 20, Schrift::Text, t("Tap here to write", "Hier tippen zum Schreiben"), f.text3);
+    }
     let z_anfang = zeilen(&z.text);
     // Zeile der Schreibmarke sichtbar halten
     let marke_zeile = z_anfang.iter().rposition(|&a| a <= z.marke).unwrap_or(0);
@@ -326,12 +353,13 @@ fn text_zeichnen(z: &Zustand) {
         let ende = z_anfang.get(j + 1).copied().unwrap_or(z.text.len());
         let s: String = z.text[a..ende].iter().filter(|&&c| c != '\n').collect();
         let y = ty + 4 + (j - erste) as i32 * ZEILE_T;
-        text(TEXT_X + 6, y, &s, 0x101010);
+        text(TEXT_X + 6, y, &s, f.text);
         if j == marke_zeile {
             let spalte = z.text[a..z.marke].iter().filter(|&&c| c != '\n').count() as i32;
-            sys::rechteck(((TEXT_X + 6 + spalte * ZEICHEN_B) as u32) << 16 | 2, (y as u32) << 16 | 16, 0xC03020);
+            sys::malen(|m| m.fuellen565(TEXT_X + 6 + spalte * ZEICHEN_B, y, 2, 16, kern::grafik::zu565(if kern::thema::oldschool() { 0xC03020 } else { kern::thema::akzent() })));
         }
     }
+    sys::neuzeichnen(2);
 }
 
 fn oeffnen(z: &mut Zustand, name: &str) {
@@ -345,11 +373,11 @@ fn oeffnen(z: &mut Zustand, name: &str) {
             z.nur_lesen = gelesen != Gelesen::Ganz;
             z.status = match gelesen {
                 Gelesen::Ganz => None,
-                Gelesen::Abgeschnitten => Some((t("File too large (over 64 KB) - read only", "Datei zu gross (über 64 KB) - nur lesen").to_string(), 0xB03020)),
-                Gelesen::KeinUtf8 => Some((t("Not UTF-8 text - read only", "Kein UTF-8-Text - nur lesen").to_string(), 0xB03020)),
+                Gelesen::Abgeschnitten => Some((t("File too large (over 64 KB) - read only", "Datei zu gross (über 64 KB) - nur lesen").to_string(), false)),
+                Gelesen::KeinUtf8 => Some((t("Not UTF-8 text - read only", "Kein UTF-8-Text - nur lesen").to_string(), false)),
             };
         }
-        None => z.status = Some((format!("{} {name}", t("Cannot open", "Nicht zu öffnen:")), 0xB03020)),
+        None => z.status = Some((format!("{} {name}", t("Cannot open", "Nicht zu öffnen:")), false)),
     }
 }
 
@@ -372,15 +400,15 @@ fn loeschen(z: &mut Zustand) {
             z.crlf = false;
             z.notizen = notizen_lesen(&z.ordner);
             z.oben = z.oben.min(z.notizen.len().saturating_sub(LISTE_ZEILEN));
-            z.status = Some((format!("{} {name}", t("Deleted:", "Gelöscht:")), 0x207020));
+            z.status = Some((format!("{} {name}", t("Deleted:", "Gelöscht:")), true));
         }
-        Err(c) => z.status = Some((format!("{} ({})", t("Delete failed", "Löschen fehlgeschlagen"), dateimanager::fehlertext(c)), 0xB03020)),
+        Err(c) => z.status = Some((format!("{} ({})", t("Delete failed", "Löschen fehlgeschlagen"), dateimanager::fehlertext(c)), false)),
     }
 }
 
 fn speichern(z: &mut Zustand) {
     if dateimanager::art(&z.ordner).is_none() && datei::ordner_erstellen(&z.ordner) != datei::OK {
-        z.status = Some((format!("{} {}", t("Cannot create folder", "Ordner nicht anlegbar:"), z.ordner), 0xB03020));
+        z.status = Some((format!("{} {}", t("Cannot create folder", "Ordner nicht anlegbar:"), z.ordner), false));
         return;
     }
     let name = match &z.name {
@@ -390,7 +418,7 @@ fn speichern(z: &mut Zustand) {
             match dateimanager::freier_name(&z.ordner, &wunsch) {
                 Some(n) => n,
                 None => {
-                    z.status = Some((t("No free file name", "Kein freier Dateiname").into(), 0xB03020));
+                    z.status = Some((t("No free file name", "Kein freier Dateiname").into(), false));
                     return;
                 }
             }
@@ -400,14 +428,14 @@ fn speichern(z: &mut Zustand) {
     let inhalt = inhalt(&z.text, z.crlf);
     let (c, _) = datei::erstellen(&pfad, inhalt.as_bytes());
     if c != datei::OK {
-        z.status = Some((format!("{} ({})", t("Save failed", "Speichern fehlgeschlagen"), dateimanager::fehlertext(c)), 0xB03020));
+        z.status = Some((format!("{} ({})", t("Save failed", "Speichern fehlgeschlagen"), dateimanager::fehlertext(c)), false));
         return;
     }
     sys::debug_text(&format!("Notizen: gespeichert {pfad} ({} Byte)", inhalt.len()));
     z.name = Some(name.clone());
     z.geaendert = false;
     z.notizen = notizen_lesen(&z.ordner);
-    z.status = Some((format!("{} {name}", t("Saved:", "Gespeichert:")), 0x207020));
+    z.status = Some((format!("{} {name}", t("Saved:", "Gespeichert:")), true));
 }
 
 /// Taste (Funktion 2): Zeichen, Rücktaste, Eingabe, Pfeile.
@@ -527,7 +555,7 @@ pub fn programm() {
                     1 if z.geaendert && !z.nur_lesen && z.verwerfen != Some(1) => {
                         // Schliessen verwirft Ungespeichertes erst beim zweiten Tipp
                         z.verwerfen = Some(1);
-                        z.status = Some((t("Not saved - tap X again to close", "Nicht gespeichert - nochmal X zum Schliessen").into(), 0xB03020));
+                        z.status = Some((t("Not saved - tap X again to close", "Nicht gespeichert - nochmal X zum Schliessen").into(), false));
                         // Tastatur zu, sonst verdeckt sie die Warnung
                         sys::textfeld_fokus(false);
                         z.fokus = false;
@@ -539,7 +567,7 @@ pub fn programm() {
                     K_NEU | K_EINTRAG.. if z.geaendert && !z.nur_lesen && z.verwerfen != Some(id) => {
                         // Ungespeichertes nicht stillschweigend verwerfen
                         z.verwerfen = Some(id);
-                        z.status = Some((t("Not saved - tap again to discard", "Nicht gespeichert - nochmal tippen zum Verwerfen").into(), 0xB03020));
+                        z.status = Some((t("Not saved - tap again to discard", "Nicht gespeichert - nochmal tippen zum Verwerfen").into(), false));
                         // Tastatur zu, sonst verdeckt sie die Warnung
                         sys::textfeld_fokus(false);
                         z.fokus = false;
@@ -558,7 +586,7 @@ pub fn programm() {
                     }
                     K_LOESCHEN if z.name.is_some() && !z.nur_lesen && z.verwerfen != Some(K_LOESCHEN) => {
                         z.verwerfen = Some(K_LOESCHEN);
-                        z.status = Some((t("Tap Delete again to delete the note", "Nochmal Löschen tippen zum Löschen").into(), 0xB03020));
+                        z.status = Some((t("Tap Delete again to delete the note", "Nochmal Löschen tippen zum Löschen").into(), false));
                         sys::textfeld_fokus(false);
                         z.fokus = false;
                     }
@@ -569,7 +597,7 @@ pub fn programm() {
                         z.fokus = false;
                     }
                     K_SPEICHERN if z.nur_lesen => {
-                        z.status = Some((t("File too large (over 64 KB) - read only", "Datei zu gross (über 64 KB) - nur lesen").into(), 0xB03020));
+                        z.status = Some((t("File too large (over 64 KB) - read only", "Datei zu gross (über 64 KB) - nur lesen").into(), false));
                         sys::textfeld_fokus(false);
                         z.fokus = false;
                     }

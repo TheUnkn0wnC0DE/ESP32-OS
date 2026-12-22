@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 21.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 22.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -27,6 +27,19 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - Waveshare: vor dem Aufspielen gesichert, Einstellungen erhalten, läuft mit
   1.3. Ohne SD-Karte wartet sein Start 3 s auf sie (war schon vorher so).
 
+## 22.12. (Nachmittag) – neue Oberfläche am Gerät geprüft
+
+- Hauptbaum steht auf dem Release-Commit, die neue Oberfläche (Z81, Z83,
+  Z85–Z90) liegt als Änderung darüber. Web-Flasher bietet 1.3 an.
+- Board-Szenen am Guition (Liquid Glass): Glas-Insel, Karte, Übersicht,
+  WLAN-Karte, Mitteilungen, 0 Abstürze (`docs/nachweise/z81/`).
+- Zweites Review: vier Befunde behoben, siehe PLAN. Der schwere: ein Tipp
+  auf „Entsperren“ traf „Alle schliessen“ der Übersicht darunter.
+- **Lehre:** `sys::fensterebene` wirkt erst, wenn das Programm sein Fenster
+  hat – vorher tut es nichts und meldet nichts.
+- Abbild Guition mit der neuen Oberfläche gut 97 % seines Platzes: grössere
+  Neuerungen brauchen vorher Platz.
+
 ## 22.12. (Morgen) – Z77 Speicher-Journal, Z78 Sicherung, Z79 Bilderrahmen, Z80 Sperrbild, Z81 neue Oberfläche
 
 - **Z77** fertig: Journal für Dateitabelle und Ordner, Dateitabelle heilen,
@@ -37,21 +50,34 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   mit den Szenen `sicherung` und `bilderrahmen` geprüft (ohne SD-Karte, ein
   Ordner im internen Speicher spielt die Karte). **Z80** Termin und Wetter
   auf dem Sperrbild (PC-Bilder).
-- Z77–Z80 und **Z82** (Browser: „Lädt …“ blieb stehen) sind committet und
-  gepusht. Offen: Guition hat noch die Schreiblast-Testfirmware (steht im
-  Bootloader), normale Firmware aufspielen. Waveshare: `daten` sichern,
-  flashen, „Ersteinrichtung: schon erledigt“ und Lautstärke 10 prüfen.
-- **Z81 neue Oberfläche** (Nutzerziel 22.12.: „wirklich ein sehr gutes
-  UI“): Stil **Liquid Glass** (die ersten drei Entwürfe fand er „zu
-  vibecoded“). Der Umbau entsteht in einem eigenen Arbeitsbaum, nicht im
-  Hauptbaum: Schrift Inter/JetBrains Mono geglättet (`kern/src/glatt.rs`,
-  `packen.rs`, `werkzeuge/schrift_bauen.py`), Glas (`kern/src/glas.rs`),
-  Farben (`thema.rs`), runde Fensterecken mit Schatten, Aufleuchten beim
-  Antippen, Schwung beim Wischen, neue Titelleiste, Bausteine
-  (`desktop/src/ui.rs`, `symbole.rs`). Als Nächstes: Entwurf „Liquid Glass“
-  dem Nutzer zeigen, Kern und Desktop danach umstellen, dann die Programme
-  einzeln. Befunde der Durchsicht: 100 Stück, die wichtigsten zentral
-  (Schalter, Regler, Listen mit Wischen, Reiter, Dialoge, Titelleiste).
+- Z77–Z80 und **Z82** (Browser: „Lädt …“ blieb stehen) sind committet,
+  gepusht und auf beiden Geräten (Waveshare 22.12. gegen 8 Uhr, vorher
+  `daten` gesichert, Einstellungen erhalten).
+- **Z81 neue Oberfläche und Z83 Browser** – Entscheide des Nutzers und
+  Aufbau stehen im PLAN. Kurz: Stil „KolibriOS“ = wie früher (Vorgabe am
+  Gerät, wenn `style` in der ini fehlt), Liquid Glass und Schlicht mit Logo
+  und Namen von ESP32-OS. Entstanden in einem eigenen Arbeitsbaum, danach
+  in den Hauptbaum übertragen.
+- Lehre beim Verkleinern: `set_source_files_properties(… COMPILE_OPTIONS)`
+  im CMake der NetSurf-Komponente überschrieb „-include ns_programm.h“
+  (Programm-Heap statt malloc des Systems); der Browser stürzte am Board
+  beim ersten Laden ab, am PC war nichts zu sehen. Seither
+  `set_property(… APPEND …)`.
+- **Z85–Z88** (Glas-Insel, App-Übersicht, Musik auf dem Sperrbild,
+  WLAN-Karte) am PC fertig, mit Touch-Tests. Die
+  erste Ideenliste (Game Boy, zweiter Bildschirm, Mini-Apps, Smart Home …)
+  fand der Nutzer „nicht so cool“ – nicht bauen.
+- **Lehre:** Die Quellenliste von NetSurf (`C:\ns\3.11\erzeugt`) gilt für
+  alle Arbeitsbäume; ein Release-Bau zog so C-Dateien aus dem UI-Baum. Je
+  Baum eine Kopie und `NETSURF_QUELLEN` setzen, oder die Liste vor dem Bau
+  neu erzeugen (`NETSURF_LIST_ONLY=1 cargo check` in `O:\esp32\netsurf`).
+- **Lehre:** In `sys::malen(|z| …)` ist die Fensterwelt gesperrt – kein
+  `sys::…` und kein `bildschirm()` darin (Deadlock). Ein
+  Neuzeichnen-Ereignis erledigt nur `sys::fenster`.
+- Neue Werkzeuge: `desktop/tests/z81_programm.rs` (jedes Programm in jedem
+  Stil als Bild, Umgebung `Z81_SCHRITTE`), Autopilot `!stil`, Szene
+  `oberflaeche` (`presse_lauf.ps1`), Dauerprobe über alle Stile
+  (`werkzeuge/board/stil_dauer.py` mit `stabil_lauf.ps1 -Autopilot …`).
 
 ## 21.12. (Nacht) – Z66 Fortschritt, Z67 Sperre wie Windows, Z70 QR-Code, Z72 Radio
 

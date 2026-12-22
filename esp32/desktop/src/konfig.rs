@@ -73,6 +73,154 @@ pub enum Hintergrund {
     Verlauf(usize),
     /// Bilddatei (KolibriOS-Pfad), auf den Bildschirm skaliert.
     Bild(String),
+    /// Mitgeliefertes Bild aus `shell::MOTIVE` (Z81), hell und dunkel.
+    Motiv(usize),
+}
+
+/// Design der Oberfläche (Z81): fest oder nach der Uhrzeit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Design {
+    Hell = 0,
+    Dunkel = 1,
+    /// abends und nachts dunkel
+    Auto = 2,
+}
+
+static DESIGN: AtomicU8 = AtomicU8::new(0);
+
+/// Dunkel von 19 bis 7 Uhr (Design „Automatisch“).
+pub const NACHT: (u32, u32) = (19, 7);
+
+pub fn design() -> Design {
+    match DESIGN.load(Ordering::Relaxed) {
+        0 => Design::Hell,
+        1 => Design::Dunkel,
+        _ => Design::Auto,
+    }
+}
+
+/// Soll das Design jetzt dunkel sein?
+pub fn dunkel_soll() -> bool {
+    match design() {
+        Design::Hell => false,
+        Design::Dunkel => true,
+        Design::Auto => {
+            let t = kern::zeit::unix();
+            let stunde = (kern::zeit::lokal(t).rem_euclid(86_400) / 3600) as u32;
+            t >= UHR_GUELTIG_AB && (stunde >= NACHT.0 || stunde < NACHT.1)
+        }
+    }
+}
+
+/// Design einstellen und anwenden.
+pub fn design_setzen(d: Design) -> bool {
+    kern::sys::vorhang(false);
+    DESIGN.store(d as u8, Ordering::Relaxed);
+    let ok = speichern("dark", &(d as u8).to_string());
+    crate::shell::aussehen_anwenden();
+    ok
+}
+
+/// Symbolsatz der neuen Stile (`symbole::GLAS_AKZENT`).
+const GLAS_AKZENT: u8 = 5;
+
+/// Hintergrund, solange keiner gewählt ist: im Stil „KolibriOS“ der blaue
+/// Verlauf, sonst das erste Bild.
+fn hintergrund_vorgabe() -> Hintergrund {
+    if kern::thema::oldschool() { Hintergrund::Verlauf(0) } else { Hintergrund::Motiv(0) }
+}
+
+/// Wert von `wallpaper` in der ini.
+fn hintergrund_wert(h: &Hintergrund) -> String {
+    match h {
+        Hintergrund::Verlauf(i) => i.to_string(),
+        Hintergrund::Bild(p) => p.clone(),
+        Hintergrund::Motiv(i) => format!("m{i}"),
+    }
+}
+
+fn hintergrund_aus(w: String) -> Hintergrund {
+    if w.starts_with('/') {
+        Hintergrund::Bild(w)
+    } else if let Some(m) = w.strip_prefix('m') {
+        Hintergrund::Motiv(m.trim().parse::<usize>().unwrap_or(0).min(crate::shell::MOTIVE.len() - 1))
+    } else {
+        Hintergrund::Verlauf(w.trim().parse::<usize>().unwrap_or(0).min(VERLAEUFE.len() - 1))
+    }
+}
+
+/// Symbole, solange keine gewählt sind.
+fn symbole_vorgabe() -> u8 {
+    if kern::thema::oldschool() { crate::symbole::KLASSISCH } else { GLAS_AKZENT }
+}
+
+/// Z81: Stil (`thema::GLAS`, `SCHLICHT`, `OLDSCHOOL`). Zum KolibriOS-Aussehen
+/// gehören der blaue Verlauf und die klassischen Symbole, zu den übrigen das
+/// erste Bild und die Glas-Symbole. Beides lässt sich frei wählen; die Wahl
+/// merkt sich jede Seite für sich (`wallpaper_0`, `icons_0` bzw. `…_1`), wer
+/// hin- und zurückschaltet, verliert nichts.
+pub fn stil_setzen(s: u8) -> bool {
+    kern::sys::vorhang(true);
+    let s = s.min(kern::thema::OLDSCHOOL);
+    let seite = |s: u8| u8::from(s != kern::thema::OLDSCHOOL);
+    let (hg, art) = (hintergrund(), crate::symbole::ART.load(Ordering::Relaxed));
+    let vorher = kern::thema::STIL.swap(s, Ordering::Relaxed);
+    let mut ok = speichern("style", &s.to_string());
+    if seite(vorher) != seite(s) {
+        let (von, nach) = (seite(vorher), seite(s));
+        ok &= speichern(&format!("wallpaper_{von}"), &hintergrund_wert(&hg)) && speichern(&format!("icons_{von}"), &art.to_string());
+        let neu = match lesen(&format!("wallpaper_{nach}")) {
+            Some(w) => hintergrund_aus(w),
+            // ein eigenes Bild bleibt beim ersten Wechsel
+            None if matches!(hg, Hintergrund::Bild(_)) => hg,
+            None => hintergrund_vorgabe(),
+        };
+        ok &= hintergrund_merken(neu);
+        let art = zahl(&format!("icons_{nach}")).map_or(symbole_vorgabe(), |v| v.clamp(0, crate::symbole::NAMEN.len() as i64 - 1) as u8);
+        crate::symbole::ART.store(art, Ordering::Relaxed);
+        ok &= speichern("icons", &art.to_string());
+    }
+    crate::shell::aussehen_anwenden();
+    ok
+}
+
+/// Z81: Klarheit des Glases (0 klar, 1 mittel, 2 matt).
+pub fn klarheit_setzen(k: u8) -> bool {
+    kern::sys::vorhang(false);
+    kern::thema::KLARHEIT.store(k.min(2), Ordering::Relaxed);
+    let ok = speichern("glass", &k.to_string());
+    crate::shell::aussehen_anwenden();
+    ok
+}
+
+/// Z81: Neue Fenster blenden ein (`kern::fenster::BEWEGUNG`).
+pub fn bewegung_setzen(an: bool) -> bool {
+    kern::fenster::BEWEGUNG.store(an, Ordering::Relaxed);
+    speichern("motion", if an { "1" } else { "0" })
+}
+
+/// Z85: Glas-Insel in der Taskleiste.
+pub fn insel_setzen(an: bool) -> bool {
+    crate::insel::AN.store(an, Ordering::Relaxed);
+    speichern("island", if an { "1" } else { "0" })
+}
+
+/// Z81: Akzentfarbe (Index in `thema::AKZENTE`).
+pub fn akzent_setzen(i: u8) -> bool {
+    kern::sys::vorhang(false);
+    kern::thema::AKZENT.store(i.min(kern::thema::AKZENTE.len() as u8 - 1), Ordering::Relaxed);
+    let ok = speichern("accent", &i.to_string());
+    crate::shell::aussehen_anwenden();
+    ok
+}
+
+/// Z81: Darstellung der Programmsymbole (`symbole::NAMEN`).
+pub fn symbole_setzen(a: u8) -> bool {
+    kern::sys::vorhang(false);
+    crate::symbole::ART.store(a.min(crate::symbole::NAMEN.len() as u8 - 1), Ordering::Relaxed);
+    let ok = speichern("icons", &a.to_string());
+    crate::shell::aussehen_anwenden();
+    ok
 }
 
 /// Verläufe: (englisch, deutsch, oben, unten).
@@ -132,8 +280,9 @@ pub fn pin_setzen(pin: Option<&str>) -> bool {
 
 /// Z50: eingeschaltete Widgets (Bits, siehe `widgets::Kachel::bit`).
 pub fn widgets_setzen(bits: u8) -> bool {
-    crate::widgets::AN.store(bits & 0x0F, Ordering::Relaxed);
-    speichern("widgets", &(bits & 0x0F).to_string())
+    crate::widgets::AN.store(bits & 0x1F, Ordering::Relaxed);
+    // 0x20: diese Fassung kennt auch den Termin (Bit 4)
+    speichern("widgets", &(bits & 0x1F | 0x20).to_string())
 }
 
 /// D3: im App-Store entfernte Programme speichern.
@@ -181,7 +330,24 @@ pub fn laden() {
     GEDREHT.store(zahl("rotate_180").is_some_and(|d| d != 0), Ordering::Relaxed);
     // Z53: dunkles Design (Standard: aus)
     // (Entwicklungs-Build `ESP32OS_DUNKEL_TEST=1`: an, ohne zu speichern)
-    kern::dunkel::setzen(option_env!("ESP32OS_DUNKEL_TEST").is_some() || zahl("dark").is_some_and(|d| d != 0));
+    let oder = |s: &str, max: u8, sonst: u8| zahl(s).map_or(sonst, |v| v.clamp(0, i64::from(max)) as u8);
+    let z = |s: &str, max: u8| oder(s, max, 0);
+    DESIGN.store(if option_env!("ESP32OS_DUNKEL_TEST").is_some() { 1 } else { z("dark", 2) }, Ordering::Relaxed);
+    // Z81: Stil, Glas, Akzentfarbe, Symbole – vor dem ersten Fenster
+    // (Entwicklungs-Build `ESP32OS_STIL_TEST=2`: KolibriOS, ohne zu speichern)
+    let stil = option_env!("ESP32OS_STIL_TEST").and_then(|s| s.parse().ok()).unwrap_or(oder("style", kern::thema::OLDSCHOOL, kern::thema::vorgabe()));
+    let stil_neu = kern::thema::STIL.swap(stil, Ordering::Relaxed) != stil;
+    kern::thema::KLARHEIT.store(z("glass", 2), Ordering::Relaxed);
+    kern::fenster::BEWEGUNG.store(oder("motion", 1, u8::from(cfg!(target_os = "espidf"))) == 1, Ordering::Relaxed);
+    crate::insel::AN.store(oder("island", 1, 1) == 1, Ordering::Relaxed);
+    kern::thema::AKZENT.store(z("accent", kern::thema::AKZENTE.len() as u8 - 1), Ordering::Relaxed);
+    crate::symbole::ART.store(oder("icons", crate::symbole::NAMEN.len() as u8 - 1, symbole_vorgabe()), Ordering::Relaxed);
+    // die geglättete Schrift braucht nur, wer sie zeigt (370 KB)
+    kern::glatt::vorbereiten();
+    if stil_neu {
+        kern::skin::neu_anwenden();
+    }
+    kern::dunkel::setzen(dunkel_soll());
     if let Some(v) = zahl("volume") {
         LAUTSTAERKE.store(v.clamp(0, 10) as u8, Ordering::Relaxed);
     }
@@ -213,7 +379,9 @@ pub fn laden() {
     }
     // Z50: Widgets (Standard: alle an)
     if let Some(b) = zahl("widgets") {
-        crate::widgets::AN.store((b & 0x0F) as u8, Ordering::Relaxed);
+        // (Z89: ältere Fassungen kannten den Termin noch nicht – dann an, ausser es waren alle aus)
+        let b = if b & 0x20 == 0 && b != 0 { b | 0x10 } else { b };
+        crate::widgets::AN.store((b & 0x1F) as u8, Ordering::Relaxed);
     }
     // Z78: automatisch auf die SD-Karte sichern (Standard: aus)
     crate::sicherung::AUTOMATISCH.store(zahl("backup_auto").is_some_and(|a| a != 0), Ordering::Relaxed);
@@ -222,11 +390,7 @@ pub fn laden() {
     if let Some(t) = zahl("touchpad") {
         kern::sys::eingabe::touchpad_setzen(t != 0 && !TOUCHPAD_GESPERRT.load(Ordering::Relaxed));
     }
-    let hg = match lesen("wallpaper") {
-        Some(w) if w.starts_with('/') => Hintergrund::Bild(w),
-        Some(w) => Hintergrund::Verlauf(w.trim().parse::<usize>().unwrap_or(0).min(VERLAEUFE.len() - 1)),
-        None => Hintergrund::Verlauf(0),
-    };
+    let hg = lesen("wallpaper").map_or_else(hintergrund_vorgabe, hintergrund_aus);
     kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(hg));
     // Uhr nach dem Ausschalten (1970) → zuletzt gesicherte Zeit
     if kern::zeit::unix() < UHR_GUELTIG_AB
@@ -295,12 +459,6 @@ pub fn zuletzt_merken(programm: &str) {
     v.insert(0, programm.to_string());
     v.truncate(8);
     let _ = speichern("recent", &v.join(","));
-}
-
-/// Z53: dunkles Design an/aus (gilt sofort für alle Fenster).
-pub fn dunkel_setzen(an: bool) -> bool {
-    kern::dunkel::setzen(an);
-    speichern("dark", if an { "1" } else { "0" })
 }
 
 pub fn lautstaerke_setzen(v: u8) -> bool {
@@ -397,7 +555,7 @@ pub fn hintergrund() -> Hintergrund {
     // zwangsweise angehaltenes Programm hält die Sperre nie)
     // Kopie im Heap des Aufrufers (M8, wie shell::symbol)
     crate::shell::sperre_vorbereiten(&HINTERGRUND);
-    kern::geschuetzt(|| HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or(Hintergrund::Verlauf(0))
+    kern::geschuetzt(|| HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()).clone()).unwrap_or_else(hintergrund_vorgabe)
 }
 
 /// Vorbereitetes Hintergrundbild: halbe Bildschirmgrösse in RGB565 (Kopf:
@@ -473,14 +631,17 @@ pub fn hintergrund_lesen(w: u32, h: u32) -> Option<Bild565> {
 
 /// Hintergrund setzen, speichern, Desktop neu zeichnen.
 pub fn hintergrund_setzen(h: Hintergrund) -> bool {
-    let wert = match &h {
-        Hintergrund::Verlauf(i) => i.to_string(),
-        Hintergrund::Bild(p) => p.clone(),
-    };
-    kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.clone()));
-    let ok = speichern("wallpaper", &wert);
-    kern::sys::alle_neu_zeichnen();
+    kern::sys::vorhang(false);
+    let ok = hintergrund_merken(h);
+    crate::shell::aussehen_anwenden();
     ok
+}
+
+/// Hintergrund speichern, ohne ihn schon anzuwenden.
+fn hintergrund_merken(h: Hintergrund) -> bool {
+    let wert = hintergrund_wert(&h);
+    kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.clone()));
+    speichern("wallpaper", &wert)
 }
 
 /// Ist die Ersteinrichtung (P4) schon abgeschlossen?
@@ -496,6 +657,8 @@ pub fn einrichtung_noetig() -> bool {
 
 /// Ersteinrichtung abschliessen (nicht mehr beim Start zeigen).
 pub fn einrichtung_abschliessen() -> bool {
+    // den Stil hat man eben gewählt: kein Hinweis darauf
+    speichern("hint_styles", "1");
     speichern("setup", "1")
 }
 

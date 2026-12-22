@@ -294,9 +294,11 @@ fn fernbedienung() {
         b2.sende("p");
         assert!(sys::eingabe::beruehrung().is_some(), "gehalten mit Lebenszeichen");
     }
-    let t = Instant::now();
+    let (t, n) = (Instant::now(), b2.bilder());
     d.bis(|| sys::eingabe::beruehrung().is_none(), "ohne Lebenszeichen losgelassen");
-    assert!((Duration::from_millis(1500)..Duration::from_secs(4)).contains(&t.elapsed()), "{:?}", t.elapsed());
+    // springt gerade die Uhr um, zählt das bestätigte Bild als Lebenszeichen
+    let frist = if b2.bilder() == n { 4 } else { 7 };
+    assert!((Duration::from_millis(1500)..Duration::from_secs(frist)).contains(&t.elapsed()), "{:?}", t.elapsed());
     b2.sende("u");
     d.warten(200);
     // Wer am Gerät tippt, hat Vorrang: danach liegt kein ferner Finger mehr

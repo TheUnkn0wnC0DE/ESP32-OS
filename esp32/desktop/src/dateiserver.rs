@@ -9,6 +9,7 @@
 //! Überschreiben gibt es nicht: eine hochgeladene Datei mit vorhandenem
 //! Namen bekommt „ (1)“ usw. Ein Abbruch beim Hochladen löscht den Rest.
 
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use kern::sprache::t;
 use kern::sys;
@@ -19,10 +20,11 @@ use std::time::Duration;
 
 pub const PORT: u16 = 8080;
 pub const WURZEL: &str = "/sd0/1";
-const FX: i32 = 40;
-const FY: i32 = 10;
-const FW: i32 = 560;
-const FH: i32 = 290;
+// Fenster (auch der Fernbedienung) – Arbeitsbereich 590 × 253
+pub(crate) const FX: i32 = 20;
+pub(crate) const FY: i32 = 4;
+pub(crate) const FW: i32 = 600;
+pub(crate) const FH: i32 = 306;
 const BLOCK: usize = 16 * 1024;
 
 /// Board-Testbuild (`ESP32OS_DATEISERVER_TEST`): fester Schlüssel
@@ -36,29 +38,44 @@ pub static TEST_PORT: AtomicU32 = AtomicU32::new(0);
 /// (0 = echtes WLAN).
 pub static TEST_IP: AtomicU32 = AtomicU32::new(0);
 
-/// Z70: Knopf „QR-Code“ / „Adresse“.
+/// „Beenden“
+pub const K_STOPP: u32 = 2;
+/// Z70: Knopf „Gross zeigen“ (Adresse über die ganze Breite, zum Abtippen am
+/// PC) / „QR-Code“.
 pub const QR_KNOPF: u32 = 3;
+/// „WLAN einrichten“ (nur ohne WLAN)
+pub const K_WLAN: u32 = 4;
+
+/// Weisse Karte mit dem QR-Code (samt Ruhezone)
+const KARTE: Lage = (10, 8, 232, 232);
+/// Spalte rechts daneben: x, Breite
+const SPALTE: (i32, i32) = (258, 322);
+/// Oberkante und Höhe des Stands unter der Adresse
+const STAND_Y: (i32, i32) = (110, 76);
 
 /// Lage des Stop-Knopfs im Fenster (Innenbereich; für Tests).
-pub fn stopp_lage() -> (i32, i32, i32, i32) {
-    (FW - 10 - 130, FH - 48 - 5 - 46, 120, 40)
+pub fn stopp_lage() -> Lage {
+    (SPALTE.0 + 165, 196, 157, 44)
 }
 
 /// Lage des QR-Knopfs im Fenster (Innenbereich).
-pub fn qr_knopf_lage() -> (i32, i32, i32, i32) {
-    (FW - 10 - 260, FH - 48 - 5 - 46, 120, 40)
+pub fn qr_knopf_lage() -> Lage {
+    (SPALTE.0, 196, 157, 44)
 }
-
-/// Text rechts neben dem QR-Code (der samt Ruhezone höchstens 156 px breit
-/// ist).
-const QR_TEXT_X: i32 = 176;
 
 /// Z70: Lage des QR-Codes im Fenster (x, y der linken oberen Ecke des
 /// ersten Moduls, Modulgrösse) für `n` Module; 4 Module Ruhezone ringsum.
 pub fn qr_lage(n: usize) -> (i32, i32, i32) {
-    // Platz zwischen Überschrift (y 30) und Knöpfen (y 191)
-    let s = (156 / (n as i32 + 8)).max(2);
-    (12 + 4 * s, 30 + 4 * s, s)
+    let n = n as i32;
+    // 5 Punkte Luft: die runden Ecken der Karte lassen die Ruhezone ganz
+    let s = ((KARTE.2 - 10) / (n + 8)).max(2);
+    (KARTE.0 + (KARTE.2 - n * s) / 2, KARTE.1 + (KARTE.3 - n * s) / 2, s)
+}
+
+/// Platz für Zähler, letztes Ergebnis und Fortschritt.
+pub(crate) fn stand_lage(gross: bool) -> Lage {
+    let (x, w) = if gross { (KARTE.0 + 4, 562) } else { SPALTE };
+    (x, STAND_Y.0, w, STAND_Y.1)
 }
 static SCHLUESSEL: crate::Textmerker = crate::Textmerker::neu();
 static STAND: crate::Textmerker = crate::Textmerker::neu();
@@ -68,6 +85,27 @@ static FORTSCHRITT: crate::Textmerker = crate::Textmerker::neu();
 /// Z66: Stand der laufenden Übertragung („hoch 45 %“, „herunter 10 %“).
 pub fn fortschritt() -> String {
     FORTSCHRITT.holen()
+}
+
+/// Z85: Name der Datei und Tempo der laufenden Übertragung (KB/s).
+static DATEI: crate::Textmerker = crate::Textmerker::neu();
+static TEMPO: AtomicU32 = AtomicU32::new(0);
+
+/// Laufende Übertragung (für die Glas-Insel).
+pub struct Uebertragung {
+    pub name: String,
+    /// zum Gerät
+    pub hoch: bool,
+    pub prozent: u32,
+    pub tempo: String,
+}
+
+pub fn uebertragung() -> Option<Uebertragung> {
+    let s = FORTSCHRITT.holen();
+    let mut w = s.split(' ');
+    let hoch = w.next()? == "hoch";
+    let prozent = w.next()?.parse().ok()?;
+    Some(Uebertragung { name: DATEI.holen(), hoch, prozent, tempo: format!("{} KB/s", TEMPO.load(core::sync::atomic::Ordering::Relaxed)) })
 }
 
 /// Für Tests: der Schlüssel der laufenden Sitzung („“ = kein Server).
@@ -180,33 +218,56 @@ fn groesse_text(b: u64) -> String {
     }
 }
 
-/// Liste eines Ordners als Seite.
+/// Aussehen der Ordnerseite: wie das Gerät (Glas, hell und dunkel nach dem
+/// Browser), nichts von aussen nachgeladen.
+const SEITE_CSS: &str = "\
+:root{color-scheme:light dark;--g:#e6ecf6;--k:#ffffffb0;--t:#101624;--u:#4c5464;--l:#0a11201f;--a:#1364e0;--b:#1364e0}\
+@media(prefers-color-scheme:dark){:root{--g:#0e1524;--k:#ffffff12;--t:#f4f6fa;--u:#b4bccb;--l:#ffffff20;--a:#2f74e6;--b:#8fb6f5}}\
+*{box-sizing:border-box}body{margin:0 auto;max-width:720px;padding:24px 16px 16px;background:var(--g);color:var(--t);font:16px/1.4 system-ui,sans-serif}\
+h1{font-size:22px;margin:0 4px}p{margin:2px 4px;color:var(--u);font-size:14px;overflow-wrap:anywhere}\
+ul{margin:16px 0;padding:0;list-style:none}ul,.b{background:var(--k);border:1px solid var(--l);border-radius:18px}\
+li{position:relative;display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 0;margin:0 16px}li+li{border-top:1px solid var(--l)}\
+a{flex:1;min-width:0;color:inherit;text-decoration:none;overflow-wrap:anywhere}a:after{content:'';position:absolute;inset:0 -16px}li:active{opacity:.6}\
+.g{color:var(--u);font-size:14px;white-space:nowrap}svg{width:22px;flex:none;fill:none;stroke:var(--b);stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}\
+.b{position:sticky;bottom:12px;padding:16px;-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6)}\
+b{display:block;margin-bottom:10px}.r{display:flex;flex-wrap:wrap;gap:10px}input{flex:99 1 280px;min-width:0;font:14px system-ui,sans-serif;color:var(--u)}\
+button,::file-selector-button{min-height:44px;padding:0 18px;border:0;border-radius:13px;font:600 15px system-ui,sans-serif;background:var(--l);color:var(--t)}\
+button{flex:1 0 auto;background:var(--a);color:#fff}::file-selector-button{margin-right:12px}button:disabled{opacity:.5}\
+progress{display:none;width:100%;height:8px;margin:14px 0 8px;border:0;border-radius:4px;overflow:hidden;appearance:none;background:var(--l)}\
+::-webkit-progress-bar{background:var(--l)}::-webkit-progress-value{background:var(--a)}::-moz-progress-bar{background:var(--a)}#s{margin:0}";
+
+/// Liste eines Ordners als Seite. `werkzeuge/board/dateiserver_pruefen.py`
+/// liest die Zeilen der Dateien (`<a href="f?p=…">…</a><span class=g>…`).
 fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag]) -> String {
     let rel = rel.trim_matches('/');
-    let mut s = String::from(
-        "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>ESP32-OS</title>\
-<style>body{font-family:sans-serif;margin:16px auto;max-width:820px;padding:0 12px;color:#222}h1{font-size:22px}ul{padding:0}li{list-style:none;padding:9px 4px;border-bottom:1px solid #ddd}\
-a{color:#1a56b0;text-decoration:none}.g{color:#888;float:right}.b{background:#f2f4f7;padding:12px;border-radius:8px;margin-top:18px}</style></head><body>",
+    let mut s = format!(
+        "<!doctype html><html lang={}><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>ESP32-OS</title><style>{SEITE_CSS}</style></head><body>\
+<svg style=display:none><path id=o d=\"M3 8V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z\"/>\
+<path id=d d=\"M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5\"/><path id=z d=\"M12 19V6M6 11l6-6 6 6\"/></svg>\
+<h1>{}</h1><p>ESP32-OS /{}</p><ul>",
+        t("en", "de"),
+        t("SD card", "SD-Karte"),
+        html(rel)
     );
-    s.push_str(&format!("<h1>ESP32-OS &ndash; {}</h1><p>/{}</p><ul>", t("SD card", "SD-Karte"), html(rel)));
+    let zeichen = |id: &str| format!("<svg viewBox=\"0 0 24 24\"><use href=#{id} /></svg>");
     if !rel.is_empty() {
         let oben = rel.rsplit_once('/').map_or("", |(a, _)| a);
-        s.push_str(&format!("<li><a href=\"?d={}\">&#8593; ..</a></li>", url_kodieren(oben)));
+        s.push_str(&format!("<li>{}<a href=\"?d={}\">{}</a></li>", zeichen("z"), url_kodieren(oben), t("Up one folder", "Eine Ebene höher")));
     }
     for e in eintraege {
         let voll = if rel.is_empty() { e.name.clone() } else { format!("{rel}/{}", e.name) };
         if e.ordner {
-            s.push_str(&format!("<li>&#128193; <a href=\"?d={}\">{}</a></li>", url_kodieren(&voll), html(&e.name)));
+            s.push_str(&format!("<li>{}<a href=\"?d={}\">{}</a></li>", zeichen("o"), url_kodieren(&voll), html(&e.name)));
         } else {
-            s.push_str(&format!("<li>&#128196; <a href=\"f?p={}\">{}</a><span class=g>{}</span></li>", url_kodieren(&voll), html(&e.name), groesse_text(e.groesse)));
+            s.push_str(&format!("<li>{}<a href=\"f?p={}\">{}</a><span class=g>{}</span></li>", zeichen("d"), url_kodieren(&voll), html(&e.name), groesse_text(e.groesse)));
         }
     }
     if eintraege.is_empty() {
         s.push_str(&format!("<li>{}</li>", t("(empty folder)", "(leerer Ordner)")));
     }
     s.push_str(&format!(
-        "</ul><div class=b><b>{}</b><br><br><input type=file id=f multiple> <button id=b onclick=hoch()>{}</button>\
-<progress id=p max=100 value=0 style=\"width:100%;display:none;margin-top:10px\"></progress><p id=s></p></div>\
+        "</ul><div class=b><b>{}</b><div class=r><input type=file id=f multiple><button id=b onclick=hoch()>{}</button></div>\
+<progress id=p max=100 value=0></progress><p id=s></p></div>\
 <script>const D={};function put(x,i,n,p,s){{return new Promise(ok=>{{const q=new XMLHttpRequest(),t0=Date.now();\
 q.open('PUT','u?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(x.name));\
 q.upload.onprogress=e=>{{if(!e.lengthComputable||!e.total)return;const v=Math.floor(e.loaded*100/e.total),k=e.loaded/1024/Math.max(.001,(Date.now()-t0)/1000);\
@@ -253,12 +314,16 @@ fn abfrage(q: &str, name: &str) -> Option<String> {
 
 #[derive(Default)]
 struct Zustand {
-    /// Z70: QR-Code statt Adresse zeigen
-    qr: bool,
+    /// Z70: Adresse gross über die ganze Breite statt neben dem QR-Code
+    gross: bool,
     laden: u32,
     hoch: u32,
     zuletzt: String,
     fehler: Option<String>,
+    /// Z90: empfangen, aber noch nicht gemeldet
+    ungemeldet: u32,
+    /// letzte empfangene Datei und wann (Hundertstel)
+    letzte: (String, u32),
 }
 
 /// Frist für den ganzen Anfragekopf (langsame Gegenstellen halten sonst
@@ -275,7 +340,7 @@ pub(crate) struct Verbindung {
     pub(crate) nr: u32,
     /// „Beenden“ oder Fenster zu während der Übertragung.
     pub(crate) stopp: bool,
-    /// „QR-Code“/„Adresse“ während der Übertragung: wirkt danach.
+    /// „Gross zeigen“/„QR-Code“ während der Übertragung: wirkt danach.
     umschalten: bool,
     /// Das Fenster wollte während der Übertragung neu gezeichnet werden.
     pub(crate) neu: bool,
@@ -307,7 +372,7 @@ impl Verbindung {
             match e {
                 2 => while sys::taste() & 0xFF != 1 {},
                 3 => match sys::knopf_id() >> 8 {
-                    1 | 2 => self.stopp = true,
+                    1 | K_STOPP => self.stopp = true,
                     QR_KNOPF => self.umschalten = !self.umschalten,
                     _ => {}
                 },
@@ -360,15 +425,17 @@ struct Fortschritt {
     name: String,
     gesamt: u64,
     hoch: bool,
-    /// neben dem QR-Code statt unter der Adresse
-    qr: bool,
+    /// Platz im Fenster (None: gerade keine Adresse zu sehen)
+    lage: Option<Lage>,
     start: Instant,
     gezeigt: Option<Instant>,
 }
 
 impl Fortschritt {
-    fn neu(name: &str, gesamt: u64, hoch: bool, qr: bool) -> Self {
-        let mut f = Fortschritt { name: name.to_string(), gesamt, hoch, qr, start: Instant::now(), gezeigt: None };
+    fn neu(name: &str, gesamt: u64, hoch: bool, gross: bool) -> Self {
+        let lage = eigene_adresse().map(|_| stand_lage(gross));
+        DATEI.setzen(name);
+        let mut f = Fortschritt { name: name.to_string(), gesamt, hoch, lage, start: Instant::now(), gezeigt: None };
         f.zeigen(0);
         f
     }
@@ -383,23 +450,25 @@ impl Fortschritt {
         let prozent = if self.gesamt == 0 { 100 } else { (pos.min(self.gesamt) * 100 / self.gesamt) as u32 };
         let richtung = if self.hoch { "hoch" } else { "herunter" };
         FORTSCHRITT.setzen(&format!("{richtung} {prozent} %"));
-        let iw = FW - 10;
         let s = self.start.elapsed().as_secs_f64().max(0.001);
         let tempo = (pos as f64 / 1024.0 / s) as u64;
-        // Feld über den Zählern, endet über den Knöpfen (y 191) und lässt
-        // den QR-Code frei; wird nach der Übertragung neu gezeichnet
-        let (x, y) = if self.qr { (QR_TEXT_X, 92) } else { (12, 134) };
-        let bw = iw - 12 - x;
-        sys::rechteck(((x - 4) as u32) << 16 | (bw + 8) as u32, (y as u32) << 16 | (188 - y) as u32, 0xF4F5F7);
-        let was = if self.hoch { t("Receiving:", "Empfange:") } else { t("Sending:", "Sende:") };
-        text(x, y, &format!("{was} {}", self.name).chars().take((bw / 8) as usize).collect::<String>(), 0x202020, 1);
-        let balken = ((y + 18) as u32) << 16 | 14;
-        sys::rechteck((x as u32) << 16 | bw as u32, balken, 0xD8DDE4);
-        let voll = (i64::from(bw) * i64::from(prozent) / 100) as u32;
-        if voll > 0 {
-            sys::rechteck((x as u32) << 16 | voll, balken, 0x2A6FDB);
-        }
-        text(x, y + 35, &format!("{prozent} %  -  {} / {}  -  {tempo} KB/s", groesse_text(pos), groesse_text(self.gesamt)), 0x404A58, 1);
+        TEMPO.store(tempo as u32, core::sync::atomic::Ordering::Relaxed);
+        // Feld unter der Adresse, lässt den QR-Code und die Knöpfe frei; wird
+        // nach der Übertragung neu gezeichnet
+        let Some((x, y, w, h)) = self.lage else { return };
+        let f = ui::farben();
+        let was = format!("{} {}", if self.hoch { t("Receiving:", "Empfange:") } else { t("Sending:", "Sende:") }, self.name);
+        let menge = format!("{prozent} %  ·  {} / {}", groesse_text(pos), groesse_text(self.gesamt));
+        let tempo = format!("{tempo} KB/s");
+        sys::neuzeichnen(3);
+        ui::grund((x, y, w, h));
+        sys::malen(|z| {
+            ui::z_text(z, x, y + 11, w, Schrift::Text, &was, f.text);
+            ui::z_balken(z, f, (x, y + 28, w, 8), (prozent * 10) as i32);
+            ui::z_text(z, x, y + 52, w - 90, Schrift::Klein, &menge, f.text2);
+            ui::z_rechts(z, x + w, y + 52, 86, Schrift::Klein, &tempo, f.text2);
+        });
+        sys::neuzeichnen(2);
     }
 }
 
@@ -527,7 +596,7 @@ fn senden(s: &mut Verbindung, voll: &str, z: &mut Zustand) {
     }
     let mut puffer = vec![0u8; BLOCK];
     let mut pos = 0u64;
-    let mut fs = Fortschritt::neu(name, groesse, false, z.qr);
+    let mut fs = Fortschritt::neu(name, groesse, false, z.gross);
     while pos < groesse {
         let (c, n) = kern::datei::lesen(voll, pos, &mut puffer);
         if (c != kern::datei::OK && c != kern::datei::EOF) || n == 0 || !s.schreiben(&puffer[..n as usize]) {
@@ -566,7 +635,7 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
     let mut puffer = anfang;
     puffer.truncate(laenge as usize);
     let mut block = vec![0u8; BLOCK];
-    let mut fs = Fortschritt::neu(&name, laenge, true, z.qr);
+    let mut fs = Fortschritt::neu(&name, laenge, true, z.gross);
     let ok = loop {
         if !puffer.is_empty() {
             let (c, n) = kern::datei::schreiben(&ziel, pos, &puffer);
@@ -592,6 +661,9 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
         z.zuletzt = format!("{} {name}", t("Received:", "Empfangen:"));
         z.fehler = None;
         sys::debug_text(&format!("Dateiserver: empfangen {ziel} ({laenge} B)"));
+        // vor dem eigenen Fenster steht es schon da
+        z.ungemeldet += u32::from(!fenster_vorn());
+        z.letzte = (name.clone(), sys::zeitzaehler());
     } else {
         // halbe Datei nicht liegen lassen
         let _ = kern::datei::loeschen(&ziel);
@@ -601,74 +673,154 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
     }
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32, mal: u32) {
-    let f = 0x3000_0000 | (mal.clamp(1, 8) - 1) << 24;
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
+/// So lange (Hundertstel) darf bis zur nächsten Datei vergehen.
+const GEMEINSAM: u32 = 250;
+
+fn fenster_vorn() -> bool {
+    let eigen = kern::eigene_pid().unwrap_or(0);
+    sys::fenster_liste().iter().any(|f| f.pid == eigen && f.aktiv && !f.minimiert)
+}
+
+/// Z90: Mitteilung über empfangene Dateien, wenn das eigene Fenster gerade
+/// nicht vorn ist (dort steht es schon). Kommen mehrere Dateien nacheinander, eine für alle – die
+/// Webseite schickt eine ganze Auswahl, und zwanzig Meldungen verdrängten
+/// alles andere aus der Liste.
+fn empfangen_melden(z: &mut Zustand, sofort: bool) {
+    let n = z.ungemeldet;
+    if n == 0 || !sofort && sys::zeitzaehler().wrapping_sub(z.letzte.1) < GEMEINSAM {
+        return;
+    }
+    z.ungemeldet = 0;
+    if fenster_vorn() {
+        return;
+    }
+    // Anführungszeichen und \\ sind im Aufruf von @notify Sonderzeichen
+    let name = crate::rss::darstellbar(&z.letzte.0).replace(['"', '\\'], "'");
+    let text = match n {
+        1 => format!("{}\\n{name}", t("File received", "Datei empfangen")),
+        _ => format!("{n} {}\\n{} {name}", t("files received", "Dateien empfangen"), t("Last:", "Zuletzt:")),
+    };
+    let _ = kern::datei::starten("/sys/@notify", &format!("\"{text}\" -tD"));
+}
+
+/// Adresse in zwei Teilen zum Abtippen: Rechner und Schlüssel.
+fn adresse_teilen(url: &str) -> (&str, &str) {
+    let ab = url.find("://").map_or(0, |i| i + 3);
+    url[ab..].find('/').map_or((url, ""), |i| url.split_at(ab + i + 1))
+}
+
+/// Statt der Adresse: Der Server läuft nicht (`fehler`: „was: warum“) oder
+/// das WLAN fehlt. false = nichts davon, nichts gezeichnet.
+pub(crate) fn hindernis_zeichnen(verbunden: bool, fehler: Option<&str>) -> bool {
+    let l = (KARTE.0, 0, 570, 246);
+    let y = if let Some(f) = fehler {
+        let (was, warum) = f.split_once(": ").unwrap_or((f, ""));
+        crate::netzwerk::leerzustand(l, Zeichen::Warnung, was, warum, true)
+    } else if !verbunden {
+        let satz = t("PC or phone and this device must be in the same Wi-Fi.", "PC oder Handy und dieses Gerät müssen im selben WLAN sein.");
+        crate::netzwerk::leerzustand(l, Zeichen::WlanAus, t("No Wi-Fi", "Kein WLAN"), satz, true)
+    } else {
+        return false;
+    };
+    let ende = t("Stop", "Beenden");
+    if fehler.is_some() {
+        ui::knopf(K_STOPP, (217, y, 156, 44), Art::Normal, ende);
+    } else {
+        ui::knopf(K_STOPP, (127, y, 156, 44), Art::Normal, ende);
+        ui::knopf(K_WLAN, (291, y, 172, 44), Art::Haupt, t("Set up Wi-Fi", "WLAN einrichten"));
+    }
+    true
+}
+
+/// Oberer Teil der Seite „im Browser öffnen“ (auch der Fernbedienung): links
+/// der QR-Code auf weisser Karte, rechts die Adresse; mit `gross` nur die
+/// Adresse über die ganze Breite. Darunter bleibt [`stand_lage`] frei.
+pub(crate) fn adresse_zeichnen(url: &str, gross: bool) {
+    let f = ui::farben();
+    let qr = if gross { None } else { crate::qr::kodieren(url) };
+    let (rechner, pfad) = adresse_teilen(url);
+    let akzent = kern::thema::akzent_text();
+    sys::malen(|z| {
+        let wie = t("Open in a browser (same Wi-Fi)", "Im Browser öffnen (selbes WLAN)");
+        if gross {
+            let (x, _, w, _) = stand_lage(true);
+            ui::z_text(z, x, 18, w, Schrift::Klein, wie, f.text2);
+            ui::z_text(z, x, 46, w, Schrift::Riesig, rechner, f.text);
+            ui::z_text(z, x, 83, w, Schrift::Riesig, pfad, akzent);
+            return;
+        }
+        if let Some(q) = &qr {
+            // immer dunkel auf weiss: viele Handys lesen umgekehrte Codes
+            // nicht (Review Z70)
+            ui::z_schleier(z, KARTE, 14, (0xFFFFFF, 256));
+            let (x0, y0, s) = qr_lage(q.groesse);
+            for y in 0..q.groesse {
+                // dunkle Module einer Zeile am Stück
+                let mut x = 0;
+                while x < q.groesse {
+                    let n = (x..q.groesse).take_while(|&x| q.dunkel(x, y)).count();
+                    z.fuellen565(x0 + x as i32 * s, y0 + y as i32 * s, n as i32 * s, s, 0);
+                    x += n + 1;
+                }
+            }
+        }
+        let (x, w) = SPALTE;
+        ui::z_text(z, x, 18, w, Schrift::Klein, wie, f.text2);
+        ui::z_schleier(z, (x, 32, w, 66), 14, (f.fuellung.0, f.fuellung.1 * 2 / 3));
+        ui::z_text(z, x + 14, 53, w - 28, Schrift::Titel, rechner, f.text);
+        ui::z_text(z, x + 14, 78, w - 28, Schrift::Titel, pfad, akzent);
+    });
+}
+
+/// Zeile mit Punkt davor: grün = läuft bzw. verbunden, sonst blass.
+pub(crate) fn z_punkt(z: &mut kern::grafik::Zeichner<'_>, x: i32, cy: i32, w: i32, text: &str, an: bool) {
+    let f = ui::farben();
+    ui::z_schleier(z, (x, cy - 4, 8, 8), 4, (if an { f.gruen } else { f.text3 }, 256));
+    ui::z_text(z, x + 16, cy, w - 16, Schrift::Text, text, f.text);
+}
+
+/// Zugriff, Zähler und das letzte Ergebnis.
+fn stand_zeichnen(z: &Zustand, sd: bool) {
+    let f = ui::farben();
+    let (x, y, w, _) = stand_lage(z.gross);
+    let zahlen = format!("{} {}   {} {}", t("Downloads:", "Heruntergeladen:"), z.laden, t("Uploads:", "Hochgeladen:"), z.hoch);
+    sys::malen(|m| {
+        if sd {
+            z_punkt(m, x, y + 9, w, t("Access to the SD card only", "Zugriff nur auf die SD-Karte"), true);
+        } else {
+            ui::z_zeichen(m, x + 8, y + 9, 16, Zeichen::Warnung, f.orange);
+            ui::z_text(m, x + 22, y + 9, w - 22, Schrift::Text, t("No SD card - nothing to share", "Keine SD-Karte, nichts freigegeben"), f.text);
+        }
+        ui::z_text(m, x, y + 30, w, Schrift::Klein, t("Ends when this window closes.", "Endet mit diesem Fenster."), f.text2);
+        ui::z_text(m, x, y + 48, w, Schrift::Klein, &zahlen, f.text2);
+        if let Some(s) = &z.fehler {
+            ui::z_zeichen(m, x + 8, y + 67, 16, Zeichen::Warnung, f.orange);
+            ui::z_text(m, x + 22, y + 67, w - 22, Schrift::Klein, s, f.text);
+        } else if !z.zuletzt.is_empty() {
+            ui::z_zeichen(m, x + 8, y + 67, 16, Zeichen::Haken, f.gruen);
+            ui::z_text(m, x + 22, y + 67, w - 22, Schrift::Klein, &z.zuletzt, f.text);
+        }
+    });
 }
 
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd: bool, fehler_start: Option<&str>) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some(t("Files over Wi-Fi", "Dateien über WLAN")));
-    let iw = FW - 10;
-    if let Some(f) = fehler_start {
-        text(12, 12, f, 0xB03030, 1);
-    } else {
-        text(12, 8, t("Open this address in a browser (PC or phone,", "Diese Adresse im Browser öffnen (PC oder Telefon,"), 0x303030, 1);
-        text(12, 26, t("same Wi-Fi):", "im selben WLAN):"), 0x303030, 1);
-        let url = match adresse {
-            Some(ip) => format!("http://{ip}:{port}/{schluessel}/"),
-            None => t("(not connected to Wi-Fi)", "(nicht mit WLAN verbunden)").to_string(),
-        };
-        // Z70: QR-Code zum Scannen mit der Handy-Kamera
-        if adresse.is_some() && z.qr && let Some(q) = crate::qr::kodieren(&url) {
-            sys::rechteck(8 << 16 | (iw - 16) as u32, 0 << 16 | 190, 0xF4F5F7);
-            text(12, 8, t("Scan with the phone camera (same Wi-Fi):", "Mit der Handy-Kamera scannen (selbes WLAN):"), 0x303030, 1);
-            let (x0, y0, s) = qr_lage(q.groesse);
-            let rand = 4 * s;
-            let seite = q.groesse as i32 * s + 2 * rand;
-            sys::bild(&q.bild(s as usize), (seite as u32) << 16 | seite as u32, ((x0 - rand) as u32) << 16 | (y0 - rand) as u32);
-            let tx = QR_TEXT_X;
-            text(tx, 40, t("Or type in the browser:", "Oder im Browser eingeben:"), 0x505A68, 1);
-            text(tx, 60, &url, 0x1A4A8A, 1);
-            text(tx, 92, &format!("{} {}", t("Downloads:", "Heruntergeladen:"), z.laden), 0x202020, 1);
-            text(tx, 112, &format!("{} {}", t("Uploads:", "Hochgeladen:"), z.hoch), 0x202020, 1);
-            if let Some(f) = &z.fehler {
-                text(tx, 140, &f.chars().take(40).collect::<String>(), 0xB03030, 1);
-            } else if !z.zuletzt.is_empty() {
-                text(tx, 140, &z.zuletzt.chars().take(40).collect::<String>(), 0x206030, 1);
-            }
-            let (kx, ky, kw, kh) = qr_knopf_lage();
-            crate::shell::knopf_mit_text(QR_KNOPF, kx, ky, kw, kh, 0xD8DDE4, t("Address", "Adresse"), 0);
-            let (kx, ky, kw, kh) = stopp_lage();
-            crate::shell::knopf_mit_text(2, kx, ky, kw, kh, 0xD8DDE4, t("Stop", "Beenden"), 0);
-            sys::neuzeichnen(2);
-            return;
-        }
-        // gross, wenn es passt (16 px je Zeichen)
-        let mal = if url.chars().count() as i32 * 16 <= iw - 24 { 2 } else { 1 };
-        sys::rechteck(8 << 16 | (iw - 16) as u32, 50 << 16 | 48, 0xFFFFFF);
-        text(16, if mal == 2 { 58 } else { 66 }, &url, 0x1A4A8A, mal);
-        let (ok, farbe) = if sd { (t("Access: SD card only. Stops when this window closes.", "Zugriff: nur SD-Karte. Endet mit diesem Fenster."), 0x505A68) } else { (t("No SD card - nothing to share.", "Keine SD-Karte - nichts freizugeben."), 0xB03030) };
-        text(12, 110, ok, farbe, 1);
-        text(12, 140, &format!("{} {}    {} {}", t("Downloads:", "Heruntergeladen:"), z.laden, t("Uploads:", "Hochgeladen:"), z.hoch), 0x202020, 1);
-        // das letzte Ergebnis (weiter unten läge es unter den Knöpfen)
-        if let Some(f) = &z.fehler {
-            text(12, 162, &f.chars().take(64).collect::<String>(), 0xB03030, 1);
-        } else if !z.zuletzt.is_empty() {
-            text(12, 162, &z.zuletzt.chars().take(64).collect::<String>(), 0x206030, 1);
-        }
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Files over Wi-Fi", "Dateien über WLAN")));
+    ui::seite();
+    if !hindernis_zeichnen(adresse.is_some(), fehler_start) {
+        adresse_zeichnen(&format!("http://{}:{port}/{schluessel}/", adresse.unwrap_or_default()), z.gross);
+        stand_zeichnen(z, sd);
+        let (was, name) = if z.gross { (Zeichen::Qr, t("QR code", "QR-Code")) } else { (Zeichen::Vollbild, t("Show large", "Gross zeigen")) };
+        ui::knopf_mit(QR_KNOPF, qr_knopf_lage(), Art::Normal, Some(was), name);
+        ui::knopf(K_STOPP, stopp_lage(), Art::Normal, t("Stop", "Beenden"));
     }
-    if adresse.is_some() && fehler_start.is_none() {
-        let (kx, ky, kw, kh) = qr_knopf_lage();
-        crate::shell::knopf_mit_text(QR_KNOPF, kx, ky, kw, kh, 0xD8DDE4, t("QR code", "QR-Code"), 0);
-    }
-    let (kx, ky, kw, kh) = stopp_lage();
-    crate::shell::knopf_mit_text(2, kx, ky, kw, kh, 0xD8DDE4, t("Stop", "Beenden"), 0);
     sys::neuzeichnen(2);
 }
 
 /// Programm „dateiserver“.
 pub fn programm() {
+    // blieb stehen, wenn das Programm mitten in einer Übertragung endete
+    FORTSCHRITT.setzen("");
     let port = match TEST_PORT.load(Relaxed) {
         0 => PORT,
         p => p as u16,
@@ -704,9 +856,12 @@ pub fn programm() {
             3 => {
                 let id = sys::knopf_id() >> 8;
                 if id == QR_KNOPF {
-                    z.qr = !z.qr;
+                    z.gross = !z.gross;
                     zeichnen(adresse().as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref());
-                } else if matches!(id, 1 | 2) {
+                } else if id == K_WLAN {
+                    crate::einstellungen::oeffnen("wifi");
+                } else if matches!(id, 1 | K_STOPP) {
+                    empfangen_melden(&mut z, true);
                     if let Ok(l) = lauscher {
                         let _ = netz::schliessen(l);
                     }
@@ -716,6 +871,7 @@ pub fn programm() {
             }
             _ => {}
         }
+        empfangen_melden(&mut z, false);
         // WLAN kam oder ging: Adresse neu zeigen
         let ip = adresse();
         if ip != ip_vorher {
@@ -727,10 +883,11 @@ pub fn programm() {
             let mut v = Verbindung::neu(nr);
             bearbeiten(&mut v, &schluessel, &mut z);
             let stopp = v.stopp;
-            z.qr ^= v.umschalten;
+            z.gross ^= v.umschalten;
             drop(v);
             if stopp {
                 // „Beenden“ während einer Übertragung
+                empfangen_melden(&mut z, true);
                 let _ = netz::schliessen(l);
                 SCHLUESSEL.setzen("");
                 return;
@@ -744,6 +901,22 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Z85: Was die Glas-Insel von einer Übertragung zeigt.
+    #[test]
+    fn uebertragung_fuer_die_insel() {
+        FORTSCHRITT.setzen("");
+        assert!(uebertragung().is_none());
+        DATEI.setzen("Ferien 2026.jpg");
+        TEMPO.store(850, core::sync::atomic::Ordering::Relaxed);
+        for (s, hoch, prozent) in [("hoch 45 %", true, 45), ("herunter 100 %", false, 100)] {
+            FORTSCHRITT.setzen(s);
+            let u = uebertragung().unwrap();
+            assert_eq!((u.name.as_str(), u.hoch, u.prozent, u.tempo.as_str()), ("Ferien 2026.jpg", hoch, prozent, "850 KB/s"));
+        }
+        FORTSCHRITT.setzen("");
+        assert!(uebertragung().is_none());
+    }
 
     #[test]
     fn pfade_namen_kodierung() {

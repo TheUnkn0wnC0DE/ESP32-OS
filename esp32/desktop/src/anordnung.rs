@@ -14,11 +14,16 @@ use crate::widgets::Kachel;
 
 pub const SPALTEN: i32 = 6;
 pub const ZEILEN: i32 = 4;
-/// Zellgrösse und Rand (640 × 360 logisch, Taskleiste 48: 8 + 4 · 76 = 312).
+/// Zellgrösse und Rand (640 × 360 logisch, Taskleiste ab 312: 4 + 4 · 76 = 308).
 pub const ZW: i32 = 104;
 pub const ZH: i32 = 76;
 pub const X0: i32 = 8;
-pub const Y0: i32 = 8;
+pub const Y0: i32 = 4;
+
+/// Oberkante des Rasters im jetzigen Stil (KolibriOS: 8, wie früher).
+fn oben() -> i32 {
+    if kern::thema::oldschool() { 8 } else { Y0 }
+}
 
 /// Ein Teil des Desktops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +55,7 @@ fn widget_name(k: Kachel) -> &'static str {
         Kachel::Wetter => "weather",
         Kachel::Akku => "battery",
         Kachel::Wecker => "alarm",
+        Kachel::Termin => "appointment",
     }
 }
 
@@ -179,12 +185,12 @@ impl Anordnung {
 
 /// Zelle unter dem Bildschirmpunkt (`x`, `y`), auch ausserhalb geklemmt.
 pub fn zelle(x: i32, y: i32) -> (i32, i32) {
-    (((x - X0).div_euclid(ZW)).clamp(0, SPALTEN - 1), ((y - Y0).div_euclid(ZH)).clamp(0, ZEILEN - 1))
+    (((x - X0).div_euclid(ZW)).clamp(0, SPALTEN - 1), ((y - oben()).div_euclid(ZH)).clamp(0, ZEILEN - 1))
 }
 
 /// Rechteck (x, y, w, h) eines Teils in Zelle (`c`, `r`).
 pub fn rechteck(t: Teil, c: i32, r: i32) -> (i32, i32, i32, i32) {
-    (X0 + c * ZW, Y0 + r * ZH, t.breite() * ZW, ZH)
+    (X0 + c * ZW, oben() + r * ZH, t.breite() * ZW, ZH)
 }
 
 #[cfg(test)]

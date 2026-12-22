@@ -5,7 +5,7 @@
 //! Das Abschalten/Aufwachen selbst prüft der Board-Lauf.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::{AUS, JETZT_SPERREN, KH, KW, RUHE, SPERREN, energie_knopf_lage, kachel_lage};
+use desktop::einstellungen::{AUS, JETZT_SPERREN, RUHE, SPERREN, Seite, seiten_knopf};
 use desktop::gesten::Gesten;
 use desktop::konfig;
 use kern::{KernAlloc, sys};
@@ -55,10 +55,9 @@ fn foto(name: &str) -> Vec<u32> {
     px
 }
 
-/// Mitte eines Knopfs der Seite Energie (Fenster bei 0/0, Rand 5, Kopf 48).
+/// Knopf der Einstellungen (rollt dorthin).
 fn e(id: u32) -> (i32, i32) {
-    let (x, y, w, h) = energie_knopf_lage(id);
-    (5 + x + w / 2, 48 + y + h / 2)
+    desktop::ui::knopf_holen("einstellungen", id).unwrap_or_else(|| panic!("Knopf {id}"))
 }
 
 fn ini(w: &Path) -> String {
@@ -86,8 +85,8 @@ fn energie_ruhezustand_akku() {
     // Energie-Seite: Bildschirm aus nach 30 s, Ruhezustand nach 1 min
     kern::starte_name("einstellungen").unwrap();
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Settings"), "Einstellungen");
-    let (x, y) = kachel_lage(8);
-    f.tippen(5 + x + KW / 2, 48 + y + KH / 2);
+    let (x, y) = e(seiten_knopf(Seite::Energie));
+    f.tippen(x, y);
     let (x, y) = e(AUS);
     f.tippen(x, y);
     let (x, y) = e(RUHE);

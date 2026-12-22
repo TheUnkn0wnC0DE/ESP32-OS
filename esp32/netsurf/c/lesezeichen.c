@@ -32,6 +32,8 @@
 #include "utils/nsoption.h"
 #include "utils/nsurl.h"
 #include "netsurf/browser_window.h"
+
+#include "aussehen.h"
 #include "netsurf/content.h"
 #include "netsurf/url_db.h"
 #include "netsurf/cookie_db.h"
@@ -53,7 +55,7 @@ static char ordner[200];
 static bool bereit;
 
 /* gui.c-Kopie: Beschriftung des Knopfs „Merken“ */
-void ns_merken_knopf_text(const char *text);
+void ns_merken_knopf_neu(void);
 
 static bool deutsch(void)
 {
@@ -333,12 +335,11 @@ static bool merkbar(nsurl *u)
 	return strncmp(a, "http://", 7) == 0 || strncmp(a, "https://", 8) == 0;
 }
 
-const char *ns_merken_knopftext(struct nsurl *url)
+/* Ist die gezeigte Seite gemerkt? (Stern in der Werkzeugleiste) */
+bool ns_gemerkt(struct browser_window *bw)
 {
-	bool gemerkt = bereit && url != NULL && merkbar(url) && hotlist_has_url(url);
-	if (deutsch())
-		return gemerkt ? "Gemerkt" : "Merken";
-	return gemerkt ? "Saved" : "Save";
+	nsurl *u = bw != NULL ? seite(bw) : NULL;
+	return bereit && u != NULL && merkbar(u) && hotlist_has_url(u);
 }
 
 /* Knopf „Merken“: Seite in die Lesezeichen bzw. wieder heraus */
@@ -356,7 +357,7 @@ void ns_lesezeichen_umschalten(struct browser_window *bw)
 		nserror e = hotlist_add_url(u);
 		MELDEN("Lesezeichen gemerkt: %s (%d)", nsurl_access(u), (int)e);
 	}
-	ns_merken_knopf_text(ns_merken_knopftext(u));
+	ns_merken_knopf_neu();
 }
 
 /* --------------------------------------------------- Seite „Liste“ */
@@ -477,14 +478,22 @@ static bool liste_schreiben(char *datei, size_t n)
 		return false;
 	fputs("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>", f);
 	fputs(de ? "Lesezeichen und Verlauf" : "Bookmarks and history", f);
-	fputs("</title><style>\n"
-	      "body { margin: 0; background: #eef2f7; font-family: sans-serif; color: #223; }\n"
-	      "h1 { margin: 0; padding: 10px 14px; background: #3a6ea5; color: white; font-size: 1.4em; }\n"
-	      "h2 { margin: 16px 14px 6px 14px; font-size: 1.2em; }\n"
-	      "a.e { display: block; margin: 4px 10px; padding: 10px 12px; background: white; "
-	      "border: 1px solid #c8d2e0; color: #1a4a8a; text-decoration: none; font-size: 1.15em; }\n"
-	      "span.u { display: block; color: #667; font-size: 0.8em; }\n"
-	      "p.leer { margin: 6px 14px; color: #667; }\n"
+	/* Farben der Oberfläche (hell oder dunkel) */
+	fputs("</title><style>\n", f);
+	fputs(ns_dunkel() ? "body { background: #121a2a; color: #f4f6fa; }\n"
+			    "a.e { background: #1c2638; border-color: #2d394f; color: #8fb9ff; }\n"
+			    "span.u, p.leer { color: #b4bccb; }\n"
+			  : "body { background: #f3f6fb; color: #101624; }\n"
+			    "a.e { background: white; border-color: #dbe1eb; color: #1364e0; }\n"
+			    "span.u, p.leer { color: #4c5464; }\n",
+	      f);
+	fputs("body { margin: 0; padding: 0 14px 14px 14px; font-family: sans-serif; }\n"
+	      "h1 { margin: 14px 0 0 0; font-size: 1.5em; }\n"
+	      "h2 { margin: 16px 0 6px 0; font-size: 1.1em; }\n"
+	      "a.e { display: block; margin: 6px 0; padding: 9px 14px; border-width: 1px; border-style: solid; border-radius: 12px; "
+	      "text-decoration: none; font-weight: bold; }\n"
+	      "span.u { display: block; font-size: 0.85em; font-weight: normal; }\n"
+	      "p.leer { margin: 6px 0; }\n"
 	      "</style></head><body>\n<h1>",
 	      f);
 	fputs(de ? "Lesezeichen und Verlauf" : "Bookmarks and history", f);
@@ -497,8 +506,8 @@ static bool liste_schreiben(char *datei, size_t n)
 		hotlist_iterate(&l, lz_ordner_rein, lz_adresse, lz_ordner_raus);
 	if (l.n == 0) {
 		fputs("<p class=\"leer\">", f);
-		fputs(de ? "Noch keine – „Merken“ in der Werkzeugleiste fügt die angezeigte Seite hinzu."
-			 : "None yet – “Save” in the toolbar adds the page you are viewing.", f);
+		fputs(de ? "Noch keine. Der Stern in der Werkzeugleiste merkt die angezeigte Seite."
+			 : "None yet. The star in the toolbar saves the page you are viewing.", f);
 		fputs("</p>\n", f);
 	}
 	fputs("<h2>", f);

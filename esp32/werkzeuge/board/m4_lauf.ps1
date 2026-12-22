@@ -24,6 +24,9 @@ function Umgebung-Leeren {
 
 Umgebung-Leeren
 # als Datei (eine Umgebungsvariable wäre zu lang, max. 32767 Zeichen)
+# Die Tipps gelten für den Stil „KolibriOS“ (Vorgabe am Gerät) – im Testbuild
+# fest, ohne die Wahl am Board zu ändern
+$env:ESP32OS_STIL_TEST = '2'
 $env:ESP32OS_AUTOPILOT_DATEI = (Resolve-Path "$PSScriptRoot\dauertest_autopilot.txt").Path
 $sek = $Minuten * 60
 $env:KONSOLE_BILDER = ((1..([int]($Minuten / 10))) | ForEach-Object { $_ * 600 }) -join ','

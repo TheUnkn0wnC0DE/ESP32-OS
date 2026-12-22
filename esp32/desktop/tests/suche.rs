@@ -5,7 +5,7 @@
 
 use desktop::gesten::Gesten;
 use desktop::suche;
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::tastenmitte;
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -68,12 +68,7 @@ fn knopf(titel: &str, id: u32) -> (i32, i32) {
 
 fn tippen_text(f: &mut Finger, text: &str) {
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     for c in text.chars() {
         let (_, x, y) = tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));
         f.tippen((x, oben + y));

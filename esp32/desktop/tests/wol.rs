@@ -1,12 +1,13 @@
 //! Z58-Nachweis (PC, 640×360): Wake-on-LAN per Touch. „Neues Gerät“ →
 //! Name und MAC über die Bildschirmtastatur, Gerät steht in der Liste und
 //! in der Konfiguration; „Wecken“ schickt das Magic Packet (hier an einen
-//! UDP-Empfänger des Tests statt an die Rundsendeadresse); „Löschen“ will
-//! zwei Tipps.
+//! UDP-Empfänger des Tests statt an die Rundsendeadresse); der Papierkorb
+//! fragt nach, ein Doppeltipp löscht nichts.
 
 use core::sync::atomic::Ordering::Relaxed;
 use desktop::gesten::Gesten;
 use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::ui;
 use desktop::wol;
 use kern::{KernAlloc, sys};
 use std::net::UdpSocket;
@@ -58,16 +59,18 @@ fn offen(titel: &str) -> bool {
     sys::fenster_liste().iter().any(|w| w.titel == titel)
 }
 
+/// Oberkante der Bildschirmtastatur, wo sie wirklich steht.
+fn tastatur_oben() -> Option<i32> {
+    let pid = kern::liste().iter().find(|p| p.name == "@tastatur" && !p.endet)?.pid;
+    kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.slots.iter().flatten().filter(|f| f.pid == pid).find_map(|f| f.fenster.as_ref()).filter(|f| f.h == HOEHE && f.y < 360).map(|f| f.y)))
+}
+
 /// Text über die Bildschirmtastatur tippen (Kleinbuchstaben, Ziffern).
 fn tippe(f: &mut Finger, text: &str) {
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    bis(|| tastatur_oben().is_some(), "Tastatur steht");
+    let oben = tastatur_oben().expect("Tastatur");
     for c in text.chars() {
         let (ebene, x, y) = tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));
         assert_eq!(ebene, "normal", "{c}");
@@ -77,6 +80,11 @@ fn tippe(f: &mut Finger, text: &str) {
 
 /// OK im Eingabedialog (Fenster 20,0; Knopf 380,3 90×42).
 const DIALOG_OK: (i32, i32) = (20 + 5 + 380 + 45, 48 + 3 + 21);
+
+/// Knopf im Fenster von „wol“.
+fn knopf(id: u32) -> (i32, i32) {
+    ui::knopf_holen("wol", id).unwrap_or_else(|| panic!("kein Knopf {id}"))
+}
 
 fn ini(wurzel: &Path) -> String {
     std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
@@ -119,7 +127,7 @@ fn wake_on_lan_per_touch() {
     foto("z58_leer");
 
     // Neues Gerät: Name „pc“, MAC ohne Trenner
-    f.tippen(wol::knopf_mitte(2));
+    f.tippen(knopf(wol::K_NEU));
     bis(|| offen("Device name"), "Dialog Name");
     tippe(&mut f, "pc");
     f.tippen(DIALOG_OK);
@@ -131,14 +139,14 @@ fn wake_on_lan_per_touch() {
     std::thread::sleep(Duration::from_millis(300));
 
     // Wecken → Magic Packet beim Empfänger
-    f.tippen(wol::knopf_mitte(wol::K_WECKEN));
+    f.tippen(knopf(wol::K_WECKEN));
     let mut p = [0u8; 200];
     let (n, _) = empfaenger.recv_from(&mut p).expect("Magic Packet");
     assert_eq!(&p[..n], wol::paket(&[0x00, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E]).as_slice());
     foto("z58_gesendet");
 
     // falsche MAC: Meldung, nichts gespeichert
-    f.tippen(wol::knopf_mitte(2));
+    f.tippen(knopf(wol::K_NEU));
     bis(|| offen("Device name"), "Dialog Name 2");
     tippe(&mut f, "nas");
     f.tippen(DIALOG_OK);
@@ -149,12 +157,21 @@ fn wake_on_lan_per_touch() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(!ini(&wurzel).contains("nas="), "ungültige MAC nicht gespeichert");
 
-    // Löschen: erster Tipp fragt, zweiter löscht
-    f.tippen(wol::knopf_mitte(wol::K_LOESCHEN));
+    // Löschen: erster Tipp fragt; ein zweiter an derselben Stelle bricht ab
+    // (Doppeltipp), erst „Löschen“ löscht
+    let korb = knopf(wol::K_LOESCHEN);
+    f.tippen(korb);
     std::thread::sleep(Duration::from_millis(300));
     assert!(ini(&wurzel).contains("wol=pc="), "erster Tipp löscht nicht");
+    assert_eq!(ui::knopf_mitte("wol", wol::K_ABBRECHEN), Some(korb), "unter dem Finger liegt „Abbrechen“");
     foto("z58_loeschen");
-    f.tippen(wol::knopf_mitte(wol::K_LOESCHEN));
+    f.tippen(korb);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(ini(&wurzel).contains("wol=pc="), "abgebrochen");
+    assert_eq!(knopf(wol::K_LOESCHEN), korb, "wieder der Papierkorb");
+    f.tippen(korb);
+    std::thread::sleep(Duration::from_millis(300));
+    f.tippen(knopf(wol::K_LOESCHEN));
     bis(|| ini(&wurzel).contains("wol=\n") || ini(&wurzel).contains("wol=\r\n"), "gelöscht");
     foto("z58_geloescht");
 }

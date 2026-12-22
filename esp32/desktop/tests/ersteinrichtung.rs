@@ -4,7 +4,7 @@
 //! simuliert), Jahr + 1, Uhr stellen, Fertig → Werte in der ini, `setup=1`,
 //! danach kein Assistent mehr.
 
-use desktop::ersteinrichtung::weiter_lage;
+use desktop::ersteinrichtung as ein;
 use desktop::gesten::Gesten;
 use kern::{KernAlloc, sys};
 use std::path::Path;
@@ -90,15 +90,10 @@ impl kern::wlan::Treiber for Weiter {
 
 /// Text über die Bildschirmtastatur tippen (Kleinbuchstaben).
 fn tippe(f: &mut Finger, text: &str) {
-    use desktop::tastatur::{HOEHE, tastenmitte};
+    use desktop::tastatur::tastenmitte;
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     for c in text.chars() {
         let (ebene, x, y) = tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));
         assert_eq!(ebene, "normal", "{c}");
@@ -136,16 +131,35 @@ fn ersteinrichtung_per_touch() {
     std::thread::sleep(Duration::from_millis(300));
     foto("p4_sprache");
     let mut f = Finger { g: Gesten::default(), t: 1000 };
-    let (wx, wy, ww, wh) = weiter_lage();
-    let weiter = (5 + wx + ww / 2, 48 + wy + wh / 2);
+    let weiter = ein::weiter_mitte();
+    let knopf = |id: u32| desktop::ui::knopf_holen("ersteinrichtung", id).unwrap_or_else(|| panic!("Knopf {id}"));
 
     // 1 Sprache: Deutsch
-    f.tippen(5 + 240 + 100, 48 + 100 + 28);
+    let (x, y) = knopf(ein::SPRACHE + 1);
+    f.tippen(x, y);
     bis(|| da("Willkommen bei ESP32-OS"), "Deutsch");
     f.tippen(weiter.0, weiter.1);
-    // 2 Tastatur: US
+    // 2 Aussehen: KolibriOS und dunkel, dann zurück auf Glas und hell
+    std::thread::sleep(Duration::from_millis(300));
+    foto("p4_aussehen");
+    let (x, y) = knopf(ein::STIL + 2);
+    f.tippen(x, y);
+    bis(kern::thema::oldschool, "KolibriOS");
+    let (x, y) = knopf(ein::DESIGN + 1);
+    f.tippen(x, y);
+    bis(|| kern::dunkel::AN.load(core::sync::atomic::Ordering::Relaxed), "dunkel");
+    foto("p4_aussehen_alt");
+    let (x, y) = knopf(ein::DESIGN);
+    f.tippen(x, y);
+    let (x, y) = knopf(ein::STIL);
+    f.tippen(x, y);
+    bis(|| !kern::thema::oldschool() && !kern::dunkel::AN.load(core::sync::atomic::Ordering::Relaxed), "Glas, hell");
+    std::thread::sleep(Duration::from_millis(400));
+    f.tippen(weiter.0, weiter.1);
+    // 3 Tastatur: US
     std::thread::sleep(Duration::from_millis(200));
-    f.tippen(5 + 300 + 100, 48 + 100 + 28);
+    let (x, y) = knopf(ein::LAYOUT + 1);
+    f.tippen(x, y);
     bis(|| desktop::tastatur::layout() == desktop::tastatur::Layout::Us, "US");
     foto("p4_tastatur");
     f.tippen(weiter.0, weiter.1);
@@ -153,7 +167,8 @@ fn ersteinrichtung_per_touch() {
     bis(|| sim_suchen() >= 1, "WLAN-Schritt sucht Netze");
     std::thread::sleep(Duration::from_millis(400));
     foto("p4_wlan");
-    f.tippen(5 + 8 + 200, 48 + 54 + 22 + 17);
+    let (x, y) = knopf(ein::WLAN + desktop::wlan::ZEILE);
+    f.tippen(x, y);
     bis(|| da("Passwort für Heimnetz"), "Passwort-Dialog");
     tippe(&mut f, "sommerwind");
     f.tippen(20 + 5 + 380 + 45, 48 + 3 + 21);
@@ -175,12 +190,13 @@ fn ersteinrichtung_per_touch() {
     let jetzt = kern::zeit::unix();
     assert!((ntp..ntp + 60).contains(&jetzt), "NTP-Zeit bleibt: {jetzt} statt {ntp}");
     // zurück zum Uhr-Schritt
-    let (zx, zy, zw, zh) = desktop::ersteinrichtung::zurueck_lage();
-    f.tippen(5 + zx + zw / 2, 48 + zy + zh / 2);
+    let (x, y) = knopf(ein::ZURUECK);
+    f.tippen(x, y);
     // 4 Uhr: Jahr + 1, „Uhr stellen“
     let vorher = jahr(kern::zeit::unix());
     std::thread::sleep(Duration::from_millis(200));
-    f.tippen(5 + 250 + 50, 48 + 78 + 21);
+    let (x, y) = knopf(ein::PLUS + 2);
+    f.tippen(x, y);
     foto("p4_uhr");
     f.tippen(weiter.0, weiter.1);
     bis(|| jahr(kern::zeit::unix()) == vorher + 1, "Uhr gestellt");

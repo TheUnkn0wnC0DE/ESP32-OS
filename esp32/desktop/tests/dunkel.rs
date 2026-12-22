@@ -4,7 +4,7 @@
 //! Farben und Bilder bleiben. Fotos einiger Programme; per Touch wieder aus.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::DUNKEL;
+use desktop::einstellungen::DESIGN;
 use desktop::gesten::Gesten;
 use kern::{KernAlloc, sys};
 use std::path::Path;
@@ -111,11 +111,11 @@ fn dunkles_design_per_touch() {
     std::thread::sleep(Duration::from_millis(2500));
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
-    starten("einstellungen", "display");
+    starten("einstellungen", "style");
     bis(|| offen("Settings"), "Einstellungen");
     std::thread::sleep(Duration::from_millis(400));
     let hell = helligkeit("Settings");
-    f.tippen(knopf("Settings", DUNKEL));
+    f.tippen(desktop::ui::knopf_holen("einstellungen", DESIGN + 1).expect("Dunkel"));
     bis(|| kern::dunkel::AN.load(Relaxed), "dunkel an");
     std::thread::sleep(Duration::from_millis(600));
     let dunkel = helligkeit("Settings");
@@ -128,7 +128,7 @@ fn dunkles_design_per_touch() {
 
     // Programme im dunklen Design (je ein Foto)
     for (name, arg, titel, bild) in [
-        ("dateimanager", "/sys", "File Manager", "z53_dateimanager"),
+        ("dateimanager", "/sys", "Files", "z53_dateimanager"),
         ("rechner", "", "Calculator", "z53_rechner"),
         ("notizen", "/sys/notiz.txt", "Notes", "z53_notizen"),
         ("kalender", "", "Calendar", "z53_kalender"),
@@ -166,10 +166,10 @@ fn dunkles_design_per_touch() {
     }
 
     // per Touch wieder aus: wieder hell
-    starten("einstellungen", "display");
+    starten("einstellungen", "style");
     bis(|| offen("Settings"), "Einstellungen wieder");
     std::thread::sleep(Duration::from_millis(400));
-    f.tippen(knopf("Settings", DUNKEL));
+    f.tippen(desktop::ui::knopf_holen("einstellungen", DESIGN).expect("Hell"));
     bis(|| !kern::dunkel::AN.load(Relaxed), "dunkel aus");
     std::thread::sleep(Duration::from_millis(600));
     let wieder = helligkeit("Settings");

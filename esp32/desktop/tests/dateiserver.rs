@@ -116,13 +116,21 @@ fn dateien_ueber_wlan() {
     f.tippen(desktop::shell::menue_eintrag_mitte_in("netz", "dateiserver").expect("dateiserver"));
     bis(|| !dateiserver::schluessel().is_empty(), "Server läuft");
     let k = dateiserver::schluessel();
+    // ohne WLAN: Weg zu den Einstellungen statt einer leeren Adresse
+    bis(|| desktop::ui::knopf_mitte("dateiserver", dateiserver::K_WLAN).is_some(), "„WLAN einrichten“");
+    assert!(desktop::ui::knopf_mitte("dateiserver", dateiserver::QR_KNOPF).is_none(), "keine Adresse, kein QR-Knopf");
     foto("z61_server");
+    // mit WLAN: Adresse und QR-Code
+    dateiserver::TEST_IP.store(u32::from(std::net::Ipv4Addr::new(192, 168, 1, 50)), Relaxed);
+    bis(|| desktop::ui::knopf_mitte("dateiserver", dateiserver::QR_KNOPF).is_some(), "Adresse erscheint von selbst");
 
     // Ordnerseite
     let (st, _, seite) = get(port, &format!("/{k}/"));
     assert_eq!(st, 200);
     let seite = String::from_utf8(seite).unwrap();
     assert!(seite.contains("Musik") && seite.contains("notiz.txt"), "{seite}");
+    // so sucht `werkzeuge/board/dateiserver_pruefen.py` die Dateien
+    assert!(seite.contains("href=\"f?p=notiz.txt\">notiz.txt</a><span class=g>5 B</span>"), "{seite}");
     let (st, kopf, _) = get(port, &format!("/{k}"));
     assert_eq!(st, 301, "ohne Schrägstrich: weiterleiten");
     assert!(kopf.contains(&format!("Location: /{k}/")));
@@ -193,6 +201,30 @@ fn dateien_ueber_wlan() {
     assert!(antwort.starts_with("HTTP/1.1 200"), "{antwort}");
     assert_eq!(std::fs::read(sd.join("gross.bin")).unwrap(), gross);
     bis(|| dateiserver::fortschritt().is_empty(), "Fortschritt weg");
+    // Z90: Mitteilung nur, wenn das Fenster nicht vorn ist
+    assert!(desktop::notify::verlauf().is_empty(), "vorn: keine Mitteilung");
+    let pid = kern::liste().iter().find(|p| p.name == "dateiserver").unwrap().pid;
+    sys::minimieren(1, pid);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(http(port, format!("PUT /{k}/u?d=&n=klein.txt HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc").as_bytes()).0, 200);
+    bis(|| desktop::notify::verlauf().first().is_some_and(|m| m.text == "klein.txt" && m.symbol == Some('D')), "Mitteilung über die Datei");
+    // mehrere nacheinander (die Seite schickt eine ganze Auswahl): eine
+    // Mitteilung für alle, der Name an einem Stück
+    let lang = "Familienfoto_Weihnachten_2026_Bern.jpg";
+    let vorher = desktop::notify::verlauf().len();
+    for n in ["klein2.txt", "klein3.txt", lang] {
+        assert_eq!(http(port, format!("PUT /{k}/u?d=&n={n} HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc").as_bytes()).0, 200);
+    }
+    bis(|| desktop::notify::verlauf().len() > vorher, "Mitteilung über drei Dateien");
+    std::thread::sleep(Duration::from_millis(600));
+    let v = desktop::notify::verlauf();
+    assert_eq!(v.len(), vorher + 1, "eine für alle: {v:?}");
+    assert_eq!((v[0].titel.as_str(), v[0].text.clone()), ("3 files received", format!("Last: {lang}")));
+    for n in ["klein.txt", "klein2.txt", "klein3.txt", lang] {
+        let _ = std::fs::remove_file(sd.join(n));
+    }
+    sys::minimieren(3, pid);
+    bis(|| !kern::liste().iter().any(|p| p.name == "@notify" && !p.endet), "Mitteilung weg");
 
     // Schutz: falscher Schlüssel, „..“, kein /sys
     assert_eq!(get(port, "/falsch/").0, 403);
@@ -222,9 +254,8 @@ fn dateien_ueber_wlan() {
     };
     bis(|| knopf().is_some(), "Knopf Beenden");
 
-    // Z70: mit WLAN gibt es „QR-Code“; der Code im Bild entspricht Modul
-    // für Modul der Adresse
-    dateiserver::TEST_IP.store(u32::from(std::net::Ipv4Addr::new(192, 168, 1, 50)), Relaxed);
+    // Z70: Der QR-Code im Bild entspricht Modul für Modul der Adresse;
+    // „Gross zeigen“ zeigt statt seiner die Adresse gross
     let ursprung = || {
         kern::kern_abschnitt(|| {
             kern::fenster::mit_welt(|w| {
@@ -241,38 +272,52 @@ fn dateien_ueber_wlan() {
     };
     bis(|| ursprung().is_some(), "Knopf QR-Code");
     let (ox, oy) = ursprung().unwrap();
-    foto("z70_adresse");
     let (qx, qy, qw, qh) = dateiserver::qr_knopf_lage();
+    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
+    std::thread::sleep(Duration::from_millis(500));
+    foto("z70_adresse");
     f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
     std::thread::sleep(Duration::from_millis(500));
     foto("z70_qr");
     let url = format!("http://192.168.1.50:{port}/{k}/");
     let q = desktop::qr::kodieren(&url).unwrap();
     let (x0, y0, s) = dateiserver::qr_lage(q.groesse);
-    let qr_pruefen = |wann: &str| {
+    // Zahl der Module im Bild, die nicht zur Adresse passen
+    let falsche = || {
         let (w, _, px) = sys::foto();
+        let mut n = 0;
         let hell = |x: i32, y: i32| px[(y * w as i32 + x) as usize] & 0xFF > 0x80;
         for my in -4..q.groesse as i32 + 4 {
             for mx in -4..q.groesse as i32 + 4 {
                 let soll = (0..q.groesse as i32).contains(&mx) && (0..q.groesse as i32).contains(&my) && q.dunkel(mx as usize, my as usize);
                 let (x, y) = (ox + x0 + mx * s + s / 2, oy + y0 + my * s + s / 2);
-                assert_eq!(!hell(x, y), soll, "{wann}: Modul {mx},{my} bei {x},{y}");
+                n += usize::from(!hell(x, y) != soll);
             }
         }
+        n
     };
+    let qr_pruefen = |wann: &str| assert_eq!(falsche(), 0, "{wann}: Module stimmen nicht");
     qr_pruefen("hell");
     // Review Z70: auch im dunklen Design dunkel auf hell (viele Handys
     // lesen umgekehrte Codes nicht); zweimal umschalten zeichnet neu
-    kern::dunkel::setzen(true);
+    let design = |d: desktop::konfig::Design, dunkel: bool| {
+        assert!(desktop::konfig::design_setzen(d));
+        bis(|| kern::dunkel::AN.load(Relaxed) == dunkel, "Design");
+        std::thread::sleep(Duration::from_millis(900));
+    };
+    design(desktop::konfig::Design::Dunkel, true);
     for _ in 0..2 {
         f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
         std::thread::sleep(Duration::from_millis(300));
     }
     foto("z70_qr_dunkel");
     qr_pruefen("dunkles Design");
-    kern::dunkel::setzen(false);
+    let (w, _, px) = sys::foto();
+    let neben = px[((oy + 246) * w as i32 + ox + 290) as usize];
+    assert!(kern::dunkel::helligkeit(neben) < 100, "Fenster ist dunkel: {neben:06x}");
+    design(desktop::konfig::Design::Hell, false);
     // Während einer Übertragung bleibt der Code ganz (Fortschritt daneben),
-    // und ein Tipp auf „Adresse“ wirkt danach
+    // und ein Tipp auf „Gross zeigen“ wirkt danach
     let hochladen = {
         let k = k.clone();
         std::thread::spawn(move || {
@@ -293,17 +338,14 @@ fn dateien_ueber_wlan() {
     hochladen.join().unwrap();
     bis(|| dateiserver::fortschritt().is_empty(), "fertig");
     std::thread::sleep(Duration::from_millis(400));
-    let (w, _, px) = sys::foto();
-    let ecke = px[((oy + y0) * w as i32 + ox + x0) as usize] & 0xFF;
-    assert!(ecke > 0x80, "nach der Übertragung wieder die Adresse");
+    assert!(falsche() > 300, "nach der Übertragung die grosse Adresse statt des Codes");
     // und wieder zum Code
     f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
     std::thread::sleep(Duration::from_millis(400));
     qr_pruefen("zurück");
-    // zurück zur Adresse
-    f.tippen((ox + qx + qw / 2, oy + qy + qh / 2));
-    std::thread::sleep(Duration::from_millis(400));
+    // WLAN weg: wieder die leere Seite, „Beenden“ gibt es auch dort
     dateiserver::TEST_IP.store(0, Relaxed);
+    bis(|| desktop::ui::knopf_mitte("dateiserver", dateiserver::K_WLAN).is_some(), "WLAN weg");
 
     let (bx, by) = knopf().expect("Beenden");
     // Review Z61: eine Gegenstelle, die den Kopf nur tröpfeln lässt, hält

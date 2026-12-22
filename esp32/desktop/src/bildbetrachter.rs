@@ -7,21 +7,23 @@
 //!
 //! Touch: Wischen nach links/rechts = nächstes/voriges Bild im selben
 //! Ordner; zwei Finger = Zoom um ihren Mittelpunkt; vergrössert verschiebt
-//! Wischen den Ausschnitt. Rechts Knöpfe „<“, „>“ und „Fit“/„1:1“. Z40:
-//! „Dias“ startet eine Diashow (alle 5 s das nächste Bild des Ordners, am
-//! Ende wieder von vorn), „Stopp“ beendet sie; Blättern von Hand beginnt
-//! die 5 s neu.
+//! Wischen den Ausschnitt. Rechts eine schmale Spalte: blättern, dazwischen
+//! die Stelle im Ordner, „1:1“ bzw. einpassen mit dem Massstab, Diashow.
+//! Z40: Die Diashow zeigt alle 5 s das nächste Bild des Ordners, am Ende
+//! wieder von vorn, bis zum zweiten Tippen; Blättern von Hand beginnt die
+//! 5 s neu.
 //! Parameter: Pfad des Bildes (vom Dateimanager); ohne Parameter Dateidialog.
 
 use crate::dateimanager::{lesen as ordner_lesen, programm_fuer};
 use crate::gesten::SCROLL_SCHRITT;
 use crate::shell::LEISTE_H;
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use kern::sprache::t;
 use kern::{datei, sys};
 use kolibri::dekoder::{self, Rgba};
 
-/// Breite der Knopfspalte rechts.
-pub const SPALTE: i32 = 64;
+/// Breite der Werkzeugspalte rechts.
+pub const SPALTE: i32 = 52;
 /// Grösstes Bild (Pixel). Ob es in den Programm-Heap (8 MB) passt, prüft
 /// [`passt_in_speicher`] vor dem Dekodieren.
 pub const MAX_PIXEL: u64 = 2_100_000;
@@ -53,13 +55,12 @@ pub struct Original {
     pub lesen_ms: u64,
 }
 
-const K_ZURUECK: u32 = 2;
-const K_WEITER: u32 = 3;
-const K_FIT: u32 = 4;
-const K_DIAS: u32 = 5;
+pub const K_ZURUECK: u32 = 2;
+pub const K_WEITER: u32 = 3;
+pub const K_FIT: u32 = 4;
+pub const K_DIAS: u32 = 5;
 /// Z40: Diashow – Zeit je Bild (1/100 s)
 pub const DIAS_HUNDERTSTEL: u32 = 500;
-const HG: u32 = 0x202428;
 
 /// Geladenes Bild mit Ansicht.
 struct Ansicht {
@@ -91,6 +92,9 @@ struct Zustand {
     wisch_sperre: u32,
     /// Z40: Diashow läuft – Zeitzähler des letzten Bildwechsels
     dias: Option<u32>,
+    /// Gezeichneter Titel, und ob der Knopf „1:1“ zeigt (sonst einpassen)
+    titel: String,
+    fit_knopf: bool,
 }
 
 fn bereich() -> (i32, i32) {
@@ -271,112 +275,234 @@ impl Ansicht {
         self.vy = if (h as f32) <= sh { -(sh - h as f32) / 2.0 } else { self.vy.clamp(0.0, h as f32 - sh) };
     }
 
-    /// Bildbereich berechnen (Schachbrett unter Transparenz).
-    fn rendern(&self) -> Rgba {
+    /// Bild in den Bildbereich zeichnen (Schachbrett unter Transparenz),
+    /// daneben der Grund des Fensters. Zeile für Zeile ohne Zwischenbild;
+    /// je Streifen einmal unter der Kernsperre. `rand` = auch daneben (nicht
+    /// nötig beim nächsten Einzelbild).
+    fn malen(&self, rand: bool) {
         let (aw, ah) = bereich();
-        let (aw, ah) = (aw.max(1) as u32, ah.max(1) as u32);
-        let mut px = vec![0u32; (aw * ah) as usize];
         let b = &self.bilder[self.bild];
         let fitb = if self.ist_fit() { self.fit_bild.as_ref() } else { None };
         // Lage des Bildes auf dem Bereich
         let (bw, bh) = (b.w as f32 * self.s, b.h as f32 * self.s);
         let (ox, oy) = (-self.vx * self.s, -self.vy * self.s);
-        for y in 0..ah {
-            for x in 0..aw {
-                let (fx, fy) = (x as f32 - ox, y as f32 - oy);
-                let i = (y * aw + x) as usize;
-                if fx < 0.0 || fy < 0.0 || fx >= bw || fy >= bh {
-                    px[i] = HG;
-                    continue;
-                }
-                let p = match fitb {
-                    Some(f) => f.px[((fy as u32).min(f.h - 1) * f.w + (fx as u32).min(f.w - 1)) as usize],
-                    None => {
-                        let (sx, sy) = (((fx / self.s) as u32).min(b.w - 1), ((fy / self.s) as u32).min(b.h - 1));
-                        b.px[(sy * b.w + sx) as usize]
-                    }
-                };
-                let a = p >> 24;
-                px[i] = if a == 255 {
-                    p & 0xFF_FFFF
-                } else {
-                    let k = if (x / 8 + y / 8) % 2 == 0 { 0xC8 } else { 0x98 };
-                    let m = |s: u32| ((p >> s & 255) * a + k * (255 - a)) / 255;
-                    m(16) << 16 | m(8) << 8 | m(0)
-                };
-            }
+        let (x0, y0) = (ox.max(0.0).ceil() as i32, oy.max(0.0).ceil() as i32);
+        let (x1, y1) = (((ox + bw).ceil() as i32).min(aw).max(x0), ((oy + bh).ceil() as i32).min(ah).max(y0));
+        if rand {
+            rand_malen((x0, y0, x1 - x0, y1 - y0), (aw, ah));
         }
-        Rgba { w: aw, h: ah, px, delay: 0 }
+        let q = fitb.unwrap_or(b);
+        // Punkt des Bildes zu einem Punkt des Bereichs (fit: schon passend)
+        let k = if fitb.is_some() { 1.0 } else { self.s };
+        let punkt = |v: i32, o: f32, n: u32| (((v as f32 - o) / k) as u32).min(n - 1) as usize;
+        let spalten: Vec<usize> = (x0..x1).map(|x| punkt(x, ox, q.w)).collect();
+        let mut zeile = vec![0u32; spalten.len()];
+        for ab in (y0..y1).step_by(32) {
+            sys::malen(|z| {
+                for y in ab..(ab + 32).min(y1) {
+                    let quelle = &q.px[punkt(y, oy, q.h) * q.w as usize..][..q.w as usize];
+                    for ((ziel, &sx), x) in zeile.iter_mut().zip(&spalten).zip(x0..) {
+                        let p = quelle[sx];
+                        let a = p >> 24;
+                        *ziel = if a == 255 {
+                            p
+                        } else {
+                            let k = if (x / 8 + y / 8) % 2 == 0 { 0xC8 } else { 0x98 };
+                            let m = |s: u32| ((p >> s & 255) * a + k * (255 - a)) / 255;
+                            0xFF00_0000 | m(16) << 16 | m(8) << 8 | m(0)
+                        };
+                    }
+                    z.bild_alpha(&zeile, zeile.len() as i32, 1, x0, y);
+                }
+            });
+        }
     }
 }
 
-fn text(x: i32, y: i32, t: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
+// ------------------------------------ Werkzeugspalte (auch für PDF-Seiten)
+
+/// Grund neben dem Bild `(x, y, w, h)` im Bereich `(0, 0, aw, ah)`, mit
+/// Schatten – helle Bilder heben sich sonst nicht vom Glas ab.
+pub(crate) fn rand_malen((x, y, w, h): Lage, (aw, ah): (i32, i32)) {
+    for r in [(0, 0, aw, y), (0, y + h, aw, ah - y - h), (0, y, x, h), (x + w, y, aw - x - w, h)] {
+        if r.2 > 0 && r.3 > 0 {
+            ui::grund(r);
+        }
+    }
+    if x > 0 || y > 0 || x + w < aw || y + h < ah {
+        let f = ui::farben();
+        sys::malen(|z| {
+            z.clip = z.clip.schnitt(kern::grafik::Clip { x0: z.ox, y0: z.oy, x1: z.ox + aw, y1: z.oy + ah });
+            if f.schatten > 0 {
+                z.schatten(x, y, w, h, 0, 8, 2, f.schatten);
+            } else {
+                for (x, y, w, h) in [(x - 1, y - 1, w + 2, 1), (x - 1, y + h, w + 2, 1), (x - 1, y, 1, h), (x + w, y, 1, h)] {
+                    z.schleier(x, y, w, h, f.text, 10);
+                }
+            }
+        });
+    }
 }
 
-fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, beschriftung: &str) {
-    knopf_farbe(id, x, y, w, h, beschriftung, 0x3C4250);
+/// Mitte der Werkzeugspalte (unter dem Kreuz der Titelleiste) und Breite
+/// der Texte darin.
+const W_MITTE: i32 = 29;
+const W_TEXT: i32 = 46;
+/// Senkrechte Mitten der Werkzeugspalte: zurück, Stelle (zwei Zeilen),
+/// weiter, oberer Knopf, Prozent, unterer Knopf.
+pub(crate) const W_ZURUECK: i32 = 26;
+pub(crate) const W_STELLE: i32 = 57;
+pub(crate) const W_WEITER: i32 = 105;
+pub(crate) const W_OBEN: i32 = 163;
+pub(crate) const W_PROZENT: i32 = 194;
+pub(crate) const W_UNTEN: i32 = 225;
+
+/// Runder Knopf der Spalte bei `x`: Zeichen oder kurzer Text; `Aus` = blass
+/// und nicht antippbar, `Haupt` = läuft gerade.
+pub(crate) fn werkzeug(x: i32, id: u32, cy: i32, was: Result<Zeichen, &str>, art: Art) {
+    let f = ui::farben();
+    let cx = x + W_MITTE;
+    sys::malen(|z| {
+        let l = (cx - 20, cy - 20, 40, 40);
+        let farbe = match art {
+            Art::Aus => {
+                ui::z_schleier(z, l, 20, (f.fuellung.0, f.fuellung.1 / 2));
+                f.text3
+            }
+            Art::Haupt => {
+                ui::z_schleier(z, l, 20, (kern::thema::akzent(), 256));
+                0xFFFFFF
+            }
+            _ => {
+                ui::z_perle(z, l, 20, f.perle);
+                f.text
+            }
+        };
+        match was {
+            Ok(s) => ui::z_zeichen(z, cx, cy, 20, s, farbe),
+            Err(t) => ui::z_mitte(z, l.0, cy, l.2, Schrift::KleinFett, t, farbe),
+        }
+    });
+    if art != Art::Aus {
+        ui::ziel(id, (cx - 23, cy - 22, 46, 44));
+    }
 }
 
-fn knopf_farbe(id: u32, x: i32, y: i32, w: i32, h: i32, beschriftung: &str, farbe: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    let n = beschriftung.chars().count() as i32 * 8;
-    text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, 0xFFFFFF);
+/// „3“ über „von 12“ zwischen den Blätterknöpfen (`mehr`: „von 12+“).
+pub(crate) fn stelle_zeichnen(x: i32, i: usize, n: usize, mehr: bool) {
+    let f = ui::farben();
+    let mehr = if mehr { "+" } else { "" };
+    let mut von = format!("{} {n}{mehr}", t("of", "von"));
+    if kern::glatt::breite(Schrift::Klein, &von) > W_TEXT {
+        von = format!("/{n}{mehr}");
+    }
+    let x = x + W_MITTE - W_TEXT / 2;
+    ui::mitte(x, W_STELLE, W_TEXT, Schrift::TextFett, &i.to_string(), f.text);
+    ui::mitte(x, W_STELLE + 17, W_TEXT, Schrift::Klein, &von, f.text2);
+}
+
+/// Massstab zwischen den unteren Knöpfen (auch einzeln neu).
+pub(crate) fn prozent_zeichnen(x: i32, p: i32) {
+    ui::grund((x, W_PROZENT - 8, SPALTE, 16));
+    ui::mitte(x + W_MITTE - W_TEXT / 2, W_PROZENT, W_TEXT, Schrift::Klein, &format!("{p} %"), ui::farben().text2);
+}
+
+/// Hinweis in der Mitte des Bereichs (lädt, Fehler).
+pub(crate) fn hinweis_zeichnen((aw, ah): (i32, i32), was: Zeichen, s: &str) {
+    let f = ui::farben();
+    ui::grund((0, 0, aw, ah));
+    sys::malen(|z| {
+        ui::z_zeichen(z, aw / 2, ah / 2 - 24, 30, was, f.text3);
+        ui::z_mitte(z, 16, ah / 2 + 10, aw - 32, Schrift::Text, s, f.text);
+    });
+}
+
+/// Zuletzt gezeigt: „3/5 640x480 54% foto.jpg“ (für Tests).
+static STAND: crate::Textmerker = crate::Textmerker::neu();
+
+pub fn stand() -> String {
+    STAND.holen()
+}
+
+/// Masse der Datei und Massstab darauf in Prozent (verkleinert geladen: Masse
+/// der Datei, nicht des Bildes im Speicher).
+fn masse(a: &Ansicht) -> (u32, u32, i32) {
+    let ((w, h), s) = match a.original {
+        Some(o) => ((o.w, o.h), a.s * a.wh().0 as f32 / o.w as f32),
+        None => (a.wh(), a.s),
+    };
+    (w, h, (s * 100.0).round() as i32)
 }
 
 fn titel(z: &Zustand) -> String {
     let name = z.dateien.get(z.i).map_or("", String::as_str);
     let mut t = format!("{} - {name}", t("Image Viewer", "Bildbetrachter"));
     if let Some(a) = &z.ansicht {
-        // verkleinert geladen: Masse der Datei, Massstab bezogen darauf
-        let ((w, h), s) = match a.original {
-            Some(o) => ((o.w, o.h), a.s * a.wh().0 as f32 / o.w as f32),
-            None => (a.wh(), a.s),
-        };
-        t += &format!(" ({}/{}, {w}x{h}, {}%)", z.i + 1, z.dateien.len(), (s * 100.0).round());
+        let (w, h, _) = masse(a);
+        t += &format!(" ({w} × {h})");
     }
     t
 }
 
 fn bild_zeichnen(z: &Zustand) {
-    let (aw, ah) = bereich();
     match &z.ansicht {
-        Some(a) => {
-            let r = a.rendern();
-            kolibri::libimg::zeichnen(&r, 0, 0, r.w, r.h, 0, 0);
-        }
-        None => {
-            sys::rechteck(aw as u32, ah as u32, HG);
-            let f = if z.fehler.is_empty() { t("Loading...", "Lädt...") } else { z.fehler.as_str() };
-            let n = f.chars().count() as i32 * 8;
-            text(((aw - n) / 2).max(4), ah / 2 - 8, f, 0xE0E0E0);
-        }
+        Some(a) => a.malen(true),
+        None if z.fehler.is_empty() => hinweis_zeichnen(bereich(), Zeichen::Bild, t("Loading...", "Lädt...")),
+        None => hinweis_zeichnen(bereich(), Zeichen::Bild, &z.fehler),
     }
 }
 
-fn zeichnen(z: &Zustand) {
-    let (aw, ah) = bereich();
-    sys::neuzeichnen(1);
-    let t = titel(z);
-    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(&t));
-    sys::titel(&t);
+/// Bild und Massstab; `z.titel` bleibt.
+fn ansicht_zeichnen(z: &Zustand) {
     let t0 = sys::zeit_ns();
     bild_zeichnen(z);
-    if z.ansicht.is_some() {
+    let name = z.dateien.get(z.i).map_or("", String::as_str);
+    let mut s = format!("{}/{}", z.i + 1, z.dateien.len());
+    if let Some(a) = &z.ansicht {
+        let (w, h, p) = masse(a);
+        prozent_zeichnen(bereich().0, p);
+        s += &format!(" {w}x{h} {p}%");
         sys::debug_text(&format!("BV: Zeichnen {} ms\n", (sys::zeit_ns() - t0) / 1_000_000));
     }
-    let x = aw + 4;
-    sys::rechteck((aw as u32) << 16 | SPALTE as u32, ah as u32, 0x2C3038);
-    knopf(K_ZURUECK, x, 4, SPALTE - 8, 48, "<");
-    knopf(K_WEITER, x, 58, SPALTE - 8, 48, ">");
-    let fit_text = if z.ansicht.as_ref().is_some_and(Ansicht::ist_fit) { "1:1" } else { "Fit" };
-    knopf(K_FIT, x, 112, SPALTE - 8, 48, fit_text);
-    // Z40: Diashow (läuft: blau, „Stopp“)
-    if z.dias.is_some() {
-        knopf_farbe(K_DIAS, x, 166, SPALTE - 8, 48, kern::sprache::t("Stop", "Stopp"), 0x3A7BD5);
-    } else {
-        knopf(K_DIAS, x, 166, SPALTE - 8, 48, kern::sprache::t("Show", "Dias"));
+    STAND.setzen(&format!("{s} {name}"));
+}
+
+fn zeichnen(z: &mut Zustand) {
+    let (aw, ah) = bereich();
+    let t = titel(z);
+    sys::neuzeichnen(1);
+    // 0x40: Arbeitsbereich nicht füllen (hier füllt ihn das Bild)
+    sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x73 << 24 | 0xF0F0F0, 0, Some(&t));
+    if z.titel != t {
+        sys::titel(&t);
+        z.titel = t;
     }
+    ui::grund((aw, 0, SPALTE, ah));
+    ansicht_zeichnen(z);
+    let blaettern = if z.dateien.len() > 1 { Art::Normal } else { Art::Aus };
+    werkzeug(aw, K_ZURUECK, W_ZURUECK, Ok(Zeichen::Zurueck), blaettern);
+    stelle_zeichnen(aw, z.i + 1, z.dateien.len(), false);
+    werkzeug(aw, K_WEITER, W_WEITER, Ok(Zeichen::Vor), blaettern);
+    z.fit_knopf = z.ansicht.as_ref().is_some_and(Ansicht::ist_fit);
+    werkzeug(aw, K_FIT, W_OBEN, if z.fit_knopf { Err("1:1") } else { Ok(Zeichen::Vollbild) }, if z.ansicht.is_some() { Art::Normal } else { Art::Aus });
+    // Z40: Diashow (läuft: in der Akzentfarbe)
+    if z.dias.is_some() {
+        werkzeug(aw, K_DIAS, W_UNTEN, Ok(Zeichen::Stopp), Art::Haupt);
+    } else {
+        werkzeug(aw, K_DIAS, W_UNTEN, Ok(Zeichen::Start), Art::Normal);
+    }
+    sys::neuzeichnen(2);
+}
+
+/// Nach Zoomen oder Verschieben: nur Bild und Massstab, das ganze Fenster
+/// nur, wenn der Knopf „1:1“/einpassen wechselt.
+fn bild_neu(z: &mut Zustand) {
+    if z.fit_knopf != z.ansicht.as_ref().is_some_and(Ansicht::ist_fit) {
+        zeichnen(z);
+        return;
+    }
+    sys::neuzeichnen(3);
+    ansicht_zeichnen(z);
     sys::neuzeichnen(2);
 }
 
@@ -411,7 +537,7 @@ pub fn programm() {
             0
         }
     };
-    let mut z = Zustand { ordner, dateien, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, dias: None };
+    let mut z = Zustand { ordner, dateien, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, dias: None, titel: String::new(), fit_knopf: false };
     z.oeffnen();
     sys::maske(0x27);
     loop {
@@ -432,7 +558,7 @@ pub fn programm() {
                 if z.dateien.len() > 1 {
                     z.blaettern(1);
                     sys::debug_text(&format!("BV: Diashow → {}", z.dateien[z.i]));
-                    zeichnen(&z);
+                    zeichnen(&mut z);
                 } else {
                     z.dias = Some(sys::zeitzaehler());
                 }
@@ -442,10 +568,12 @@ pub fn programm() {
                     && a.bilder.len() > 1
                 {
                     a.bild = (a.bild + 1) % a.bilder.len();
-                    bild_zeichnen(&z);
+                    sys::neuzeichnen(3);
+                    a.malen(false);
+                    sys::neuzeichnen(2);
                 }
             }
-            1 => zeichnen(&z),
+            1 => zeichnen(&mut z),
             3 => {
                 match sys::knopf_id() >> 8 {
                     1 => sys::ende(),
@@ -468,7 +596,7 @@ pub fn programm() {
                     }
                     _ => {}
                 }
-                zeichnen(&z);
+                zeichnen(&mut z);
             }
             6 => {
                 let mut neu = false;
@@ -501,7 +629,7 @@ pub fn programm() {
                             if !z.wisch_fertig && !gesperrt && z.wisch.abs() >= 5 {
                                 z.wisch_fertig = true;
                                 z.blaettern(z.wisch.signum());
-                                zeichnen(&z);
+                                zeichnen(&mut z);
                                 z.wisch_sperre = sys::zeitzaehler().wrapping_add(30);
                                 z.wisch_t = sys::zeitzaehler();
                             }
@@ -509,7 +637,7 @@ pub fn programm() {
                     }
                 }
                 if neu {
-                    zeichnen(&z);
+                    bild_neu(&mut z);
                 }
             }
             _ => {}

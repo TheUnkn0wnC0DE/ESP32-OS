@@ -3,7 +3,7 @@
 //! gefunden ist; Bildschirmfoto mit offenen Karten, Neues Spiel.
 
 use desktop::gesten::Gesten;
-use desktop::paare::{FX, FY, KARTEN, karte_mitte, knopf_mitte, zuletzt};
+use desktop::paare::{FX, FY, K_NEU, KARTEN, karte_mitte, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -80,7 +80,8 @@ fn paare_tippen_bis_zum_ersten_paar() {
     let (w, h, px) = sys::foto();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("paare.png"), &spatz::image::encode_png(w, h, &px));
-    tippen(&mut g, &mut t, knopf_mitte());
+    let (x, y) = desktop::ui::knopf_mitte("paare", K_NEU).unwrap();
+    tippen(&mut g, &mut t, (x - AX, y - AY));
     bis(|| zuletzt().contains("Bereit") && zahl("Zuege ") == 0, "neues Spiel");
     eprintln!("Paare: {}", zuletzt());
 }

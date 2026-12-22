@@ -240,12 +240,7 @@ fn bildrate_ablauf() {
     l.tipp(text.0, text.1);
     l.warte(1500);
     assert!(sys::tastatur_soll().0, "Tastatur erscheint");
-    let y_unten = 360 - desktop::shell::LEISTE_H - desktop::tastatur::HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= desktop::tastatur::HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - desktop::tastatur::HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     l.phase("tastatur");
     for c in "das ist ein test der tastatur".chars() {
         let (ebene, x, y) = desktop::tastatur::tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));

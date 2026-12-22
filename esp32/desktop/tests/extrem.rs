@@ -33,7 +33,7 @@
 //! direkt dort geöffnet, nie in der Wurzel der Karte.
 #![cfg(target_pointer_width = "32")]
 use desktop::gesten::Gesten;
-use desktop::tastatur::{HOEHE, sondertaste, tastenmitte};
+use desktop::tastatur::{sondertaste, tastenmitte};
 use kern::{KernAlloc, sys};
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -354,12 +354,7 @@ impl Tasten {
     fn neu() -> Tasten {
         bis(|| sys::tastatur_soll().0 && tastatur_sichtbar(), "Tastatur erscheint");
         std::thread::sleep(Duration::from_millis(200));
-        let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-        let oben = match sys::tastatur_soll().1 {
-            Some(f) if f.y1 > y_unten && f.y0 >= HOEHE => 0,
-            Some(f) if f.y1 > y_unten => (f.y1 + 2).min(360 - HOEHE),
-            _ => y_unten,
-        };
+        let oben = desktop::tastatur::oben();
         Tasten { oben }
     }
     fn auf(&self, (x, y): (i32, i32)) -> (i32, i32) {
@@ -793,6 +788,8 @@ fn extremtest() {
     for (von, nach) in TESTDATEIEN {
         std::fs::copy(tests.join(von), test.join(nach)).unwrap();
     }
+    // wie am Gerät ohne eigene Wahl; Lagen und Abläufe gelten für diesen Stil
+    kern::thema::vorgabe_setzen(kern::thema::OLDSCHOOL);
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::datei::einhaengen("/sys", &intern);
     kern::datei::einhaengen("/rd/1", &intern);

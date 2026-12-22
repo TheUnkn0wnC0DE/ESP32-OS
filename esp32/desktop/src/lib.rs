@@ -13,8 +13,11 @@ pub mod ersteinrichtung;
 /// Z79: Always-on mit Fotos von der SD-Karte
 pub mod fotorahmen;
 pub mod gesten;
+pub mod insel;
 pub mod kalender;
 pub mod malen;
+pub mod glassymbole;
+pub mod logo;
 pub mod konfig;
 pub mod midi;
 pub mod minenfeld;
@@ -30,15 +33,24 @@ pub mod rechner;
 pub mod schlange;
 /// Z78: Einstellungen und Spielstände auf die SD-Karte sichern
 pub mod sicherung;
+/// Z81: Symbole und Bausteine der Oberfläche, Taskleiste, Startmenü und
+/// Schnelleinstellungen
+pub mod symbole;
+pub use kolibri::ui;
+pub mod leiste;
+/// Stil „KolibriOS“: die Oberfläche wie vor Z81
+pub mod alt;
+pub mod startmenue;
+pub mod schnell;
 pub mod solitaer;
 pub mod umrechner;
 pub mod wlananalyse;
+pub mod wlankarte;
 pub mod netzwerk;
 pub mod shell;
 pub mod sperre;
 pub mod suche;
 pub mod anordnung;
-pub mod sperrbild;
 pub mod wol;
 pub mod rss;
 pub mod termine;
@@ -51,6 +63,7 @@ pub mod schach;
 pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;
+pub mod uebersicht;
 pub mod uhr;
 pub mod vier;
 pub mod wetter;
@@ -323,7 +336,7 @@ impl Desktop {
     ///
     /// Extremtest (06.12.): `ms:!befehl text` – `!pruef n` (Prüfpunkt:
     /// offene Programme ins Log), `!foto n` (Bildschirmfoto Nummer n),
-    /// `!start programm parameter`, `!wlan aus|an`, `!log text`, `!ls ordner`,
+    /// `!start programm parameter`, `!stil stil design`, `!messen`, `!wlan aus|an`, `!log text`, `!ls ordner`,
     /// `!weiter`
     /// (Wiederaufsetzpunkt nach einem Spiel).
     pub fn autopilot(&mut self, skript: &str) {
@@ -465,6 +478,14 @@ impl Desktop {
                 let ok = konfig::gedreht_setzen(arg.trim() == "1");
                 kern::sys::debug_text(&format!("Autopilot: Drehung {arg} (gespeichert {ok})"));
             }
+            // Z81: Stil (0 Glas, 1 Schlicht, 2 KolibriOS) und Design (0 hell,
+            // 1 dunkel) – gespeichert wie in den Einstellungen
+            "stil" => {
+                let (s, d) = arg.split_once(' ').unwrap_or((arg, "0"));
+                let ok = konfig::stil_setzen(s.trim().parse().unwrap_or(0));
+                let _ = konfig::design_setzen(if d.trim() == "1" { konfig::Design::Dunkel } else { konfig::Design::Hell });
+                kern::sys::debug_text(&format!("Autopilot: Stil {arg} (gespeichert {ok})"));
+            }
             "start" => {
                 let (prog, param) = arg.split_once(' ').unwrap_or((arg, ""));
                 let r = kern::datei::starten(&format!("/sys/{prog}"), param);
@@ -490,6 +511,8 @@ impl Desktop {
                 let r: Vec<bool> = pids.iter().map(|&p| kern::beende(p)).collect();
                 kern::sys::debug_text(&format!("Autopilot: Ende {arg}: {r:?}"));
             }
+            // Z81: Zeiten der Bausteine einer Glasoberfläche ins Log
+            "messen" => messung::glas(),
             "log" => kern::sys::debug_text(&format!("EXTREM: {arg}")),
             // Inhalt eines Ordners (Ergebnis der Datei-Szenarien)
             "ls" => {
@@ -502,14 +525,7 @@ impl Desktop {
             "knopf" => {
                 let (prog, id) = arg.split_once(' ').unwrap_or((arg, ""));
                 let id: u32 = id.trim().parse().unwrap_or(u32::MAX);
-                let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == prog).map(|p| p.pid).collect();
-                let fenster = kern::sys::fenster_liste();
-                let lage = kern::fenster::mit_welt(|w| {
-                    let slot = w.stapel.iter().rev().find(|s| fenster.iter().any(|f| f.slot == **s && pids.contains(&f.pid)))?;
-                    let f = w.slots.get(*slot)?.as_ref()?.fenster.as_ref()?;
-                    let k = f.knoepfe.iter().find(|k| !k.system && k.id == id)?;
-                    Some((f.x + k.x + k.w / 2, f.y + k.y + k.h / 2))
-                });
+                let lage = ui::knopf_mitte(prog, id);
                 kern::sys::debug_text(&format!("Autopilot: Knopf {prog} {id}: {lage:?}"));
                 if let Some(p) = lage {
                     // `autopilot` ist absteigend sortiert (der nächste Schritt hinten)
@@ -558,6 +574,9 @@ impl Spiel for Desktop {
         let fern = fern::finger(ms);
         if am_geraet || fern.is_some() {
             self.gesten.direkt = !am_geraet;
+            // Z81: Ausrollen nur für echte Finger – Autopilot-Abläufe
+            // rechnen mit genau so viel Weg, wie sie wischen
+            self.gesten.mit_schwung = !konfig::AUTOPILOT_AKTIV.load(Relaxed);
         }
         let ap = match fern {
             _ if self.gesperrt => [None, None],
@@ -603,6 +622,14 @@ impl Spiel for Desktop {
             self.fenster_gesehen = true;
             let ms = self.autopilot_ms();
             kern::sys::debug_text(&format!("Bildwächter: erstes Bild mit Fenster bei {ms} ms (vorher nichts gezeigt)"));
+        }
+        match kern::fenster::EINBLENDEN_MESSUNG.swap(0, Relaxed) {
+            0 => {}
+            m => kern::sys::debug_text(&format!("Fenster eingeblendet: {} Stufen in {} ms", m >> 16, m & 0xFFFF)),
+        }
+        match kern::abgang::MESSUNG.swap(0, Relaxed) {
+            0 => {}
+            m => kern::sys::debug_text(&format!("Übergang: {} Stufen in {} ms", m >> 16, m & 0xFFFF)),
         }
         self.unveraendert = neu.is_none() && self.aktuell.is_some();
         if self.unveraendert {
@@ -730,6 +757,51 @@ impl Spiel for Desktop {
 pub mod messung {
     use kern::sys;
 
+    /// Z81: Was die Bausteine einer Glasoberfläche kosten (Autopilot
+    /// `!messen`), ohne Fenster und ohne Sperre, je dreimal: kleinster Wert.
+    pub fn glas() {
+        use kern::grafik::{Clip, Ecken, Puffer, Zeichner};
+        let Some(k) = kern::glas::desktop() else { return };
+        let f = kern::thema::farben();
+        let m = f.fenster;
+        let (w, h) = (640, 312);
+        let mut p = Puffer::neu(w as usize, h as usize, 0);
+        let mut aus = String::from("MESSEN (us):");
+        let mut zeit = |name: &str, f: &mut dyn FnMut()| {
+            let us = (0..3)
+                .map(|_| {
+                    let t = kern::zeit::nanos();
+                    f();
+                    (kern::zeit::nanos() - t) / 1000
+                })
+                .min()
+                .unwrap_or(0);
+            aus += &format!(" {name} {us};");
+        };
+        zeit("Puffer neu", &mut || drop(core::hint::black_box(Puffer::neu(w as usize, h as usize, 0))));
+        zeit("Bild einsetzen", &mut || k.einsetzen(&mut Zeichner::neu(&mut p), (0, 0, w, h), (0, 0)));
+        zeit("Fenstergrund", &mut || kern::glas::innen(&mut Zeichner::neu(&mut p), (5, 48, 630, 259), &m, (0, 0), &k, (0, 0)));
+        zeit("Titelleiste", &mut || {
+            let mut z = Zeichner::neu(&mut p);
+            z.clip = Clip { x0: 0, y0: 0, x1: w, y1: 48 };
+            kern::glas::flaeche(&mut z, (3, 3, w - 6, h - 6), Ecken::rund(20), &m, &k, (0, 0));
+        });
+        zeit("Rahmen seitlich", &mut || {
+            let mut z = Zeichner::neu(&mut p);
+            z.clip = Clip { x0: 0, y0: 48, x1: 5, y1: h };
+            kern::glas::flaeche(&mut z, (3, 3, w - 6, h - 6), Ecken::rund(20), &m, &k, (0, 0));
+        });
+        zeit("Menüplatte", &mut || kern::glas::flaeche(&mut Zeichner::neu(&mut p), (4, 4, 552, 300), Ecken::rund(24), &f.feld, &k, (0, 0)));
+        zeit("Leiste 140x40", &mut || kern::glas::flaeche(&mut Zeichner::neu(&mut p), (4, 4, 140, 40), Ecken::rund(20), &f.leiste, &k, (0, 0)));
+        zeit("Schatten Fenster", &mut || Zeichner::neu(&mut p).schatten(20, 20, 600, 270, 16, 18, 6, f.schatten));
+        zeit("Symbolkachel", &mut || crate::glassymbole::kachel(&mut Zeichner::neu(&mut p), (100, 100), 48));
+        zeit("Text 40 Zeichen", &mut || {
+            crate::ui::z_text(&mut Zeichner::neu(&mut p), 20, 200, 600, crate::ui::Schrift::Text, "Einstellungen Personalisieren Hintergrund", f.text);
+        });
+        zeit("Weichzeichnen", &mut || drop(core::hint::black_box(kern::glas::Kulisse::neu(Puffer { w: p.w, h: p.h, px: p.px.clone() }, 0, 0, 18))));
+        sys::debug_text(&aus);
+    }
+
     pub fn fenster_kreisen() {
         sys::pruefe_ereignis();
         sys::fenster(200 << 16 | 239, 100 << 16 | 159, 0x33 << 24 | 0xDDD7CF, 0, Some("Messung K5"));
@@ -758,7 +830,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 46] = [
+const SHELL: [kern::ProgrammEintrag; 50] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -769,8 +841,9 @@ const SHELL: [kern::ProgrammEintrag; 46] = [
     // M6 27.11.: Bild direkt in RGB565 statt RGBA – vorher 1800 KB und
     // 2,5 MB Reserve; davor 4 MB, die im Programm-Pool fehlten, M4)
     eintrag!("@icon", shell::icon, 1792),
-    eintrag!("@taskbar", shell::taskbar, 256),
-    eintrag!("@menu", shell::menu, 256),
+    eintrag!("@taskbar", leiste::taskbar, 256),
+    // Z81: Bild unter dem Glas (560 × 312 × 2 = 350 KB), Symbole einzeln
+    eintrag!("@menu", startmenue::menu, 640),
     eintrag!("info", shell::info, 256),
     eintrag!("dateimanager", dateimanager::programm, 1024),
     // 8 MB: startet neben Dateimanager und Diensten (O4; mit 12 MB blieb
@@ -799,7 +872,7 @@ const SHELL: [kern::ProgrammEintrag; 46] = [
     // PDF-Betrachter: Datei (bis 4 MB ganz, grössere blockweise) und gezeichnete Seite (bis 1,2 MP, je nach freiem Speicher)
     eintrag!("pdfbetrachter", pdfbetrachter::programm, 8192),
     // Benachrichtigung wie KolibriOS notify3 (für C-Programme, Z3)
-    eintrag!("@notify", notify::programm, 64),
+    eintrag!("@notify", notify::programm, 192),
     // Z78: automatische Sicherung auf die SD-Karte (ohne Fenster)
     eintrag!("@sicherung", sicherung::programm, 512),
     // D3: App-Store (Liste; Download der Spiele-Abbilder läuft in der Firmware)
@@ -824,7 +897,7 @@ const SHELL: [kern::ProgrammEintrag; 46] = [
     // Z46: Netzwerk-Werkzeuge (Ergebnislisten klein)
     eintrag!("netzwerk", netzwerk::programm, 256),
     // Z56: Bild im Puffer (640 × 360 × 2) plus Hintergrund des Desktops
-    eintrag!("@sperre", sperre::programm, 1536),
+    eintrag!("@sperre", sperre::programm, 1792),
     // Z79: lädt ein Foto für den Bilderrahmen und endet (das Laden lässt
     // 1,5 MB frei, das fertige Bild braucht 0,5 MB)
     eintrag!("@fotos", fotorahmen::programm, 6144),
@@ -845,6 +918,14 @@ const SHELL: [kern::ProgrammEintrag; 46] = [
     // Z75: Fernbedienung – zwei Bilder zu 450 KB (jetzt, beim Browser), der
     // Vergleich und das kodierte Bild (schlimmstenfalls 460 KB)
     eintrag!("fern", fern::programm, 2048),
+    // Z81: Schnelleinstellungen (Bild unter dem Glas 170 KB)
+    // (mit den Mitteilungen 582 × 186: Untergrund 310 KB)
+    eintrag!("@schnell", schnell::programm, 448),
+    // Z85: Pille in der Taskleiste und ihre Karte (Untergrund 364 × 268)
+    eintrag!("@insel", insel::dienst, 96),
+    eintrag!("@inselkarte", insel::karte, 448),
+    // Z86: Hintergrund 640 × 312 (400 KB), Symbole
+    eintrag!("@uebersicht", uebersicht::programm, 640),
 ];
 
 /// KolibriOS-C-Programme und Browser (nur 32 Bit).
@@ -901,17 +982,17 @@ pub fn anwendungen() -> Vec<shell::Anwendung> {
             a("boxlib_demo", "Controls", "Steuerelemente", 6, false),
             a("libimg_demo", "Image demo", "Bild-Demo", 70, false),
             a("http_tcp_demo", "Network test", "Netzwerk-Test", 33, false),
-            a("netz_laden", "Download test", "Download-Test", 50, false),
-            a("passwordgen", "Password generator", "Passwort-Generator", 69, false),
+            a("netz_laden", "Download test", "Download-Test", 51, false),
+            a("passwordgen", "Passwords", "Passwörter", 69, false),
             a("thashview", "Checksums", "Prüfsummen", 58, false),
-            a("shell", "Console", "Konsole", 2, false),
-            a("matrix", "Matrix", "Matrix", 70, false),
+            a("shell", "Console", "Konsole", 1, false),
+            a("matrix", "Matrix", "Matrix", 104, false),
         ]);
     }
     // Z1/Z2 (18.12.): Malen mit Desktop-Symbol (im Startmenü hinten, bei
     // vollem Hauptmenü unter „Mehr Programme“), Zahlenschieber und Minenfeld
     // (Z3) bei den Spielen
-    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 33, false), a("netzwerk", "Network tools", "Netzwerk-Werkzeuge", 33, false), a("wol", "Wake-on-LAN", "Wake-on-LAN", 33, false), a("dateiserver", "Files over Wi-Fi", "Dateien über WLAN", 51, false), a("meshtastic", "Meshtastic (Beta)", "Meshtastic (Beta)", 33, false), a("rss", "News (RSS)", "Nachrichten (RSS)", 88, false), a("radio", "Internet radio", "Internetradio", 133, false), a("fern", "Remote control", "Fernbedienung", 108, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Vier in einer Reihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false), a("schach", "Chess", "Schach", 82, false)]);
+    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 107, false), a("netzwerk", "Network tools", "Netzwerk-Tools", 33, false), a("wol", "Wake-on-LAN", "Wake-on-LAN", 38, false), a("dateiserver", "Wi-Fi files", "WLAN-Dateien", 51, false), a("meshtastic", "Meshtastic", "Meshtastic", 71, false), a("rss", "News", "Nachrichten", 88, false), a("radio", "Radio", "Radio", 133, false), a("fern", "Remote control", "Fernbedienung", 108, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Viererreihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false), a("schach", "Chess", "Schach", 82, false)]);
     // Spiele (S0, Auftrag 13.8): je ein Desktop-Symbol, im Startmenü im
     // Ordner „Spiele...“; Start per Neustart ins Spiel (alter Launcher weg)
     v.extend([

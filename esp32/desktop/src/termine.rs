@@ -129,8 +129,12 @@ pub fn speichern(v: &[Termin]) -> bool {
     let (c, _) = kern::datei::erstellen(DATEI, text(v).as_bytes());
     // auch in der laufenden Minute (Erinnerung „jetzt“) neu prüfen
     GEPRUEFT.store(0, Relaxed);
+    GEAENDERT.fetch_add(1, Relaxed);
     c == kern::datei::OK
 }
+
+/// Zählt jedes Speichern (die Kachel auf dem Desktop liest dann neu).
+pub static GEAENDERT: AtomicU32 = AtomicU32::new(0);
 
 /// Zuletzt geprüfte lokale Minute (seit 1970, 0 = noch nie).
 static GEPRUEFT: AtomicU32 = AtomicU32::new(0);

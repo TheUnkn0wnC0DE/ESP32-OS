@@ -6,7 +6,7 @@
 //! Wahl steht in der Konfiguration.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::{WIDGET, widget_knopf_lage};
+use desktop::einstellungen::{Seite, WIDGET, seiten_knopf};
 use desktop::gesten::Gesten;
 use desktop::widgets::{self, Kachel};
 use kern::{KernAlloc, sys};
@@ -105,9 +105,10 @@ fn widgets_per_touch() {
     assert_eq!(s.wecker, Some(6 * 60 + 45));
     assert_eq!(s.ort.as_deref(), Some("Bern"));
     assert_eq!(s.wetter.as_ref().map(|w| (w.code, w.stand.as_str())), Some((71, "14:30")));
-    for k in widgets::ALLE {
-        assert!(desktop::shell::widget_mitte(k).is_some(), "Kachel {k:?}");
+    for k in &widgets::ALLE[..4] {
+        assert!(desktop::shell::widget_mitte(*k).is_some(), "Kachel {k:?}");
     }
+    assert!(desktop::shell::widget_mitte(Kachel::Termin).is_none(), "kein Termin");
     foto("z50_widgets");
 
     // Uhr-Kachel → Uhr
@@ -121,20 +122,16 @@ fn widgets_per_touch() {
     bis(|| offen("Settings"), "Einstellungen offen");
     std::thread::sleep(Duration::from_millis(400));
     foto("z50_akku_seite");
-    // zurück, Anzeige, Widget „Wetter“ aus
-    f.tippen(knopf("Settings", desktop::einstellungen::ZURUECK));
-    f.tippen(knopf("Settings", desktop::einstellungen::KACHEL));
+    // Personalisieren: Widget „Wetter“ aus
+    let knopf_e = |id: u32| desktop::ui::knopf_holen("einstellungen", id).unwrap_or_else(|| panic!("Knopf {id}"));
+    f.tippen(knopf_e(seiten_knopf(Seite::Stil)));
     std::thread::sleep(Duration::from_millis(300));
-    // Schalter liegt unter „Drehen“ und über der Meldungszeile
-    let (_, y_drehen) = knopf("Settings", desktop::einstellungen::DREHEN);
-    let (x, y) = knopf("Settings", WIDGET + 1);
-    assert!(y > y_drehen + 20 && x > 100, "{x} {y}");
-    assert_eq!(widget_knopf_lage(1).1, 224);
-    f.tippen((x, y));
+    f.tippen(knopf_e(WIDGET + 1));
     bis(|| widgets::AN.load(Relaxed) & Kachel::Wetter.bit() == 0, "Wetter-Widget aus");
     foto("z50_einstellungen");
     let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
-    assert!(ini.contains("widgets=13"), "{ini}");
+    // 1 + 4 + 8 + 16 (Termin, neu dazu) + 32 (Merker)
+    assert!(ini.contains("widgets=61"), "{ini}");
     schliessen(&mut f, "Settings");
 
     // Desktop ohne Wetter-Kachel, Akku rückt nach oben
@@ -144,4 +141,21 @@ fn widgets_per_touch() {
     assert!(y_akku - y_uhr < 112, "Akku direkt unter der Uhr: {y_uhr} {y_akku}");
     std::thread::sleep(Duration::from_millis(1500));
     foto("z50_ohne_wetter");
+
+    // Z89: Termin eintragen – die Kachel erscheint und öffnet den Kalender
+    use desktop::termine::Termin;
+    let heute = kern::zeit::tage_aus_datum(2026, 12, 20);
+    let termin = |tag, minute, titel: &str| Termin { tag, minute, vorher: None, titel: titel.into() };
+    assert!(desktop::termine::speichern(&[termin(heute, 9 * 60, "Vorbei"), termin(heute, 17 * 60 + 30, "Zahnarzt"), termin(heute + 1, 600, "Morgen")]));
+    bis(|| desktop::shell::widget_mitte(Kachel::Termin).is_some(), "Termin-Kachel");
+    let s = widgets::stand().termin.unwrap();
+    assert_eq!((s.morgen, s.zeit.as_str(), s.titel.as_str()), (false, "17:30", "Zahnarzt"));
+    std::thread::sleep(Duration::from_millis(1200));
+    foto("z89_termin");
+    f.tippen(desktop::shell::widget_mitte(Kachel::Termin).unwrap());
+    bis(|| offen("Calendar"), "Kalender offen");
+    schliessen(&mut f, "Calendar");
+    // im Stil „KolibriOS“ gibt es sie nicht
+    desktop::konfig::stil_setzen(kern::thema::OLDSCHOOL);
+    bis(|| desktop::shell::widget_mitte(Kachel::Termin).is_none(), "alter Stil ohne Termin");
 }

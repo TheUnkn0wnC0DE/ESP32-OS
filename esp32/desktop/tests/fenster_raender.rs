@@ -78,6 +78,8 @@ fn alle_fenster_mit_sauberem_rahmen() {
     let _ = std::fs::remove_dir_all(&wurzel);
     std::fs::create_dir_all(&wurzel).unwrap();
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../kolibri/daten/logo.png"), wurzel.join("logo.png")).unwrap();
+    // wie am Gerät ohne eigene Wahl; Lagen und Abläufe gelten für diesen Stil
+    kern::thema::vorgabe_setzen(kern::thema::OLDSCHOOL);
     kern::init(&kern::PC, desktop::PROGRAMME);
     for p in ["/sys", "/rd/1", "/sd0/1"] {
         kern::datei::einhaengen(p, &wurzel);

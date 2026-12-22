@@ -481,8 +481,9 @@ impl CoreCtx {
             // „exceed maximum pending transactions“, 05.12.).
             if f.cpu {
                 let t4 = now_us();
+                // Im Stil „KolibriOS“ bleibt es bei harten Bildpunkten (Pixelschrift).
                 // SAFETY: wie oben; drehen_skaliert prüft Streifen und Block.
-                unsafe { pudding_core::present::drehen_skaliert(&self.color[..n], y1 - y0, f.fb, y0, &l) };
+                unsafe { pudding_core::present::drehen_skaliert(&self.color[..n], y1 - y0, f.fb, y0, &l, !kern::thema::oldschool()) };
                 st.scale_us += (now_us() - t4) as u32;
                 continue;
             }

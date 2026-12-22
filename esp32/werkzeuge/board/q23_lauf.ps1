@@ -22,6 +22,9 @@ function Umgebung-Leeren {
 }
 
 Umgebung-Leeren
+# Die Tipps gelten für den Stil „KolibriOS“ (Vorgabe am Gerät) – im Testbuild
+# fest, ohne die Wahl am Board zu ändern
+$env:ESP32OS_STIL_TEST = '2'
 $env:ESP32OS_AUTOPILOT_DATEI = (Resolve-Path "$PSScriptRoot\q23_autopilot.txt").Path
 $fotos = (Get-Content "$PSScriptRoot\q23_fotos.txt" -Raw).Trim()
 $env:KONSOLE_BILDER = $fotos

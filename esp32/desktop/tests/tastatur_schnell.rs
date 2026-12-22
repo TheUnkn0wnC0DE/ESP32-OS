@@ -47,7 +47,7 @@ fn editor() {
 static P: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "editor", heap_kb: 256, stapel_kb: 128, start: editor },
     ProgrammEintrag { name: "@tastatur", heap_kb: 512, stapel_kb: 128, start: desktop::tastatur::dienst },
-    ProgrammEintrag { name: "@taskbar", heap_kb: 512, stapel_kb: 128, start: desktop::shell::taskbar },
+    ProgrammEintrag { name: "@taskbar", heap_kb: 512, stapel_kb: 128, start: desktop::leiste::taskbar },
 ];
 
 fn bis(mut f: impl FnMut() -> bool, was: &str) {
@@ -92,12 +92,7 @@ fn schnelltippen_ohne_absturz() {
     t += 200;
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(f) if f.y1 > y_unten && f.y0 >= HOEHE => 0,
-        Some(f) if f.y1 > y_unten => (f.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     let auf = |(x, y): (i32, i32)| (x, oben + y);
     let buchstaben: Vec<(i32, i32)> =
         "qwertzuiopasdfghjklyxcvbnm1234567890".chars().filter_map(|c| tastenmitte(c, 640)).map(|(_, x, y)| auf((x, y))).collect();

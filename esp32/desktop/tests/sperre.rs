@@ -6,7 +6,7 @@
 //! abgewiesen, richtige entsperrt.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::{ALWAYS_ON, SPERRE};
+use desktop::einstellungen::{ALWAYS_ON, SPERREN};
 use desktop::gesten::Gesten;
 use desktop::sperre;
 use kern::{KernAlloc, sys};
@@ -119,7 +119,7 @@ fn sperrbildschirm_per_touch() {
     kern::starte_mit(desktop::PROGRAMME.iter().find(|e| e.name == "einstellungen").unwrap(), "power").unwrap();
     bis(|| offen("Settings"), "Einstellungen");
     std::thread::sleep(Duration::from_millis(400));
-    f.tippen(knopf("Settings", ALWAYS_ON));
+    f.tippen(desktop::ui::knopf_holen("einstellungen", ALWAYS_ON + 1).expect("Always-on: Uhr"));
     bis(|| sperre::MODUS.load(Relaxed) == sperre::SPERRE_AN | sperre::ALWAYS_ON, "Always-on an");
     foto("z51_einstellungen");
     let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
@@ -212,7 +212,7 @@ fn sperrbildschirm_per_touch() {
     kern::starte_mit(desktop::PROGRAMME.iter().find(|e| e.name == "einstellungen").unwrap(), "power").unwrap();
     bis(|| offen("Settings"), "Einstellungen wieder");
     std::thread::sleep(Duration::from_millis(400));
-    f.tippen(knopf("Settings", SPERRE));
+    f.tippen(desktop::ui::knopf_holen("einstellungen", SPERREN).expect("Sperren: Aus"));
     bis(|| sperre::MODUS.load(Relaxed) & sperre::SPERRE_AN == 0, "Sperre aus");
     f.tippen(knopf("Settings", 1));
     bis(|| !offen("Settings"), "Einstellungen zu");
@@ -227,6 +227,8 @@ fn sperrbildschirm_per_touch() {
     sperre::MODUS.store(sperre::SPERRE_AN, Relaxed);
     sperre::beim_start();
     bis(gesperrt, "gesperrt beim Start mit PIN");
+    // „gesperrt“ gilt schon, bevor das Bild mit dem Knopf steht
+    std::thread::sleep(Duration::from_millis(500));
     f.tippen(sperre::knopf_mitte(sperre::ENTSPERREN));
     std::thread::sleep(Duration::from_millis(300));
     for z in [2, 5, 8, 0] {

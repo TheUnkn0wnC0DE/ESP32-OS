@@ -34,6 +34,9 @@ function Umgebung-Leeren {
 Umgebung-Leeren
 $name = if ($Name) { $Name } elseif ($Browser) { 'q21_browser' } else { 'q21' }
 if ($Browser) { $env:ESP32OS_START_NACH_WLAN = "browser $Seite" }
+# Die Tipps gelten für den Stil „KolibriOS“ (Vorgabe am Gerät) – im Testbuild
+# fest, ohne die Wahl am Board zu ändern
+$env:ESP32OS_STIL_TEST = '2'
 $env:ESP32OS_AUTOPILOT_DATEI = (Resolve-Path "$PSScriptRoot\${name}_autopilot.txt").Path
 $ende = [int](Get-Content "$PSScriptRoot\${name}_ende_ms.txt" -Raw).Trim()
 # Schlussfoto nach dem Ende des Autopiloten

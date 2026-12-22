@@ -44,11 +44,21 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
     -O2 -w -fno-common -msmall-data-limit=0
     -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration)
 
-# QuickJS (740 KB Code) auf Grösse übersetzt: mit Y3/Y4 (~63 KB) passten
-# die Abbilder nicht mehr in die OS-Plätze (Guition 5,8 MB, Waveshare
-# 5,9 MB); -Os spart ~260 KB. Spätere Option gewinnt bei GCC.
+# Auf Grösse übersetzt, was nicht dauernd läuft: QuickJS (740 KB Code, -Os
+# spart ~260 KB) und seit der neuen Oberfläche (Z81) auch NetSurf selbst –
+# sonst passen die Abbilder nicht mehr in die OS-Plätze (Guition 5,8 MB,
+# Waveshare 5,9 MB). Schnell bleiben Layout, Zeichnen, CSS-Auswahl und die
+# Zerleger. Spätere Option gewinnt bei GCC.
+set(NS_SCHNELL
+    "layout[^/]*\\.c$|redraw[^/]*\\.c$|css_select_select\\.c$|libcss/src/select/(computed|hash|bloom|arena)\\.c$"
+    "libnsfb/src/|libhubbub/src/(tokeniser|treebuilder)/|libparserutils/src/|libcss/src/lex/|libwapcaplet/"
+    "js_quickjs\\.c$|css_vorbereitung\\.c$|aussehen\\.c$|flaeche_esp32os\\.c$|framebuffer\\.c$|font_internal\\.c$|inflate\\.c$|inffast\\.c$")
+list(JOIN NS_SCHNELL "|" NS_SCHNELL)
 foreach(q ${NS_QUELLEN})
-    if(q MATCHES "quickjs-amalgam\.c$")
-        set_source_files_properties("${q}" PROPERTIES COMPILE_OPTIONS "-Os")
+    if(NOT q MATCHES "${NS_SCHNELL}")
+        # APPEND: die Quellenliste setzt hier schon „-include ns_programm.h“
+        # (Programm-Heap statt malloc des Systems) – ohne diese Zeile stürzte
+        # der Browser beim ersten Laden ab
+        set_property(SOURCE "${q}" APPEND PROPERTY COMPILE_OPTIONS "-Os")
     endif()
 endforeach()

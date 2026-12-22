@@ -110,6 +110,19 @@ pub struct Netz {
     pub ax: bool,
 }
 
+/// Z88: Bis dahin (`zeit::nanos`, in 0,1 s) soll das Signal frisch sein.
+static SCHNELL_BIS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Das Signal in den nächsten zwei Sekunden öfter abfragen (WLAN-Karte).
+pub fn signal_schnell() {
+    SCHNELL_BIS.store((crate::zeit::nanos() / 100_000_000) as u32 + 20, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Für den Treiber: höchstens so alt (ms) darf [`Zustand::rssi`] sein.
+pub fn signal_alter_ms() -> u32 {
+    if ((crate::zeit::nanos() / 100_000_000) as u32) < SCHNELL_BIS.load(core::sync::atomic::Ordering::Relaxed) { 350 } else { 3000 }
+}
+
 /// Signalstärke in Balken 0..=4.
 pub fn balken(rssi: i32) -> u8 {
     match rssi {

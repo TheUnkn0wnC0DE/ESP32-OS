@@ -81,20 +81,9 @@ fn zelle(c: i32, r: i32) -> (i32, i32) {
     (X0 + c * ZW + ZW / 2, Y0 + r * ZH + ZH / 2)
 }
 
-/// Kontextmenü (Fenster ohne Titel, oberste Ebene): Mitte von Eintrag `i`.
+/// Kontextmenü des Desktops: Mitte von Eintrag `i`.
 fn menue_eintrag(i: i32) -> (i32, i32) {
-    kern::kern_abschnitt(|| {
-        kern::fenster::mit_welt(|w| {
-            let fe = w
-                .fenster_liste()
-                .into_iter()
-                .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                .find(|fe| fe.titel.is_empty() && fe.w == 180)
-                .expect("Kontextmenü");
-            let k = fe.knoepfe.iter().find(|k| k.id == 10 + i as u32).expect("Eintrag");
-            (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
-        })
-    })
+    desktop::ui::knopf_holen("@icon", 10 + i as u32).expect("Kontextmenü")
 }
 
 fn ini(wurzel: &Path) -> String {

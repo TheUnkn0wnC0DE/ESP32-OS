@@ -147,7 +147,8 @@ pub unsafe fn drehen_verdoppelt(src: &[u16], w: usize, rows: usize, fb: *mut u16
 }
 
 /// Quellzeilen `y0..y0+rows` (je `l.w` Pixel, quer) nach dem Layout `l`
-/// (beliebiger Faktor in Sechzehnteln, Nearest Neighbor) gedreht in den
+/// (beliebiger Faktor in Sechzehnteln, Nearest Neighbor; 1,25 mit `glatt`
+/// geglättet, [`drehen_fuenfviertel`]) gedreht in den
 /// Bildspeicher `fb` schreiben – Lage und Drehung wie der PPA
 /// ([`Layout::block_offset`]): 90° gegen den Uhrzeigersinn: Blockpixel
 /// (X, Y) → Panel (ox + Y, oy + B − 1 − X), B = skalierte Breite; gedreht
@@ -160,13 +161,18 @@ pub unsafe fn drehen_verdoppelt(src: &[u16], w: usize, rows: usize, fb: *mut u16
 /// `l.w`·`rows` Pixel; `y0 + rows` ≤ `l.h`.
 #[cfg_attr(target_os = "espidf", unsafe(link_section = ".iram1.pudding"))]
 #[inline(never)]
-pub unsafe fn drehen_skaliert(src: &[u16], rows: usize, fb: *mut u16, y0: usize, l: &Layout) {
+pub unsafe fn drehen_skaliert(src: &[u16], rows: usize, fb: *mut u16, y0: usize, l: &Layout, glatt: bool) {
     let w = l.w;
     assert!(src.len() >= w * rows && y0 + rows <= l.h, "Streifen ausserhalb");
     // Ausgabe des Blocks quer: B × H, ganzzahlig (Layout::new prüft Streifen)
     let (bb, bh) = (l.scaled(w), l.scaled(y0 + rows) - l.scaled(y0));
     let (ox, oy) = l.block_offset(y0, y0 + rows);
     assert!(ox + bh <= l.panel_w && oy + bb <= l.panel_h, "Block ausserhalb des Panels");
+    if glatt && l.scale16 == 20 && y0.is_multiple_of(4) && rows.is_multiple_of(4) && w.is_multiple_of(4) {
+        // SAFETY: Grössen eben geprüft.
+        unsafe { drehen_fuenfviertel(src, rows, fb.add(oy * l.panel_w + ox), l.panel_w, w, l.flip) };
+        return;
+    }
     // Quellzeile je Ausgabezeile des Blocks (wie die Zeilen des ganzen
     // Bildes, damit Streifengrenzen nahtlos bleiben)
     let a = l.scaled(y0);
@@ -180,6 +186,74 @@ pub unsafe fn drehen_skaliert(src: &[u16], rows: usize, fb: *mut u16, y0: usize,
             let spalte = if l.flip { bh - 1 - ys } else { ys };
             // SAFETY: r < rows, x < w; Zielspalte innerhalb des Blocks.
             unsafe { z.add(spalte).write(*src.get_unchecked(r * w + x)) };
+        }
+    }
+}
+
+/// Je Farbkanal das Mittel zweier (u32: von zwei Paaren) RGB565-Punkte, ab-
+/// bzw. aufgerundet.
+#[inline(always)]
+fn mittel_ab(a: u32, b: u32) -> u32 {
+    (a & b) + (((a ^ b) & 0xF7DE_F7DE) >> 1)
+}
+#[inline(always)]
+fn mittel_auf(a: u32, b: u32) -> u32 {
+    (a | b) - (((a ^ b) & 0xF7DE_F7DE) >> 1)
+}
+
+/// Vier Punkte auf fünf strecken: Der erste und der letzte bleiben, dazwischen
+/// wird gemischt (Lagen 0; 0,75; 1,5; 2,25; 3). Jeder Quellpunkt nimmt so
+/// gleich viel Platz ein. Vorher stand jeder vierte doppelt da – Buchstaben
+/// mit geglätteten Kanten wirkten ungleich dick. Benachbarte Vierergruppen
+/// brauchen einander nicht, Streifen passen nahtlos zusammen.
+#[inline(always)]
+fn fuenf_aus_vier(q: [u32; 4]) -> [u32; 5] {
+    let [a, b, c, d] = q;
+    [a, mittel_auf(mittel_ab(a, b), b), mittel_ab(b, c), mittel_auf(mittel_ab(c, d), c), d]
+}
+
+/// Faktor 1,25 (Guition), geglättet und gedreht: Block aus `w` × `rows`
+/// Quellpunkten (beide durch 4 teilbar) nach `ziel` = Panelpunkt der oberen
+/// linken Ecke des Blocks; `zeile` = Breite des Panels.
+///
+/// # Safety
+/// `ziel` hat Platz für den Block (rows · 5/4 breit, w · 5/4 hoch).
+#[cfg_attr(target_os = "espidf", unsafe(link_section = ".iram1.pudding"))]
+#[inline(never)]
+unsafe fn drehen_fuenfviertel(src: &[u16], rows: usize, ziel: *mut u16, zeile: usize, w: usize, flip: bool) {
+    let (bb, bh) = (w / 4 * 5, rows / 4 * 5);
+    for gx in 0..w / 4 {
+        for gy in 0..rows / 4 {
+            // erst quer: je Quellzeile fünf Punkte; zwei Panelzeilen teilen
+            // sich ein u32
+            let mut paare = [[0u32; 4]; 3];
+            for r in 0..4 {
+                let i = (gy * 4 + r) * w + gx * 4;
+                // SAFETY: gx * 4 + 3 < w, Zeile < rows (Länge vom Aufrufer geprüft).
+                let q = unsafe { [0, 1, 2, 3].map(|k| u32::from(*src.get_unchecked(i + k))) };
+                let h = fuenf_aus_vier(q);
+                paare[0][r] = h[0] | h[1] << 16;
+                paare[1][r] = h[2] | h[3] << 16;
+                paare[2][r] = h[4];
+            }
+            // dann längs
+            let y = gy * 5;
+            for (k, p) in paare.iter().enumerate() {
+                let v = fuenf_aus_vier(*p);
+                let xs = gx * 5 + 2 * k;
+                let (za, zb) = if flip { (xs, xs + 1) } else { (bb - 1 - xs, (bb - 1 - xs).wrapping_sub(1)) };
+                for (d, v) in v.iter().enumerate() {
+                    let s = if flip { bh - 1 - y - d } else { y + d };
+                    // SAFETY: Zeilen < bb, Spalten < bh; die zweite Zeile nur
+                    // bei vollen Paaren.
+                    unsafe {
+                        ziel.add(za * zeile + s).write(*v as u16);
+                        if k < 2 {
+                            ziel.add(zb * zeile + s).write((*v >> 16) as u16);
+                        }
+                    }
+                }
+            }
         }
     }
 }

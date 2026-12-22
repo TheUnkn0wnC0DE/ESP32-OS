@@ -22,6 +22,8 @@ const ED_MOUSE_ON: u32 = 0x100;
 const ED_INSERT: u32 = 0x80;
 /// ESP32-OS: Rechte Taste (langer Druck) schon behandelt.
 const ED_RECHTS: u32 = 0x1_0000;
+/// ESP32-OS (Z81): hohes Feld wie die Knöpfe der Oberfläche (40 Punkte).
+pub const ED_HOCH: u32 = 0x2_0000;
 
 #[repr(C, packed)]
 pub struct EditBox {
@@ -106,7 +108,11 @@ impl EditBox {
     fn masse(&mut self) {
         let (cw, ch) = if klein(self.text_color) { (6, 9) } else { (8, 16) };
         self.char_width = cw;
-        self.height = ch + 6;
+        self.height = if self.flags & ED_HOCH != 0 { 40 } else { ch + 6 };
+    }
+    /// Abstand des Textes vom linken und rechten Rand.
+    fn innen(&self) -> i32 {
+        if self.flags & ED_HOCH != 0 { 12 } else { 3 }
     }
     fn dekodiere(&self, b: &[u8]) -> Vec<char> {
         if utf8(self.text_color) {
@@ -186,6 +192,24 @@ fn rahmen(x: i32, y: i32, w: i32, h: i32, c: u32) {
     rect(x + w - 1, y, 1, h, c);
 }
 
+/// Grund und Rand eines Eingabefelds: runde Ecken, im Stil „KolibriOS“ das
+/// Rechteck des Originals.
+fn feld_malen((x, y, w, h): (i32, i32, i32, i32), grund: u32, rand: u32) {
+    if kern::thema::oldschool() {
+        rahmen(x, y, w, h, rand);
+        rect(x + 1, y + 1, w - 2, h - 2, grund);
+        return;
+    }
+    let r = (h * 3 / 10).clamp(5, 12);
+    // `malen` rechnet Farben nicht um: hier wie die übrigen Aufrufe
+    let welt = sys::farbwelt();
+    let (rand, grund) = (kern::thema::umrechnen(rand, welt), kern::thema::umrechnen(grund, welt));
+    sys::malen(|z| {
+        crate::ui::z_schleier(z, (x, y, w, h), r, (rand, 256));
+        crate::ui::z_schleier(z, (x + 1, y + 1, w - 2, h - 2), r - 1, (grund, 256));
+    });
+}
+
 /// Mausposition relativ zum Fenster bzw. Arbeitsbereich (wie Funktion 37.1).
 fn maus() -> (i32, i32, bool) {
     let m = sys::maus(1);
@@ -197,10 +221,10 @@ pub fn edit_box_draw(ed: &mut EditBox) {
     ed.masse();
     let (x, y, w, h) = (ed.left as i32, ed.top as i32, ed.width as i32, ed.height as i32);
     let fokus = ed.flags & (ED_FOCUS | ED_ALWAYS_FOCUS) != 0;
-    rahmen(x, y, w, h, if fokus { ed.focus_border_color } else { ed.blur_border_color });
-    rect(x + 1, y + 1, w - 2, h - 2, if ed.flags & ED_DISABLED != 0 { 0xCACACA } else { ed.color });
+    let innen = ed.innen();
+    feld_malen((x, y, w, h), if ed.flags & ED_DISABLED != 0 { 0xCACACA } else { ed.color }, if fokus { ed.focus_border_color } else { ed.blur_border_color });
     let cw = ed.char_width as i32;
-    let platz = ((w - 6) / cw).max(1) as usize;
+    let platz = ((w - 2 * innen) / cw).max(1) as usize;
     let zeichen: Vec<char> = if ed.flags & ED_PASS != 0 { vec!['*'; ed.zeichen().len()] } else { ed.zeichen() };
     let zp = ed.zeichen_pos();
     let mut off = ed.offset as usize;
@@ -220,11 +244,11 @@ pub fn edit_box_draw(ed: &mut EditBox) {
         let zb = ed.dekodiere(&ed.bytes()[..b.min(ed.size as usize)]).len();
         let (va, vb) = (za.max(off), zb.min(off + platz));
         if vb > va {
-            rect(x + 3 + (va - off) as i32 * cw, ty - 1, (vb - va) as i32 * cw, h - 4, ed.shift_color);
+            rect(x + innen + (va - off) as i32 * cw, ty - 1, (vb - va) as i32 * cw, 18.min(h - 4), ed.shift_color);
         }
     }
     let sichtbar: String = zeichen.iter().skip(off).take(platz).collect();
-    text_feld(x + 3, ty, &sichtbar, ed.text_color);
+    text_feld(x + innen, ty, &sichtbar, ed.text_color);
     if fokus && ed.flags & ED_DISABLED == 0 {
         // Auch ein von Anfang an fokussiertes Feld meldet sich (Bildschirmtastatur),
         // samt Lage, damit die Tastatur es nicht verdeckt.
@@ -232,8 +256,9 @@ pub fn edit_box_draw(ed: &mut EditBox) {
             sys::textfeld_fokus(true);
             sys::textfeld_lage(x, y, w, h);
         }
-        let cx = x + 3 + (zp - off) as i32 * cw;
-        rect(cx, y + 2, 1, h - 4, ed.text_color & 0xFF_FFFF);
+        let cx = x + innen + (zp - off) as i32 * cw;
+        let hoch = (h - 4).min(22);
+        rect(cx, y + (h - hoch) / 2, 1, hoch, ed.text_color & 0xFF_FFFF);
         ed.cl_curs_x = cx as u32;
         ed.cl_curs_y = (y + 2) as u32;
     }
@@ -319,7 +344,7 @@ pub fn edit_box_mouse(ed: &mut EditBox) {
     }
     if links {
         if drin {
-            let z = (((mx - x - 3) + ed.char_width as i32 / 2) / ed.char_width as i32).max(0) as usize + ed.offset as usize;
+            let z = (((mx - x - ed.innen()) + ed.char_width as i32 / 2) / ed.char_width as i32).max(0) as usize + ed.offset as usize;
             let z = z.min(ed.zeichen().len());
             let p = ed.byte_pos(z);
             if ed.flags & ED_MOUSE_ON == 0 {
@@ -506,10 +531,25 @@ pub fn init_checkbox2(cb: &mut CheckBox) {
 pub fn check_box_draw2(cb: &mut CheckBox) {
     let (x, w) = ((cb.left_s >> 16) as i32, (cb.left_s & 0xFFFF) as i32);
     let (y, h) = ((cb.top_s >> 16) as i32, (cb.top_s & 0xFFFF) as i32);
-    rect(x, y, w, h, cb.color);
-    rahmen(x, y, w, h, cb.border_color);
-    if cb.flags & CH_AN != 0 {
-        rect(x + 3, y + 3, w - 6, h - 6, cb.border_color);
+    let an = cb.flags & CH_AN != 0;
+    if kern::thema::oldschool() || w < 12 || h < 12 {
+        rect(x, y, w, h, cb.color);
+        rahmen(x, y, w, h, cb.border_color);
+        if an {
+            rect(x + 3, y + 3, w - 6, h - 6, cb.border_color);
+        }
+    } else {
+        // Z81: rundes Kästchen, gewählt in der Akzentfarbe mit Haken
+        let akzent = kern::thema::akzent();
+        let grund = kern::thema::umrechnen(cb.color, sys::farbwelt());
+        sys::malen(|z| {
+            crate::ui::z_schleier(z, (x, y, w, h), 5, if an { (akzent, 256) } else { (kern::thema::farben().text2, 200) });
+            if an {
+                crate::ui::z_zeichen(z, x + w / 2, y + h / 2, 16, crate::ui::Zeichen::Haken, 0xFFFFFF);
+            } else {
+                crate::ui::z_schleier(z, (x + 1, y + 1, w - 2, h - 2), 4, (grund, 256));
+            }
+        });
     }
     let th = if klein(cb.text_color) { 9 } else { 16 };
     let t = als_text(ctext(cb.text), cb.text_color);

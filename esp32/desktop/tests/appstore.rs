@@ -8,6 +8,7 @@ use desktop::gesten::Gesten;
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 #[global_allocator]
@@ -16,6 +17,10 @@ static A: KernAlloc = KernAlloc;
 /// Simulierte Abbilder: Zustand je Platz, Liste der Vorgänge.
 static ABBILD_DA: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 static VORGAENGE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Der Download hält bei 50 % an, solange das gesetzt ist (Foto).
+static HALT: AtomicBool = AtomicBool::new(false);
+static BEI_50: AtomicBool = AtomicBool::new(false);
 
 struct Simuliert;
 
@@ -26,6 +31,10 @@ impl kern::aktualisierung::Abbilder for Simuliert {
     fn installieren(&self, platz: &str, datei: &str, fortschritt: &mut dyn FnMut(u32)) -> Result<(), String> {
         for p in [0, 50, 100] {
             fortschritt(p);
+            BEI_50.store(p == 50, Relaxed);
+            while p == 50 && HALT.load(Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         VORGAENGE.lock().unwrap().push(format!("installieren {platz} {datei}"));
         for e in ABBILD_DA.lock().unwrap().iter_mut().filter(|(p, _)| p == platz) {
@@ -117,9 +126,11 @@ fn app_store_entfernen_und_installieren() {
     kern::starte_name("@taskbar").unwrap();
     let pid = kern::starte_name("appstore").unwrap();
     bis(|| sys::fenster_liste().iter().any(|f| f.pid == pid), "App-Store offen");
+    // die Taskleiste trägt das Fenster erst danach ein
+    std::thread::sleep(Duration::from_millis(900));
     bild("d3_appstore");
     let mut f = Finger { g: Gesten::default(), t: 1000 };
-    let knopf = |z| desktop::appstore::knopf_mitte(z).expect("Knopf");
+    let knopf = |z| desktop::ui::knopf_holen("appstore", desktop::appstore::K_ZEILE + z).expect("Knopf");
 
     // Doom (Zeile 0, eigenes Abbild): erstes Tippen fragt nur nach
     assert!(im_startmenue("@spiel_doom"));
@@ -132,8 +143,13 @@ fn app_store_entfernen_und_installieren() {
     assert_eq!(vorgaenge(), ["entfernen doomapp"]);
     assert!(!desktop::appstore::sichtbar("@spiel_doom") && !im_startmenue("@spiel_doom"), "Doom weg");
     bild("d3_doom_entfernt");
-    // wieder installieren (Download simuliert)
+    // wieder installieren (Download simuliert), Fortschritt in der Zeile
+    HALT.store(true, Relaxed);
     f.tippen(knopf(0));
+    bis(|| BEI_50.load(Relaxed), "Download bei 50 %");
+    assert!(desktop::appstore::status_zuletzt().ends_with("downloading..."));
+    bild("d3_doom_laedt");
+    HALT.store(false, Relaxed);
     bis(|| vorgaenge().len() == 2, "Doom installiert");
     assert_eq!(vorgaenge()[1], "installieren doomapp doomapp.bin");
     assert!(desktop::appstore::sichtbar("@spiel_doom") && im_startmenue("@spiel_doom"), "Doom wieder da");

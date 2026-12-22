@@ -1,59 +1,70 @@
 //! Z45: WLAN-Analyse – zeigt die Funknetze in der Umgebung, ohne selbst zu
-//! senden (nur die Suche des Funkteils). Drei Reiter:
+//! senden (nur die Suche des Funkteils). Vier Reiter:
 //!
-//! - „Kanäle“: jedes Netz als Trapez über seinem Kanal (2,4 GHz, 20 MHz
-//!   breit = ±2 Kanäle), Höhe = Signalstärke in dBm; darunter der Tipp für
-//!   den ruhigsten der überlappungsfreien Kanäle 1, 6 und 11.
-//! - „Liste“: Name, Kanal, Signal (dBm und Balken), Sicherheit, Wi-Fi 6;
-//!   das verbundene Netz ist markiert. Mehr als sechs Netze: ▲/▼ blättern.
+//! - „Kanäle“: jedes Netz als Kurve über seinem Kanal (2,4 GHz, 20 MHz
+//!   breit = ±2 Kanäle), Höhe = Signalstärke in dBm; grün hinterlegt der
+//!   ruhigste der überlappungsfreien Kanäle 1, 6 und 11.
+//! - „Liste“: Name, Kanal, Signal (dBm und Bögen), Sicherheit, Wi-Fi 6;
+//!   das verbundene Netz ist markiert. Der Finger rollt die Liste.
 //! - „Verlauf“: Signal der sechs stärksten Netze über die letzten 40
 //!   Suchen (z. B. um den besten Platz für das Gerät zu finden).
+//! - „Karte“ ([`crate::wlankarte`], Z88): Signal je Stelle der Wohnung.
 //!
-//! Gesucht wird alle 5 s, solange „Auto“ an ist; der Knopf hält die Suche
-//! an und startet sie wieder. Versteckte Netze und mehrere Zugangspunkte
+//! Gesucht wird alle 5 s, solange „Auto-Suche“ an ist; der Schalter hält die
+//! Suche an und startet sie wieder. Versteckte Netze und mehrere Zugangspunkte
 //! mit demselben Namen zählen mit (sie belegen den Kanal auch).
 //! Ist der Funkteil noch nicht bereit (gleich nach dem Start braucht der C6
 //! einige Sekunden – am Board gesehen), wartet die App und versucht es bei
 //! jeder Suche wieder.
 
+use crate::ui::{self, Bildlauf, Lage, Schrift, Zeichen};
+use kern::grafik::{Zeichner, zu565};
 use kern::sprache::t;
 use kern::sys;
+use kern::thema::Farben;
 use kern::wlan::{self, Netz};
 use std::collections::VecDeque;
 
-// Fenster (Bildschirmkoordinaten) – Arbeitsbereich 610 × 253
-pub const FX: i32 = 10;
+// Fenster (Bildschirmkoordinaten) – Arbeitsbereich 590 × 253
+pub const FX: i32 = 20;
 pub const FY: i32 = 4;
-pub const FW: i32 = 620;
+pub const FW: i32 = 600;
 pub const FH: i32 = 306;
 
-/// Reiter (Arbeitsbereich x, y, w, h); der i-te liegt bei x + i·124
-pub const REITER: (i32, i32, i32, i32) = (4, 4, 120, 34);
+const REITER: Lage = (10, 6, 336, 44);
 /// Auto-Suche an/aus
-pub const AUTO: (i32, i32, i32, i32) = (456, 4, 150, 34);
-/// Blättern in der Liste
-pub const HOCH: (i32, i32, i32, i32) = (572, 66, 34, 74);
-pub const RUNTER: (i32, i32, i32, i32) = (572, 146, 34, 74);
+const AUTO: Lage = (408, 6, 168, 44);
+const INHALT: Lage = (10, 58, 570, 192);
+/// Zeile unter Diagramm und Liste
+const FUSS: Lage = (10, 226, 570, 24);
+/// Höhe der Karte des Kanaldiagramms
+const INHALT_DIAGRAMM: i32 = 162;
 
-const K_REITER: u32 = 10;
-const K_AUTO: u32 = 20;
-const K_HOCH: u32 = 21;
-const K_RUNTER: u32 = 22;
+/// Reiter: Kanäle, Liste, Verlauf, Karte
+pub const K_REITER: u32 = 10;
+pub const K_AUTO: u32 = 20;
 
 /// Abstand der Suchen (Hundertstel)
 pub const ABSTAND: u32 = 500;
 /// Länge des Verlaufs (Suchen) und höchstens so viele Netze darin
 pub const VERLAUF_LAENGE: usize = 40;
 const VERLAUF_NETZE: usize = 32;
-/// Zeilen der Liste
-pub const LISTE_ZEILEN: usize = 6;
+/// Zeilen der Liste (nicht antippbar, der Finger rollt)
+const LISTE: Lage = (10, 82, 570, 142);
+pub const LISTE_ZEILE_H: i32 = 34;
 
 // Diagramm (Kanäle und Verlauf)
-const PX: i32 = 36;
-const PY: i32 = 46;
-const PW: i32 = 566;
+const PX: i32 = 54;
+const PY: i32 = 66;
+const PW: i32 = 514;
 
-const FARBEN: [u32; 12] = [0x3A7BD5, 0xD9534F, 0x2E9E6F, 0xE0A030, 0x8E44AD, 0x16A0A0, 0xC0507A, 0x6A7B2A, 0x1F3F8F, 0xE8742E, 0x7F8C8D, 0x00A86B];
+/// Farben der Netze auf hellem und dunklem Grund: mindestens 3 : 1 zum Grund,
+/// Nachbarn auch bei Farbfehlsichtigkeit zu unterscheiden. Der Name steht
+/// immer dabei.
+const FARBEN: [[u32; 8]; 2] = [
+    [0x1F6FD6, 0xD9571A, 0x00927C, 0xB57A00, 0xD9508C, 0x0A7D1C, 0x6A4CE2, 0xD43538],
+    [0x338CED, 0xE76624, 0x00A888, 0xD28E05, 0xE24D8B, 0x0AAC23, 0x9887EF, 0xEB6263],
+];
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
@@ -102,7 +113,8 @@ pub fn farbe(namen: &mut Vec<String>, name: &str) -> u32 {
         namen.push(name.to_string());
         namen.len() - 1
     });
-    FARBEN[i % FARBEN.len()]
+    let reihe = &FARBEN[usize::from(ui::farben().dunkel)];
+    reihe[i % reihe.len()]
 }
 
 /// Neue Suche in den Verlauf: je Name der stärkste Wert (oder None, wenn
@@ -137,38 +149,21 @@ struct Analyse {
     verlauf: Vec<(String, VecDeque<Option<i32>>)>,
     reiter: u8,
     auto: bool,
-    oben: usize,
-    meldung: Option<String>,
+    lauf: Bildlauf,
+    /// Meldung; false = etwas ging nicht
+    meldung: Option<(String, bool)>,
     suchen: u32,
     /// Namen in der Reihenfolge des ersten Funds (für die Farben)
     namen: std::cell::RefCell<Vec<String>>,
+    karte: crate::wlankarte::Karte,
 }
+
+const KARTE: u8 = 3;
 
 impl Analyse {
     fn farbe(&self, name: &str) -> u32 {
         farbe(&mut self.namen.borrow_mut(), name)
     }
-}
-
-fn text(x: i32, y: i32, s: &str, farbe: u32, gross: bool) {
-    let f = if gross { 0x3100_0000 } else { 0x3000_0000 };
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-fn knopf(id: u32, (x, y, w, h): (i32, i32, i32, i32), farbe: u32, beschriftung: &str, schrift: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    let breite = beschriftung.chars().count() as i32 * 8;
-    text(x + (w - breite) / 2, y + (h - 16) / 2, beschriftung, schrift, false);
-}
-
-fn rechteck(x: i32, y: i32, w: i32, h: i32, farbe: u32) {
-    if w > 0 && h > 0 {
-        sys::rechteck((x as u32) << 16 | w as u32, (y as u32) << 16 | h as u32, farbe);
-    }
-}
-
-fn linie(x0: i32, y0: i32, x1: i32, y1: i32, farbe: u32) {
-    sys::linie((x0 as u32) << 16 | x1 as u32 & 0xFFFF, (y0 as u32) << 16 | y1 as u32 & 0xFFFF, farbe);
 }
 
 /// Höhe im Diagramm für dBm (−100 unten, −30 oben).
@@ -177,93 +172,182 @@ fn y_dbm(r: i32, ph: i32) -> i32 {
     PY + ph - (r + 100) * ph / 70
 }
 
-fn kuerzen(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { s.chars().take(n.saturating_sub(2)).chain("..".chars()).collect() }
+/// Karte mit Raster und dBm-Beschriftung links.
+fn z_raster(z: &mut Zeichner<'_>, f: &Farben, karte_h: i32, ph: i32) {
+    ui::z_karte(z, f, (INHALT.0, INHALT.1, INHALT.2, karte_h));
+    ui::z_rechts(z, PX - 8, PY + ph, 34, Schrift::Klein, "dBm", f.text2);
+    for (r, s) in [(-40, "-40"), (-60, "-60"), (-80, "-80")] {
+        let y = y_dbm(r, ph);
+        ui::z_linie(z, f, PX, y, PW);
+        ui::z_rechts(z, PX - 8, y, 34, Schrift::Klein, s, f.text2);
+    }
+    // Grundlinie etwas kräftiger
+    z.schleier(PX, PY + ph, PW, 1, f.text2, 16);
 }
 
-/// Raster mit dBm-Beschriftung links.
-fn raster(ph: i32) {
-    rechteck(PX, PY, PW, ph, 0xFFFFFF);
-    for r in (-90..=-40).step_by(10) {
-        let y = y_dbm(r, ph);
-        linie(PX, y, PX + PW - 1, y, 0xE2E6EC);
-        text(2, y - 8, &r.to_string(), 0x7A8794, false);
+/// Kurve über den Spalten `x0..x1` mit der Oberkante `y(x)`: Linie 2 Punkte
+/// dick und geglättet, darunter bis `unten` leicht getönt.
+fn z_kurve(z: &mut Zeichner<'_>, (x0, x1): (i32, i32), unten: i32, y: &dyn Fn(f32) -> f32, farbe: u32) {
+    let c = zu565(farbe);
+    for x in x0..x1 {
+        let (a, b) = (y(x as f32), y(x as f32 + 1.0));
+        // halbe Dicke senkrecht gemessen: steile Stellen brauchen mehr
+        let d = (1.0 + (b - a) * (b - a)).sqrt();
+        let (von, bis) = ((a + b) / 2.0 - d, ((a + b) / 2.0 + d).min(unten as f32));
+        for zeile in von.floor() as i32..bis.ceil() as i32 {
+            let deckung = bis.min(zeile as f32 + 1.0) - von.max(zeile as f32);
+            z.mischen565_bei(x, zeile, c, (deckung * 32.0 + 0.5) as u32);
+        }
+        let ab = bis.ceil() as i32;
+        z.schleier(x, ab, 1, unten - ab, farbe, 4);
     }
+}
+
+/// Namensschild im Kanaldiagramm: Mitte y, linke Kante, Breite, Name, Farbe.
+struct Schild {
+    cy: i32,
+    x: i32,
+    w: i32,
+    name: String,
+    farbe: u32,
+}
+
+/// Schilder über den Spitzen, das stärkste Netz zuerst; belegte Stellen
+/// weichen nach oben, dann nach unten aus. Findet eines keinen Platz, entfällt
+/// es (der Name steht in der Liste).
+fn schilder(a: &Analyse, x_kanal: &dyn Fn(f32) -> i32, ph: i32) -> Vec<Schild> {
+    let mut v: Vec<Schild> = Vec::new();
+    let mut da: Vec<(&str, u8)> = Vec::new();
+    for n in a.netze.iter().filter(|n| (1..=14).contains(&n.kanal)) {
+        // mehrere Zugangspunkte eines Netzes auf einem Kanal: ein Schild
+        if da.contains(&(n.ssid.as_str(), n.kanal)) && !n.ssid.is_empty() {
+            continue;
+        }
+        da.push((&n.ssid, n.kanal));
+        let name = kern::glatt::kuerzen(Schrift::Klein, &anzeigename(n), 104);
+        let w = kern::glatt::breite(Schrift::Klein, &name) + 24;
+        let x = (x_kanal(f32::from(n.kanal)) - w / 2).clamp(PX + 2, PX + PW - w - 2);
+        let spitze = (y_dbm(n.rssi, ph) - 13).max(PY + 6);
+        let frei = |cy: i32| cy >= PY + 6 && cy <= PY + ph - 9 && !v.iter().any(|s| x < s.x + s.w + 4 && s.x < x + w + 4 && (cy - s.cy).abs() < 20);
+        let Some(cy) = [0, -20, 20, -40, 40, -60, 60].into_iter().map(|d| spitze + d).find(|&cy| frei(cy)) else { continue };
+        v.push(Schild { cy, x, w, farbe: a.farbe(&anzeigename(n)), name });
+    }
+    v
 }
 
 fn kanaele_zeichnen(a: &Analyse) {
-    let ph = 166;
-    raster(ph);
-    // Kanal c (auch Bruchteile) → x; Platz von −1 bis 16
-    let schritt = PW as f32 / 17.0;
+    let f = ui::farben();
+    let ph = 128;
+    let hoechster = a.netze.iter().map(|n| n.kanal).filter(|k| *k <= 14).max().unwrap_or(13).max(13);
+    // Kanal c (auch Bruchteile) → x: zwei Kanäle Rand auf jeder Seite, so
+    // breit ist ein Netz
+    let schritt = PW as f32 / (f32::from(hoechster) + 3.0);
     let x_kanal = |c: f32| PX + ((c + 1.0) * schritt) as i32;
     let tipp = bester_kanal(&a.netze);
-    let hoechster = a.netze.iter().map(|n| n.kanal).max().unwrap_or(13).max(13);
-    for c in 1..=hoechster {
-        let s = c.to_string();
-        let farbe = if c == tipp { 0x2E9E6F } else { 0x50606F };
-        text(x_kanal(c as f32) - s.len() as i32 * 4, PY + ph + 2, &s, farbe, false);
-    }
-    let mut schilder: Vec<(i32, i32, i32)> = Vec::new();
+    let nummern: Vec<String> = (1..=hoechster).map(|c| c.to_string()).collect();
     // schwache zuerst, damit starke oben liegen
-    let mut reihe: Vec<&Netz> = a.netze.iter().filter(|n| (1..=14).contains(&n.kanal)).collect();
-    reihe.sort_by_key(|n| n.rssi);
-    for n in reihe {
-        let name = anzeigename(n);
-        let f = a.farbe(&name);
-        let c = n.kanal as f32;
-        let (y0, y1) = (PY + ph - 1, y_dbm(n.rssi, ph));
-        let punkte = [(x_kanal(c - 2.0), y0), (x_kanal(c - 1.0), y1), (x_kanal(c + 1.0), y1), (x_kanal(c + 2.0), y0)];
-        for w in punkte.windows(2) {
-            let (a0, a1) = (w[0], w[1]);
-            let (x0, x1) = (a0.0.clamp(PX, PX + PW - 1), a1.0.clamp(PX, PX + PW - 1));
-            linie(x0, a0.1, x1, a1.1, f);
-            linie(x0, a0.1 - 1, x1, a1.1 - 1, f);
+    let mut reihe: Vec<(u8, i32, u32)> = a.netze.iter().filter(|n| (1..=14).contains(&n.kanal)).map(|n| (n.kanal, y_dbm(n.rssi, ph), a.farbe(&anzeigename(n)))).collect();
+    reihe.reverse();
+    let schilder = schilder(a, &x_kanal, ph);
+    let unten = PY + ph;
+    sys::malen(|z| {
+        z_raster(z, f, INHALT_DIAGRAMM, ph);
+        // Spalte des empfohlenen Kanals
+        let (tx, tb) = (x_kanal(f32::from(tipp)), schritt as i32);
+        ui::z_schleier(z, (tx - tb / 2, PY - 2, tb, ph + 24), 9, (f.gruen, if f.dunkel { 56 } else { 40 }));
+        for (i, s) in nummern.iter().enumerate() {
+            let (an, x) = (i + 1 == usize::from(tipp), x_kanal(i as f32 + 1.0));
+            ui::z_mitte(z, x - 16, unten + 12, 32, if an { Schrift::KleinFett } else { Schrift::Klein }, s, if an { f.gruen } else { f.text2 });
         }
-        // Namensschild über der Spitze, ohne andere zu überdecken
-        let s = kuerzen(&name, 12);
-        let w = s.chars().count() as i32 * 8;
-        let x = (x_kanal(c) - w / 2).clamp(PX + 2, PX + PW - w - 2);
-        let mut y = (y1 - 19).max(PY + 2);
-        while schilder.iter().any(|&(sx, sy, sw)| x < sx + sw && sx < x + w && (y - sy).abs() < 16) && y + 16 < PY + ph - 16 {
-            y += 16;
+        for &(kanal, oben, farbe) in &reihe {
+            let c = f32::from(kanal);
+            let mitte = PX as f32 + (c + 1.0) * schritt;
+            let hoch = (unten - oben) as f32;
+            // Flanken weich, in der Mitte eben (20 MHz breit)
+            let y = |x: f32| {
+                let t = (2.0 - (x - mitte).abs() / schritt).clamp(0.0, 1.0);
+                unten as f32 - hoch * t * t * (3.0 - 2.0 * t)
+            };
+            z_kurve(z, (x_kanal(c - 2.0), x_kanal(c + 2.0) + 1), unten, &y, farbe);
         }
-        schilder.push((x, y, w));
-        text(x, y, &s, f, false);
-    }
+        for s in &schilder {
+            ui::z_schleier(z, (s.x, s.cy - 9, s.w, 18), 9, (f.grund, 236));
+            ui::z_schleier(z, (s.x + 7, s.cy - 4, 8, 8), 4, (s.farbe, 256));
+            ui::z_text(z, s.x + 19, s.cy, s.w - 20, Schrift::Klein, &s.name, f.text);
+        }
+    });
 }
 
 fn liste_zeichnen(a: &Analyse) {
-    let kopf = 0x50606F;
-    text(8, 46, t("Network", "Netz"), kopf, false);
-    text(250, 46, t("Ch.", "Kanal"), kopf, false);
-    text(310, 46, "Signal", kopf, false);
-    text(430, 46, t("Security", "Sicherheit"), kopf, false);
+    let f = ui::farben();
     let verbunden = wlan::verbunden_mit();
-    let breite = if a.netze.len() > LISTE_ZEILEN { 562 } else { 602 };
-    for (i, n) in a.netze.iter().skip(a.oben).take(LISTE_ZEILEN).enumerate() {
-        let y = 66 + i as i32 * 26;
-        let ist = verbunden.as_deref() == Some(n.ssid.as_str()) && !n.ssid.is_empty();
-        rechteck(4, y, breite, 24, if ist { 0xDDEBFA } else { 0xFFFFFF });
-        let name = anzeigename(n);
-        rechteck(8, y + 6, 8, 12, a.farbe(&name));
-        text(22, y + 4, &kuerzen(&format!("{}{name}", if ist { "* " } else { "" }), 27), if n.ssid.is_empty() { 0x7A8794 } else { 0x202020 }, false);
-        text(258, y + 4, &n.kanal.to_string(), 0x202020, false);
-        text(310, y + 4, &format!("{} dBm", n.rssi), 0x202020, false);
-        let b = wlan::balken(n.rssi);
-        for k in 0..4u8 {
-            let h = 4 + k as i32 * 4;
-            rechteck(386 + k as i32 * 7, y + 20 - h, 5, h, if k < b { 0x2E9E6F } else { 0xD0D6DE });
-        }
-        text(430, y + 4, n.sicherheit.name(), if n.sicherheit.unterstuetzt() { 0x202020 } else { 0xB03020 }, false);
-        if n.ax {
-            text(breite - 52, y + 4, "WiFi6", 0x3A7BD5, false);
-        }
+    let (x, y, b, h) = LISTE;
+    struct Zeile {
+        y: i32,
+        name: String,
+        farbe: u32,
+        versteckt: bool,
+        ist: bool,
+        kanal: String,
+        dbm: String,
+        balken: u8,
+        sicherheit: &'static str,
+        geht: bool,
+        ax: bool,
     }
-    if a.netze.len() > LISTE_ZEILEN {
-        knopf(K_HOCH, HOCH, 0xD8DDE4, "^", 0x202020);
-        knopf(K_RUNTER, RUNTER, 0xD8DDE4, "v", 0x202020);
-    }
+    let zeilen: Vec<Zeile> = a
+        .lauf
+        .zeilen(a.netze.len(), LISTE_ZEILE_H, h)
+        .map(|(i, zy)| {
+            let n = &a.netze[i];
+            let name = anzeigename(n);
+            Zeile {
+                y: y + zy,
+                farbe: a.farbe(&name),
+                name,
+                versteckt: n.ssid.is_empty(),
+                ist: verbunden.as_deref() == Some(n.ssid.as_str()) && !n.ssid.is_empty(),
+                kanal: n.kanal.to_string(),
+                dbm: format!("{} dBm", n.rssi),
+                balken: wlan::balken(n.rssi),
+                sicherheit: n.sicherheit.name(),
+                geht: n.sicherheit.unterstuetzt(),
+                ax: n.ax,
+            }
+        })
+        .collect();
+    const SPALTEN: [i32; 4] = [32, 236, 292, 402];
+    sys::malen(|z| {
+        for (sx, s) in SPALTEN.into_iter().zip([t("Network", "Netz"), t("Ch.", "Kanal"), "Signal", t("Security", "Sicherheit")]) {
+            ui::z_text(z, x + sx, y - 12, 100, Schrift::KleinFett, s, f.text2);
+        }
+        let alt = z.clip;
+        z.clip = alt.schnitt(kern::grafik::Clip { x0: x + z.ox, y0: y + z.oy, x1: x + b + z.ox, y1: y + h + z.oy });
+        for q in &zeilen {
+            let cy = q.y + LISTE_ZEILE_H / 2;
+            if q.ist {
+                ui::z_schleier(z, (x, q.y + 1, b - 8, LISTE_ZEILE_H - 2), 11, (kern::thema::akzent(), if f.dunkel { 84 } else { 36 }));
+            } else {
+                ui::z_linie(z, f, x + 12, q.y + LISTE_ZEILE_H - 1, b - 32);
+            }
+            ui::z_schleier(z, (x + 14, cy - 5, 10, 10), 5, (q.farbe, 256));
+            let nb = ui::z_text(z, x + SPALTEN[0], cy, 172, if q.ist { Schrift::TextFett } else { Schrift::Text }, &q.name, if q.versteckt { f.text2 } else { f.text });
+            if q.ist {
+                ui::z_zeichen(z, x + SPALTEN[0] + nb + 13, cy, 16, Zeichen::Haken, kern::thema::akzent_text());
+            }
+            ui::z_text(z, x + SPALTEN[1], cy, 40, Schrift::Klein, &q.kanal, f.text);
+            let bogen = [Zeichen::Wlan0, Zeichen::Wlan0, Zeichen::Wlan1, Zeichen::Wlan2, Zeichen::Wlan3][usize::from(q.balken.min(4))];
+            ui::z_zeichen(z, x + SPALTEN[2] + 10, cy, 20, bogen, f.text);
+            ui::z_text(z, x + SPALTEN[2] + 28, cy, 78, Schrift::Klein, &q.dbm, f.text);
+            // was das Gerät nicht kann (z. B. WPA), fällt auf
+            ui::z_text(z, x + SPALTEN[3], cy, 84, Schrift::Klein, q.sicherheit, if q.geht { f.text } else { f.orange });
+            if q.ax {
+                ui::z_rechts(z, x + b - 20, cy, 64, Schrift::Klein, "Wi-Fi 6", f.text2);
+            }
+        }
+        z.clip = alt;
+        ui::z_bildlauf(z, f, (x + b - 3, y + 2, 3, h - 4), a.netze.len() as i32 * LISTE_ZEILE_H, h, a.lauf.oben);
+    });
 }
 
 /// Die stärksten Netze der letzten Suche (für Verlauf und Legende).
@@ -280,52 +364,75 @@ fn staerkste(a: &Analyse, n: usize) -> Vec<String> {
 }
 
 fn verlauf_zeichnen(a: &Analyse) {
-    let ph = 140;
-    raster(ph);
+    let f = ui::farben();
+    let ph = 96;
     let namen = staerkste(a, 6);
-    for (k, name) in namen.iter().enumerate() {
-        let f = a.farbe(name);
-        if let Some((_, werte)) = a.verlauf.iter().find(|(s, _)| s == name) {
-            // neuester Wert rechts
-            let versatz = VERLAUF_LAENGE - werte.len();
-            let x_i = |i: usize| PX + ((versatz + i) as i32 * (PW - 1)) / (VERLAUF_LAENGE as i32 - 1);
-            let mut vorher: Option<(i32, i32)> = None;
-            for (i, w) in werte.iter().enumerate() {
-                match w {
-                    Some(r) => {
-                        let p = (x_i(i), y_dbm(*r, ph));
-                        if let Some(v) = vorher {
-                            linie(v.0, v.1, p.0, p.1, f);
-                            linie(v.0, v.1 - 1, p.0, p.1 - 1, f);
-                        } else {
-                            rechteck(p.0 - 1, p.1 - 2, 3, 3, f);
-                        }
-                        vorher = Some(p);
+    let reihen: Vec<(&String, u32, Option<&VecDeque<Option<i32>>>, String)> = namen
+        .iter()
+        .map(|name| {
+            let werte = a.verlauf.iter().find(|(s, _)| s == name).map(|(_, w)| w);
+            let jetzt = werte.and_then(|w| w.back().copied().flatten()).map(|r| r.to_string()).unwrap_or_default();
+            (name, a.farbe(name), werte, jetzt)
+        })
+        .collect();
+    let alt = format!("-{} s", ABSTAND as usize / 100 * (VERLAUF_LAENGE - 1));
+    sys::malen(|z| {
+        z_raster(z, f, 126, ph);
+        ui::z_text(z, PX, PY + ph + 12, 100, Schrift::Klein, &alt, f.text2);
+        ui::z_rechts(z, PX + PW, PY + ph + 12, 100, Schrift::Klein, t("now", "jetzt"), f.text2);
+        // das stärkste Netz zuletzt, damit es oben liegt
+        for (k, (name, farbe, werte, jetzt)) in reihen.iter().enumerate().rev() {
+            if let Some(werte) = werte {
+                // neuester Wert rechts; Zehntelpunkte für den Strich
+                let versatz = VERLAUF_LAENGE - werte.len();
+                let punkt = |i: usize, r: i32| ((PX * 10) + (versatz + i) as i32 * (PW * 10 - 40) / (VERLAUF_LAENGE as i32 - 1), y_dbm(r, ph) * 10);
+                let mut vorher: Option<(i32, i32)> = None;
+                for (i, w) in werte.iter().enumerate() {
+                    let p = w.map(|r| punkt(i, r));
+                    if let Some(p) = p {
+                        z.strich(vorher.unwrap_or(p), p, 20, *farbe);
                     }
-                    None => vorher = None,
+                    vorher = p;
+                }
+                // Punkt am neuesten Wert
+                if let Some(p) = vorher {
+                    ui::z_schleier(z, (p.0 / 10 - 4, p.1 / 10 - 4, 8, 8), 4, (*farbe, 256));
                 }
             }
+            // Legende: drei Spalten, zwei Zeilen
+            let (lx, cy) = (INHALT.0 + 12 + (k as i32 % 3) * 190, INHALT.1 + 126 + 13 + (k as i32 / 3) * 18);
+            ui::z_schleier(z, (lx, cy - 4, 8, 8), 4, (*farbe, 256));
+            let b = ui::z_text(z, lx + 15, cy, 128, Schrift::Klein, name, f.text);
+            ui::z_text(z, lx + 15 + b + 8, cy, 32, Schrift::Klein, jetzt, f.text2);
         }
-        // Legende: drei Spalten, zwei Zeilen
-        let (lx, ly) = (8 + (k as i32 % 3) * 200, PY + ph + 6 + (k as i32 / 3) * 20);
-        rechteck(lx, ly + 3, 12, 10, f);
-        text(lx + 18, ly, &kuerzen(name, 21), 0x202020, false);
-    }
-    let alt = format!("{} s", ABSTAND as usize / 100 * (VERLAUF_LAENGE - 1));
-    text(PX + 2, PY + 2, &format!("-{alt}"), 0x9AA4B0, false);
-    text(PX + PW - 6 * 8 - 2, PY + 2, t("now", "jetzt"), 0x9AA4B0, false);
+    });
 }
 
-fn zustand_zeichnen(a: &Analyse) {
-    rechteck(0, 232, FW - 10, 20, 0xE8EAEE);
-    let s = match &a.meldung {
-        Some(m) => m.clone(),
+/// Zeile unter dem Diagramm: ruhigster Kanal, Zahl der Netze, Verbindung.
+fn fuss_zeichnen(a: &Analyse) {
+    let f = ui::farben();
+    let (x, y, b, h) = FUSS;
+    if let Some((s, false)) = &a.meldung {
+        ui::meldung(FUSS, s, false);
+        return;
+    }
+    let kanal = format!("{}: {}", t("Quietest channel", "Ruhigster Kanal"), bester_kanal(&a.netze));
+    let rest = match &a.meldung {
+        Some((s, _)) => s.clone(),
         None => {
-            let verbunden = wlan::verbunden_mit().map(|s| format!(" · {} {s}", t("connected:", "verbunden:"))).unwrap_or_default();
-            format!("{} {} · {} {}{verbunden}", a.netze.len(), t("networks", "Netze"), t("best channel", "bester Kanal"), bester_kanal(&a.netze))
+            let verbunden = wlan::verbunden_mit().map(|s| format!(", {} {s}", t("connected to", "verbunden mit"))).unwrap_or_default();
+            format!("{} {}{verbunden}", a.netze.len(), t("networks", "Netze"))
         }
     };
-    text(6, 234, &kuerzen(&s, 75), if a.meldung.is_some() { 0xB03020 } else { 0x405060 }, false);
+    sys::malen(|z| {
+        let cy = y + h / 2;
+        ui::z_zeichen(z, x + 12, cy, 16, Zeichen::Haken, f.gruen);
+        ui::z_text(z, x + 26, cy, 200, Schrift::KleinFett, &kanal, f.gruen);
+        ui::z_rechts(z, x + b - 6, cy, 330, Schrift::Klein, &rest, f.text2);
+    });
+}
+
+fn melden(a: &Analyse) {
     ZULETZT.setzen(&format!(
         "Netze {}, Reiter {}, Tipp {}, Auto {}, Suchen {}, oben {}",
         a.netze.len(),
@@ -333,37 +440,71 @@ fn zustand_zeichnen(a: &Analyse) {
         bester_kanal(&a.netze),
         if a.auto { "an" } else { "aus" },
         a.suchen,
-        a.oben
+        a.lauf.oben / LISTE_ZEILE_H
     ));
 }
 
-fn zeichnen(a: &Analyse) {
-    sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some(t("Wi-Fi Analyzer", "WLAN-Analyse")));
-    let namen = [t("Channels", "Kanäle"), t("List", "Liste"), t("History", "Verlauf")];
-    for (i, n) in namen.iter().enumerate() {
-        let (x, y, w, h) = REITER;
-        let an = a.reiter as usize == i;
-        knopf(K_REITER + i as u32, (x + i as i32 * 124, y, w, h), if an { 0x3A7BD5 } else { 0xD8DDE4 }, n, if an { 0xFFFFFF } else { 0x202020 });
+fn inhalt_zeichnen(a: &Analyse) {
+    melden(a);
+    if a.reiter == KARTE {
+        a.karte.zeichnen();
+        return;
     }
-    let auto = if a.auto { t("Auto scan: on", "Auto-Suche: an") } else { t("Paused - scan", "Pause - suchen") };
-    knopf(K_AUTO, AUTO, if a.auto { 0x2E9E6F } else { 0xD8DDE4 }, auto, if a.auto { 0xFFFFFF } else { 0x202020 });
+    if a.netze.is_empty() {
+        let (was, titel, satz) = match &a.meldung {
+            Some((s, true)) if !wlan::vorhanden() => (Zeichen::Funk, s.as_str(), t("It needs a few seconds after switching on.", "Er braucht nach dem Einschalten einige Sekunden.")),
+            Some((s, true)) => (Zeichen::Suche, s.as_str(), ""),
+            Some((s, false)) => (Zeichen::Warnung, s.as_str(), ""),
+            None => (Zeichen::Funk, t("No networks found", "Keine Netze gefunden"), t("The next scan may find some.", "Vielleicht findet die nächste Suche welche.")),
+        };
+        crate::netzwerk::leerzustand(INHALT, was, titel, satz, false);
+        return;
+    }
     match a.reiter {
         0 => kanaele_zeichnen(a),
         1 => liste_zeichnen(a),
         _ => verlauf_zeichnen(a),
     }
-    zustand_zeichnen(a);
+    fuss_zeichnen(a);
+}
+
+fn zeichnen(a: &Analyse) {
+    sys::neuzeichnen(1);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Wi-Fi Analyzer", "WLAN-Analyse")));
+    ui::seite();
+    ui::reiter(K_REITER, REITER, &[t("Channels", "Kanäle"), t("List", "Liste"), t("History", "Verlauf"), t("Map", "Karte")], a.reiter as usize);
+    if a.reiter == KARTE {
+        a.karte.knoepfe();
+    } else {
+        ui::schalter_zeile(K_AUTO, AUTO, t("Auto scan", "Auto-Suche"), a.auto, false);
+    }
+    inhalt_zeichnen(a);
+    sys::zeichenflaeche_setzen((a.reiter == KARTE).then_some(crate::wlankarte::FLAECHE));
+    sys::neuzeichnen(2);
+}
+
+/// Nur der Inhalt (nach jeder Suche); Reiter und Schalter bleiben.
+fn neu_zeichnen(a: &Analyse) {
+    sys::neuzeichnen(3);
+    ui::grund(INHALT);
+    inhalt_zeichnen(a);
     sys::neuzeichnen(2);
 }
 
 fn suchen(a: &mut Analyse) {
     if !wlan::vorhanden() {
-        a.meldung = Some(t("Waiting for the Wi-Fi chip ...", "Warte auf den WLAN-Chip ...").into());
+        a.meldung = Some((t("Waiting for the Wi-Fi chip ...", "Warte auf den WLAN-Chip ...").into(), true));
         return;
     }
-    a.meldung = Some(t("Scanning ...", "Suche ...").into());
-    zustand_zeichnen(a);
+    a.meldung = Some((t("Scanning ...", "Suche ...").into(), true));
+    if a.netze.is_empty() {
+        neu_zeichnen(a);
+    } else {
+        sys::neuzeichnen(3);
+        ui::grund(FUSS);
+        fuss_zeichnen(a);
+        sys::neuzeichnen(2);
+    }
     match wlan::suchen_alle() {
         Ok(mut n) => {
             n.sort_by(|x, y| y.rssi.cmp(&x.rssi));
@@ -372,23 +513,82 @@ fn suchen(a: &mut Analyse) {
                 a.farbe(&anzeigename(x));
             }
             a.netze = n;
-            a.oben = a.oben.min(a.netze.len().saturating_sub(LISTE_ZEILEN));
+            a.lauf.rollen(0, a.netze.len() as i32 * LISTE_ZEILE_H, LISTE.3);
             a.meldung = None;
             a.suchen += 1;
             sys::debug_text(&format!("WLAN-Analyse: {} Netze, bester Kanal {}", a.netze.len(), bester_kanal(&a.netze)));
         }
-        Err(e) => a.meldung = Some(format!("{} ({e})", t("Scan failed", "Suche fehlgeschlagen"))),
+        Err(e) => a.meldung = Some((format!("{} ({e})", t("Scan failed", "Suche fehlgeschlagen")), false)),
     }
+}
+
+/// Ein Schritt im Reiter „Karte“; false = Programm schliessen. `signal`:
+/// zuletzt gezeigtes Signal und wann.
+fn karte_schritt(a: &mut Analyse, zug: &mut ui::Zug, signal: &mut (i32, u32)) -> bool {
+    match sys::warte_ereignis_max(if zug.aktiv() { 1 } else { 5 }) {
+        1 => zeichnen(a),
+        2 => while sys::taste() & 0xFF != 1 {},
+        3 => match sys::knopf_id() >> 8 {
+            1 => return false,
+            id if (K_REITER..K_REITER + 4).contains(&id) => {
+                a.karte.verlassen();
+                a.reiter = (id - K_REITER) as u8;
+                zeichnen(a);
+                return true;
+            }
+            id => {
+                a.karte.knopf(id);
+                zeichnen(a);
+            }
+        },
+        _ => {}
+    }
+    let neu = match zug.schritt(sys::maus(3)) {
+        ui::Zugbild::Zieht(x, y) => a.karte.finger(Some((x, y))),
+        ui::Zugbild::Los => a.karte.finger(None),
+        ui::Zugbild::Nichts => false,
+    };
+    let vorher = a.karte.zahl();
+    if a.karte.takt() || neu {
+        if vorher != a.karte.zahl() || !zug.aktiv() {
+            // auch die Knöpfe (jetzt gibt es etwas zurückzunehmen)
+            zeichnen(a);
+        } else {
+            neu_zeichnen(a);
+        }
+    }
+    // Signal unter der Karte einmal je Sekunde
+    let jetzt = (wlan::zustand().rssi, sys::zeitzaehler());
+    if !a.karte.misst() && !zug.aktiv() && jetzt.0 != signal.0 && jetzt.1.wrapping_sub(signal.1) >= 100 {
+        *signal = jetzt;
+        sys::neuzeichnen(3);
+        ui::grund(FUSS);
+        a.karte.fuss();
+        sys::neuzeichnen(2);
+    }
+    true
 }
 
 /// Programm „wlananalyse“.
 pub fn programm() {
-    let mut a = Analyse { netze: Vec::new(), verlauf: Vec::new(), reiter: 0, auto: true, oben: 0, meldung: None, suchen: 0, namen: Default::default() };
+    let mut a = Analyse { netze: Vec::new(), verlauf: Vec::new(), reiter: 0, auto: true, lauf: Bildlauf::default(), meldung: None, suchen: 0, namen: Default::default(), karte: Default::default() };
+    // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen in der Liste)
+    sys::maske(0x27);
     zeichnen(&a);
     suchen(&mut a);
-    zeichnen(&a);
+    neu_zeichnen(&a);
     let mut naechste = sys::zeitzaehler().wrapping_add(ABSTAND);
+    let mut zug = ui::Zug::neu(crate::wlankarte::FLAECHE);
+    let mut signal = (0, 0u32);
     loop {
+        if a.reiter == KARTE {
+            // Karte: keine Suche (sie stört die Messung), dafür der Finger
+            if !karte_schritt(&mut a, &mut zug, &mut signal) {
+                return;
+            }
+            naechste = sys::zeitzaehler().wrapping_add(ABSTAND);
+            continue;
+        }
         // Frist schon vorbei (Differenz „negativ“): gleich suchen (Review Z51)
         let rest = naechste.wrapping_sub(sys::zeitzaehler());
         let warten = if rest > u32::MAX / 2 { 1 } else { rest.min(ABSTAND) };
@@ -396,7 +596,7 @@ pub fn programm() {
         match ereignis {
             0 if a.auto => {
                 suchen(&mut a);
-                zeichnen(&a);
+                neu_zeichnen(&a);
                 naechste = sys::zeitzaehler().wrapping_add(ABSTAND);
             }
             1 => zeichnen(&a),
@@ -413,21 +613,21 @@ pub fn programm() {
                     }
                     zeichnen(&a);
                 }
-                K_HOCH => {
-                    a.oben = a.oben.saturating_sub(LISTE_ZEILEN - 1);
-                    zeichnen(&a);
-                }
-                K_RUNTER => {
-                    a.oben = (a.oben + LISTE_ZEILEN - 1).min(a.netze.len().saturating_sub(LISTE_ZEILEN));
-                    zeichnen(&a);
-                }
-                id if (K_REITER..K_REITER + 3).contains(&id) => {
+                id if (K_REITER..K_REITER + 4).contains(&id) => {
                     a.reiter = (id - K_REITER) as u8;
+                    if a.reiter == KARTE {
+                        a.karte.oeffnen();
+                    }
                     zeichnen(&a);
                 }
                 _ => {}
             },
             _ => {}
+        }
+        // Wischen rollt die Liste
+        let s = sys::maus(7) as i16 as i32;
+        if s != 0 && a.reiter == 1 && a.lauf.rollen(s, a.netze.len() as i32 * LISTE_ZEILE_H, LISTE.3) {
+            neu_zeichnen(&a);
         }
     }
 }
@@ -478,7 +678,7 @@ mod tests {
         assert_eq!(anzeigename(&n("", -50, 1)).starts_with('('), true);
         let mut namen = Vec::new();
         let f: Vec<u32> = ["a", "b", "a", "c"].iter().map(|s| farbe(&mut namen, s)).collect();
-        assert_eq!((f[0], f[2]), (FARBEN[0], FARBEN[0]), "gleicher Name, gleiche Farbe");
-        assert_eq!((f[1], f[3]), (FARBEN[1], FARBEN[2]), "neue Namen der Reihe nach");
+        assert_eq!((f[0], f[2]), (FARBEN[0][0], FARBEN[0][0]), "gleicher Name, gleiche Farbe");
+        assert_eq!((f[1], f[3]), (FARBEN[0][1], FARBEN[0][2]), "neue Namen der Reihe nach");
     }
 }

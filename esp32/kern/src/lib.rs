@@ -14,6 +14,7 @@
 //!   Netzwerk der Funktionen 74/75/76 ([`netz`], auf `std::net`).
 //! * K3: C-Schnittstelle `kos_syscall` (`abi`, nur 32 Bit) für die native ksys.h.
 
+pub mod abgang;
 #[cfg(target_pointer_width = "32")]
 pub mod abi;
 pub mod bereichspool;
@@ -24,10 +25,13 @@ pub mod datei;
 pub mod dunkel;
 pub mod fat_verlorene;
 pub mod fenster;
+pub mod glas;
+pub mod glatt;
 pub mod grafik;
 pub mod heap;
 pub mod journal;
 pub mod netz;
+mod packen;
 mod plattform;
 pub mod prozess;
 pub mod schrift;
@@ -35,7 +39,9 @@ pub mod sicher;
 pub mod skin;
 pub mod sprache;
 pub mod sys;
+pub mod thema;
 pub mod ton;
+pub mod vorschau;
 pub mod wlan;
 pub mod zeit;
 pub mod zeiger;

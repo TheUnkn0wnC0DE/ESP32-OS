@@ -6,8 +6,12 @@
 //! Der Rekord bleibt in den Einstellungen gespeichert. Z43: „Zurück“ nimmt
 //! den letzten Zug zurück (ein Schritt, wie üblich bei diesem Spiel).
 
+use crate::schlange::{spielkarte, z_wert};
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
+use kern::grafik::Zeichner;
 use kern::sprache::t;
 use kern::sys;
+use kern::thema::{Farben, Grundart, oldschool};
 
 // Fenster (Bildschirmkoordinaten) – Arbeitsbereich 430 × 253
 pub const FX: i32 = 100;
@@ -17,15 +21,22 @@ pub const FH: i32 = 306;
 
 /// Spielfeld (Arbeitsbereich-Koordinaten)
 pub const BX: i32 = 8;
-pub const BY: i32 = 8;
-pub const ZELLE: i32 = 52;
-pub const LUECKE: i32 = 6;
+pub const BY: i32 = 4;
+pub const ZELLE: i32 = 54;
+pub const LUECKE: i32 = 5;
 pub const BRETT: i32 = 4 * ZELLE + 5 * LUECKE;
-/// Knopf „Neu“ (Arbeitsbereich-Koordinaten x, y, w, h)
-pub const NEU: (i32, i32, i32, i32) = (BX + BRETT + 18, 168, 140, 40);
-const K_NEU: u32 = 10;
-/// Z43: Knopf „Zurück“ unter „Neu“
-pub const ZURUECK: (i32, i32, i32, i32) = (BX + BRETT + 18, 212, 140, 36);
+const FELD: Lage = (BX, BY, BRETT, BRETT);
+/// Ecken von Spielfeld und Steinen
+const ECKE: i32 = 14;
+const STEIN_ECKE: i32 = 10;
+/// Spalte rechts: Punkte und Rekord, Hinweis, unten die beiden Knöpfe
+const SX: i32 = BX + BRETT + 16;
+const SW: i32 = FW - 10 - SX - 8;
+/// Knopf „Neues Spiel“
+const NEU: Lage = (SX, BY + BRETT - 96, SW, 44);
+pub const K_NEU: u32 = 10;
+/// Z43: Knopf „Zug zurück“ darunter
+const ZURUECK: Lage = (SX, BY + BRETT - 44, SW, 44);
 pub const K_ZURUECK: u32 = 11;
 pub const ZIEL: u32 = 2048;
 
@@ -159,6 +170,10 @@ impl Spiel {
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 static ZUEGE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
+/// Stellung für das erste Spiel (nur Tests; 0 = gewöhnlicher Anfang): je
+/// Feld 4 Bit, die Zweierpotenz des Steins, oben links zuerst.
+pub static START: [core::sync::atomic::AtomicU32; 2] = [const { core::sync::atomic::AtomicU32::new(0) }; 2];
+
 /// Anzahl Züge, die etwas bewegt haben (seit dem Start des Systems) – Tests.
 pub fn zuege() -> u32 {
     ZUEGE.load(core::sync::atomic::Ordering::Relaxed)
@@ -169,93 +184,109 @@ pub fn zuletzt() -> String {
     ZULETZT.holen()
 }
 
-/// Farbe von Stein und Zahl.
-fn farben(v: u32) -> (u32, u32) {
+/// Farbe von Stein und Zahl: je höher, desto kräftiger – Blau, Grün,
+/// Violett, über dem Ziel Gold. 2 und 4 sind helle bzw. dunkle Steine.
+fn farben(v: u32, dunkel: bool) -> (u32, u32) {
     match v {
-        0 => (0xC9D3DF, 0),
-        2 => (0xE6F0FA, 0x23364A),
-        4 => (0xCFE3F7, 0x23364A),
-        8 => (0x8EC5F0, 0x10202F),
-        16 => (0x5AA9E6, 0xFFFFFF),
-        32 => (0x3A8BD8, 0xFFFFFF),
-        64 => (0x2D6CC0, 0xFFFFFF),
-        128 => (0x7FD1AE, 0x10302A),
-        256 => (0x4CBF8F, 0xFFFFFF),
-        512 => (0x2E9E6F, 0xFFFFFF),
-        1024 => (0x9B7FE0, 0xFFFFFF),
-        2048 => (0x7A4FD6, 0xFFFFFF),
-        _ => (0x3B2A66, 0xFFFFFF),
+        2 if dunkel => (0x34425E, 0xF4F6FA),
+        4 if dunkel => (0x445C8C, 0xF4F6FA),
+        2 => (0xFFFFFF, 0x101624),
+        4 => (0xD5E5FC, 0x101624),
+        8 => (0x9CC8F6, 0x101624),
+        16 => (0x4C8FE2, 0xFFFFFF),
+        32 => (0x2A6FD6, 0xFFFFFF),
+        64 => (0x2250A8, 0xFFFFFF),
+        128 => (0x7FD3AF, 0x101624),
+        256 => (0x279A6B, 0xFFFFFF),
+        512 => (0x17744E, 0xFFFFFF),
+        1024 => (0x8F6BDD, 0xFFFFFF),
+        2048 => (0x6B3FCB, 0xFFFFFF),
+        _ => (0xE9B540, 0x101624),
     }
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32, gross: bool) {
-    let f = if gross { 0x3100_0000 } else { 0x3000_0000 };
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-/// Mitte des Felds (Zeile, Spalte) bzw. des Knopfs „Neu“ – für Tests.
+/// Mitte des Felds (Zeile, Spalte) – für Tests.
 pub fn feld_mitte(y: usize, x: usize) -> (i32, i32) {
     (BX + LUECKE + x as i32 * (ZELLE + LUECKE) + ZELLE / 2, BY + LUECKE + y as i32 * (ZELLE + LUECKE) + ZELLE / 2)
 }
 
-pub fn neu_mitte() -> (i32, i32) {
-    (NEU.0 + NEU.2 / 2, NEU.1 + NEU.3 / 2)
-}
-
-fn brett_zeichnen(s: &Spiel, rekord: u32) {
-    sys::rechteck((BX as u32) << 16 | BRETT as u32, (BY as u32) << 16 | BRETT as u32, 0x9AAABB);
-    for y in 0..4 {
-        for x in 0..4 {
-            let v = s.feld[y][x];
-            let (mx, my) = feld_mitte(y, x);
-            let (hg, vg) = farben(v);
-            sys::rechteck(((mx - ZELLE / 2) as u32) << 16 | ZELLE as u32, ((my - ZELLE / 2) as u32) << 16 | ZELLE as u32, hg);
-            if v != 0 {
-                let z = v.to_string();
-                // bis drei Ziffern gross (16 px je Zeichen), sonst klein
-                let gross = z.len() <= 3;
-                let (cw, ch) = if gross { (16, 32) } else { (8, 16) };
-                text(mx - z.len() as i32 * cw / 2, my - ch / 2, &z, vg, gross);
-            }
+/// Spielfeld: vertiefte Platte, darin die Steine.
+fn brett_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, zahlen: &[String]) {
+    kern::fenster::grund_malen(z, FELD, Grundart::Grund);
+    ui::z_schleier(z, FELD, ECKE, f.fuellung);
+    for (i, zahl) in zahlen.iter().enumerate() {
+        let v = s.feld[i / 4][i % 4];
+        let (mx, my) = feld_mitte(i / 4, i % 4);
+        let l = (mx - ZELLE / 2, my - ZELLE / 2, ZELLE, ZELLE);
+        if v == 0 {
+            ui::z_schleier(z, l, STEIN_ECKE, if f.dunkel { (0x060B16, 72) } else { (f.text, 10) });
+            continue;
         }
+        let (farbe, schrift) = farben(v, f.dunkel);
+        ui::z_perle(z, l, STEIN_ECKE, (farbe, 256));
+        // so gross, wie die Zahl hineinpasst
+        let platz = ZELLE - 6;
+        let gross = if oldschool() { Schrift::Riesig } else { Schrift::Gross };
+        let stil = [gross, Schrift::Titel, Schrift::TextFett].into_iter().find(|&t| kern::glatt::breite(t, zahl) <= platz).unwrap_or(Schrift::KleinFett);
+        ui::z_mitte(z, l.0, my, ZELLE, stil, zahl, schrift);
     }
-    // Seitenleiste: Punkte, Rekord, Zustand
-    let sx = BX + BRETT + 18;
-    sys::rechteck((sx as u32) << 16 | 160, (BY as u32) << 16 | 156, 0xE8EAEE);
-    text(sx, BY + 4, t("Score", "Punkte"), 0x50606F, false);
-    text(sx, BY + 22, &s.punkte.to_string(), 0x10202F, true);
-    text(sx, BY + 64, t("Best", "Rekord"), 0x50606F, false);
-    text(sx, BY + 82, &rekord.max(s.punkte).to_string(), 0x10202F, true);
-    let zustand = if s.vorbei() {
-        (t("No moves left", "Kein Zug mehr"), 0xB03020)
-    } else if s.gewonnen {
-        (t("2048 reached!", "2048 erreicht!"), 0x2E9E6F)
-    } else {
-        (t("Swipe or arrow keys", "Wischen oder Pfeile"), 0x50606F)
-    };
-    text(sx, BY + 128, zustand.0, zustand.1, false);
-    let feld: Vec<String> = s.feld.iter().flatten().map(u32::to_string).collect();
-    ZULETZT.setzen(&format!("Punkte {}, grösster {}{}, Feld {}", s.punkte, s.groesster(), if s.vorbei() { ", vorbei" } else { "" }, feld.join(".")));
 }
 
-fn zeichnen(s: &Spiel, rekord: u32) {
+/// Was sich mit jedem Zug ändert: Spielfeld, Punkte, Hinweis, „Zug zurück“.
+fn stand_zeichnen(s: &Spiel, rekord: u32) {
+    let f = ui::farben();
+    let zahlen: Vec<String> = s.feld.iter().flatten().map(u32::to_string).collect();
+    let (punkte, best) = (s.punkte.to_string(), rekord.max(s.punkte).to_string());
+    let (hinweis, farbe) = if s.gewonnen {
+        (t("2048 reached! Keep going as long as you can.", "2048 erreicht! Weiter, solange es geht."), f.gruen)
+    } else {
+        (t("Swipe to join equal numbers.\nGoal: 2048", "Wischen verbindet gleiche Zahlen.\nZiel: 2048"), f.text2)
+    };
+    let zeilen = kern::glatt::umbrechen(Schrift::Klein, hinweis, SW);
+    let b = (SW - 8) / 2;
+    ui::grund((SX, BY, SW, NEU.1 - BY - 4));
+    ui::grund(ZURUECK);
+    sys::malen(|z| {
+        brett_malen(z, f, s, &zahlen);
+        z_wert(z, f, (SX, BY, b), t("Score", "Punkte"), &punkte);
+        z_wert(z, f, (SX + b + 8, BY, b), t("Best", "Rekord"), &best);
+        for (i, zeile) in zeilen.iter().enumerate() {
+            ui::z_text(z, SX, BY + 64 + i as i32 * 18, SW, Schrift::Klein, zeile, farbe);
+        }
+        ui::z_knopf(z, f, ZURUECK, if s.vorher.is_some() { Art::Normal } else { Art::Aus }, Some(Zeichen::Rueckgaengig), t("Undo move", "Zug zurück"));
+    });
+    ZULETZT.setzen(&format!("Punkte {}, grösster {}{}, Feld {}", s.punkte, s.groesster(), if s.vorbei() { ", vorbei" } else { "" }, zahlen.join(".")));
+}
+
+fn zeichnen(s: &Spiel, rekord: u32, neuer_rekord: bool) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some(t("Number Slide", "Zahlenschieber")));
-    let (x, y, w, h) = NEU;
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_NEU, 0x3A7BD5);
-    let n = t("New game", "Neues Spiel");
-    text(x + (w - n.chars().count() as i32 * 8) / 2, y + (h - 16) / 2, n, 0xFFFFFF, false);
-    let (x, y, w, h) = ZURUECK;
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, K_ZURUECK, 0xD8DDE4);
-    let n = t("Undo move", "Zug zurück");
-    text(x + (w - n.chars().count() as i32 * 8) / 2, y + (h - 16) / 2, n, 0x202020, false);
-    brett_zeichnen(s, rekord);
+    ui::seite();
+    stand_zeichnen(s, rekord);
+    ui::knopf(K_NEU, NEU, Art::Normal, t("New game", "Neues Spiel"));
+    // immer da: ob es einen Zug zurück gibt, zeigt nur seine Farbe
+    ui::ziel(K_ZURUECK, ZURUECK);
+    if s.vorbei() {
+        let zeile = if neuer_rekord {
+            format!("{}: {}", t("New best", "Neuer Rekord"), s.punkte)
+        } else {
+            format!("{} {}", s.punkte, t("points", "Punkte"))
+        };
+        spielkarte(K_NEU, FELD, ECKE, t("No moves left", "Kein Zug mehr"), &zeile, t("Play again", "Nochmal"));
+    }
     sys::neuzeichnen(2);
 }
 
 /// Programm „zahlenschieber“.
 pub fn programm() {
     let mut s = Spiel::neu(sys::zeitzaehler() ^ 0x9E37_79B9);
+    let start = START.each_ref().map(|a| a.swap(0, core::sync::atomic::Ordering::Relaxed));
+    if start != [0; 2] {
+        for i in 0..16 {
+            let potenz = start[i / 8] >> (28 - i % 8 * 4) & 15;
+            s.feld[i / 4][i % 4] = if potenz == 0 { 0 } else { 1 << potenz };
+        }
+    }
     // Rekord: gespeichert wird er nur bei Spielende, neuem Spiel und
     // Schliessen (nicht nach jedem Zug – schont den Flash)
     let mut rekord = crate::konfig::rekord_zahlenschieber();
@@ -269,20 +300,24 @@ pub fn programm() {
     sys::maske(0xC000_0027);
     let mut wisch_t = 0u32;
     let mut wisch_fertig = false;
-    let zug = |s: &mut Spiel, r: Richtung, rekord: &mut u32| {
+    let mut neuer_rekord = false;
+    let zug = |s: &mut Spiel, r: Richtung, rekord: &mut u32, neuer_rekord: &mut bool| {
         if s.zug(r) {
             ZUEGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             *rekord = (*rekord).max(s.punkte);
             if s.vorbei() {
+                *neuer_rekord = s.punkte > crate::konfig::rekord_zahlenschieber();
                 rekord_sichern(s, *rekord);
+                zeichnen(s, *rekord, *neuer_rekord);
+            } else {
+                stand_zeichnen(s, *rekord);
             }
-            brett_zeichnen(s, *rekord);
             sys::debug_text(&format!("Zahlenschieber: {r:?} → {}", zuletzt()));
         }
     };
     loop {
         match sys::warte_ereignis() {
-            1 => zeichnen(&s, rekord),
+            1 => zeichnen(&s, rekord, neuer_rekord),
             2 => loop {
                 let c = sys::taste();
                 if c & 0xFF == 1 {
@@ -295,7 +330,7 @@ pub fn programm() {
                     0xB1 => Richtung::Runter,
                     _ => continue,
                 };
-                zug(&mut s, r, &mut rekord);
+                zug(&mut s, r, &mut rekord, &mut neuer_rekord);
             },
             3 => match sys::knopf_id() >> 8 {
                 1 => {
@@ -303,15 +338,21 @@ pub fn programm() {
                     return;
                 }
                 K_ZURUECK => {
+                    let vorbei = s.vorbei();
                     if s.zurueck() {
-                        brett_zeichnen(&s, rekord);
+                        // die Karte vom Spielende muss weg
+                        if vorbei {
+                            zeichnen(&s, rekord, false);
+                        } else {
+                            stand_zeichnen(&s, rekord);
+                        }
                         sys::debug_text(&format!("Zahlenschieber: zurück → {}", zuletzt()));
                     }
                 }
                 K_NEU => {
                     rekord_sichern(&s, rekord);
                     s = Spiel::neu(sys::zeitzaehler() ^ s.punkte.wrapping_mul(2_654_435_761));
-                    brett_zeichnen(&s, rekord);
+                    zeichnen(&s, rekord, false);
                 }
                 _ => {}
             },
@@ -338,7 +379,7 @@ pub fn programm() {
                 } else {
                     Richtung::Hoch
                 };
-                zug(&mut s, r, &mut rekord);
+                zug(&mut s, r, &mut rekord, &mut neuer_rekord);
             }
             _ => {}
         }

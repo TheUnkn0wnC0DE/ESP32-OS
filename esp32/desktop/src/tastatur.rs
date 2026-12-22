@@ -11,6 +11,7 @@
 //! * Liegt das Textfeld unten, sitzt die Tastatur oben.
 
 use crate::shell::LEISTE_H;
+use crate::ui::{self, Schrift, Zeichen};
 use core::sync::atomic::{AtomicU8, Ordering};
 use kern::sprache::t;
 use kern::sys;
@@ -124,10 +125,13 @@ pub fn senden(c: char) {
     sys::eingabe::taste(code);
 }
 
-/// Hintergrund der Tastatur.
-const GRUND: u32 = 0x2C3444;
-/// Gedrückte Taste: Grösse in Prozent.
-const GEDRUECKT_PROZENT: i32 = 87;
+/// Aussehen einer Taste: Buchstabe, Funktionstaste, eingeschaltet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Farbe {
+    Hell,
+    Dunkel,
+    An,
+}
 
 /// Eine gezeichnete Taste (Fensterkoordinaten).
 struct Taste {
@@ -138,7 +142,7 @@ struct Taste {
     id: u32,
     a: Aktion,
     text: String,
-    farbe: u32,
+    farbe: Farbe,
 }
 
 impl Taste {
@@ -153,33 +157,58 @@ impl Taste {
     }
 }
 
-/// Farbe ~20 % dunkler.
-fn dunkler(c: u32) -> u32 {
-    let k = |s: u32| ((c >> s & 0xFF) * 4 / 5) << s;
-    k(16) | k(8) | k(0)
+/// Zeichen statt Wort auf den Funktionstasten.
+fn zeichen_von(a: Aktion) -> Option<Zeichen> {
+    Some(match a {
+        Aktion::Rueck => Zeichen::Loeschen,
+        Aktion::Eingabe => Zeichen::Eingabe,
+        Aktion::Umschalt => Zeichen::Umschalt,
+        Aktion::Links => Zeichen::Zurueck,
+        Aktion::Rechts => Zeichen::Vor,
+        Aktion::Weg => Zeichen::Runter,
+        _ => return None,
+    })
 }
 
-/// Eine Taste zeichnen: normal als Knopf, gedrückt kleiner (87 %) und
-/// dunkler auf dem Grund. Markiert nur die Fläche dieser Taste.
+/// Grund der Tastatur.
+fn grund(l: ui::Lage) {
+    if kern::thema::oldschool() { crate::alt::rechteck(l, crate::alt::TASTATUR_GRUND) } else { ui::grund(l) }
+}
+
+/// Eine Taste zeichnen, gedrückt in der Akzentfarbe. Markiert nur die Fläche
+/// dieser Taste.
 fn taste_zeichnen(t: &Taste, gedrueckt: bool) {
     let (w, h) = t.flaeche();
-    if gedrueckt {
-        sys::rechteck((t.x as u32) << 16 | w as u32, (t.y as u32) << 16 | h as u32, GRUND);
-        let (sw, sh) = (w * GEDRUECKT_PROZENT / 100, h * GEDRUECKT_PROZENT / 100);
-        let (sx, sy) = (t.x + (w - sw) / 2, t.y + (h - sh) / 2);
-        sys::rechteck((sx as u32) << 16 | sw as u32, (sy as u32) << 16 | sh as u32, dunkler(t.farbe));
-    } else {
-        // gleicher Knopf neu (der Kern ersetzt ihn in einem Schritt)
-        sys::knopf((t.x as u32) << 16 | (t.b - 3) as u32, (t.y as u32) << 16 | (TASTE_H - 4) as u32, t.id, t.farbe);
+    if kern::thema::oldschool() {
+        // früher hob sich nur „Shift“ ab
+        let farbe = if t.a == Aktion::Sonder { Farbe::Dunkel } else { t.farbe };
+        return crate::alt::taste_zeichnen(t.id, (t.x, t.y, w, h), &t.text, farbe as usize, gedrueckt);
     }
-    let n = t.text.chars().count() as i32 * 8;
-    sys::text(
-        ((t.x + (t.b - 2 - n) / 2) as u32) << 16 | (t.y + (TASTE_H - 4 - 16) / 2) as u32,
-        0x30FF_FFFF,
-        t.text.as_bytes(),
-        t.text.chars().count() as u32,
-        0,
-    );
+    let f = ui::farben();
+    ui::grund((t.x, t.y, t.b, TASTE_H));
+    let l = (t.x + 1, t.y + 1, w - 1, h - 1);
+    sys::malen(|z| {
+        let an = gedrueckt || t.farbe == Farbe::An;
+        if an {
+            ui::z_schleier(z, l, 10, (kern::thema::akzent(), 256));
+        } else if t.farbe == Farbe::Hell {
+            ui::z_perle(z, l, 10, if f.dunkel { f.perle } else { (0xFFFFFF, 200) });
+        } else {
+            ui::z_schleier(z, l, 10, (f.fuellung.0, f.fuellung.1 * 3 / 2));
+        }
+        let farbe = if an { 0xFFFFFF } else { f.text };
+        let (cx, cy) = (l.0 + l.2 / 2, l.1 + l.3 / 2);
+        match zeichen_von(t.a) {
+            Some(s) => ui::z_zeichen(z, cx, cy, 20, s, farbe),
+            // Buchstaben gross genug, um sie im Augenwinkel zu treffen
+            None => {
+                let stil = if t.farbe == Farbe::Hell { Schrift::Titel } else { Schrift::TextFett };
+                ui::z_mitte(z, l.0, cy, l.2, stil, &t.text, farbe);
+            }
+        }
+    });
+    // gleicher Knopf neu (der Kern ersetzt ihn in einem Schritt)
+    ui::ziel(t.id, (t.x, t.y, w, h));
 }
 
 /// Lage aller Tasten einer Ebene (Fensterkoordinaten), ohne zu zeichnen.
@@ -192,9 +221,10 @@ fn lage_berechnen(e: Ebene, w: i32) -> Vec<Taste> {
         for (i, (a, text, b)) in zeile.iter().enumerate() {
             let bw = b * EINHEIT;
             let farbe = match a {
-                Aktion::Zeichen(_) | Aktion::Leer => 0x5A6478,
-                Aktion::Umschalt if e == Ebene::Gross => 0x3A7AC0,
-                _ => 0x434C5E,
+                Aktion::Zeichen(_) | Aktion::Leer => Farbe::Hell,
+                Aktion::Umschalt if e == Ebene::Gross => Farbe::An,
+                Aktion::Sonder if e == Ebene::Sonder => Farbe::An,
+                _ => Farbe::Dunkel,
             };
             lage.push(Taste { x, y, b: bw, id: 10 + (zi * 20 + i) as u32, a: *a, text: text.clone(), farbe });
             x += bw;
@@ -207,7 +237,12 @@ fn lage_berechnen(e: Ebene, w: i32) -> Vec<Taste> {
 fn zeichnen(e: Ebene, w: i32) -> Vec<Taste> {
     let lage = lage_berechnen(e, w);
     sys::neuzeichnen(1);
-    sys::rechteck(w as u32, HOEHE as u32, GRUND);
+    grund((0, 0, w, HOEHE));
+    // Lichtkante oben: die Tastatur liegt über dem Fenster
+    let f = ui::farben();
+    if !kern::thema::oldschool() {
+        sys::malen(|z| z.schleier(0, 0, w, 1, 0xFFFFFF, if f.dunkel { 6 } else { 20 }));
+    }
     for t in &lage {
         taste_zeichnen(t, false);
     }
@@ -237,7 +272,7 @@ fn umschalten(alt: &[Taste], e: Ebene, w: i32) -> Vec<Taste> {
             for (id, _, _) in &vorher {
                 sys::knopf(0, 0, 0x8000_0000 | id, 0);
             }
-            sys::rechteck(w as u32, (y as u32) << 16 | TASTE_H as u32, GRUND);
+            grund((0, y, w, TASTE_H));
         }
     }
     for t in &lage {
@@ -262,6 +297,32 @@ fn taste_unter_finger(lage: &[Taste], fenster_y: i32) -> Option<usize> {
     lage.iter().position(|t| t.enthaelt(x, y))
 }
 
+/// Ist die Suche offen und braucht den Platz über der Tastatur? (Im Stil
+/// „KolibriOS“ ist sie niedriger, die Taskleiste bleibt frei.)
+fn suche_laeuft() -> bool {
+    !kern::thema::oldschool() && kern::liste().iter().any(|p| p.name == "@suche" && !p.endet)
+}
+
+/// Oberkante der Tastatur auf einem `h` Punkte hohen Schirm. Sie lässt das
+/// Textfeld frei: über der Taskleiste, sonst ganz unten, sonst oben, sonst
+/// direkt unter dem Feld. `tief`: die Suche braucht den Platz darüber.
+fn stelle(feld: Option<kern::grafik::Clip>, tief: bool, h: i32) -> i32 {
+    let y_unten = h - LEISTE_H - HOEHE;
+    match feld {
+        _ if tief => h - HOEHE,
+        // ganz unten (sie verdeckt die Taskleiste dann ganz, nicht halb)
+        Some(f) if f.y1 > y_unten && f.y1 <= h - HOEHE => h - HOEHE,
+        Some(f) if f.y1 > y_unten && f.y0 >= HOEHE => 0,
+        Some(f) if f.y1 > y_unten => (f.y1 + 2).min(h - HOEHE),
+        _ => y_unten,
+    }
+}
+
+/// Oberkante der Tastatur für das jetzige Textfeld (Tests, Autopilot).
+pub fn oben() -> i32 {
+    stelle(sys::tastatur_soll().1, suche_laeuft(), (sys::bildschirmgroesse() & 0xFFFF) as i32 + 1)
+}
+
 /// Der Dienst: läuft ständig, Fenster nur bei Bedarf sichtbar.
 pub fn dienst() {
     let g = sys::bildschirmgroesse();
@@ -282,13 +343,7 @@ pub fn dienst() {
     loop {
         let e = sys::warte_ereignis_max(5);
         let (soll, feld) = sys::tastatur_soll();
-        // Textfeld frei lassen: unten, sonst oben, sonst direkt unter dem Feld
-        // (dann notfalls über der Taskleiste).
-        let y = match feld {
-            Some(f) if f.y1 > y_unten && f.y0 >= HOEHE => 0,
-            Some(f) if f.y1 > y_unten => (f.y1 + 2).min(h - HOEHE),
-            _ => y_unten,
-        };
+        let y = stelle(feld, soll && suche_laeuft(), h);
         let neu_oben = y != y_unten;
         if soll && !erstellt {
             sys::fenster((w - 1) as u32, (y as u32) << 16 | (HOEHE - 1) as u32, 0x01_000000, 0, None);
@@ -299,6 +354,7 @@ pub fn dienst() {
             sys::maske(0x05);
             sichtbar = true;
             oben = neu_oben;
+            lage_y = y;
         } else if erstellt && soll != sichtbar {
             let slot = sys::system(21, eigen);
             sys::minimieren(if soll { 2 } else { 0 }, slot);
@@ -308,6 +364,9 @@ pub fn dienst() {
             sys::fenster_bewegen(0, y, -1, -1);
             oben = neu_oben;
             lage_y = y;
+            // das Glas zeigt jetzt eine andere Stelle des Hintergrunds
+            lage = zeichnen(ebene, w);
+            gedrueckt = None;
         }
         // Rückmeldung: Taste unter dem Finger kleiner und dunkler, beim
         // Loslassen (oder Wegrutschen) wieder normal – nur diese Taste

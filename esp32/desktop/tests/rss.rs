@@ -1,18 +1,22 @@
 //! Z59-Nachweis (PC, 640×360): Nachrichten (RSS) per Touch. Startmenü →
-//! Mehr → Nachrichten; die Vorgabe-Feeds laden (feste Antworten statt
-//! Netz), Liste blättern, Meldung öffnen und im Text blättern, Fehler beim
-//! zweiten Feed, Feed über das Reiter-Menü entfernen, neuen Atom-Feed über
-//! die Bildschirmtastatur anlegen.
+//! Nachrichten; die Vorgabe-Feeds laden (feste Antworten statt
+//! Netz), Liste wischen, Meldung öffnen und im Text wischen, Fehler beim
+//! zweiten Feed und „Neu laden“, Feed über das Menü entfernen, neuen
+//! Atom-Feed über die Bildschirmtastatur anlegen, zuletzt gar kein Feed.
 
 use desktop::gesten::Gesten;
 use desktop::rss;
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::tastenmitte;
 use kern::{KernAlloc, sys};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 #[global_allocator]
 static A: KernAlloc = KernAlloc;
+
+/// Abrufe des Feeds, der nicht antwortet (404).
+static VERSUCHE_SRF: AtomicU32 = AtomicU32::new(0);
 
 fn rss_feed() -> String {
     let mut s = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Tagesschau</title>"#);
@@ -37,6 +41,7 @@ impl kern::abruf::Abrufer for Fest {
             return Ok((200, rss_feed()));
         }
         if url.contains("srf.ch") {
+            VERSUCHE_SRF.fetch_add(1, Relaxed);
             return Ok((404, String::new()));
         }
         if url == "https://example.org/feed" {
@@ -75,6 +80,18 @@ impl Finger {
         self.t += 600;
         std::thread::sleep(Duration::from_millis(150));
     }
+
+    fn wischen(&mut self, von: (i32, i32), nach: (i32, i32)) {
+        for i in 0..=12 {
+            let p = (von.0 + (nach.0 - von.0) * i / 12, von.1 + (nach.1 - von.1) * i / 12);
+            self.g.schritt(self.t + 20 * i as u64, [Some(p), None]);
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        self.t += 260;
+        self.g.schritt(self.t, [None, None]);
+        self.t += 700;
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 fn foto(name: &str) {
@@ -88,15 +105,15 @@ fn offen(titel: &str) -> bool {
     sys::fenster_liste().iter().any(|w| w.titel == titel)
 }
 
+/// Oberkante der Bildschirmtastatur (sie weicht dem Eingabefeld aus).
+fn tastatur_oben() -> i32 {
+    desktop::tastatur::oben()
+}
+
 fn tippe(f: &mut Finger, text: &str) {
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = tastatur_oben();
     let sonder = |n: &str| {
         let (x, y) = desktop::tastatur::sondertaste(n, 640);
         (x, oben + y)
@@ -121,17 +138,25 @@ fn tippe(f: &mut Finger, text: &str) {
 
 const DIALOG_OK: (i32, i32) = (20 + 5 + 380 + 45, 48 + 3 + 21);
 
+/// Bildschirm-Mitte eines Knopfs; rollt ihn ins Bild.
+fn knopf(id: u32) -> (i32, i32) {
+    desktop::ui::knopf_holen("rss", id).unwrap_or_else(|| panic!("Knopf {id} fehlt; {}", rss::zuletzt()))
+}
+
+/// Eintrag `i` des offenen Kontextmenüs (zweites Fenster des Programms, ohne
+/// Titel).
 fn kontext_eintrag(i: u32) -> (i32, i32) {
+    let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == "rss" && !p.endet).map(|p| p.pid).collect();
     kern::kern_abschnitt(|| {
         kern::fenster::mit_welt(|w| {
-            let fe = w
-                .fenster_liste()
+            w.fenster_liste()
                 .into_iter()
-                .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                .find(|fe| fe.titel.is_empty() && fe.w == 180)
-                .expect("Kontextmenü");
-            let k = fe.knoepfe.iter().find(|k| k.id == 10 + i).expect("Eintrag");
-            (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
+                .filter_map(|f| w.slots[f.slot].as_ref())
+                .filter(|z| pids.contains(&z.pid))
+                .filter_map(|z| z.fenster.as_ref())
+                .filter(|fe| fe.titel.is_empty())
+                .find_map(|fe| fe.knoepfe.iter().find(|k| k.id == 10 + i && !k.system).map(|k| (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)))
+                .expect("Kontextmenü")
         })
     })
 }
@@ -157,47 +182,62 @@ fn nachrichten_per_touch() {
     std::thread::sleep(Duration::from_millis(2500));
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
-    // Startmenü → Mehr Programme → Nachrichten (RSS)
+    // Startmenü → Nachrichten (RSS)
     f.tippen((40, 340));
-    std::thread::sleep(Duration::from_millis(500));
-    f.tippen(desktop::shell::menue_eintrag_mitte("@mehr").expect("Mehr"));
     std::thread::sleep(Duration::from_millis(600));
-    f.tippen(desktop::shell::menue_eintrag_mitte_in("mehr", "rss").expect("rss in Mehr"));
+    f.tippen(desktop::shell::menue_eintrag_mitte("rss").expect("rss im Startmenü"));
     bis(|| offen("News (RSS)"), "Fenster");
     bis(|| rss::zuletzt().starts_with("Feed 0, Meldungen 12,"), "Tagesschau geladen");
     foto("z59_liste");
 
-    // blättern: Pfeil runter → ab Meldung 5
-    f.tippen(rss::knopf_mitte(rss::K_RUNTER));
-    bis(|| rss::zuletzt().contains("oben 4,"), "geblättert");
-    // erste sichtbare Zeile = Meldung 5 (langer Text)
-    f.tippen(rss::knopf_mitte(rss::K_MELDUNG));
+    // blättern: nach oben wischen schiebt die Liste, nach unten zurück
+    f.wischen((320, 270), (320, 130));
+    bis(|| !rss::zuletzt().contains("oben 0,"), "geblättert");
+    f.wischen((320, 130), (320, 290));
+    f.wischen((320, 130), (320, 290));
+    bis(|| rss::zuletzt().contains("oben 0,"), "zurückgeblättert");
+    // Meldung 5 (langer Text) liegt unten ausserhalb: hinrollen, antippen
+    let p = knopf(rss::K_MELDUNG + 4);
+    f.tippen(p);
     bis(|| rss::zuletzt().contains("offen Some(4)"), "Meldung offen");
+    bis(|| rss::zuletzt().ends_with("Text 0"), "von vorn");
     foto("z59_meldung");
-    f.tippen(rss::knopf_mitte(rss::K_RUNTER));
+    f.wischen((320, 270), (320, 130));
     bis(|| !rss::zuletzt().ends_with("Text 0"), "im Text geblättert");
     foto("z59_meldung_weiter");
     // 64 Bit: kein Browser → Meldung statt Absturz
-    f.tippen(rss::knopf_mitte(rss::K_BROWSER));
+    f.tippen(knopf(rss::K_BROWSER));
     bis(|| rss::meldung() == "No browser on this device", "ohne Browser eine Meldung");
-    f.tippen(rss::knopf_mitte(rss::K_ZURUECK));
+    foto("z59_ohne_browser");
+    f.tippen(knopf(rss::K_ZURUECK));
     bis(|| rss::zuletzt().contains("offen None"), "zurück zur Liste");
+    assert!(rss::meldung().is_empty(), "die Meldung ist weg");
 
-    // zweiter Feed: HTTP 404 → Meldung, keine Liste
-    f.tippen(rss::knopf_mitte(10 + 1));
+    // zweiter Feed: HTTP 404 → Meldung, keine Liste; „Neu laden“ versucht es
+    // noch einmal
+    f.tippen(knopf(rss::K_REITER + 1));
     bis(|| rss::zuletzt().starts_with("Feed 1, Meldungen 0,"), "SRF gewählt");
     bis(|| rss::meldung().contains("HTTP 404"), "Fehler angezeigt");
     foto("z59_fehler");
+    let vorher = VERSUCHE_SRF.load(Relaxed);
+    f.tippen(knopf(rss::K_LADEN));
+    bis(|| VERSUCHE_SRF.load(Relaxed) == vorher + 1 && rss::meldung().contains("HTTP 404"), "noch einmal versucht");
 
-    // offenen Reiter antippen → Menü → „Feed entfernen“
-    f.tippen(rss::knopf_mitte(10 + 1));
+    // offenen Reiter antippen → Menü; „Abbrechen“ ändert nichts
+    f.tippen(knopf(rss::K_REITER + 1));
+    std::thread::sleep(Duration::from_millis(500));
+    f.tippen(kontext_eintrag(2));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rss::zuletzt().starts_with("Feed 1,") && rss::meldung().contains("HTTP 404"), "{}", rss::zuletzt());
+    // dasselbe Menü über „…“ → „Feed entfernen“
+    f.tippen(knopf(rss::K_MEHR));
     std::thread::sleep(Duration::from_millis(500));
     foto("z59_reitermenue");
     f.tippen(kontext_eintrag(1));
     bis(|| ini(&wurzel).contains("rss=Tagesschau=https://www.tagesschau.de/xml/rss2/;heise=https://www.heise.de/rss/heise-atom.xml"), "SRF entfernt");
 
     // „+“: Adresse und Name über die Bildschirmtastatur
-    f.tippen(rss::knopf_mitte(rss::K_NEU));
+    f.tippen(knopf(rss::K_NEU));
     bis(|| offen("Feed address (e.g. example.org/feed)"), "Dialog Adresse");
     // ohne „https://“: die App ergänzt es
     tippe(&mut f, "example.org/feed");
@@ -208,6 +248,17 @@ fn nachrichten_per_touch() {
     bis(|| rss::zuletzt().starts_with("Feed 2, Meldungen 2,"), "Atom-Feed geladen");
     assert!(ini(&wurzel).contains(";example.org=https://example.org/feed"), "{}", ini(&wurzel));
     foto("z59_atom");
-    f.tippen(rss::knopf_mitte(1));
+    // alle Feeds entfernen: Hinweis und „Feed hinzufügen“ bleiben
+    for _ in 0..3 {
+        f.tippen(knopf(rss::K_MEHR));
+        std::thread::sleep(Duration::from_millis(500));
+        f.tippen(kontext_eintrag(1));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    bis(|| ini(&wurzel).lines().any(|z| z == "rss="), "kein Feed mehr");
+    foto("z59_ohne_feeds");
+    f.tippen(knopf(rss::K_NEU));
+    bis(|| offen("Feed address (e.g. example.org/feed)"), "Dialog Adresse");
+    assert!(kern::neue_abstuerze().is_empty());
 }
 

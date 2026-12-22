@@ -13,7 +13,7 @@ use desktop::gesten::Gesten;
 use desktop::mesh::{self, Benutzer, Data, Kopf, STANDARD_SCHLUESSEL};
 use desktop::meshtastic::{self, K_NAME, K_NEU_VERSUCHEN, K_REITER, K_SCHREIBEN};
 use desktop::sx1262::{self, nachbildung};
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::tastenmitte;
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -52,6 +52,12 @@ impl Finger {
     }
 }
 
+impl Finger {
+    fn knopf(&mut self, id: u32) {
+        self.tippen(desktop::ui::knopf_holen("meshtastic", id).expect("Knopf"));
+    }
+}
+
 fn foto(name: &str) {
     std::thread::sleep(Duration::from_millis(400));
     let (w, h, px) = sys::foto();
@@ -66,12 +72,7 @@ fn offen(titel: &str) -> bool {
 fn tippe(f: &mut Finger, text: &str) {
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     for c in text.chars() {
         let (ebene, x, y) = tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));
         assert_eq!(ebene, "normal", "{c}");
@@ -122,12 +123,12 @@ fn meshtastic_per_touch() {
     assert!(!aether.lock().unwrap().offen, "Bus nach dem Fehlschlag wieder zu");
     foto("z47_kein_modul");
     // Schreiben ohne Modul: Hinweis statt Dialog
-    f.tippen(meshtastic::knopf_mitte(K_SCHREIBEN));
+    f.knopf(K_SCHREIBEN);
     bis(|| meshtastic::meldung().contains("No LoRa module found"), "Hinweis");
 
     // Modul „angesteckt“: erneut prüfen
     aether.lock().unwrap().ohne_modul = false;
-    f.tippen(meshtastic::knopf_mitte(K_NEU_VERSUCHEN));
+    f.knopf(K_NEU_VERSUCHEN);
     bis(|| meshtastic::stand().contains(" an "), "Funk an");
     // erste Sendung: eigene Knoteninfo, mit LongFast EU 868
     bis(|| !aether.lock().unwrap().gesendet.is_empty(), "Knoteninfo gesendet");
@@ -173,7 +174,7 @@ fn meshtastic_per_touch() {
     }
 
     // Nachricht schreiben (Bildschirmtastatur)
-    f.tippen(meshtastic::knopf_mitte(K_SCHREIBEN));
+    f.knopf(K_SCHREIBEN);
     bis(|| offen("Message to everyone (public channel)"), "Dialog");
     tippe(&mut f, "hallo mesh");
     f.tippen(DIALOG_OK);
@@ -192,16 +193,16 @@ fn meshtastic_per_touch() {
     foto("z47_gesendet");
 
     // Knoten und Info
-    f.tippen(meshtastic::knopf_mitte(K_REITER + 1));
+    f.knopf(K_REITER + 1);
     bis(|| meshtastic::stand().starts_with("Knoten"), "Knoten");
     foto("z47_knoten");
-    f.tippen(meshtastic::knopf_mitte(K_REITER + 2));
+    f.knopf(K_REITER + 2);
     bis(|| meshtastic::stand().starts_with("Info"), "Info");
     foto("z47_info");
 
     // Name ändern: neue Knoteninfo, gespeichert
     let vorher = aether.lock().unwrap().gesendet.len();
-    f.tippen(meshtastic::knopf_mitte(K_NAME));
+    f.knopf(K_NAME);
     bis(|| offen("Long name of this node"), "Dialog Name");
     // Vorgabe ist markiert: Tippen ersetzt sie
     tippe(&mut f, "zuerich");

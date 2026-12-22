@@ -65,13 +65,29 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 | Area | What works |
 |---|---|
 | Kernel | KolibriOS system functions in Rust, one heap per program, crash isolation with error dialog, compositor with dirty rectangles, two firmware slots with automatic rollback |
-| KolibriOS programs | Original C programs, unchanged: PasswordGen, TinyHashView and the clayer samples; native box_lib, libimg, proc_lib, libini, network |
+| KolibriOS programs | Original C programs: the clayer samples unchanged, PasswordGen and TinyHashView with an adapted window layout; native box_lib, libimg, proc_lib, libini, network |
 | Desktop | Icons, taskbar with Wi-Fi signal and clock, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US), English and German interface, first-run wizard |
 | Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm, timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
 | Wi-Fi 6 | Via the ESP32-C6: scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage) |
 | Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
+
+### New since 1.3
+
+In the source code, not in a release yet ([Building](#building)).
+
+- **New look, your choice:** *Liquid Glass* (clear glass panels over the wallpaper, smooth fonts), *Plain*, or *KolibriOS* as before (the default); light or dark, accent colours, wallpapers, seven icon sets and animations in Settings > Personalise
+
+  ![Three looks: KolibriOS (default), Liquid Glass light and dark, each with desktop and start menu (rendered on a PC from the same code)](docs/images/styles.png)
+
+- **Glass island:** music, radio, a running timer or a file transfer in the background shows as a pill in the taskbar; tap it for pause, next and stop
+- **App overview:** swipe up from the taskbar to see all open windows side by side
+
+  ![App overview with four windows, and the glass island as a card with a running timer (rendered on a PC from the same code)](docs/images/overview_island.png)
+
+- **Wi-Fi map:** draw your walls, walk around and tap where you stand; the map shows where the signal is good or weak
+- **Notifications** stay in a list in the quick settings, with a dot at the clock while something is unread; the next appointment as a desktop widget
 
 ### New in 1.3
 

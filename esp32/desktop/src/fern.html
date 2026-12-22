@@ -1,17 +1,21 @@
 <!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>ESP32-OS</title><style>
-html,body{margin:0;height:100%;background:#14181f;color:#c8d0dc;font:14px system-ui,sans-serif;overflow:hidden}
-#l{height:34px;display:flex;align-items:center;gap:10px;padding:0 10px}#l button{height:28px}
-#b{position:absolute;top:34px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center}
-canvas{touch-action:none;outline:none;box-shadow:0 0 24px #000}
+:root{color-scheme:light dark;--g:#e6ecf6;--k:#ffffffb0;--t:#101624;--u:#4c5464;--l:#0a11201f}
+@media(prefers-color-scheme:dark){:root{--g:#0e1524;--k:#ffffff14;--t:#f4f6fa;--u:#b4bccb;--l:#ffffff20}}
+html,body{margin:0;height:100%;background:var(--g);color:var(--t);font:15px system-ui,sans-serif;overflow:hidden}
+#l{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px}
+#s{flex:1;min-width:0;color:var(--u);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{height:40px;padding:0 16px;border:1px solid var(--l);border-radius:13px;background:var(--k);color:inherit;font:600 15px system-ui,sans-serif}button:active{opacity:.6}
+#b{position:absolute;top:52px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center}
+canvas{touch-action:none;outline:none;border-radius:8px;box-shadow:0 4px 24px #0004}
 #t{position:fixed;left:-99px;top:0;width:10px;opacity:0;font-size:16px}
-</style></head><body><div id=l><b>ESP32-OS</b><span id=s></span><button id=k>@TASTATUR@</button><button id=n hidden>@NEU@</button></div>
+</style></head><body><div id=l><b>ESP32-OS</b><span id=s></span><button id=n hidden>@NEU@</button><button id=k>@TASTATUR@</button></div>
 <div id=b><canvas id=c tabindex=0></canvas></div><input id=t autocapitalize=off autocomplete=off autocorrect=off spellcheck=false>
 <script>
 const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d',{alpha:false}),t=$('t');
 let w,B=0,H=0,unten=0,fid=0,rad=0,letzt=0,rest=null,zahl=0,byte=0;
 const F=new Uint32Array(65536);
 for(let i=0;i<65536;i++){const r=i>>11,g=i>>5&63,b=i&31;F[i]=(255<<24|(b<<3|b>>2)<<16|(g<<2|g>>4)<<8|(r<<3|r>>2))>>>0}
-function passen(){if(!B)return;const f=Math.min(innerWidth/B,(innerHeight-34)/H),d=devicePixelRatio||1,z=f*d>=2,g=z?Math.floor(f*d)/d:f;c.style.width=B*g+'px';c.style.height=H*g+'px';c.style.imageRendering=z?'pixelated':'auto'}
+function passen(){if(!B)return;const f=Math.min((innerWidth-8)/B,(innerHeight-60)/H),d=devicePixelRatio||1,z=f*d>=2,g=z?Math.floor(f*d)/d:f;c.style.width=B*g+'px';c.style.height=H*g+'px';c.style.imageRendering=z?'pixelated':'auto'}
 function bild(a){const d=new DataView(a),u=new Uint8Array(a);let i=1;
 while(i<u.length){const X=d.getUint16(i,1),Y=d.getUint16(i+2,1),b=d.getUint16(i+4,1),h=d.getUint16(i+6,1);i+=8;
 const n=b*h,p=new Uint16Array(n);let k=0,v=0;

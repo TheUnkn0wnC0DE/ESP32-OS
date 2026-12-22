@@ -60,6 +60,9 @@ if ($OggDatei) {
 Umgebung-Leeren
 $env:ESP32OS_START = 'appstore'
 # Knöpfe wie desktop/tests/appstore.rs (knopf_mitte): Zeile 0 Doom, 4 PasswordGen
+# Die Tipps gelten für den Stil „KolibriOS“ (Vorgabe am Gerät) – im Testbuild
+# fest, ohne die Wahl am Board zu ändern
+$env:ESP32OS_STIL_TEST = '2'
 $env:ESP32OS_AUTOPILOT = '25000:494:77:1,25120:494:77:0,40000:494:77:1,40120:494:77:0,60000:494:77:1,60120:494:77:0,160000:494:237:1,160120:494:237:0,200000:494:237:1,200120:494:237:0'
 $env:KONSOLE_BILDER = '30,55,80,170,205,255'
 Lauf 'd3' 290

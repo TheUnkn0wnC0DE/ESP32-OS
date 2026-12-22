@@ -5,13 +5,16 @@
 //! wieder umdrehen). Eine offene Karte antippen wählt sie (in einer Spalte
 //! samt den Karten darauf) aus, danach das Ziel antippen. Dieselbe Karte
 //! zweimal antippen legt sie selbst ab – zuerst auf den Zielstapel, sonst
-//! auf die erste passende Spalte. „Rückgängig“ nimmt Züge zurück. Liegen alle
+//! auf die erste passende Spalte. „Zurück“ nimmt Züge zurück. Liegen alle
 //! Karten offen und Stapel und Ablage sind leer, räumt das Spiel selbst ab.
 //! Die kürzeste Zeit steht in den Einstellungen (`best_solitaire`).
 
 use crate::konfig;
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
+use kern::grafik::{Ecken, Zeichner, zu565};
 use kern::sprache::t;
 use kern::sys;
+use kern::thema::{Grundart, akzent, misch, oldschool};
 
 // Fenster (Bildschirmkoordinaten) – Arbeitsbereich 610 × 253
 pub const FX: i32 = 10;
@@ -20,31 +23,35 @@ pub const FW: i32 = 620;
 pub const FH: i32 = 306;
 
 /// Karten (Arbeitsbereich-Koordinaten)
-pub const KW: i32 = 48;
-pub const KH: i32 = 64;
+pub const KW: i32 = 54;
+pub const KH: i32 = 76;
 /// Abstand der Spalten
-const SP: i32 = 54;
-const TX: i32 = 6;
-const TY: i32 = 6;
+const SP: i32 = 59;
+const TX: i32 = 8;
+const TY: i32 = 4;
 /// Unterkante, bis zu der eine Spalte reichen darf
 const UNTEN: i32 = 249;
 /// Versatz verdeckter und (höchstens) offener Karten in einer Spalte
-const ZU: i32 = 6;
-const OFFEN: i32 = 18;
-/// rechte Seite: Stapel, Ablage, Text, darunter die Zielstapel und Knöpfe
-const RX: i32 = TX + 7 * SP + 12;
-const ZY: i32 = TY + KH + 8;
-const TEXT_X: i32 = RX + 2 * SP + 4;
-const NEU_Y: i32 = ZY + KH + 10;
-const KNOPF_H: i32 = 40;
-const ZURUECK_Y: i32 = NEU_Y + KNOPF_H + 6;
-const RW: i32 = 4 * SP - 6;
+const ZU: i32 = 5;
+const OFFEN: i32 = 24;
+/// rechte Seite: oben Stapel und Ablage, darunter die Zielstapel 2 × 2
+const RX: i32 = TX + 7 * SP + 5;
+const RP: i32 = 60;
+const ZEILE: i32 = KH + 4;
+/// Spalte ganz rechts: Züge, Zeit, Bestzeit, darunter die Knöpfe
+const SX: i32 = RX + 2 * RP + 4;
+const SW: i32 = FW - 10 - SX - 8;
+const KNOPF_H: i32 = 52;
+const NEU_Y: i32 = TY + 3 * ZEILE - 4 - KNOPF_H;
+const ZURUECK_Y: i32 = NEU_Y - KNOPF_H - 4;
+const TEXT: Lage = (SX, TY, SW, ZURUECK_Y - TY - 4);
+/// Gewonnen: Ergebnis mittig über den leeren Spalten
+const ERGEBNIS: Lage = (TX + 64, TY + 14, 7 * SP - 5 - 128, 212);
 pub const K_NEU: u32 = 10;
 pub const K_ZURUECK: u32 = 11;
+/// „Neues Spiel“ im Ergebnis
+pub const K_NOCHMAL: u32 = 12;
 
-const FILZ: u32 = 0x2E7D4F;
-const RAND: u32 = 0x8FC1A2;
-const WAHL: u32 = 0xFFC107;
 /// höchstens so viele Züge lassen sich zurücknehmen
 const VERLAUF: usize = 300;
 
@@ -379,10 +386,10 @@ impl Spiel {
         if in_karte(RX, TY) {
             return Some(Ort::Stapel);
         }
-        if in_karte(RX + SP, TY) {
+        if in_karte(RX + RP, TY) {
             return Some(Ort::Ablage);
         }
-        (0..4).find(|&f| in_karte(RX + f as i32 * SP, ZY)).map(Ort::Ziel)
+        (0..4).find(|&f| in_karte(ziel_lage(f).0, ziel_lage(f).1)).map(Ort::Ziel)
     }
 
     /// Kurzer Stand (höchstens 64 Byte): „Laeuft, Zuege 12, St 23, Ab 1,
@@ -412,26 +419,24 @@ pub fn zuletzt() -> String {
     ZULETZT.holen()
 }
 
-/// Mitte des Stapels, der Ablage, eines Zielstapels bzw. der Knöpfe – für
-/// Tests (Arbeitsbereich).
+/// Linke obere Ecke von Zielstapel `f` (Herz, Karo; darunter Pik, Kreuz).
+fn ziel_lage(f: usize) -> (i32, i32) {
+    (RX + f as i32 % 2 * RP, TY + (1 + f as i32 / 2) * ZEILE)
+}
+
+/// Mitte des Stapels, der Ablage bzw. eines Zielstapels – für Tests
+/// (Arbeitsbereich).
 pub fn stapel_mitte() -> (i32, i32) {
     (RX + KW / 2, TY + KH / 2)
 }
 
 pub fn ablage_mitte() -> (i32, i32) {
-    (RX + SP + KW / 2, TY + KH / 2)
+    (RX + RP + KW / 2, TY + KH / 2)
 }
 
 pub fn ziel_mitte(f: usize) -> (i32, i32) {
-    (RX + f as i32 * SP + KW / 2, ZY + KH / 2)
-}
-
-pub fn neu_mitte() -> (i32, i32) {
-    (RX + RW / 2, NEU_Y + KNOPF_H / 2)
-}
-
-pub fn zurueck_mitte() -> (i32, i32) {
-    (RX + RW / 2, ZURUECK_Y + KNOPF_H / 2)
+    let (x, y) = ziel_lage(f);
+    (x + KW / 2, y + KH / 2)
 }
 
 /// Sichtbarer Teil von Karte `i` in Spalte `c` (Mitte des oberen Streifens).
@@ -447,117 +452,190 @@ pub fn spalte_frei(s: &Spiel, c: usize) -> (i32, i32) {
     (TX + c as i32 * SP + KW / 2, y)
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
+// ---------------------------------------------------------------- Zeichnen
+
+/// Kantenlänge der Farbzeichen: in der Ecke, gross auf der Karte.
+const KLEIN: i32 = 13;
+const GROSS: i32 = 28;
+
+/// Farbzeichen (Herz, Karo, Pik, Kreuz) als Deckung mit 4 Bit je Punkt,
+/// geglättet; einmal beim Start gerechnet.
+struct Formen {
+    klein: [Vec<u8>; 4],
+    gross: [Vec<u8>; 4],
 }
 
-fn rechteck(x: i32, y: i32, w: i32, h: i32, farbe: u32) {
-    sys::rechteck((x as u32) << 16 | w as u32, (y as u32) << 16 | h as u32, farbe);
+/// Liegt der Punkt in der Form `f`? `x`, `y` von -1 bis 1, `y` nach unten.
+fn in_form(f: usize, x: f32, y: f32) -> bool {
+    // zwei Kreise oben, von jedem die Tangenten zur Spitze unten
+    let herz = |x: f32, y: f32| {
+        const R: f32 = 0.5;
+        let (dx, dy) = (-0.46f32, -0.38 - 0.92);
+        let (kx, ky) = (-x.abs() - dx, y + 0.38);
+        let l2 = dx * dx + dy * dy;
+        let (px, py) = (-x.abs(), y - 0.92);
+        // entlang und quer zur Achse Spitze–Kreismitte, mal deren Länge
+        let (laengs, quer) = (px * dx + py * dy, (px * dy - py * dx).abs());
+        kx * kx + ky * ky <= R * R || (laengs >= 0.0 && laengs <= l2 - R * R && quer * (l2 - R * R).sqrt() <= laengs * R)
+    };
+    let kreis = |mx: f32, my: f32, r: f32| (x - mx) * (x - mx) + (y - my) * (y - my) <= r * r;
+    // Stiel von Pik und Kreuz: unten breiter
+    let stiel = (0.2..0.95).contains(&y) && x.abs() <= 0.09 + 0.36 * ((y - 0.2) / 0.75).powi(3);
+    match f {
+        0 => herz(x, y),
+        1 => x.abs() / 0.76 + y.abs() <= 0.98,
+        2 => herz(x, -(y + 0.13) * 1.12) || stiel,
+        _ => kreis(0.0, -0.5, 0.42) || kreis(-0.5, 0.2, 0.42) || kreis(0.5, 0.2, 0.42) || kreis(0.0, 0.0, 0.22) || stiel,
+    }
 }
 
-fn rahmen(x: i32, y: i32, w: i32, h: i32, d: i32, farbe: u32) {
-    rechteck(x, y, w, d, farbe);
-    rechteck(x, y + h - d, w, d, farbe);
-    rechteck(x, y, d, h, farbe);
-    rechteck(x + w - d, y, d, h, farbe);
-}
-
-/// Farbzeichen 7 × 7 (Herz, Karo, Pik, Kreuz), Zeilen als Bits.
-const ZEICHEN: [[u8; 7]; 4] = [
-    [0b0110110, 0b1111111, 0b1111111, 0b0111110, 0b0011100, 0b0001000, 0],
-    [0b0001000, 0b0011100, 0b0111110, 0b1111111, 0b0111110, 0b0011100, 0b0001000],
-    [0b0001000, 0b0011100, 0b0111110, 0b1111111, 0b1111111, 0b0001000, 0b0011100],
-    [0b0011100, 0b0011100, 0b1111111, 0b1111111, 0b1101011, 0b0001000, 0b0011100],
-];
-
-fn zeichen(x: i32, y: i32, f: usize, g: i32, farbe: u32) {
-    for (r, &bits) in ZEICHEN[f].iter().enumerate() {
-        let mut s = 0;
-        while s < 7 {
-            if bits >> (6 - s) & 1 == 0 {
-                s += 1;
-                continue;
+impl Formen {
+    fn neu() -> Formen {
+        let form = |g: i32, f: usize| {
+            let zb = (g as usize).div_ceil(2);
+            let mut px = vec![0u8; zb * g as usize];
+            for i in 0..g * g {
+                let (x, y) = (i % g, i / g);
+                // 4 × 4 Proben je Punkt
+                let n = (0..16).filter(|k| in_form(f, ((x * 8 + k % 4 * 2 + 1) as f32) / (4 * g) as f32 - 1.0, ((y * 8 + k / 4 * 2 + 1) as f32) / (4 * g) as f32 - 1.0)).count();
+                px[y as usize * zb + x as usize / 2] |= ((n * 15 + 8) / 16) as u8 * if x % 2 == 0 { 1 } else { 16 };
             }
-            let a = s;
-            while s < 7 && bits >> (6 - s) & 1 == 1 {
-                s += 1;
-            }
-            rechteck(x + a * g, y + r as i32 * g, (s - a) * g, g, farbe);
-        }
+            px
+        };
+        Formen { klein: core::array::from_fn(|f| form(KLEIN, f)), gross: core::array::from_fn(|f| form(GROSS, f)) }
+    }
+
+    fn klein(&self, z: &mut Zeichner<'_>, x: i32, y: i32, f: usize, farbe: u32) {
+        z.deckung(x, y, KLEIN, KLEIN, &self.klein[f], zu565(farbe));
+    }
+
+    fn gross(&self, z: &mut Zeichner<'_>, x: i32, y: i32, f: usize, farbe: u32) {
+        z.deckung(x, y, GROSS, GROSS, &self.gross[f], zu565(farbe));
     }
 }
 
 const WERTE: [&str; 13] = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 
-fn karte(x: i32, y: i32, k: u8, offen: bool) {
-    rechteck(x, y, KW, KH, 0x3A4450);
+fn ecken() -> Ecken {
+    Ecken::rund(if oldschool() { 0 } else { 6 })
+}
+
+/// Karte an (x, y); `streifen` = so viele Punkte davon bleiben sichtbar.
+fn z_karte(z: &mut Zeichner<'_>, formen: &Formen, x: i32, y: i32, k: u8, offen: bool, streifen: i32) {
     if !offen {
-        rechteck(x + 1, y + 1, KW - 2, KH - 2, 0x2F5FA8);
-        rechteck(x + 5, y + 5, KW - 10, KH - 10, 0x3A73C4);
+        // Rückseite in der Akzentfarbe
+        let a = akzent();
+        z.rund_rand(x, y, KW, KH, ecken(), a, misch(a, 0x000000, 90));
+        z.rund_rand(x + 5, y + 5, KW - 10, KH - 10, ecken().kleiner(3), misch(a, 0xFFFFFF, 26), misch(a, 0xFFFFFF, 90));
         return;
     }
-    rechteck(x + 1, y + 1, KW - 2, KH - 2, 0xFFFFFF);
-    let farbe_k = if rot(k) { 0xD32F2F } else { 0x1A1A1A };
-    let w = WERTE[usize::from(wert(k) - 1)];
-    text(x + 3, y + 1, w, farbe_k);
-    zeichen(x + 5 + w.len() as i32 * 8, y + 5, farbe(k), 1, farbe_k);
-    zeichen(x + (KW - 21) / 2, y + 28, farbe(k), 3, farbe_k);
+    z.rund_rand(x, y, KW, KH, ecken(), 0xFFFFFF, 0x8A93A3);
+    let farbe_k = if rot(k) { 0xCC2A26 } else { 0x15181E };
+    // oben links der Wert, rechts das Farbzeichen; in engen Spalten kleiner,
+    // damit beides über der nächsten Karte zu lesen ist
+    let eng = streifen < 20;
+    let cy = y + if eng { (streifen / 2 + 1).clamp(7, 10) } else { 13 };
+    let stil = if eng { Schrift::TextFett } else { Schrift::Titel };
+    // „KolibriOS“: Pixelschrift doppelt gezogen, damit sie kräftig ist
+    for d in 0..=i32::from(oldschool()) {
+        ui::z_text(z, x + 5 + d, cy, 26, stil, WERTE[usize::from(wert(k) - 1)], farbe_k);
+    }
+    formen.klein(z, x + KW - KLEIN - 5, cy - KLEIN / 2 - 1, farbe(k), farbe_k);
+    if streifen > KH / 2 {
+        formen.gross(z, x + (KW - GROSS) / 2, y + 36, farbe(k), farbe_k);
+    }
 }
 
-fn leer(x: i32, y: i32) {
-    rahmen(x, y, KW, KH, 1, RAND);
+/// Leerer Platz: vertieftes Feld.
+fn z_leer(z: &mut Zeichner<'_>, x: i32, y: i32) {
+    let f = ui::farben();
+    ui::z_schleier(z, (x, y, KW, KH), 6, f.fuellung);
 }
 
-fn tisch_zeichnen(s: &Spiel) {
-    // Spalten
-    rechteck(0, 0, RX - 6, 253, FILZ);
-    for c in 0..7 {
-        let x = TX + c as i32 * SP;
-        let ys = s.spalte_ys(c);
-        if ys.is_empty() {
-            leer(x, TY);
-        }
-        for (i, &(k, o)) in s.st.spalten[c].iter().enumerate() {
-            karte(x, ys[i], k, o);
-        }
-        if let Some(Wahl::Spalte(wc, wi)) = s.wahl
-            && wc == c
-            && let Some(&y0) = ys.get(wi)
-        {
-            rahmen(x - 1, y0 - 1, KW + 2, ys[ys.len() - 1] + KH - y0 + 2, 2, WAHL);
-        }
+/// Rahmen in der Akzentfarbe hinter den gewählten Karten.
+fn z_wahl(z: &mut Zeichner<'_>, x: i32, y: i32, h: i32) {
+    z.rund(x - 2, y - 2, KW + 4, h + 4, Ecken::rund(if oldschool() { 0 } else { 8 }), if ui::farben().dunkel { misch(akzent(), 0xFFFFFF, 90) } else { akzent() });
+}
+
+/// Spalte `c`; `neu` = es liegt schon etwas dort, zuerst den Grund.
+fn z_spalte(z: &mut Zeichner<'_>, formen: &Formen, s: &Spiel, c: usize, ys: &[i32], neu: bool) {
+    let x = TX + c as i32 * SP;
+    if neu {
+        kern::fenster::grund_malen(z, (x - 2, 0, KW + 4, 253), Grundart::Grund);
     }
-    // rechte Seite oben: Stapel, Ablage, Ziele
-    rechteck(RX - 6, 0, 610 - RX + 6, NEU_Y - 2, FILZ);
-    match s.st.stapel.last() {
-        Some(&k) => karte(RX, TY, k, false),
-        None => {
-            leer(RX, TY);
-            // Kreis als Zeichen für „wieder umdrehen“
-            if !s.st.ablage.is_empty() {
-                rahmen(RX + 14, TY + 22, 20, 20, 2, RAND);
+    if ys.is_empty() {
+        z_leer(z, x, TY);
+    }
+    let wahl = match s.wahl {
+        Some(Wahl::Spalte(wc, wi)) if wc == c => Some(wi),
+        _ => None,
+    };
+    for (i, &(k, o)) in s.st.spalten[c].iter().enumerate() {
+        if wahl == Some(i) {
+            z_wahl(z, x, ys[i], ys[ys.len() - 1] + KH - ys[i]);
+        }
+        z_karte(z, formen, x, ys[i], k, o, ys.get(i + 1).map_or(KH, |y| y - ys[i]));
+    }
+}
+
+/// Platz rechts (Stapel, Ablage, Ziel) mit der obersten Karte.
+fn z_platz(z: &mut Zeichner<'_>, formen: &Formen, (x, y): (i32, i32), karte: Option<(u8, bool)>, gewaehlt: bool, neu: bool) {
+    if neu {
+        kern::fenster::grund_malen(z, (x - 2, y - 2, KW + 4, KH + 4), Grundart::Grund);
+    }
+    if gewaehlt {
+        z_wahl(z, x, y, KH);
+    }
+    match karte {
+        Some((k, offen)) => z_karte(z, formen, x, y, k, offen, KH),
+        None => z_leer(z, x, y),
+    }
+}
+
+/// Was vom Tisch gerade zu sehen ist (nur neu zeichnen, was anders ist).
+#[derive(Default)]
+struct Tisch {
+    gezeigt: Option<(Stand, Option<Wahl>)>,
+}
+
+impl Tisch {
+    fn zeichnen(&mut self, s: &Spiel, formen: &Formen) {
+        let f = ui::farben();
+        let alt = self.gezeigt.take();
+        let neu = alt.is_some();
+        let anders = |platz: fn(&Stand) -> &[u8], w: Wahl| alt.as_ref().is_none_or(|(st, aw)| platz(st) != platz(&s.st) || (*aw == Some(w)) != (s.wahl == Some(w)));
+        for c in 0..7 {
+            let wahl = |w: Option<Wahl>| w.filter(|w| matches!(w, Wahl::Spalte(q, _) if *q == c));
+            if alt.as_ref().is_none_or(|(st, aw)| st.spalten[c] != s.st.spalten[c] || wahl(*aw) != wahl(s.wahl)) {
+                let ys = s.spalte_ys(c);
+                sys::malen(|z| z_spalte(z, formen, s, c, &ys, neu));
             }
         }
-    }
-    match s.st.ablage.last() {
-        Some(&k) => karte(RX + SP, TY, k, true),
-        None => leer(RX + SP, TY),
-    }
-    if s.wahl == Some(Wahl::Ablage) {
-        rahmen(RX + SP - 1, TY - 1, KW + 2, KH + 2, 2, WAHL);
-    }
-    for f in 0..4 {
-        let x = RX + f as i32 * SP;
-        match s.st.ziele[f].last() {
-            Some(&k) => karte(x, ZY, k, true),
-            None => {
-                leer(x, ZY);
-                zeichen(x + (KW - 21) / 2, ZY + (KH - 21) / 2, f, 3, 0x4F9A6E);
+        if alt.as_ref().is_none_or(|(st, _)| (st.stapel.is_empty(), st.ablage.is_empty()) != (s.st.stapel.is_empty(), s.st.ablage.is_empty())) {
+            sys::malen(|z| {
+                z_platz(z, formen, (RX, TY), s.st.stapel.last().map(|&k| (k, false)), false, neu);
+                // leer: Zeichen für „wieder umdrehen“
+                if s.st.stapel.is_empty() && !s.st.ablage.is_empty() {
+                    ui::z_zeichen(z, RX + KW / 2, TY + KH / 2, 24, Zeichen::Wiederholen, f.text2);
+                }
+            });
+        }
+        if anders(|st| &st.ablage, Wahl::Ablage) {
+            sys::malen(|z| z_platz(z, formen, (RX + RP, TY), s.st.ablage.last().map(|&k| (k, true)), s.wahl == Some(Wahl::Ablage), neu));
+        }
+        const ZIELE: [fn(&Stand) -> &[u8]; 4] = [|s| &s.ziele[0], |s| &s.ziele[1], |s| &s.ziele[2], |s| &s.ziele[3]];
+        for (i, ziel) in ZIELE.into_iter().enumerate() {
+            if anders(ziel, Wahl::Ziel(i)) {
+                let (x, y) = ziel_lage(i);
+                sys::malen(|z| {
+                    z_platz(z, formen, (x, y), ziel(&s.st).last().map(|&k| (k, true)), s.wahl == Some(Wahl::Ziel(i)), neu);
+                    if ziel(&s.st).is_empty() {
+                        formen.gross(z, x + (KW - GROSS) / 2, y + (KH - GROSS) / 2, i, misch(f.text3, f.grund, 100));
+                    }
+                });
             }
         }
-        if s.wahl == Some(Wahl::Ziel(f)) {
-            rahmen(x - 1, ZY - 1, KW + 2, KH + 2, 2, WAHL);
-        }
+        self.gezeigt = Some((s.st.clone(), s.wahl));
     }
 }
 
@@ -565,44 +643,81 @@ fn zeit_text(s: u32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Züge, Zeit und Bestzeit.
 fn leiste_zeichnen(s: &Spiel, sekunden: u32, beste: u32) {
-    rechteck(TEXT_X, TY, 610 - TEXT_X, KH, FILZ);
-    text(TEXT_X, TY, &format!("{} {}", t("Moves", "Züge"), s.st.zuege), 0xFFFFFF);
-    text(TEXT_X, TY + 16, &format!("{} {}", t("Time", "Zeit"), zeit_text(sekunden)), 0xFFFFFF);
-    if beste > 0 {
-        text(TEXT_X, TY + 32, &format!("{} {}", t("Best", "Beste"), zeit_text(beste)), 0xCFE8D8);
-    }
-    if s.zustand == Zustand::Gewonnen {
-        text(TEXT_X, TY + 48, t("You won!", "Gewonnen!"), 0xFFE082);
-    }
+    let f = ui::farben();
+    let zeilen = [(t("Moves", "Züge"), s.st.zuege.to_string()), (t("Time", "Zeit"), zeit_text(sekunden)), (t("Best", "Beste"), zeit_text(beste))];
+    let n = if beste > 0 { 3 } else { 2 };
+    let (x, y, w, _) = TEXT;
+    sys::malen(|z| {
+        kern::fenster::grund_malen(z, TEXT, Grundart::Grund);
+        for (i, (name, wert)) in zeilen.iter().take(n).enumerate() {
+            let y = y + i as i32 * 42;
+            ui::z_mitte(z, x, y + 8, w, Schrift::Klein, name, f.text2);
+            let stil = if kern::glatt::breite(Schrift::TextFett, wert) <= w { Schrift::TextFett } else { Schrift::Klein };
+            ui::z_mitte(z, x, y + 25, w, stil, wert, f.text);
+        }
+    });
     ZULETZT.setzen(&s.text());
 }
 
-fn knopf(id: u32, y: i32, name: &str, farbe: u32) {
-    sys::knopf((RX as u32) << 16 | (RW - 1) as u32, (y as u32) << 16 | (KNOPF_H - 1) as u32, id, farbe);
-    text(RX + (RW - name.chars().count() as i32 * 8) / 2, y + (KNOPF_H - 16) / 2, name, 0xFFFFFF);
+/// Knopf mit Zeichen und Beschriftung darunter.
+fn knopf(id: u32, y: i32, was: Zeichen, name: &str) {
+    let l = (SX, y, SW, KNOPF_H);
+    sys::malen(|z| {
+        let farbe = ui::z_flaeche(z, ui::farben(), l, Art::Normal);
+        ui::z_zeichen(z, SX + SW / 2, y + 18, 20, was, farbe);
+        ui::z_mitte(z, SX + 1, y + 39, SW - 2, Schrift::Klein, name, farbe);
+    });
+    ui::ziel(id, l);
 }
 
-fn zeichnen(s: &Spiel, sekunden: u32, beste: u32) {
+/// Gewonnen: Ergebnis mit „Neues Spiel“ über den leeren Spalten.
+fn ergebnis_zeichnen(s: &Spiel, sekunden: u32, beste: u32, rekord: bool) {
+    let f = ui::farben();
+    let (x, y, w, h) = ERGEBNIS;
+    let mitte = x + w / 2;
+    let oben = format!("{} {}   {} {}", t("Time", "Zeit"), zeit_text(sekunden), t("Moves", "Züge"), s.st.zuege);
+    let unten = if rekord { t("New best time!", "Neue Bestzeit!").to_string() } else { format!("{} {}", t("Best time", "Bestzeit"), zeit_text(beste)) };
+    sys::malen(|z| {
+        kern::fenster::grund_malen(z, (TX - 2, 0, 7 * SP, 253), Grundart::Grund);
+        ui::z_schleier(z, (x, y, w, h), 16, (f.gruen, if f.dunkel { 56 } else { 34 }));
+        ui::z_schleier(z, (mitte - 24, y + 14, 48, 48), 24, (f.gruen, if f.dunkel { 90 } else { 56 }));
+        ui::z_zeichen(z, mitte, y + 38, 24, Zeichen::SternVoll, f.gruen);
+        ui::z_mitte(z, x + 8, y + 84, w - 16, Schrift::Gross, t("You won!", "Gewonnen!"), f.text);
+        ui::z_mitte(z, x + 8, y + 112, w - 16, Schrift::Text, &oben, f.text);
+        ui::z_mitte(z, x + 8, y + 134, w - 16, Schrift::Text, &unten, f.text2);
+    });
+    ui::knopf_mit(K_NOCHMAL, (mitte - 80, y + h - 56, 160, 44), Art::Haupt, Some(Zeichen::Neustart), t("New game", "Neues Spiel"));
+}
+
+fn zeichnen(s: &Spiel, tisch: &mut Tisch, formen: &Formen, sekunden: u32, beste: u32, rekord: bool) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | FILZ, 0, Some(t("Solitaire", "Solitär")));
-    knopf(K_NEU, NEU_Y, t("New game", "Neues Spiel"), 0x3A7BD5);
-    knopf(K_ZURUECK, ZURUECK_Y, t("Undo", "Rückgängig"), 0x5C6B7A);
-    tisch_zeichnen(s);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Solitaire", "Solitär")));
+    ui::seite();
+    tisch.gezeigt = None;
+    tisch.zeichnen(s, formen);
+    if s.zustand == Zustand::Gewonnen {
+        ergebnis_zeichnen(s, sekunden, beste, rekord);
+    }
     leiste_zeichnen(s, sekunden, beste);
+    knopf(K_ZURUECK, ZURUECK_Y, Zeichen::Rueckgaengig, t("Undo", "Zurück"));
+    knopf(K_NEU, NEU_Y, Zeichen::Neustart, t("New", "Neu"));
     sys::neuzeichnen(2);
 }
 
 /// Programm „solitaer“.
 pub fn programm() {
-    // Z53: Karten bleiben im dunklen Design weiss
-    sys::hell_bleiben();
     let mut beste = konfig::bestzeit_solitaer();
     let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
     let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x2545_F491 });
     if FAST_GELOEST.swap(false, core::sync::atomic::Ordering::Relaxed) {
         s = Spiel::fast_geloest();
     }
+    let formen = Formen::neu();
+    let mut tisch = Tisch::default();
+    let mut rekord = false;
+    let mut gezeigt = 0;
     let mut start: Option<u32> = None;
     let mut ende: Option<u32> = None;
     let sekunden = |start: Option<u32>, ende: Option<u32>| start.map_or(0, |a| ende.unwrap_or_else(sys::zeitzaehler).wrapping_sub(a) / 100);
@@ -613,7 +728,7 @@ pub fn programm() {
         let geaendert = match sys::warte_ereignis_max(if abraeumen { 8 } else { 50 }) {
             0 => abraeumen && s.abraeumen(),
             1 => {
-                zeichnen(&s, sekunden(start, ende), beste);
+                zeichnen(&s, &mut tisch, &formen, sekunden(start, ende), beste, rekord);
                 false
             }
             2 => {
@@ -622,9 +737,14 @@ pub fn programm() {
             }
             3 => match sys::knopf_id() >> 8 {
                 1 => return,
-                K_NEU => {
+                K_NEU | K_NOCHMAL => {
+                    let gewonnen = s.zustand == Zustand::Gewonnen;
                     s = Spiel::neu(sys::zeitzaehler() ^ s.zufall);
-                    (start, ende) = (None, None);
+                    (start, ende, rekord) = (None, None, false);
+                    if gewonnen {
+                        // das Ergebnis muss weg
+                        zeichnen(&s, &mut tisch, &formen, 0, beste, rekord);
+                    }
                     true
                 }
                 K_ZURUECK => s.zurueck(),
@@ -647,16 +767,22 @@ pub fn programm() {
             let zeit = sekunden(start, ende).max(1);
             if beste == 0 || zeit < beste {
                 beste = zeit;
+                rekord = true;
                 if !konfig::bestzeit_solitaer_setzen(beste) {
                     sys::debug_text("Solitaer: Bestzeit nicht gespeichert");
                 }
             }
+            zeichnen(&s, &mut tisch, &formen, sekunden(start, ende), beste, rekord);
+        } else if geaendert {
+            // Quelle und Ziel eines Zugs zusammen zeigen
+            sys::neuzeichnen(3);
+            tisch.zeichnen(&s, &formen);
+            sys::neuzeichnen(2);
         }
-        if geaendert {
-            tisch_zeichnen(&s);
-        }
-        if geaendert || (start.is_some() && ende.is_none()) {
-            leiste_zeichnen(&s, sekunden(start, ende), beste);
+        let jetzt = sekunden(start, ende);
+        if geaendert || jetzt != gezeigt {
+            gezeigt = jetzt;
+            leiste_zeichnen(&s, jetzt, beste);
         }
         if geaendert {
             sys::debug_text(&format!("Solitaer: {}", zuletzt()));
@@ -832,7 +958,9 @@ mod tests {
         let ys = s.spalte_ys(6);
         assert!(ys[18] + KH <= UNTEN, "unterste Karte {}", ys[18]);
         assert!(ys[18] - ys[17] >= 6);
-        // rechte Seite passt
-        assert!(RX + RW <= 610 && ZURUECK_Y + KNOPF_H <= 253 && TEXT_X + 12 * 8 <= 610);
+        // rechte Seite passt: Ziele neben der Spalte mit Text und Knöpfen
+        assert!(TX + 6 * SP + KW + 8 <= RX && RX + RP + KW < SX - 2 && SX + SW <= 602);
+        assert!(NEU_Y + KNOPF_H <= UNTEN && TEXT.1 + 3 * 42 - 8 <= ZURUECK_Y && SW >= ui::FINGER);
+        assert_eq!(ziel_lage(3).1 + KH, NEU_Y + KNOPF_H, "unten bündig");
     }
 }

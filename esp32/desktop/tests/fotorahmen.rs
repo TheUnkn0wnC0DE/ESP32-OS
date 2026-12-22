@@ -3,7 +3,7 @@
 //! ohne Bilder bleibt die Uhr, nach dem Entsperren ist der Speicher frei.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::{ALWAYS_ON, energie_knopf_lage};
+use desktop::einstellungen::ALWAYS_ON;
 use desktop::gesten::Gesten;
 use desktop::{fotorahmen, konfig, sperre};
 use kern::{KernAlloc, sys};
@@ -123,11 +123,11 @@ fn bilderrahmen() {
     kern::datei::starten("/sys/einstellungen", "power");
     bis(|| sys::fenster_liste().iter().any(|w| w.titel == "Settings"), "Einstellungen offen");
     std::thread::sleep(Duration::from_millis(300));
-    let (x, y, w, h) = energie_knopf_lage(ALWAYS_ON);
-    let knopf = (5 + x + w / 2, 48 + y + h / 2);
-    f.tippen(knopf);
+    // Stufen: aus, Uhr, Fotos
+    let knopf = |stufe: u32| desktop::ui::knopf_holen("einstellungen", ALWAYS_ON + stufe).expect("Always-on");
+    f.tippen(knopf(1));
     bis(|| sperre::MODUS.load(Relaxed) == 3, "Always-on: Uhr");
-    f.tippen(knopf);
+    f.tippen(knopf(2));
     bis(fotorahmen::an, "Always-on: Fotos");
     assert!(std::fs::read_to_string(intern.join("settings/esp32os.ini")).unwrap().contains("lock=7"));
     foto("z79_einstellung");
@@ -175,9 +175,9 @@ fn bilderrahmen() {
     bis(|| !sperre::GESPERRT.load(Relaxed), "entsperrt");
     bis(|| fotorahmen::NUMMER.load(Relaxed) == 0 && fotorahmen::puffer(640, 360).is_none(), "Bild freigegeben");
 
-    // dritter Tipp: ganz aus
+    // ganz aus
     std::thread::sleep(Duration::from_millis(600));
-    f.tippen(knopf);
+    f.tippen(knopf(0));
     bis(|| sperre::MODUS.load(Relaxed) == sperre::SPERRE_AN, "Always-on aus");
     let _ = std::fs::remove_dir_all(&basis);
 }

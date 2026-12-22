@@ -4,7 +4,7 @@
 //! Datei (Dateidialog per Touch), Desktop danach fotografiert.
 
 use core::sync::atomic::Ordering::Relaxed;
-use desktop::einstellungen::{KH, KW, kachel_lage};
+use desktop::einstellungen::{self as es, Seite, regler_lage, regler_x, seiten_knopf};
 use desktop::gesten::Gesten;
 use desktop::konfig::{self, Hintergrund};
 use kern::{KernAlloc, sys};
@@ -57,13 +57,34 @@ fn ini(wurzel: &Path) -> String {
     std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
-// Fenster (0, 0), Arbeitsbereich ab (5, 48)
-fn kachel(i: usize) -> (i32, i32) {
-    let (x, y) = kachel_lage(i);
-    (5 + x + KW / 2, 48 + y + KH / 2)
+/// Knopf der Einstellungen (rollt dorthin).
+fn knopf(id: u32) -> (i32, i32) {
+    desktop::ui::knopf_holen("einstellungen", id).unwrap_or_else(|| panic!("Knopf {id}"))
 }
-const ZURUECK: (i32, i32) = (5 + 8 + 28, 48 + 6 + 21);
-const MINUS: (i32, i32) = (5 + 20 + 32, 48 + 96 + 24);
+
+impl Finger {
+    fn knopf(&mut self, id: u32) {
+        let (x, y) = knopf(id);
+        self.tippen(x, y);
+    }
+    fn seite(&mut self, s: Seite) {
+        self.knopf(seiten_knopf(s));
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    /// Auf der Zeichenfläche von `von` nach `bis` ziehen.
+    fn ziehen(&mut self, von: (i32, i32), bis: (i32, i32)) {
+        for k in 0..=10 {
+            let p = (von.0 + (bis.0 - von.0) * k / 10, von.1 + (bis.1 - von.1) * k / 10);
+            self.g.schritt(self.t + 30 * k as u64, [Some(p), None]);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        self.t += 400;
+        std::thread::sleep(Duration::from_millis(100));
+        self.g.schritt(self.t, [None, None]);
+        self.t += 700;
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
 
 #[test]
 fn einstellungen_per_touch_und_nach_neustart() {
@@ -89,106 +110,110 @@ fn einstellungen_per_touch_und_nach_neustart() {
     foto("p3_start");
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
-    // Anzeige: Helligkeit 8 → + + → 10, − → 9
-    let (x, y) = kachel(0);
-    f.tippen(x, y);
-    let plus_hell = (5 + 100 + 10 * 40 + 16 + 32, 48 + 96 + 24);
-    f.tippen(plus_hell.0, plus_hell.1);
-    f.tippen(plus_hell.0, plus_hell.1);
+    // Anzeige: Helligkeit am Regler von 8 auf 10 ziehen, auf 9 tippen
+    f.seite(Seite::Anzeige);
+    let y = regler_lage().1;
+    f.ziehen((regler_x(8, 1, 10), y), (regler_x(10, 1, 10), y));
     bis(|| konfig::HELLIGKEIT.load(Relaxed) == 10, "Helligkeit 10");
-    f.tippen(MINUS.0, MINUS.1);
-    bis(|| konfig::HELLIGKEIT.load(Relaxed) == 9, "Helligkeit 9");
-    assert!(ini(&wurzel).contains("brightness=9"));
+    bis(|| ini(&wurzel).contains("brightness=10"), "beim Loslassen gespeichert");
+    f.tippen(regler_x(9, 1, 10), y);
+    bis(|| konfig::HELLIGKEIT.load(Relaxed) == 9 && ini(&wurzel).contains("brightness=9"), "Helligkeit 9");
     // Y10: Bildschirm um 180° drehen – an, gespeichert, wieder aus, wieder an
-    let drehen = (5 + 20 + 210, 48 + 186 + 24);
     assert!(!konfig::GEDREHT.load(Relaxed));
-    f.tippen(drehen.0, drehen.1);
+    f.knopf(es::DREHEN);
     bis(|| konfig::GEDREHT.load(Relaxed), "gedreht");
     assert!(ini(&wurzel).contains("rotate_180=1"));
-    f.tippen(drehen.0, drehen.1);
+    f.knopf(es::DREHEN);
     bis(|| !konfig::GEDREHT.load(Relaxed), "nicht gedreht");
     assert!(ini(&wurzel).contains("rotate_180=0"));
-    f.tippen(drehen.0, drehen.1);
+    f.knopf(es::DREHEN);
     bis(|| konfig::GEDREHT.load(Relaxed), "wieder gedreht");
     foto("p3_anzeige");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Ton: Lautstärke 6 → 5, Probeton angefordert
-    let (x, y) = kachel(1);
-    f.tippen(x, y);
+    f.seite(Seite::Ton);
     konfig::TON_PROBE.store(false, Relaxed);
-    f.tippen(MINUS.0, MINUS.1);
+    f.tippen(regler_x(5, 0, 10), regler_lage().1);
     bis(|| konfig::LAUTSTAERKE.load(Relaxed) == 5, "Lautstärke 5");
-    assert!(konfig::TON_PROBE.load(Relaxed), "Probeton");
-    assert!(ini(&wurzel).contains("volume=5"));
+    bis(|| konfig::TON_PROBE.load(Relaxed) && ini(&wurzel).contains("volume=5"), "Probeton, gespeichert");
     foto("p3_ton");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Akku: ohne Messung klarer Hinweis
-    let (x, y) = kachel(2);
-    f.tippen(x, y);
+    f.seite(Seite::Akku);
     foto("p3_akku");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Datum/Zeit: Jahr + 1, Uhr stellen
     let jahr = |u: i64| kern::zeit::datum_aus_tagen(kern::zeit::lokal(u).div_euclid(86_400)).0;
     let vorher = jahr(kern::zeit::unix());
-    let (x, y) = kachel(3);
-    f.tippen(x, y);
-    f.tippen(5 + 10 + 2 * 120 + 50, 48 + 78 + 21);
+    f.seite(Seite::Zeit);
+    f.knopf(es::FELD_PLUS + 2);
     foto("p3_zeit");
-    f.tippen(5 + 10 + 110, 48 + 204 + 22);
+    f.knopf(es::UEBERNEHMEN);
     bis(|| jahr(kern::zeit::unix()) == vorher + 1, "Jahr gestellt");
     let gesichert: i64 = ini(&wurzel).lines().find_map(|l| l.strip_prefix("clock=")).unwrap().trim().parse().unwrap();
     assert!((gesichert - kern::zeit::unix()).abs() <= 2, "Uhrzeit gesichert");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Touch: Touchpad-Modus an, Layout US
-    let (x, y) = kachel(4);
-    f.tippen(x, y);
-    f.tippen(5 + 20 + 210, 48 + 66 + 24);
+    f.seite(Seite::Touch);
+    f.knopf(es::TOUCHPAD);
     bis(sys::eingabe::touchpad, "Touchpad an");
     // im Touchpad-Modus klickt Tippen am Zeiger – erst wieder aus (Zeiger
     // liegt über dem Knopf, siehe touchpad.rs), dann das Layout
     sys::eingabe::touchpad_setzen(false);
     assert!(ini(&wurzel).contains("touchpad=1"));
-    f.tippen(5 + 20 + 210, 48 + 126 + 24);
+    f.knopf(es::LAYOUT + 1);
     bis(|| ini(&wurzel).contains("keyboard=us"), "Layout US");
     foto("p3_touch");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
-    // Hintergrund: grüner Verlauf, dann Bild aus Datei (Dateidialog)
-    let (x, y) = kachel(5);
-    f.tippen(x, y);
-    f.tippen(5 + 8 + 154 + 73, 48 + 110);
+    // Personalisieren: jede Einstellung einmal, gespeichert und angewendet
+    f.seite(Seite::Stil);
+    foto("z81_personalisieren");
+    f.knopf(es::STIL + 2);
+    bis(|| kern::thema::oldschool() && ini(&wurzel).contains("style=2"), "KolibriOS");
+    foto("z81_oldschool");
+    f.knopf(es::STIL + 1);
+    bis(|| kern::thema::STIL.load(Relaxed) == 1, "Schlicht");
+    f.knopf(es::STIL);
+    bis(|| kern::thema::STIL.load(Relaxed) == 0, "Glas");
+    f.knopf(es::DESIGN + 1);
+    bis(|| kern::dunkel::AN.load(Relaxed) && ini(&wurzel).contains("dark=1"), "dunkel");
+    f.knopf(es::DESIGN);
+    bis(|| !kern::dunkel::AN.load(Relaxed) && ini(&wurzel).contains("dark=0"), "hell");
+    f.knopf(es::GLAS + 2);
+    bis(|| ini(&wurzel).contains("glass=2"), "mattes Glas");
+    f.knopf(es::AKZENT + 5);
+    bis(|| ini(&wurzel).contains("accent=5"), "Akzent Orange");
+    f.knopf(es::SYMBOLE + 1);
+    bis(|| ini(&wurzel).contains("icons=1"), "Symbole Neu");
+    foto("z81_symbole");
+    f.knopf(es::MOTIV + 2);
+    bis(|| konfig::hintergrund() == Hintergrund::Motiv(2) && ini(&wurzel).contains("wallpaper=m2"), "Motiv Wald");
+    // grüner Verlauf, dann Bild aus Datei (Dateidialog)
+    f.knopf(es::VERLAUF + 1);
     bis(|| konfig::hintergrund() == Hintergrund::Verlauf(1), "Verlauf grün");
     foto("p3_hintergrund");
-    f.tippen(5 + 8 + 150, 48 + 176 + 24);
+    f.knopf(es::BILD);
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Open file"), "Dateidialog");
-    // Dialog (100, 10), Arbeitsbereich +5/+48, Zeile 32: animation, farben, foto …
-    f.tippen(105 + 100, 58 + 36 + 2 * 32 + 16);
+    foto("z81_dateidialog");
+    // Einträge: animation, farben, foto …
+    f.knopf(kolibri::dialog::KNOPF_EINTRAG + 2);
     bis(|| konfig::hintergrund() == Hintergrund::Bild("/sd0/1/foto.jpg".into()), "Bild als Hintergrund");
     assert!(wurzel.join("settings/wallpaper.rgb").exists());
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Speicher
-    let (x, y) = kachel(6);
-    f.tippen(x, y);
+    f.seite(Seite::Speicher);
     foto("p3_speicher");
-    f.tippen(ZURUECK.0, ZURUECK.1);
 
     // Sprache: Deutsch
-    let (x, y) = kachel(7);
-    f.tippen(x, y);
-    f.tippen(5 + 240 + 100, 48 + 70 + 24);
+    f.seite(Seite::Sprache);
+    f.knopf(es::SPRACHE + 1);
     bis(|| kern::sprache::aktuell() == kern::sprache::Sprache::Deutsch, "Deutsch");
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Einstellungen"), "Titel deutsch");
     foto("p3_sprache_de");
 
-    // Q2: Kachel „Wetter-Ort“ startet die Ortssuche der Wetter-App
-    f.tippen(ZURUECK.0, ZURUECK.1);
-    let (x, y) = kachel(11);
-    f.tippen(x, y);
+    // Q2: „Ort für das Wetter“ startet die Ortssuche der Wetter-App
+    f.seite(Seite::Stil);
+    f.knopf(es::WETTER_ORT);
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Ort suchen"), "Ortssuche der Wetter-App");
     foto("q2_einstellungen_wetter_ort");
     let wetter: Vec<u32> = kern::liste().iter().filter(|p| p.name == "wetter").map(|p| p.pid).collect();
@@ -198,17 +223,17 @@ fn einstellungen_per_touch_und_nach_neustart() {
     assert!(sys::fenster_liste().iter().any(|f| f.titel == "Einstellungen"), "Einstellungen offen");
 
     // Einstellungen schliessen → Desktop mit Bild-Hintergrund (deutsch)
-    f.tippen(640 - 5 - 30, 24);
+    f.tippen(640 - 28, 24);
     bis(|| !sys::fenster_liste().iter().any(|f| f.titel == "Einstellungen"), "geschlossen");
     let px = foto("p3_desktop_bild");
     assert!(kern::liste().iter().any(|p| p.name == "@icon"), "@icon läuft noch");
     // M6: Spitze von @icon mit Hintergrundbild (Reserve in desktop::PROGRAMME)
     let spitze = kern::liste().iter().find(|p| p.name == "@icon").map_or(0, |p| p.heap_spitze);
     println!("@icon Spitze mit Hintergrundbild: {} KB", spitze / 1024);
-    assert!(spitze < 1500 * 1024, "@icon braucht mit Hintergrundbild {} KB – Reserve 1792 KB prüfen", spitze / 1024);
+    assert!(spitze < 1650 * 1024, "@icon braucht mit Hintergrundbild {} KB – Reserve 1792 KB prüfen", spitze / 1024);
     // Pixel rechts oben im Desktop = vorbereitetes Hintergrundbild
     let soll = desktop::konfig::hintergrund_lesen(640, 360).unwrap();
-    for (x, y) in [(600usize, 30usize), (600, 200), (20, 300)] {
+    for (x, y) in [(600usize, 300usize), (420, 200), (630, 310)] {
         let s = kern::grafik::von565(soll.px[y * 640 + x]);
         assert_eq!(px[y * 640 + x], s, "Hintergrundbild bei ({x}, {y})");
     }

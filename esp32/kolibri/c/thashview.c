@@ -1,4 +1,8 @@
 /* Copyright (C) 2019-2021 Logaev Maxim (turbocat2001), GPLv2 */
+/* Geaendert fuer ESP32-OS (Dezember 2026): Anordnung fuer einen Touchschirm
+ * mit 640 Punkten Breite (Fenster 630 breit, Knoepfe 42-44 hoch, SHA-256 in
+ * zwei Zeilen, "Copy" erst mit Ergebnis), Farben wie die Programme des
+ * Systems, Textfeld ohne Fokus beim Start; beim Start alles leeren. */
 
 #include <sys/ksys.h>
 #include <stdio.h>
@@ -14,16 +18,29 @@
 #define TRUE 1;
 #define FALSE 0;
 #define MAX_HASH_LEN 65 // Максимальная длина строки
-#define WINDOW_W 665
+#define WINDOW_W 630
+#define WINDOW_H 280
+#define RAND 14
+#define ZEILE_Y(i) (30 + 48 * (i))
+#define ZEILE_H 42
+#define EINF_Y 176
+/* Das Feld liegt ganz unten: Dort laesst es die Bildschirmtastatur frei (sie
+ * kommt dann oben). So breit, dass eine SHA-256 (64 Stellen) hineinpasst. */
+#define VERGL_Y 224
+#define FELD_Y (VERGL_Y + 11)
+#define FELD_W 518
+#define HINWEIS_MD5 "Tap MD5 to calculate."
+#define HINWEIS_SHA1 "Tap SHA-1 to calculate."
+#define HINWEIS_SHA256 "Tap SHA-256 to calculate."
 #define VERSION "%s - thashview 2.6.2"
 #define EDIT_TEXT_SIZE 0x10000000
 #define DATA(type, addr, offset) *((type*)((uint8_t*)addr+offset))
 
 ksys_colors_table_t sys_color_table;
 
-char hash_str_md5[MAX_HASH_LEN]=   "Click the 'MD5:' button to show the md5-checksum!"; //Вывод MD5
-char hash_str_sha1[MAX_HASH_LEN]=  "Click the 'SHA1:' button to show the sha1-checksum!"; //Вывод SHA1
-char hash_str_sha256[MAX_HASH_LEN]="Click the 'SHA256:' button to show the sha256-checksum!"; //Вывод SHA256
+char hash_str_md5[MAX_HASH_LEN]=   HINWEIS_MD5; //Вывод MD5
+char hash_str_sha1[MAX_HASH_LEN]=  HINWEIS_SHA1; //Вывод SHA1
+char hash_str_sha256[MAX_HASH_LEN]=HINWEIS_SHA256; //Вывод SHA256
 char edit_box_buff[MAX_HASH_LEN]; // Буффер для ввода
 char *filename; // Имя обрабатываемого файла
 char *title; // Заголовок окна
@@ -34,10 +51,16 @@ enum MYCOLORS // Цвета
     RED   = 0xFF0000 | EDIT_TEXT_SIZE,
     BLACK = 0x000000 | EDIT_TEXT_SIZE,
     WHITE = 0xFFFFFF,
-    GREY  = 0x919191
+    GREY  = 0x919191,
+    GRUND = 0xF0F0F0,   // Fenstergrund
+    KNOPF = 0xD8D8D8,   // gewoehnlicher Knopf
+    HAUPT = 0x3A7BD5,   // Hauptknopf, Rand des Felds mit Fokus
+    AUSWAHL = 0xC9D6EA,
+    SCHRIFT = 0x202020,
+    NEBEN = 0x505860    // Hinweise
 };
 
-edit_box hash_edit_box={WINDOW_W-140,10,121,WHITE,0,0,GREY,EDIT_TEXT_SIZE, MAX_HASH_LEN-1, edit_box_buff,NULL,ed_focus}; // Создаём структуру edit_box
+edit_box hash_edit_box={FELD_W,RAND,FELD_Y,WHITE,AUSWAHL,HAUPT,GREY,EDIT_TEXT_SIZE, MAX_HASH_LEN-1, edit_box_buff,NULL,0}; // Создаём структуру edit_box
 int md5_flag=0, sha1_flag=0, sha256_flag=0; // Флаги показывающие была ли уже рассчитана котрольная сумма в функции check_sum()
 
 enum BUTTONS // Кнопки в интрефейсе
@@ -158,39 +181,61 @@ void sprint_hash(BYTE *hash, char* hash_str, int hash_size) //Преобрауем двоичны
     free(hash);
 }
 
-void redraw_window() //Рисуем окно
+/* Knopf mit mittiger Beschriftung (Schrift 8 x 16). */
+static void knopf(int x, int y, int w, int h, int id, ksys_color_t farbe, ksys_color_t schrift, const char *text)
 {
-    sprintf(title,VERSION, filename); // Устанавливаем заголовок окна
-    ksys_pos_t win_pos = _ksys_get_mouse_pos(KSYS_MOUSE_SCREEN_POS); // Получаем координаты курсора
-    _ksys_start_draw(); //Начинаем рисование интерфейса )
-    _ksys_create_window(win_pos.x, win_pos.y, WINDOW_W, 150, title, sys_color_table.work_area, 0x14); // Создаём окно.
-    edit_box_draw(&hash_edit_box); // Рисуем edit_box
+    _ksys_define_button(x, y, w, h, id, farbe);
+    _ksys_draw_text(text, x + (w - 8 * (int)strlen(text)) / 2, y + (h - 16) / 2, 0, 0x90000000 | schrift);
+}
 
-    _ksys_define_button(10, 30, 60, 20, BTN_MD5, GREEN); // Определяем кнопку md5
-    _ksys_define_button(10, 60, 60, 20, BTN_SHA1, GREEN);// Определяем кнопку sha1
-    _ksys_define_button(10, 90, 60, 20, BTN_SHA256, GREEN);// Определяем кнопку sha256
+/* Eine Zeile: Knopf zum Rechnen, Pruefsumme (64 Stellen in zwei Zeilen),
+ * "Copy", sobald es ein Ergebnis gibt. */
+static void zeile(int i, const char *name, const char *hash, int da, int btn, int btn_copy)
+{
+    int y = ZEILE_Y(i), mitte = y + (ZEILE_H - 16) / 2;
+    knopf(RAND, y, 92, ZEILE_H, btn, KNOPF, SCHRIFT, name);
+    if (strlen(hash) == 64) {
+        _ksys_draw_text(hash, RAND + 108, mitte - 9, 32, 0x10000000 | SCHRIFT);
+        _ksys_draw_text(hash + 32, RAND + 108, mitte + 9, 32, 0x10000000 | SCHRIFT);
+    } else {
+        _ksys_draw_text(hash, RAND + 108, mitte, 0, 0x90000000 | (da ? SCHRIFT : NEBEN));
+    }
+    if (da) {
+        knopf(WINDOW_W - RAND - 80, y, 80, ZEILE_H, btn_copy, KNOPF, SCHRIFT, "Copy");
+    }
+}
 
-    _ksys_draw_text("MD5:", 15, 34, 0,   0x90000000 | sys_color_table.work_button_text); // Пищем текст на кнопках
-    _ksys_draw_text("SHA1:", 15, 64, 0,  0x90000000 | sys_color_table.work_button_text);
-    _ksys_draw_text("SHA256:", 15,94, 0, 0x90000000 | sys_color_table.work_button_text);
+/* Das Textfeld ist nur 22 Punkte hoch: Ein Tipp in die 44 hohe Zeile darum
+ * gibt ihm auch den Fokus. */
+static void feld_maus(edit_box *feld)
+{
+    ksys_pos_t p = _ksys_get_mouse_pos(KSYS_MOUSE_WINDOW_POS);
+    int x = (short)p.x, y = (short)p.y;
+    int links = (int)feld->left, oben = (int)feld->top;
+    int daneben = (y >= oben - 11 && y < oben) || (y >= oben + 22 && y < oben + 33);
+    if (daneben && x >= links && x < links + (int)feld->width && (_ksys_get_mouse_buttons() & 1)) {
+        if (!(feld->flags & ed_focus)) {
+            feld->flags |= ed_focus;
+            edit_box_draw(feld);
+        }
+        return;
+    }
+    edit_box_mouse(feld);
+}
 
-    _ksys_draw_text(hash_str_md5, 80, 34, 0, 0x90000000 | sys_color_table.work_text); // Выводим контрольные суммы в окно
-    _ksys_draw_text(hash_str_sha1, 80, 64, 0, 0x90000000 | sys_color_table.work_text);
-    _ksys_draw_text(hash_str_sha256, 80, 94, 0, 0x90000000| sys_color_table.work_text);
-
-    
-    _ksys_define_button(610, 30, 42, 20, BTN_COPY_MD5, sys_color_table.work_button); // Определяем кнопки для копирования
-    _ksys_define_button(610, 60, 42, 20, BTN_COPY_SHA1, sys_color_table.work_button);
-    _ksys_define_button(610, 90, 42, 20, BTN_COPY_SHA256, sys_color_table.work_button);
-
-    _ksys_draw_text("Copy", 615, 34, 0,   0x90000000 | sys_color_table.work_button_text); // Пишем copy на всех кнопках для копирования
-    _ksys_draw_text("Copy", 615, 64, 0,  0x90000000 | sys_color_table.work_button_text);
-    _ksys_draw_text("Copy", 615, 94, 0, 0x90000000 | sys_color_table.work_button_text);
-
-    _ksys_define_button(592, 120, 60, 20, BTN_CMP, GREEN); // Определяем кнопку для сравнения контольных сумм
-    _ksys_draw_text("Compare", 595, 124 , 0,0x90000000 | sys_color_table.work_button_text); // Пишем текс на кнопке.
-    _ksys_define_button(540, 120, 45, 20, BTN_PASTE, sys_color_table.work_button); //Кнопка для вставки (неработает)
-    _ksys_draw_text("Paste", 543, 124 , 0,0x90000000 | sys_color_table.work_button_text); // Текст paste на кнопке
+void redraw_window()
+{
+    sprintf(title,VERSION, filename);
+    ksys_pos_t schirm = _ksys_screen_size();
+    _ksys_start_draw();
+    _ksys_create_window((schirm.x + 1 - WINDOW_W) / 2, 4, WINDOW_W, WINDOW_H, title, GRUND, 0x14);
+    zeile(0, "MD5", hash_str_md5, md5_flag, BTN_MD5, BTN_COPY_MD5);
+    zeile(1, "SHA-1", hash_str_sha1, sha1_flag, BTN_SHA1, BTN_COPY_SHA1);
+    zeile(2, "SHA-256", hash_str_sha256, sha256_flag, BTN_SHA256, BTN_COPY_SHA256);
+    _ksys_draw_text("Paste or type the checksum to compare with:", RAND, EINF_Y + 14, 0, 0x90000000 | NEBEN);
+    knopf(WINDOW_W - RAND - 80, EINF_Y, 80, 44, BTN_PASTE, KNOPF, SCHRIFT, "Paste");
+    edit_box_draw(&hash_edit_box);
+    knopf(WINDOW_W - RAND - 80, VERGL_Y, 80, 44, BTN_CMP, HAUPT, WHITE, "Compare");
     _ksys_end_draw();
 }
 
@@ -272,8 +317,24 @@ bool hash_compare() // Главная функция для сравнения
     }
 }
 
+/* ESP32-OS: Das Programm ist fest eingebaut, seine globalen Variablen
+ * ueberleben das Beenden. Ohne Leeren stuenden (und verglichen sich) beim
+ * naechsten Start die Pruefsummen der vorigen Datei. */
+static void leeren(void)
+{
+    md5_flag = sha1_flag = sha256_flag = 0;
+    strcpy(hash_str_md5, HINWEIS_MD5);
+    strcpy(hash_str_sha1, HINWEIS_SHA1);
+    strcpy(hash_str_sha256, HINWEIS_SHA256);
+    memset(edit_box_buff, 0, MAX_HASH_LEN);
+    hash_edit_box.flags = 0;
+    hash_edit_box.text_color = BLACK;
+    edit_box_set_text(&hash_edit_box, edit_box_buff);
+}
+
 int main(int argc, char** argv)
 {
+    leeren();
     if(argc<2){ // Если аргументов нет, то запускаем диалог выбора фа
         open_dialog* dialog = kolibri_new_open_dialog(OPEN,0, 0, 420, 320);
         OpenDialog_init(dialog);
@@ -303,7 +364,6 @@ int main(int argc, char** argv)
     uint32_t pressed_button = 0; // Код нажатой кнопки в окне
 
     _ksys_get_system_colors(&sys_color_table);
-    hash_edit_box.shift_color=sys_color_table.work_button;
 
     _ksys_set_event_mask(0xC0000027);// Устанавливаем маску событий
     do // Цикл обработки событий
@@ -316,7 +376,7 @@ int main(int argc, char** argv)
                 redraw_window();
                 break;
             case KSYS_EVENT_MOUSE:
-                edit_box_mouse(&hash_edit_box);
+                feld_maus(&hash_edit_box);
                 break;        
             case KSYS_EVENT_KEY:
                 hash_edit_box.text_color = BLACK;

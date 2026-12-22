@@ -30,7 +30,7 @@ int netsurf_fb_main(int argc, char **argv);
 /* Stil: skinned (3); X-Bits Titel (1), Koordinaten im Arbeitsbereich (2),
  * Arbeitsbereich nicht füllen (4) */
 #define STIL 0x73
-#define TITEL "NetSurf"
+#define TITEL "Browser"
 
 static int fx, fy, fw, fh;	/* Fenster (aussen) */
 static bool zu;			/* Schliessen gedrückt */
@@ -87,6 +87,8 @@ static void arbeitsflaeche(int *x, int *y, int *w, int *h)
 	*y = (int)(r.ebx >> 16);
 	*h = (int)(r.ebx & 0xFFFF) - *y + 1;
 }
+
+extern void ns_aussehen_pruefen(void); /* c/aussehen.c (Z83) */
 
 static void fenster_zeichnen(nsfb_t *nsfb)
 {
@@ -590,6 +592,7 @@ static bool e_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 #endif
 	switch (ev) {
 	case KSYS_EVENT_REDRAW:
+		ns_aussehen_pruefen();
 		fenster_zeichnen(nsfb);
 		break;
 	case KSYS_EVENT_KEY: {

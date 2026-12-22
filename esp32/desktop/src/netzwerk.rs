@@ -14,34 +14,36 @@
 //! fremden Rechner. Lange Abläufe zeichnen zwischendurch und lassen sich
 //! über das Kreuz beenden.
 
+use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
 use kern::sprache::t;
 use kern::sys;
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-// Fenster (Bildschirmkoordinaten) – Arbeitsbereich 610 × 253
-pub const FX: i32 = 10;
+// Fenster (Bildschirmkoordinaten) – Arbeitsbereich 590 × 253
+pub const FX: i32 = 20;
 pub const FY: i32 = 4;
-pub const FW: i32 = 620;
+pub const FW: i32 = 600;
 pub const FH: i32 = 306;
 
-/// Reiter (Arbeitsbereich); der i-te bei x + i·108
-pub const REITER: (i32, i32, i32, i32) = (4, 4, 104, 34);
-/// „Ziel“ und „Start“ rechts oben
-pub const ZIEL: (i32, i32, i32, i32) = (442, 4, 80, 34);
-pub const START: (i32, i32, i32, i32) = (526, 4, 80, 34);
-/// Gerätezeilen (Reiter „Geräte“)
-pub const ZEILE_Y: i32 = 70;
-pub const ZEILE_H: i32 = 26;
-pub const ZEILEN: usize = 6;
+/// Reiter (Arbeitsbereich)
+const REITER: Lage = (10, 6, 318, 44);
+/// Feld mit dem Ziel (Ping, Ports) bzw. Stand der Suche (Geräte)
+const ZIEL: Lage = (336, 6, 154, 44);
+const START: Lage = (498, 6, 82, 44);
+const INHALT: Lage = (10, 58, 570, 186);
+/// Höhe einer Gerätezeile; die Liste rollt mit dem Finger
+const ZEILE_H: i32 = 48;
 
-const K_REITER: u32 = 10;
-const K_ZIEL: u32 = 20;
-const K_START: u32 = 21;
-const K_GERAET: u32 = 30;
-const K_HOCH: u32 = 40;
-const K_RUNTER: u32 = 41;
+/// Reiter: Info, Ping, Geräte, Ports
+pub const K_REITER: u32 = 10;
+pub const K_ZIEL: u32 = 20;
+pub const K_START: u32 = 21;
+/// „WLAN einrichten“ (Info ohne WLAN)
+pub const K_WLAN: u32 = 22;
+/// Gerätezeilen (K_GERAET + Index)
+pub const K_GERAET: u32 = 100;
 
 /// Übliche Ports (Nummer, Dienst).
 pub const PORTS: [(u16, &str); 16] = [
@@ -81,7 +83,7 @@ pub fn test_bereich_setzen(start: [u8; 4], anzahl: u8) {
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 
-/// Zustand für die Tests: „Offen …, Reiter R, Ping …, Geräte …, Ziel Z“.
+/// Zustand für die Tests: „Offen …, Reiter R, Ping …, Ziel Z, Geräte …“.
 pub fn zuletzt() -> String {
     ZULETZT.holen()
 }
@@ -143,174 +145,337 @@ struct Werkzeug {
     /// Geräte: (IP, ms)
     geraete: Vec<([u8; 4], u32)>,
     fortschritt: Option<(u32, u32)>,
-    oben: usize,
+    /// schon einmal gesucht
+    gesucht: bool,
+    lauf: Bildlauf,
     /// Ports: (Port, Dienst, offen?) – None = noch nicht geprüft
     ports: Vec<(u16, &'static str, Option<bool>)>,
     ports_ip: Option<[u8; 4]>,
     internet: Option<Option<u32>>,
-    meldung: Option<(String, u32)>,
+    /// Internet wird gerade geprüft
+    prueft: bool,
+    /// was nicht ging
+    meldung: Option<String>,
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
+/// Leere Seite: Zeichen im Kreis, Überschrift und ein Satz, mittig in `l`;
+/// mit `knopf` bleibt darunter Platz für einen Knopf (44 hoch), dessen
+/// Oberkante es liefert. Auch für die anderen Netzwerk-Programme.
+pub(crate) fn leerzustand((x, y, w, h): Lage, was: Zeichen, titel: &str, satz: &str, knopf: bool) -> i32 {
+    let f = ui::farben();
+    let hoch = 98 + if knopf { 58 } else { 0 };
+    let o = y + (h - hoch) / 2;
+    sys::malen(|z| {
+        let cx = x + w / 2;
+        ui::z_schleier(z, (cx - 24, o, 48, 48), 24, f.fuellung);
+        ui::z_zeichen(z, cx, o + 24, 24, was, f.text2);
+        ui::z_mitte(z, x, o + 66, w, Schrift::Titel, titel, f.text);
+        ui::z_mitte(z, x, o + 88, w, Schrift::Klein, satz, f.text2);
+    });
+    o + 112
 }
 
-fn knopf(id: u32, (x, y, w, h): (i32, i32, i32, i32), farbe: u32, beschriftung: &str, schrift: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    let breite = beschriftung.chars().count() as i32 * 8;
-    text(x + (w - breite) / 2, y + (h - 16) / 2, beschriftung, schrift);
+/// Platz für den Inhalt unter den Reitern (über einer Meldung).
+fn inhalt(w: &Werkzeug) -> Lage {
+    let (x, y, b, h) = INHALT;
+    (x, y, b, if w.meldung.is_some() { h - 44 } else { h })
 }
 
-fn rechteck(x: i32, y: i32, w: i32, h: i32, farbe: u32) {
-    if w > 0 && h > 0 {
-        sys::rechteck((x as u32) << 16 | w as u32, (y as u32) << 16 | h as u32, farbe);
-    }
-}
-
-fn info_zeichnen(w: &Werkzeug) {
+fn info_zeichnen(w: &Werkzeug, knoepfe: bool) {
+    let f = ui::farben();
     let z = kern::wlan::zustand();
-    let netz = kern::wlan::verbunden_mit();
-    let zeilen: Vec<(&str, String)> = if z.verbunden {
-        vec![
-            (t("Network", "Netz"), netz.unwrap_or_default()),
-            (t("Address", "Adresse"), ip_text(z.ip)),
-            (t("Netmask", "Netzmaske"), ip_text(z.maske)),
-            ("Gateway", ip_text(z.gateway)),
-            ("DNS", ip_text(z.dns)),
-            ("MAC", z.mac.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")),
-            (t("Signal", "Signal"), format!("{} dBm, {} {}{}", z.rssi, t("channel", "Kanal"), z.kanal, if z.he { ", Wi-Fi 6" } else { "" })),
-        ]
-    } else {
-        vec![(t("Wi-Fi", "WLAN"), t("not connected", "nicht verbunden").to_string())]
+    let (internet, farbe) = match w.internet {
+        _ if w.prueft => (t("checking ...", "wird geprüft ...").to_string(), f.text2),
+        None => (t("not checked yet", "noch nicht geprüft").to_string(), f.text2),
+        Some(Some(ms)) => (format!("{} ({ms} ms)", t("reachable", "erreichbar")), f.gruen),
+        Some(None) => (t("not reachable", "nicht erreichbar").to_string(), f.orange),
     };
-    for (i, (k, v)) in zeilen.iter().enumerate() {
-        let y = 50 + i as i32 * 22;
-        text(12, y, k, 0x50606F);
-        text(140, y, v, 0x202020);
+    let (x, y, b, h) = INHALT;
+    if !z.verbunden {
+        let satz = t("Connect to see address, signal and devices.", "Verbinden, um Adresse, Signal und Geräte zu sehen.");
+        let stand = w.prueft || w.internet.is_some();
+        let ky = leerzustand((x, y - 4, b, if stand { h - 16 } else { h }), Zeichen::WlanAus, t("No Wi-Fi", "Kein WLAN"), satz, true);
+        if knoepfe {
+            ui::knopf(K_WLAN, (x + b / 2 - 90, ky, 180, 44), Art::Haupt, t("Set up Wi-Fi", "WLAN einrichten"));
+        }
+        if stand {
+            ui::mitte(x, y + h - 8, b, Schrift::Klein, &format!("Internet: {internet}"), farbe);
+        }
+        return;
     }
-    let (s, f) = match w.internet {
-        None => (t("Internet: not checked yet", "Internet: noch nicht geprüft").to_string(), 0x50606F),
-        Some(Some(ms)) => (format!("{} ({ms} ms)", t("Internet: reachable", "Internet: erreichbar")), 0x2E9E6F),
-        Some(None) => (t("Internet: not reachable", "Internet: nicht erreichbar").to_string(), 0xB03020),
+    let mac = z.mac.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    let signal = format!("{} dBm, {} {}{}", z.rssi, t("channel", "Kanal"), z.kanal, if z.he { ", Wi-Fi 6" } else { "" });
+    let felder = [
+        (t("Network", "Netz"), kern::wlan::verbunden_mit().unwrap_or_default(), f.text),
+        ("Signal", signal, f.text),
+        (t("Address", "Adresse"), ip_text(z.ip), f.text),
+        (t("Netmask", "Netzmaske"), ip_text(z.maske), f.text),
+        ("Gateway", ip_text(z.gateway), f.text),
+        ("DNS", ip_text(z.dns), f.text),
+        ("MAC", mac, f.text),
+        ("Internet", internet, farbe),
+    ];
+    sys::malen(|m| {
+        ui::z_karte(m, f, INHALT);
+        for (i, (name, wert, farbe)) in felder.iter().enumerate() {
+            let (sp, ze) = (i as i32 % 2, i as i32 / 2);
+            let (fx, fy) = (x + 16 + sp * b / 2, y + 1 + ze * 46);
+            ui::z_text(m, fx, fy + 14, b / 2 - 28, Schrift::Klein, name, f.text2);
+            ui::z_text(m, fx, fy + 32, b / 2 - 28, Schrift::Text, wert, *farbe);
+            if sp == 0 && ze > 0 {
+                ui::z_linie(m, f, x + 16, fy, b - 32);
+            }
+        }
+    });
+}
+
+/// „Ziel: Name (IP)“ über Ping und Ports, rechts ein kurzer Stand.
+fn ziel_zeile(ziel: &str, ip: Option<[u8; 4]>, stand: &str) {
+    let f = ui::farben();
+    let s = match ip {
+        Some(ip) if ip_text(ip) != ziel => format!("{} {ziel} ({})", t("Target:", "Ziel:"), ip_text(ip)),
+        _ => format!("{} {ziel}", t("Target:", "Ziel:")),
     };
-    text(12, 50 + 7 * 22 + 6, &s, f);
+    let (x, y, b, _) = INHALT;
+    sys::malen(|z| {
+        ui::z_text(z, x + 4, y + 11, b - 140, Schrift::TextFett, &s, f.text);
+        ui::z_rechts(z, x + b - 4, y + 11, 130, Schrift::Klein, stand, f.text2);
+    });
+}
+
+/// Zeit (ms), bei der ein Balken die volle Höhe hat: die nächste runde
+/// Stufe über dem langsamsten Versuch.
+fn ping_stufe(max: u32) -> u32 {
+    [20, 50, 100, 200, 500].into_iter().find(|&s| max <= s).unwrap_or(1000)
 }
 
 fn ping_zeichnen(w: &Werkzeug) {
-    let ziel = match w.ping_ip {
-        Some(ip) if ip_text(ip) != w.ziel => format!("{} ({})", w.ziel, ip_text(ip)),
-        _ => w.ziel.clone(),
-    };
-    text(12, 48, &format!("{} {ziel}", t("Target:", "Ziel:")), 0x202020);
+    let f = ui::farben();
+    let (x, y, b, h) = inhalt(w);
     let port = PRUEF_PORT.load(Ordering::Relaxed);
-    text(12, 66, &format!("{} {port})", t("Time to open a TCP connection (port", "Zeit für den TCP-Verbindungsaufbau (Port")), 0x7A8794);
-    // Balken je Versuch (bis 200 ms volle Höhe)
-    for (i, z) in w.ping.iter().enumerate() {
-        let x = 14 + i as i32 * 58;
-        let (h, s, f) = match z {
-            Some(ms) => (((*ms).min(200) as i32 * 90 / 200).max(3), format!("{ms}"), 0x3A7BD5),
-            None => (90, "-".to_string(), 0xE0B0B0),
-        };
-        rechteck(x, 186 - h, 40, h, f);
-        text(x + 20 - s.len() as i32 * 4, 190, &s, 0x202020);
-    }
-    if let Some((m, min, max, verlust)) = auswerten(&w.ping) {
-        text(12, 210, &format!("{} {m} ms  min {min}  max {max}  {} {verlust} %", t("avg", "Mittel"), t("loss", "Verlust")), if verlust == 0 { 0x2E9E6F } else { 0xB03020 });
-    }
+    let Some((mittel, min, max, verlust)) = auswerten(&w.ping) else {
+        let satz = format!("{} {port}).", t("Start times ten TCP connections (port", "Start misst zehnmal den TCP-Verbindungsaufbau (Port"));
+        leerzustand((x, y, b, h), Zeichen::Puls, t("No measurement yet", "Noch keine Messung"), &satz, false);
+        return;
+    };
+    ziel_zeile(&w.ziel, w.ping_ip, "");
+    ui::text(x + 4, y + 30, b - 8, Schrift::Klein, &format!("{} {port})", t("Time to open a TCP connection (port", "Zeit für den TCP-Verbindungsaufbau (Port")), f.text2);
+    let (y, h) = (y + 44, h - 44);
+    let stufe = ping_stufe(max) as i32;
+    // links ein Balken je Versuch, rechts die Auswertung
+    let (bb, bx) = (398, x + 408);
+    let zahlen: Vec<String> = w.ping.iter().map(|p| p.map_or_else(|| "-".into(), |ms| ms.to_string())).collect();
+    let werte = [
+        (t("Average", "Mittel"), format!("{mittel} ms"), f.text),
+        ("Minimum", format!("{min} ms"), f.text),
+        ("Maximum", format!("{max} ms"), f.text),
+        (t("Loss", "Verlust"), format!("{verlust} %"), if verlust == 0 { f.gruen } else { f.orange }),
+    ];
+    sys::malen(|z| {
+        ui::z_karte(z, f, (x, y, bb, h));
+        let (unten, voll) = (y + h - 26, h - 26 - 12);
+        ui::z_linie(z, f, x + 12, unten, bb - 24);
+        for (i, (p, s)) in w.ping.iter().zip(&zahlen).enumerate() {
+            let px = x + 10 + i as i32 * 38;
+            let (hoch, farbe) = match p {
+                Some(ms) => ((*ms as i32).min(stufe) * voll / stufe, (kern::thema::akzent(), 256)),
+                None => (voll, (f.orange, 60)),
+            };
+            let hoch = hoch.max(4);
+            ui::z_schleier(z, (px + 7, unten - hoch, 24, hoch), 4, farbe);
+            ui::z_mitte(z, px, unten + 13, 38, Schrift::Klein, s, f.text2);
+        }
+        ui::z_karte(z, f, (bx, y, x + b - bx, h));
+        for (i, (name, wert, farbe)) in werte.iter().enumerate() {
+            let cy = y + 5 + (h - 10) * (2 * i as i32 + 1) / 8;
+            ui::z_text(z, bx + 14, cy, 78, Schrift::Klein, name, f.text2);
+            ui::z_rechts(z, x + b - 14, cy, 70, Schrift::TextFett, wert, *farbe);
+            if i > 0 {
+                ui::z_linie(z, f, bx + 14, y + 5 + (h - 10) * i as i32 / 4, x + b - bx - 28);
+            }
+        }
+    });
 }
 
-fn geraete_zeichnen(w: &Werkzeug) {
-    let z = kern::wlan::zustand();
-    let kopf = match w.fortschritt {
-        Some((i, n)) => format!("{} {i}/{n} ...", t("Searching", "Suche")),
+/// Rechts neben den Reitern: Zahl der Geräte oder Fortschritt der Suche.
+fn geraete_kopf(w: &Werkzeug) {
+    let f = ui::farben();
+    let (x, y, b, h) = ZIEL;
+    let s = match w.fortschritt {
+        Some((i, n)) => format!("{} {i}/{n}", t("Searching", "Suche")),
+        None if !w.gesucht => return,
         None => format!("{}: {}", t("Devices found", "Gefundene Geräte"), w.geraete.len()),
     };
-    text(12, 48, &kopf, 0x202020);
-    if let Some((i, n)) = w.fortschritt {
-        rechteck(200, 50, 360, 12, 0xD0D6DE);
-        rechteck(200, 50, 360 * i as i32 / n.max(1) as i32, 12, 0x3A7BD5);
-    }
-    let breite = if w.geraete.len() > ZEILEN { 562 } else { 602 };
-    for (k, (ip, ms)) in w.geraete.iter().skip(w.oben).take(ZEILEN).enumerate() {
-        let y = ZEILE_Y + k as i32 * ZEILE_H;
-        sys::knopf(4 << 16 | (breite - 1) as u32, (y as u32) << 16 | (ZEILE_H - 3) as u32, K_GERAET + k as u32, 0xFFFFFF);
-        let rolle = if *ip == z.ip && z.verbunden {
-            t("this device", "dieses Gerät")
-        } else if *ip == z.gateway && z.verbunden {
-            t("router", "Router")
+    sys::malen(|z| match w.fortschritt {
+        Some((i, n)) => {
+            ui::z_text(z, x + 4, y + 14, b - 8, Schrift::Klein, &s, f.text2);
+            ui::z_balken(z, f, (x + 4, y + 28, b - 8, 6), (i * 1000 / n.max(1)) as i32);
+        }
+        None => {
+            ui::z_mitte(z, x, y + h / 2, b, Schrift::Klein, &s, f.text2);
+        }
+    });
+}
+
+fn geraete_zeichnen(w: &Werkzeug, knoepfe: bool) {
+    let f = ui::farben();
+    let l = inhalt(w);
+    if w.geraete.is_empty() {
+        let (titel, satz) = if w.fortschritt.is_some() {
+            (t("Searching your network", "Suche im eigenen Netz"), t("Devices appear here as they answer.", "Geräte erscheinen hier, sobald sie antworten."))
+        } else if w.gesucht {
+            (t("No devices found", "Keine Geräte gefunden"), t("Some devices do not answer this kind of request.", "Manche Geräte antworten auf solche Anfragen nicht."))
         } else {
-            ""
+            (t("Not searched yet", "Noch nicht gesucht"), t("Search finds the devices in your own network.", "Suchen findet die Geräte im eigenen Netz."))
         };
-        text(14, y + 4, &ip_text(*ip), 0x202020);
-        text(170, y + 4, &format!("{ms} ms"), 0x50606F);
-        text(260, y + 4, rolle, 0x3A7BD5);
-        text(breite - 100, y + 4, t("Ports >", "Ports >"), 0x7A8794);
+        leerzustand(l, Zeichen::Suche, titel, satz, false);
+        return;
     }
-    if w.geraete.len() > ZEILEN {
-        knopf(K_HOCH, (572, ZEILE_Y, 34, 74), 0xD8DDE4, "^", 0x202020);
-        knopf(K_RUNTER, (572, ZEILE_Y + 80, 34, 74), 0xD8DDE4, "v", 0x202020);
+    let (x, y, b, h) = l;
+    let n = w.geraete.len();
+    let z = kern::wlan::zustand();
+    let zeilen: Vec<(i32, String, &str, String)> = w
+        .lauf
+        .zeilen(n, ZEILE_H, h)
+        .map(|(i, zy)| {
+            let (ip, ms) = w.geraete[i];
+            let rolle = if ip == z.ip && z.verbunden {
+                t("this device", "dieses Gerät")
+            } else if ip == z.gateway && z.verbunden {
+                "Router"
+            } else {
+                ""
+            };
+            (y + zy, ip_text(ip), rolle, format!("{ms} ms"))
+        })
+        .collect();
+    sys::malen(|m| {
+        ui::z_karte(m, f, l);
+        let alt = m.clip;
+        m.clip = alt.schnitt(kern::grafik::Clip { x0: x + m.ox, y0: y + m.oy, x1: x + b + m.ox, y1: y + h + m.oy });
+        for (i, (zy, ip, rolle, ms)) in zeilen.iter().enumerate() {
+            let cy = zy + ZEILE_H / 2;
+            if i > 0 || w.lauf.oben > 0 {
+                ui::z_linie(m, f, x + 16, *zy, b - 32);
+            }
+            ui::z_text(m, x + 16, cy, 150, Schrift::Text, ip, f.text);
+            ui::z_text(m, x + 180, cy, 120, Schrift::Klein, rolle, kern::thema::akzent_text());
+            ui::z_rechts(m, x + 430, cy, 90, Schrift::Klein, ms, f.text2);
+            ui::z_rechts(m, x + b - 38, cy, 80, Schrift::Klein, "Ports", f.text2);
+            ui::z_zeichen(m, x + b - 24, cy, 16, Zeichen::Vor, f.text3);
+        }
+        m.clip = alt;
+        ui::z_bildlauf(m, f, (x + b - 6, y + 10, 3, h - 20), n as i32 * ZEILE_H, h, w.lauf.oben);
+    });
+    if knoepfe {
+        for (i, zy) in w.lauf.zeilen(n, ZEILE_H, h) {
+            ui::ziel_in(K_GERAET + i as u32, (x, y + zy, b, ZEILE_H), l);
+        }
     }
 }
 
 fn ports_zeichnen(w: &Werkzeug) {
-    let ziel = w.ports_ip.map(ip_text).unwrap_or_else(|| w.ziel.clone());
-    text(12, 48, &format!("{} {ziel}", t("Target:", "Ziel:")), 0x202020);
-    for (i, (p, name, offen)) in w.ports.iter().enumerate() {
-        let (x, y) = (12 + (i as i32 % 4) * 150, 70 + (i as i32 / 4) * 34);
-        let (hg, s) = match offen {
-            Some(true) => (0xCDEFD8, t("open", "offen")),
-            Some(false) => (0xECEEF1, t("closed", "zu")),
-            None => (0xFFFFFF, "..."),
-        };
-        rechteck(x, y, 144, 30, hg);
-        text(x + 6, y + 7, &format!("{p} {name}"), 0x202020);
-        text(x + 140 - s.chars().count() as i32 * 8, y + 7, s, if *offen == Some(true) { 0x1E7E4F } else { 0x7A8794 });
+    let f = ui::farben();
+    let (x, y, b, h) = inhalt(w);
+    let offen = w.ports.iter().filter(|p| p.2 == Some(true)).count();
+    let zu = w.ports.iter().filter(|p| p.2 == Some(false)).count();
+    let stand = format!("{offen} {}, {zu} {}", t("open", "offen"), t("closed", "zu"));
+    if w.ports.is_empty() {
+        leerzustand((x, y, b, h), Zeichen::Schloss, t("Not checked yet", "Noch nicht geprüft"), t("Start checks 16 common ports of the target.", "Start prüft 16 übliche Ports des Ziels."), false);
+        return;
     }
+    let geprueft = w.ports_ip.map(ip_text);
+    ziel_zeile(geprueft.as_deref().unwrap_or(&w.ziel), None, &stand);
+    let (y, h) = (y + 26, h - 26);
+    let spalten = if w.ports.len() > 16 { 5 } else { 4 };
+    let zeilen = (w.ports.len() as i32 + spalten - 1) / spalten;
+    let (fw, fh) = ((b + 6) / spalten, (h + 6) / zeilen);
+    let nummern: Vec<String> = w.ports.iter().map(|p| p.0.to_string()).collect();
+    sys::malen(|z| {
+        for (i, ((_, name, offen), nr)) in w.ports.iter().zip(&nummern).enumerate() {
+            let (px, py) = (x + i as i32 % spalten * fw, y + i as i32 / spalten * fh);
+            let (grund, s, farbe) = match offen {
+                Some(true) => ((f.gruen, if f.dunkel { 72 } else { 48 }), t("open", "offen"), f.gruen),
+                Some(false) => ((f.fuellung.0, f.fuellung.1 / 2), t("closed", "zu"), f.text2),
+                None => ((f.fuellung.0, f.fuellung.1 / 2), "…", f.text2),
+            };
+            ui::z_schleier(z, (px, py, fw - 6, fh - 6), 9, grund);
+            let (oben, unten) = (py + (fh - 6) / 2 - 7, py + (fh - 6) / 2 + 9);
+            ui::z_text(z, px + 10, oben, 50, Schrift::TextFett, nr, f.text);
+            ui::z_rechts(z, px + fw - 16, oben, 52, if *offen == Some(true) { Schrift::KleinFett } else { Schrift::Klein }, s, farbe);
+            ui::z_text(z, px + 10, unten, fw - 26, Schrift::Klein, name, f.text2);
+        }
+    });
 }
 
-fn zustand_zeichnen(w: &Werkzeug) {
-    rechteck(0, 232, FW - 10, 20, 0xE8EAEE);
-    if let Some((m, f)) = &w.meldung {
-        text(6, 234, &m.chars().take(75).collect::<String>(), *f);
-    }
+/// Zustand für die Tests.
+fn melden(w: &Werkzeug) {
     let offen: Vec<String> = w.ports.iter().filter(|p| p.2 == Some(true)).map(|p| p.0.to_string()).collect();
     // kurz halten (der Merker fasst nur wenige Zeichen): offene Ports zuerst
     ZULETZT.setzen(&format!(
-        "Offen {}, Reiter {}, Ping {}/{}, Geräte {}, Ziel {}",
+        "Offen {}, Reiter {}, Ping {}/{}, Ziel {}, Geräte {}",
         offen.join(" "),
         w.reiter,
         w.ping.iter().flatten().count(),
         w.ping.len(),
-        w.geraete.iter().map(|(ip, _)| ip_text(*ip)).collect::<Vec<_>>().join(" "),
-        w.ziel
+        w.ziel,
+        w.geraete.iter().map(|(ip, _)| ip_text(*ip)).collect::<Vec<_>>().join(" ")
     ));
+}
+
+/// Was unter den Reitern steht; `knoepfe`: auch die Knöpfe darin anlegen.
+fn inhalt_zeichnen(w: &Werkzeug, knoepfe: bool) {
+    match w.reiter {
+        0 => info_zeichnen(w, knoepfe),
+        1 => ping_zeichnen(w),
+        2 => {
+            geraete_kopf(w);
+            geraete_zeichnen(w, knoepfe);
+        }
+        _ => ports_zeichnen(w),
+    }
+    if let Some(m) = &w.meldung {
+        ui::meldung((INHALT.0, INHALT.1 + INHALT.3 - 36, INHALT.2, 36), m, false);
+    }
+    melden(w);
 }
 
 fn zeichnen(w: &Werkzeug) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xE8EAEE, 0, Some(t("Network tools", "Netzwerk-Werkzeuge")));
-    let namen = ["Info", "Ping", t("Devices", "Geräte"), "Ports"];
-    for (i, n) in namen.iter().enumerate() {
-        let (x, y, b, h) = REITER;
-        let an = w.reiter as usize == i;
-        knopf(K_REITER + i as u32, (x + i as i32 * 108, y, b, h), if an { 0x3A7BD5 } else { 0xD8DDE4 }, n, if an { 0xFFFFFF } else { 0x202020 });
-    }
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Network tools", "Netzwerk-Werkzeuge")));
+    ui::seite();
+    let f = ui::farben();
+    ui::reiter(K_REITER, REITER, &["Info", "Ping", t("Devices", "Geräte"), "Ports"], w.reiter as usize);
     if matches!(w.reiter, 1 | 3) {
-        knopf(K_ZIEL, ZIEL, 0xD8DDE4, t("Target", "Ziel"), 0x202020);
+        // Feld mit dem Ziel; Antippen ändert es
+        let (x, y, b, h) = ZIEL;
+        sys::malen(|z| {
+            ui::z_schleier(z, ZIEL, 13, f.fuellung);
+            ui::z_text(z, x + 12, y + h / 2, b - 44, Schrift::Text, &w.ziel, f.text);
+            ui::z_zeichen(z, x + b - 18, y + h / 2, 16, Zeichen::Stift, f.text2);
+        });
+        ui::ziel(K_ZIEL, ZIEL);
     }
     let start = match w.reiter {
         0 => t("Check", "Prüfen"),
         2 => t("Search", "Suchen"),
         _ => "Start",
     };
-    knopf(K_START, START, 0x2E9E6F, start, 0xFFFFFF);
-    match w.reiter {
-        0 => info_zeichnen(w),
-        1 => ping_zeichnen(w),
-        2 => geraete_zeichnen(w),
-        _ => ports_zeichnen(w),
+    // ohne WLAN führt „WLAN einrichten“ weiter
+    let haupt = w.reiter != 0 || kern::wlan::zustand().verbunden;
+    ui::knopf(K_START, START, if haupt { Art::Haupt } else { Art::Normal }, start);
+    inhalt_zeichnen(w, true);
+    sys::neuzeichnen(2);
+}
+
+/// Zwischenstand eines langen Ablaufs: nur der Inhalt, die Knöpfe bleiben.
+fn zwischenstand(w: &Werkzeug) {
+    sys::neuzeichnen(3);
+    ui::grund((INHALT.0, INHALT.1, INHALT.2, INHALT.3));
+    if w.reiter == 2 {
+        ui::grund(ZIEL);
     }
-    zustand_zeichnen(w);
+    inhalt_zeichnen(w, false);
     sys::neuzeichnen(2);
 }
 
@@ -338,7 +503,7 @@ fn aufloesen(ziel: &str) -> Result<[u8; 4], String> {
     }
     match kern::netz::aufloesen(ziel.trim(), 80) {
         Ok(v) if !v.is_empty() => Ok(v[0].ip().octets()),
-        _ => Err(format!("{} „{}“", t("Name not found:", "Name nicht gefunden:"), ziel.trim())),
+        _ => Err(format!("{} {}", t("Name not found:", "Name nicht gefunden:"), ziel.trim())),
     }
 }
 
@@ -348,7 +513,7 @@ fn ping(w: &mut Werkzeug) -> bool {
     let ip = match aufloesen(&w.ziel) {
         Ok(ip) => ip,
         Err(e) => {
-            w.meldung = Some((e, 0xB03020));
+            w.meldung = Some(e);
             return false;
         }
     };
@@ -359,7 +524,7 @@ fn ping(w: &mut Werkzeug) -> bool {
             Antwort::Offen(ms) | Antwort::Zu(ms) => Some(ms),
             Antwort::Still => None,
         });
-        zeichnen(w);
+        zwischenstand(w);
         if zwischendurch(w) {
             return true;
         }
@@ -371,13 +536,13 @@ fn ping(w: &mut Werkzeug) -> bool {
 
 fn geraete_suchen(w: &mut Werkzeug) -> bool {
     w.geraete.clear();
-    w.oben = 0;
+    w.lauf = Bildlauf::default();
     w.meldung = None;
     let (start, anzahl) = match TEST_ANZAHL.load(Ordering::Relaxed) {
         0 => {
             let z = kern::wlan::zustand();
             if !z.verbunden {
-                w.meldung = Some((t("Not connected to Wi-Fi", "Nicht mit einem WLAN verbunden").into(), 0xB03020));
+                w.meldung = Some(t("Not connected to Wi-Fi", "Nicht mit einem WLAN verbunden").into());
                 return false;
             }
             ([z.ip[0], z.ip[1], z.ip[2], 1], 254u32)
@@ -385,10 +550,14 @@ fn geraete_suchen(w: &mut Werkzeug) -> bool {
         n => (TEST_START.load(Ordering::Relaxed).to_be_bytes(), n),
     };
     if !privat(start) {
-        w.meldung = Some((t("Only for your own network", "Nur für das eigene Netz").into(), 0xB03020));
+        w.meldung = Some(t("Only for your own network", "Nur für das eigene Netz").into());
         return false;
     }
     let basis = u32::from_be_bytes(start);
+    w.gesucht = true;
+    w.fortschritt = Some((0, anzahl));
+    zeichnen(w);
+    let mut gezeigt = 0;
     for i in 0..anzahl {
         let ip = (basis + i).to_be_bytes();
         if let Antwort::Offen(ms) | Antwort::Zu(ms) = versuch(ip, PRUEF_PORT.load(Ordering::Relaxed), Duration::from_millis(150)) {
@@ -396,7 +565,9 @@ fn geraete_suchen(w: &mut Werkzeug) -> bool {
         }
         if i % 8 == 7 || i + 1 == anzahl {
             w.fortschritt = Some((i + 1, anzahl));
-            zeichnen(w);
+            // neue Zeilen brauchen ihre Knöpfe
+            if w.geraete.len() == gezeigt { zwischenstand(w) } else { zeichnen(w) }
+            gezeigt = w.geraete.len();
             if zwischendurch(w) {
                 return true;
             }
@@ -412,12 +583,12 @@ fn ports_pruefen(w: &mut Werkzeug) -> bool {
     let ip = match aufloesen(&w.ziel) {
         Ok(ip) => ip,
         Err(e) => {
-            w.meldung = Some((e, 0xB03020));
+            w.meldung = Some(e);
             return false;
         }
     };
     if !privat(ip) {
-        w.meldung = Some((t("Port check only in your own network", "Portprüfung nur im eigenen Netz").into(), 0xB03020));
+        w.meldung = Some(t("Port check only in your own network", "Portprüfung nur im eigenen Netz").into());
         return false;
     }
     w.ports_ip = Some(ip);
@@ -426,9 +597,10 @@ fn ports_pruefen(w: &mut Werkzeug) -> bool {
     if zusatz != 0 {
         w.ports.push((zusatz, "Test", None));
     }
+    zeichnen(w);
     for i in 0..w.ports.len() {
         w.ports[i].2 = Some(matches!(versuch(ip, w.ports[i].0, Duration::from_millis(400)), Antwort::Offen(_)));
-        zeichnen(w);
+        zwischenstand(w);
         if zwischendurch(w) {
             return true;
         }
@@ -448,9 +620,21 @@ pub fn programm() {
         "192.168.1.1".into()
     };
     let mut w = Werkzeug { ziel, ..Default::default() };
+    // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen in der Geräteliste)
+    sys::maske(0x27);
     zeichnen(&w);
+    let mut wlan = kern::wlan::zustand();
     loop {
-        match sys::warte_ereignis() {
+        match sys::warte_ereignis_max(50) {
+            // WLAN kam oder ging (z. B. nach „WLAN einrichten“)
+            0 if w.reiter == 0 => {
+                let neu = kern::wlan::zustand();
+                if neu != wlan {
+                    // das Signal ändert sich ständig: dann nur der Inhalt
+                    if neu.verbunden == wlan.verbunden { zwischenstand(&w) } else { zeichnen(&w) }
+                    wlan = neu;
+                }
+            }
             1 => zeichnen(&w),
             2 => while sys::taste() & 0xFF != 1 {},
             3 => {
@@ -458,6 +642,9 @@ pub fn programm() {
                     1 => true,
                     K_START => match w.reiter {
                         0 => {
+                            w.prueft = true;
+                            zwischenstand(&w);
+                            w.prueft = false;
                             w.internet = Some(match versuch([1, 1, 1, 1], 443, Duration::from_millis(3000)) {
                                 Antwort::Offen(ms) => Some(ms),
                                 _ => None,
@@ -474,15 +661,11 @@ pub fn programm() {
                         }
                         false
                     }
-                    K_HOCH => {
-                        w.oben = w.oben.saturating_sub(ZEILEN - 1);
+                    K_WLAN => {
+                        crate::einstellungen::oeffnen("wifi");
                         false
                     }
-                    K_RUNTER => {
-                        w.oben = (w.oben + ZEILEN - 1).min(w.geraete.len().saturating_sub(ZEILEN));
-                        false
-                    }
-                    id if (K_GERAET..K_GERAET + ZEILEN as u32).contains(&id) => match w.geraete.get(w.oben + (id - K_GERAET) as usize) {
+                    id if id >= K_GERAET => match w.geraete.get((id - K_GERAET) as usize) {
                         Some((ip, _)) => {
                             w.ziel = ip_text(*ip);
                             w.reiter = 3;
@@ -493,6 +676,7 @@ pub fn programm() {
                     },
                     id if (K_REITER..K_REITER + 4).contains(&id) => {
                         w.reiter = (id - K_REITER) as u8;
+                        w.meldung = None;
                         false
                     }
                     _ => false,
@@ -503,6 +687,11 @@ pub fn programm() {
                 zeichnen(&w);
             }
             _ => {}
+        }
+        // Wischen rollt die Geräteliste
+        let s = sys::maus(7) as i16 as i32;
+        if s != 0 && w.reiter == 2 && w.lauf.rollen(s, w.geraete.len() as i32 * ZEILE_H, inhalt(&w).3) {
+            zeichnen(&w);
         }
     }
 }

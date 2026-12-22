@@ -45,8 +45,19 @@ $alle = [ordered]@{
     'bilderrahmen' = @{ Umg = @{ ESP32OS_KARTE_TEST = '1'; ESP32OS_SCHONER_S = '15'; ESP32OS_SPERRE_TEST = 'fotos'; ESP32OS_AUTOPILOT = '100000:320:150:1,100120:320:150:0' }; Bilder = '30,88,105'; Sek = 120 }
     # Z78: sichern, zurückholen (zwei Tipps), Neustart – nur an einem Board
     # mit gesichertem Speicher
-    'sicherung'    = @{ Umg = @{ ESP32OS_KARTE_TEST = '1'; ESP32OS_START = 'einstellungen storage'; ESP32OS_AUTOPILOT = '15000:115:268:1,15120:115:268:0,24000:321:268:1,24120:321:268:0,28000:321:268:1,28120:321:268:0' }; Bilder = '12,20,26'; Sek = 50 }
+    'sicherung'    = @{ Umg = @{ ESP32OS_KARTE_TEST = '1'; ESP32OS_START = 'einstellungen storage'; ESP32OS_AUTOPILOT = '15000:!knopf einstellungen 165,24000:!knopf einstellungen 166,28000:!knopf einstellungen 166' }; Bilder = '12,20,26'; Sek = 50 }
     'sperre_zeit'  = @{ Umg = @{ ESP32OS_SCHONER_S = '45'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_SPERREN_NACH_S = '20' }; Bilder = '15,32,55'; Sek = 65 }
+    # Z81: Oberfläche in den drei Stilen (stellt Stil und Design am Board um)
+    'oberflaeche'  = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,17000:!start @menu,21000:!ende @menu,21500:!start @schnell,25000:!ende @schnell,25500:!start einstellungen style,30000:!ende einstellungen,30500:!start dateimanager /sys,34500:!ende dateimanager,35000:!start rechner,38500:!ende rechner,39000:!stil 0 1,44000:!start @menu,48000:!ende @menu,48500:!start musik,52000:!ende musik,52500:!stil 2 0,58000:!start @menu,62000:!ende @menu,62500:!start einstellungen,66500:!ende einstellungen,67000:!start browser,76500:!ende browser,79000:!stil 0 0' }; Bilder = '16,20,24,29,33,37,43,47,51,57,61,65,75,84'; Sek = 95 }
+    # Z81: Tempo der Oberfläche ohne Fotos dazwischen (Zeilen „Startmenü:“,
+    # „Fenster eingeblendet“ im Log)
+    'tempo'        = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,18000:!start @menu,21000:!ende @menu,22000:!start @menu,25000:!ende @menu,26000:!start einstellungen style,30000:!ende einstellungen,31000:!start dateimanager /sys,35000:!ende dateimanager,36000:!start rechner,39000:!ende rechner,40000:!start kalender,43000:!ende kalender,44000:!start @menu,47000:!ende @menu,48000:!messen,50000:!messen' }; Bilder = '54'; Sek = 60 }
+    # Z81: Übergänge am Gerät (Zeilen „Übergang: N Stufen in M ms“): Seite,
+    # Seite, Seite, zu, Monat, zu, dunkel, hell, zu, Startmenü, entsperren
+    'bewegung'     = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,18000:!start einstellungen,22000:99:186:1,22080:99:186:0,24000:99:224:1,24080:99:224:0,26000:99:186:1,26080:99:186:0,32000:612:24:1,32080:612:24:0,34000:!start kalender,37000:535:70:1,37080:535:70:0,39000:542:26:1,39080:542:26:0,41000:!start einstellungen style,45000:413:238:1,45080:413:238:0,49000:275:238:1,49080:275:238:0,53000:612:24:1,53080:612:24:0,55000:!start @menu,58000:!ende @menu,60000:!start @sperre,64000:320:287:1,64080:320:287:0' }; Bilder = '68'; Sek = 75 }
+    # Z85, Z86, Z88: Pille, Karte, Pause, Übersicht, gewählt, Übersicht, leer,
+    # WLAN-Karte (zwei Messungen, danach zurückgenommen)
+    'neu'          = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,17000:!start uhr,20000:!knopf uhr 4,21000:!knopf uhr 24,23000:74:336:1,23080:74:336:0,28000:320:336:1,28080:320:336:0,33000:!knopf @inselkarte 101,36000:100:60:1,36080:100:60:0,38000:!start kalender,41000:!start rechner,44000:!start einstellungen,48000:330:346:1,48025:330:333:1,48050:330:320:1,48075:330:307:1,48100:330:294:1,48125:330:281:1,48150:330:268:1,48175:330:255:1,48200:330:242:1,48230:330:242:0,53000:216:190:1,53080:216:190:0,56000:330:346:1,56025:330:333:1,56050:330:320:1,56075:330:307:1,56100:330:294:1,56125:330:281:1,56150:330:268:1,56175:330:255:1,56200:330:242:1,56230:330:242:0,60000:320:287:1,60080:320:287:0,64000:!start wlananalyse,69000:!knopf wlananalyse 13,72000:180:160:1,72080:180:160:0,77000:420:190:1,77080:420:190:0,85000:!knopf wlananalyse 40,87000:!knopf wlananalyse 40,89000:!ende wlananalyse,91000:!pruef 1,92000:!start @notify Probe vom Autopilot,98000:!start @schnell,103000:!ende @schnell' }; Bilder = '26,31,34,51,55,59,63,76,83,94,101'; Sek = 112 }
     'startmenue'   = @{ Umg = @{ ESP32OS_AUTOPILOT = '20000:40:340:1,20120:40:340:0' }; Bilder = '24'; Sek = 50 }
     'browser'      = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://en.wikipedia.org/wiki/ESP32' }; Bilder = '60,80'; Sek = 110 }
     'browser_hn'   = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://news.ycombinator.com/' }; Bilder = '45,70'; Sek = 100 }
@@ -65,14 +76,17 @@ $alle = [ordered]@{
     # nur lokal ansehen, nicht ins Repo)
     # Z59: Nachrichten mit echten Feeds (Vorgaben); Reiter SRF, heise, dann
     # erste Meldung von heise öffnen – speichert nichts
-    'rss'          = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'rss'; ESP32OS_AUTOPILOT = '55000:188:71:1,55120:188:71:0,80000:302:71:1,80120:302:71:0,100000:300:112:1,100120:300:112:0' }; Bilder = '50,75,95,110'; Sek = 125 }
+    'rss'          = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'rss'; ESP32OS_AUTOPILOT = '55000:!knopf rss 11,80000:!knopf rss 12,100000:!knopf rss 30' }; Bilder = '50,75,95,110'; Sek = 125 }
     # Z61: Dateien über WLAN (fester Schlüssel nur im Testbuild); das Skript
     # werkzeuge/board/dateiserver_pruefen.py liest währenddessen vom PC aus
     # Z72: erster Sender (SRF 3), leise; speichert nichts. Licht aus nach
     # 30 s: Der erste Tipp (52 s) weckt nur, der zweite wählt den Sender; ab
     # etwa 85 s spielt er bei dunklem Bildschirm mit WLAN im Sparbetrieb
     # weiter (Zeilen „Radio: … Vorrat“ im Log)
-    'radio'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_SCHONER_S = '30'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '52000:500:20:1,52120:500:20:0,55000:171:77:1,55120:171:77:0' }; Bilder = '54,75,120'; Sek = 150 }
+    'radio'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_SCHONER_S = '30'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '52000:500:20:1,52120:500:20:0,55000:!knopf radio 100' }; Bilder = '54,75,120'; Sek = 150 }
+    # Z87: Radio auf dem Sperrbildschirm: läuft, Pause, weiter, nächster
+    # Sender, entsperren (danach die Glas-Insel); leise, speichert nichts
+    'sperrradio'   = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '12000:!stil 0 0,55000:!knopf radio 100,68000:!start @sperre,78000:427:220:1,78080:427:220:0,88000:427:220:1,88080:427:220:0,100000:473:220:1,100080:473:220:0,114000:320:287:1,114080:320:287:0,118000:!start @menu,121000:!ende @menu,122000:!ende radio' }; Bilder = '62,74,84,96,110,117'; Sek = 130 }
     # Z75: Fernbedienung mit festem Schlüssel; waehrenddessen am PC
     # fern_pruefen.py <IP> <Ordner> (misst Bilder und Reaktionszeit)
     'fern'         = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'fern' }; Bilder = '30,75'; Sek = 90 }

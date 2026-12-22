@@ -1,9 +1,10 @@
 //! WLAN-Liste (W3) für die Einstellungen und die Ersteinrichtung: Zustand
-//! oben, darunter die gefundenen Netze (Signalbalken, Name, Sicherheit,
-//! Wi-Fi 6, gemerkt). Tippen auf ein Netz verbindet: gemerkte Netze sofort,
+//! und Knöpfe oben, darunter die gefundenen Netze (Signal, Name, Sicherheit,
+//! gemerkt), zum Wischen oder Blättern. Tippen auf ein Netz verbindet: gemerkte Netze sofort,
 //! sonst nach dem Passwort-Dialog (Bildschirmtastatur). Nach Erfolg wird
 //! das Netz gemerkt (W4); „×“ vergisst es. Die Knöpfe liegen ab `basis`.
 
+use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use kern::sprache::t;
 use kern::sys;
 use kern::wlan::{self, Netz};
@@ -16,13 +17,16 @@ pub const RUNTER: u32 = 3;
 pub const ZEILE: u32 = 10;
 pub const VERGESSEN: u32 = 30;
 /// Zeilenhöhe der Netzliste.
-pub const ZEILE_H: i32 = 40;
+pub const ZEILE_H: i32 = 44;
 
-const BLAU: u32 = 0x3A7AC0;
-
-/// Farbe der Meldung.
-pub fn meldung_farbe(l: &Liste) -> u32 {
-    if l.meldung_ok { 0x2A7A3A } else { 0xB03030 }
+/// Zeichen zur Signalstärke.
+pub fn zeichen(rssi: i32) -> Zeichen {
+    match wlan::balken(rssi) {
+        0 => Zeichen::Wlan0,
+        1 => Zeichen::Wlan1,
+        2 => Zeichen::Wlan2,
+        _ => Zeichen::Wlan3,
+    }
 }
 
 /// Zustand der Liste in einem Programm.
@@ -38,25 +42,6 @@ pub struct Liste {
     pub gesucht: bool,
 }
 
-fn text(x: i32, y: i32, s: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
-}
-
-fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, farbe: u32, beschriftung: &str, tf: u32) {
-    sys::knopf((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, id, farbe);
-    let n = beschriftung.chars().count() as i32 * 8;
-    text(x + (w - n) / 2, y + (h - 16) / 2, beschriftung, tf);
-}
-
-/// Signalbalken (4 Stück, 18 px hoch) bei (x, y).
-pub fn balken_zeichnen(x: i32, y: i32, rssi: i32, an: u32, aus: u32) {
-    let b = wlan::balken(rssi);
-    for i in 0..4u8 {
-        let h = 6 + i32::from(i) * 4;
-        sys::rechteck(((x + i32::from(i) * 6) as u32) << 16 | 4, ((y + 18 - h) as u32) << 16 | h as u32, if i < b { an } else { aus });
-    }
-}
-
 /// Zustandszeile.
 pub fn zustand_text() -> String {
     if !wlan::vorhanden() {
@@ -68,17 +53,7 @@ pub fn zustand_text() -> String {
         let d = z.dns;
         // Namensserver mit anzeigen: hilft, wenn Seiten nicht laden (24.11.)
         let dns = if d == [0; 4] { "-".to_string() } else { format!("{}.{}.{}.{}", d[0], d[1], d[2], d[3]) };
-        format!(
-            "{} · {}.{}.{}.{} · DNS {} · {} dBm{}",
-            t("Connected", "Verbunden"),
-            ip[0],
-            ip[1],
-            ip[2],
-            ip[3],
-            dns,
-            z.rssi,
-            if z.he { " · Wi-Fi 6" } else { "" }
-        )
+        format!("{}.{}.{}.{}, DNS {dns}, {} dBm{}", ip[0], ip[1], ip[2], ip[3], z.rssi, if z.he { ", Wi-Fi 6" } else { "" })
     } else if z.verbindet {
         t("Connecting...", "Verbinde...").to_string()
     } else if !z.bereit {
@@ -88,52 +63,82 @@ pub fn zustand_text() -> String {
     }
 }
 
-/// Liste zeichnen: Kopfknöpfe rechts oben (`kopf_y`), Zustand bei `y0`,
-/// darunter `zeilen` Netze, Breite 630 (Arbeitsbereich).
-pub fn zeichnen(l: &Liste, kopf_y: i32, y0: i32, zeilen: usize, basis: u32) {
+/// Höhe des Kopfs über der Liste.
+const KOPF: i32 = 58;
+
+/// Liste in `l` zeichnen: oben Zustand und Knöpfe, darunter `zeilen` Netze ab
+/// `erste`; Knöpfe ab `basis`.
+pub fn zeichnen(li: &Liste, l: Lage, zeilen: usize, basis: u32) {
+    if kern::thema::oldschool() {
+        return crate::alt::seiten::wlan_liste(li, l.1, zeilen, basis);
+    }
+    let f = ui::farben();
+    let (x, y, w, _) = l;
     let z = wlan::zustand();
+    let mit = wlan::verbunden_mit();
+    let b = 112;
+    let trennen = z.verbunden || z.verbindet;
+    let platz = w - (b + 8) * (1 + i32::from(trennen)) - 8;
+    sys::malen(|m| {
+        let titel = mit.as_deref().map(wlan::anzeigename).unwrap_or_else(|| t("Wi-Fi", "WLAN").to_string());
+        ui::z_text(m, x, y + 18, platz, Schrift::TextFett, &titel, f.text);
+        ui::z_text(m, x, y + 38, platz, Schrift::Klein, &zustand_text(), if z.verbunden { f.gruen } else { f.text2 });
+    });
     if wlan::vorhanden() {
-        knopf(basis + SUCHEN, 476, kopf_y, 146, 42, 0xD8D8D8, t("Search", "Suchen"), 0);
-        if z.verbunden || z.verbindet {
-            knopf(basis + TRENNEN, 322, kopf_y, 146, 42, 0xD8D8D8, t("Disconnect", "Trennen"), 0);
+        ui::knopf(basis + SUCHEN, (x + w - b, y + 6, b, 40), Art::Normal, t("Search", "Suchen"));
+        if trennen {
+            ui::knopf(basis + TRENNEN, (x + w - 2 * b - 8, y + 6, b, 40), Art::Normal, t("Disconnect", "Trennen"));
         }
     }
-    text(12, y0, &zustand_text(), if z.verbunden { 0x2A7A3A } else { 0x404040 });
     let bekannt = wlan::bekannte();
-    let mit = wlan::verbunden_mit();
-    let ly = y0 + 22;
+    let ly = y + KOPF;
+    let blaettern = li.netze.len() > zeilen;
+    let lw = if blaettern { w - 52 } else { w };
     for k in 0..zeilen {
-        let y = ly + k as i32 * ZEILE_H;
-        let Some(n) = l.netze.get(l.erste + k) else { break };
+        let zy = ly + k as i32 * ZEILE_H;
+        let Some(n) = li.netze.get(li.erste + k) else { break };
         let ist = mit.as_deref() == Some(n.ssid.as_str());
-        let hg = if ist { 0xD6E6F6 } else { 0xFFFFFF };
-        sys::knopf(8 << 16 | 563, (y as u32) << 16 | (ZEILE_H - 5) as u32, basis + ZEILE + k as u32, hg);
-        balken_zeichnen(18, y + 9, n.rssi, if ist { BLAU } else { 0x404040 }, 0xC8C8C8);
-        let name: String = wlan::anzeigename(&n.ssid).chars().take(26).collect();
-        text(52, y + 11, &name, if n.sicherheit.unterstuetzt() { 0x101010 } else { 0x909090 });
+        let gemerkt = bekannt.contains(&n.ssid);
         let mut info = n.sicherheit.name().to_string();
         if n.ax {
-            info.push_str(" · Wi-Fi 6");
+            info.push_str(", Wi-Fi 6");
         }
-        text(270, y + 11, &info, 0x606060);
         if ist {
-            text(430, y + 11, t("connected", "verbunden"), BLAU);
-        } else if bekannt.contains(&n.ssid) {
-            text(430, y + 11, t("saved", "gemerkt"), 0x606060);
+            info = t("connected", "verbunden").into();
+        } else if gemerkt {
+            info = format!("{}, {info}", t("saved", "gemerkt"));
         }
-        if bekannt.contains(&n.ssid) {
-            knopf(basis + VERGESSEN + k as u32, 528, y + 2, 40, ZEILE_H - 9, 0xE8D0D0, "x", 0x802020);
+        let name = wlan::anzeigename(&n.ssid);
+        let geht = n.sicherheit.unterstuetzt();
+        let rechts = x + lw - if gemerkt { 46 } else { 6 };
+        sys::malen(|m| {
+            if ist {
+                ui::z_schleier(m, (x - 6, zy, lw + 6, ZEILE_H - 2), 12, (kern::thema::akzent(), if f.dunkel { 80 } else { 36 }));
+            }
+            let cy = zy + ZEILE_H / 2 - 1;
+            ui::z_zeichen(m, x + 14, cy, 20, zeichen(n.rssi), if ist { kern::thema::akzent_text() } else { f.text });
+            let ib = kern::glatt::breite(Schrift::Klein, &info).min(180);
+            ui::z_text(m, x + 34, cy, rechts - x - 44 - ib, if ist { Schrift::TextFett } else { Schrift::Text }, &name, if geht { f.text } else { f.text3 });
+            ui::z_rechts(m, rechts, cy, 180, Schrift::Klein, &info, f.text2);
+            if gemerkt {
+                ui::z_zeichen(m, x + lw - 22, cy, 16, Zeichen::Zu, f.text2);
+            }
+            if !ist && k + 1 < zeilen && li.erste + k + 1 < li.netze.len() {
+                ui::z_linie(m, f, x + 34, zy + ZEILE_H - 1, lw - 34);
+            }
+        });
+        ui::ziel(basis + ZEILE + k as u32, (x - 6, zy, if gemerkt { lw - 38 } else { lw + 6 }, ZEILE_H - 1));
+        if gemerkt {
+            ui::ziel(basis + VERGESSEN + k as u32, (x + lw - 44, zy, 44, ZEILE_H - 1));
         }
     }
-    if l.netze.len() > zeilen {
-        let h = zeilen as i32 * ZEILE_H / 2 - 4;
-        knopf(basis + HOCH, 578, ly, 44, h, 0xD8D8D8, "", 0);
-        crate::pfeil(600, ly + h / 2, true, 0x202020);
-        knopf(basis + RUNTER, 578, ly + h + 4, 44, h, 0xD8D8D8, "", 0);
-        crate::pfeil(600, ly + h + 4 + h / 2, false, 0x202020);
+    if blaettern {
+        let h = zeilen as i32 * ZEILE_H / 2 - 5;
+        ui::knopf_mit(basis + HOCH, (x + w - 44, ly, 44, h), if li.erste > 0 { Art::Normal } else { Art::Aus }, Some(Zeichen::Hoch), "");
+        ui::knopf_mit(basis + RUNTER, (x + w - 44, ly + h + 8, 44, h), if li.erste + zeilen < li.netze.len() { Art::Normal } else { Art::Aus }, Some(Zeichen::Runter), "");
     }
-    if l.gesucht && l.netze.is_empty() && wlan::vorhanden() {
-        text(12, ly + 12, t("No networks found.", "Keine Netze gefunden."), 0x808080);
+    if li.gesucht && li.netze.is_empty() && wlan::vorhanden() {
+        ui::mitte(x, ly + 60, w, Schrift::Text, t("No networks found", "Keine Netze gefunden"), f.text2);
     }
 }
 

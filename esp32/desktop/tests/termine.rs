@@ -7,7 +7,7 @@
 
 use desktop::gesten::Gesten;
 use desktop::kalender::{self, FX, FY, knopf_mitte, monat_zuletzt, tag_zuletzt};
-use desktop::tastatur::{HOEHE, tastenmitte};
+use desktop::tastatur::tastenmitte;
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
@@ -67,12 +67,7 @@ fn offen(titel: &str) -> bool {
 fn tippe(f: &mut Finger, text: &str) {
     bis(|| sys::tastatur_soll().0, "Tastatur erscheint");
     std::thread::sleep(Duration::from_millis(300));
-    let y_unten = 360 - desktop::shell::LEISTE_H - HOEHE;
-    let oben = match sys::tastatur_soll().1 {
-        Some(c) if c.y1 > y_unten && c.y0 >= HOEHE => 0,
-        Some(c) if c.y1 > y_unten => (c.y1 + 2).min(360 - HOEHE),
-        _ => y_unten,
-    };
+    let oben = desktop::tastatur::oben();
     for c in text.chars() {
         let (ebene, x, y) = tastenmitte(c, 640).unwrap_or_else(|| panic!("keine Taste für {c}"));
         assert_eq!(ebene, "normal", "{c}");
@@ -83,18 +78,7 @@ fn tippe(f: &mut Finger, text: &str) {
 const DIALOG_OK: (i32, i32) = (20 + 5 + 380 + 45, 48 + 3 + 21);
 
 fn kontext_eintrag(i: u32) -> (i32, i32) {
-    kern::kern_abschnitt(|| {
-        kern::fenster::mit_welt(|w| {
-            let fe = w
-                .fenster_liste()
-                .into_iter()
-                .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                .find(|fe| fe.titel.is_empty() && fe.w == 180)
-                .expect("Kontextmenü");
-            let k = fe.knoepfe.iter().find(|k| k.id == 10 + i).expect("Eintrag");
-            (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
-        })
-    })
+    desktop::ui::knopf_holen("kalender", 10 + i).expect("Kontextmenü")
 }
 
 /// Lokale Zeit stellen (21.12.2026 hh:mm:ss).
@@ -138,7 +122,7 @@ fn termine_per_touch() {
     bis(|| offen("Time (e.g. 14:30)"), "Dialog Uhrzeit");
     tippe(&mut f, "0845");
     f.tippen(DIALOG_OK);
-    bis(|| kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.fenster_liste().into_iter().filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref())).any(|fe| fe.titel.is_empty() && fe.w == 180))), "Erinnerungsmenü");
+    bis(|| desktop::ui::knopf_mitte("kalender", 10).is_some(), "Erinnerungsmenü");
     foto("z60_erinnerung");
     f.tippen(kontext_eintrag(2));
     let datei = wurzel.join("settings/termine.txt");

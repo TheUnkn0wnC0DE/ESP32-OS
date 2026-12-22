@@ -1,8 +1,11 @@
 //! Z46: Netzwerk-Werkzeuge per Touch (PC, nur 127.0.0.x – nie das echte
-//! Netz): Info, Ping, Gerätesuche, Antippen eines Geräts prüft seine Ports.
+//! Netz): Info ohne und mit WLAN, Ping, Gerätesuche mit Rollen, Antippen
+//! eines Geräts prüft seine Ports.
 
 use desktop::gesten::Gesten;
-use desktop::netzwerk::{FX, FY, PRUEF_PORT, REITER, START, ZEILE_H, ZEILE_Y, ZUSATZ_PORT, test_bereich_setzen, zuletzt};
+use desktop::netzwerk::{K_GERAET, K_REITER, K_START, K_WLAN, K_ZIEL, PRUEF_PORT, ZUSATZ_PORT, test_bereich_setzen, zuletzt};
+use desktop::ui;
+use kern::wlan::{Netz, Sicherheit, Simulation};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -19,17 +22,15 @@ fn bis(mut f: impl FnMut() -> bool, was: &str, sekunden: u64) {
     }
 }
 
-const AX: i32 = FX + 5;
-const AY: i32 = FY + 48;
-
 struct Finger {
     g: Gesten,
     t: u64,
 }
 
 impl Finger {
-    fn tippen(&mut self, (x, y, w, h): (i32, i32, i32, i32)) {
-        let p = (AX + x + w / 2, AY + y + h / 2);
+    /// Tipp auf den Knopf `id` (rollt dorthin).
+    fn tippen(&mut self, id: u32) {
+        let p = ui::knopf_holen("netzwerk", id).unwrap_or_else(|| panic!("kein Knopf {id}; {}", zuletzt()));
         self.g.schritt(self.t, [Some(p), None]);
         std::thread::sleep(Duration::from_millis(5));
         self.t += 80;
@@ -75,27 +76,57 @@ fn netzwerk_per_touch() {
     assert!(kern::datei::starten("/sys/netzwerk", "127.0.0.1") > 0);
     bis(|| wert("Reiter") == "0", "offen", 10);
     assert_eq!(wert("Ziel"), "127.0.0.1", "Ziel aus dem Argument");
+    // ohne WLAN: Weg zu den Einstellungen
+    bis(|| ui::knopf_mitte("netzwerk", K_WLAN).is_some(), "„WLAN einrichten“", 5);
+    assert!(ui::knopf_mitte("netzwerk", K_ZIEL).is_none(), "kein Ziel bei Info");
     foto("z46_info");
+    // das WLAN kommt dazu: Die Seite zeigt es von selbst
+    let netz = Netz { ssid: "Zuhause".into(), rssi: -48, kanal: 6, sicherheit: Sicherheit::Wpa3, ax: true };
+    assert!(kern::wlan::treiber_setzen(Box::new(Simulation::neu(vec![(netz, "geheim".into())]))));
+    kern::wlan::verbinden("Zuhause", "geheim", false).unwrap();
+    let t0 = Instant::now();
+    bis(
+        || {
+            let _ = kern::wlan::wache(t0.elapsed().as_millis() as u64);
+            ui::knopf_mitte("netzwerk", K_WLAN).is_none() && ui::knopf_mitte("netzwerk", K_START).is_some()
+        },
+        "verbunden",
+        10,
+    );
+    foto("z46_info_wlan");
 
     let mut f = Finger { g: Gesten::default(), t: 1000 };
-    let reiter = |i: i32| (REITER.0 + i * 108, REITER.1, REITER.2, REITER.3);
+    let reiter = |i: u32| K_REITER + i;
     f.tippen(reiter(1));
     bis(|| wert("Reiter") == "1", "Ping", 5);
-    f.tippen(START);
+    f.tippen(K_START);
     bis(|| wert("Ping") == "10/10", "zehn Antworten", 30);
     foto("z46_ping");
 
     f.tippen(reiter(2));
     bis(|| wert("Reiter") == "2", "Geräte", 5);
-    f.tippen(START);
+    f.tippen(K_START);
     bis(|| wert("Geräte") == "127.0.0.1", "ein Gerät (nur 127.0.0.1 lauscht)", 30);
     foto("z46_geraete");
 
     // Gerät antippen: Ports dieses Geräts
-    f.tippen((4, ZEILE_Y, 400, ZEILE_H - 2));
+    f.tippen(K_GERAET);
     bis(|| wert("Reiter") == "3", "Ports", 5);
     bis(|| wert("Offen").split(' ').any(|p| p == port.to_string()), "eigener Port offen", 30);
     std::thread::sleep(Duration::from_millis(9000));
     foto("z46_ports");
+    drop(dienst);
+
+    // mehr Geräte als Platz: Die Liste rollt, auch die letzte Zeile geht
+    let dienst = std::net::TcpListener::bind(("0.0.0.0", port)).unwrap();
+    test_bereich_setzen([127, 0, 0, 1], 9);
+    f.tippen(reiter(2));
+    bis(|| wert("Reiter") == "2", "Geräte", 5);
+    f.tippen(K_START);
+    bis(|| ui::knopf_mitte("netzwerk", K_GERAET + 3).is_some(), "neun Geräte", 30);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(ui::knopf_mitte("netzwerk", K_GERAET + 8).is_none(), "letzte Zeile noch nicht zu sehen");
+    f.tippen(K_GERAET + 8);
+    bis(|| wert("Reiter") == "3" && wert("Ziel") == "127.0.0.9", "Ports des letzten Geräts", 5);
     drop(dienst);
 }

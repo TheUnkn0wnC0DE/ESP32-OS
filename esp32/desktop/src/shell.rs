@@ -1,9 +1,13 @@
-//! ESP32-OS-Shell: Startbild (`@start`), Desktop-Symbole (`@icon`),
-//! Taskleiste (`@taskbar`), Startmenü (`@menu`) und Info-Dialog (`info`) –
-//! eigene Programme wie in KolibriOS, über die Systemfunktionen des Kerns.
-//! Original-Symbole aus KolibriOS (`daten/icons32.png`), für Touch
-//! vergrössert (Symbole 48 px, Zeilen ≥ 40 px bei logisch 640×360 ≙ ×2).
+//! ESP32-OS-Shell: Startbild (`@start`), Schreibtisch (`@icon`), Meldungen
+//! und Info-Dialog (`info`) – eigene Programme wie in KolibriOS, über die
+//! Systemfunktionen des Kerns. Taskleiste: `leiste.rs`, Startmenü:
+//! `startmenue.rs`, Schnelleinstellungen: `schnell.rs`.
+//!
+//! Der Schreibtisch hält auch das Aussehen zusammen (Z81): Er rechnet das
+//! Hintergrundbild, legt es dem Kern als Kulisse für alles Glas hin und
+//! schaltet erst dann Design und Stil um – so sieht man keinen Zwischenstand.
 
+use crate::ui::{self, Zeichen};
 use kern::sys;
 use kolibri::dekoder::Rgba;
 use std::sync::Mutex;
@@ -17,6 +21,20 @@ pub const LEISTE_H: i32 = 48;
 /// Name des Systems (Startbild, Info, Taskleiste).
 pub const NAME: &str = "ESP32-OS";
 pub const VERSION: &str = "1.3";
+
+/// Name, unter dem sich das System im jetzigen Stil zeigt: Das Aussehen von
+/// KolibriOS trägt dessen Namen und den Kolibri, die übrigen „ESP32-OS“.
+pub fn name() -> &'static str {
+    if kern::thema::oldschool() { "KolibriOS" } else { NAME }
+}
+
+/// Logo dazu, `g` × `g` Punkte: der Kolibri bzw. das Logo von ESP32-OS.
+pub fn logo(g: u32) -> Rgba {
+    if kern::thema::oldschool() {
+        return symbol(49, g);
+    }
+    gemerkt(100_000 + usize::from(ui::farben().dunkel), g, || crate::logo::logo(g as i32))
+}
 
 /// Eintrag im Startmenü und auf dem Desktop.
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +73,9 @@ pub fn haken_setzen(h: Haken) {
 
 /// Anwendungen für Menü und Desktop festlegen (Systemstart).
 pub fn anwendungen_setzen(v: &[Anwendung]) {
+    // Z81: Symbole der Titelleisten; Schriften jetzt entpacken, nicht erst
+    // beim ersten Text
+    kern::glatt::vorbereiten();
     kern::kern_abschnitt(|| *ANWENDUNGEN.lock().unwrap_or_else(|e| e.into_inner()) = v.to_vec());
 }
 
@@ -114,6 +135,13 @@ pub(crate) fn sperre_vorbereiten<T>(m: &std::sync::Mutex<T>) {
 
 pub fn symbol(i: usize, g: u32) -> Rgba {
     let i = i.min(erzeugt::SYMBOLE_ANZAHL - 1);
+    // im Stil „KolibriOS“ weicher vergrössert, deshalb ein eigener Eintrag
+    gemerkt(if kern::thema::oldschool() { i + 200_000 } else { i }, g, || symbol_eigen(i, g))
+}
+
+/// Bild `i` in Grösse `g` aus dem Zwischenspeicher, sonst `erzeugen` und
+/// merken.
+pub fn gemerkt(i: usize, g: u32, erzeugen: impl FnOnce() -> Rgba) -> Rgba {
     // M8 (Dauertest 26.11.): die Kopie für das Programm entsteht in seinem
     // eigenen Heap (geschützter Abschnitt). Vorher im Kern-Abschnitt, also im
     // System-Heap – endete das Programm ohne Aufräumen (Startmenü nach dem
@@ -124,7 +152,8 @@ pub fn symbol(i: usize, g: u32) -> Rgba {
     // sonst endete das Programm mit „Speicher voll“, während es die
     // gemeinsame Sperre hält (am Board bliebe sie für immer belegt); dann
     // ohne Zwischenspeicher neu entpacken
-    let bytes = (g as usize * g as usize).saturating_mul(4);
+    // Glas-Symbole bringen ihren Schatten mit und sind bis 14 Punkte grösser
+    let bytes = (g as usize + 14).pow(2).saturating_mul(4);
     let passt = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= bytes + 4096);
     let gespeichert = if passt {
         kern::geschuetzt(|| SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, gr, _)| *k == i && *gr == g).map(|(_, _, b)| b.clone()))
@@ -134,8 +163,7 @@ pub fn symbol(i: usize, g: u32) -> Rgba {
     if let Some(b) = gespeichert {
         return b;
     }
-    let b = symbol_entpacken(&erzeugt::SYMBOLE_32, i, 32);
-    let b = if g == 32 { b } else { kolibri::libimg::skalieren(&b, g, g, true) };
+    let b = erzeugen();
     // in den gemeinsamen Zwischenspeicher eine eigene Kopie im System-Heap –
     // nur mit Reserve (eine Belegung im Kern-Abschnitt bricht bei leerem
     // System-Heap das ganze System ab; vorher geschah das mit der Meldung)
@@ -151,33 +179,31 @@ pub fn symbol(i: usize, g: u32) -> Rgba {
     b
 }
 
+/// Zwischenspeicher leeren (anderer Symbolsatz, anderes Design): die alten
+/// Bilder braucht niemand mehr.
+pub fn symbole_vergessen() {
+    sperre_vorbereiten(&SYMBOL_CACHE);
+    kern::kern_abschnitt(|| *SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Vec::new());
+}
+
 /// Symbol `i` in Grösse `g` nur im eigenen Heap, ohne den gemeinsamen
 /// Zwischenspeicher (für Programme wie „Paare“, die viele verschiedene
 /// Symbole zeigen – im System-Heap blieben sonst bis zu 20 Kopien liegen,
 /// Lecktest 18.12.).
 pub fn symbol_eigen(i: usize, g: u32) -> Rgba {
     let b = symbol_entpacken(&erzeugt::SYMBOLE_32, i.min(erzeugt::SYMBOLE_ANZAHL - 1), 32);
-    if g == 32 { b } else { kolibri::libimg::skalieren(&b, g, g, true) }
+    if kern::thema::oldschool() && g != 32 {
+        return kolibri::libimg::skalieren(&b, g, g, true);
+    }
+    crate::symbole::skalieren(&b, g)
 }
 
 /// Bild mit Alpha über einen bekannten Untergrund `hg(x, y)` mischen und
 /// zeichnen (Funktion 65 kennt kein Alpha).
 pub fn bild_auf(b: &Rgba, x: i32, y: i32, hg: impl Fn(i32, i32) -> u32) {
-    // dunkles Design: der Grund ist umgerechnet – Symbole damit mischen
-    // (sonst heller Saum um die Kanten)
-    let dunkel = sys::dunkel_aktiv();
-    let hg = |x: i32, y: i32| if dunkel { kern::dunkel::farbe(hg(x, y)) & 0xFF_FFFF } else { hg(x, y) };
-    let mut m = b.clone();
-    for yy in 0..b.h as i32 {
-        for xx in 0..b.w as i32 {
-            let p = b.px[(yy as u32 * b.w + xx as u32) as usize];
-            let a = p >> 24;
-            let u = hg(x + xx, y + yy);
-            let k = |s: u32| ((p >> s & 255) * a + (u >> s & 255) * (255 - a)) / 255;
-            m.px[(yy as u32 * b.w + xx as u32) as usize] = 0xFF00_0000 | k(16) << 16 | k(8) << 8 | k(0);
-        }
-    }
-    kolibri::libimg::zeichnen(&m, x, y, m.w, m.h, 0, 0);
+    // Z81: der Kern mischt mit dem, was schon im Fenster steht
+    let _ = hg;
+    sys::malen(|z| z.bild_alpha(&b.px, b.w as i32, b.h as i32, x, y));
 }
 
 /// Knopf mit zentrierter Beschriftung (Schrift 8×16).
@@ -191,19 +217,9 @@ fn text(x: i32, y: i32, t: &str, farbe: u32) {
     sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
 }
 
-fn text_gross(x: i32, y: i32, t: &str, farbe: u32, faktor: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | (faktor - 1) << 24 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
-}
-
 pub fn bildschirm() -> (i32, i32) {
     let g = sys::bildschirmgroesse();
     ((g >> 16) as i32 + 1, (g & 0xFFFF) as i32 + 1)
-}
-
-fn farbe(i: usize) -> u32 {
-    let mut f = [0u8; 40];
-    sys::stil(3, 0, 40, &mut f);
-    u32::from_le_bytes([f[4 * i], f[4 * i + 1], f[4 * i + 2], f[4 * i + 3]])
 }
 
 /// Spieldaten von Doom/Quake (Shareware von id Software, nicht in ESP32-OS):
@@ -259,52 +275,20 @@ pub fn spieldaten_hinweis(id: konsole::SpielId, unbrauchbar: bool) -> (&'static 
 
 use core::sync::atomic::Ordering::SeqCst as R;
 
-/// Startmenü (Q2.3): Zustand mit atomaren Übergängen statt Raten an
-/// Prozessliste und Fenster. Vorher ging beim schnellen Auf und Zu ein Tipp
-/// verloren (genau beim Start oder beim Schliessen des Menüs), danach war
-/// Auf und Zu vertauscht und das Menü blieb offen.
-/// - `MENUE_OFFEN`: das Menü läuft und soll offen bleiben,
-/// - `MENUE_ZU_ANGEFORDERT`: der Startknopf will es zu (das Menü sieht es
-///   bei seinem nächsten Durchlauf),
-/// - `MENUE_SCHLIESST`: es schliesst (oder ist zu) – ein Tipp öffnet neu.
-const MENUE_OFFEN: u8 = 1;
-const MENUE_ZU_ANGEFORDERT: u8 = 0;
-const MENUE_SCHLIESST: u8 = 2;
-static MENUE_ZUSTAND: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(MENUE_SCHLIESST);
-/// PID des zuletzt gestarteten Menüs (lebt es noch? auch wenn es ohne
-/// Rückmeldung endete – Speicher voll, Absturz)
-static MENUE_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-/// Der Start des nächsten Menüs kam von `starten` (sonst, z. B. direkt
-/// gestartet, soll es offen sein).
-static MENUE_ANGEFORDERT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+pub use crate::leiste::{KNOPF_MEHR, wlan_stand};
+pub use crate::startmenue::{MENUE_MAX, ORDNER, menue_eintrag_mitte, menue_eintrag_mitte_in, ordner_weg};
+pub(crate) use crate::startmenue::menue_starten;
 
-/// Menü oder Unterordner starten (soll offen sein).
-fn menue_starten(ordner: &str) {
-    MENUE_ZUSTAND.store(MENUE_OFFEN, R);
-    MENUE_ANGEFORDERT.store(true, R);
-    let r = kern::datei::starten("/sys/@menu", ordner);
-    MENUE_PID.store(if r > 0 { r as u32 } else { 0 }, R);
+/// Mitte des Eintrags `i` in der Taskleiste (Tests, Autopilot; die Zahl der
+/// Fenster spielt seit Z81 keine Rolle mehr).
+pub fn fenster_eintrag_mitte(i: usize, _anzahl: usize) -> (i32, i32) {
+    crate::leiste::fenster_eintrag_mitte(i)
 }
 
 /// Programm starten (wie Funktion 70.7 mit /sys/<name>).
 pub fn starten(programm: &str) {
     if programm == "@menu" {
-        let pid = MENUE_PID.load(R);
-        let lebt = pid != 0 && kern::ende_von(pid).is_none() && kern::liste().iter().any(|p| p.pid == pid && !p.endet);
-        let vorher = MENUE_ZUSTAND.load(R);
-        if lebt {
-            // offen → zu anfordern; zu angefordert, noch nicht gesehen →
-            // bleibt doch offen
-            if MENUE_ZUSTAND.compare_exchange(MENUE_OFFEN, MENUE_ZU_ANGEFORDERT, R, R).is_ok()
-                || MENUE_ZUSTAND.compare_exchange(MENUE_ZU_ANGEFORDERT, MENUE_OFFEN, R, R).is_ok()
-            {
-                sys::debug_text(&format!("Startknopf: Menü {pid} {vorher} -> {}", MENUE_ZUSTAND.load(R)));
-                return;
-            }
-        }
-        // kein Menü, oder es schliesst gerade: neues öffnen
-        menue_starten("");
-        sys::debug_text(&format!("Startknopf: Menü {pid} ({}) {vorher} -> neu {}", if lebt { "lebt" } else { "weg" }, MENUE_PID.load(R)));
+        crate::startmenue::umschalten();
         return;
     }
     match programm {
@@ -394,7 +378,7 @@ pub use kolibri::dialog::kontextmenue;
 /// dieses Dunkelblau).
 pub const START_GRUND: u32 = 0x0E1A2B;
 
-/// Startbild „ESP32-OS“, danach Desktop und Taskleiste.
+/// Startbild (Logo und Name des Stils), danach Desktop und Taskleiste.
 pub fn start() {
     let (w, h) = bildschirm();
     sys::pruefe_ereignis();
@@ -405,12 +389,16 @@ pub fn start() {
     let hg = START_GRUND;
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x01_000000 | hg, 0, None);
     sys::fensterebene(2, u32::MAX, 1);
-    let logo = symbol(49, 128);
-    bild_auf(&logo, (w - 128) / 2, h / 2 - 110, |_, _| hg);
-    text_gross((w - 8 * 3 * NAME.len() as i32) / 2, h / 2 + 30, NAME, 0xFFFFFF, 3);
+    // erst mit den Einstellungen steht fest, welches Logo gilt
     crate::konfig::laden();
-    let unter = kern::sprache::t("KolibriOS native on ESP32-P4", "KolibriOS nativ auf ESP32-P4");
-    text((w - 8 * unter.chars().count() as i32) / 2, h / 2 + 90, unter, 0x9FB4D0);
+    if kern::thema::oldschool() {
+        crate::alt::startbild(w, h);
+    } else {
+        // auf dunklem Grund die hellen Töne, auch im hellen Design
+        let logo = crate::logo::in_toenen(120, true);
+        bild_auf(&logo, (w - 120) / 2, h / 2 - 104, |_, _| hg);
+        ui::mitte(0, h / 2 + 54, w, ui::Schrift::Riesig, NAME, 0xFFFFFF);
+    }
     // O7 (Startzeit): Desktop sofort starten, das Startbild bleibt nur, bis
     // die Symbole gezeichnet sind (vorher fest 1,2 s davor), höchstens 3 s
     let t0 = sys::zeit_ns();
@@ -443,9 +431,9 @@ static ICON_GEZEICHNET: core::sync::atomic::AtomicBool = core::sync::atomic::Ato
 /// Zelle 108 px breit: Beschriftung bis 13 Zeichen („Einstellungen“).
 const ZELLE_W: i32 = 108;
 const ZELLE_H: i32 = 84;
-/// Z55: Lage der Desktop-Teile. Ohne Widgets und ohne gespeicherte
-/// Anordnung wie früher (Symbole spaltenweise, 108 × 84); sonst das Raster
-/// aus `anordnung` (6 × 4 Zellen, Widgets zwei Zellen breit).
+/// Z55: Lage der Desktop-Teile: das Raster aus `anordnung` (6 × 4 Zellen,
+/// Widgets zwei Zellen breit). Mehr als 24 Programme stehen spaltenweise in
+/// Zellen von 108 × 84.
 pub(crate) enum Lage {
     Alt { zelle_h: i32, zeilen: i32 },
     Frei(crate::anordnung::Anordnung),
@@ -470,17 +458,20 @@ impl Lage {
     fn widgets(&self) -> Vec<(crate::widgets::Kachel, (i32, i32, i32, i32))> {
         match self {
             Lage::Alt { .. } => Vec::new(),
-            Lage::Frei(a) => a
+            Lage::Frei(a) => {
+                let breite = if kern::thema::oldschool() { crate::alt::WIDGET_W } else { crate::widgets::BREITE };
+                a
                 .teile
                 .iter()
                 .filter_map(|&(t, c, r)| match t {
                     crate::anordnung::Teil::Widget(k) => {
                         let (x, y, w, h) = crate::anordnung::rechteck(t, c, r);
-                        Some((k, (x + (w - crate::widgets::BREITE) / 2, y + 2, crate::widgets::BREITE, h - 4)))
+                        Some((k, (x + (w - breite) / 2, y + 2, breite, h - 4)))
                     }
                     _ => None,
                 })
-                .collect(),
+                .collect()
+            }
         }
     }
 }
@@ -498,19 +489,18 @@ fn anordnung_berechnen(stand: &crate::widgets::Stand) -> crate::anordnung::Anord
 }
 
 /// Z55: Lage des Desktops (siehe [`Lage`]). Passen nicht alle Programme
-/// ins Raster, bleibt es bei der alten Lage.
+/// ins Raster, stehen sie spaltenweise ohne Widgets.
 pub(crate) fn lage(h: i32, stand: &crate::widgets::Stand) -> Lage {
     let n = desktop_programme().len();
-    let widgets = !crate::widgets::kacheln(stand, 0, 1 << 20).is_empty();
-    if widgets || !crate::konfig::anordnung().is_empty() {
-        let a = anordnung_berechnen(stand);
-        if a.teile.iter().filter(|t| matches!(t.0, crate::anordnung::Teil::App(_))).count() == n {
-            return Lage::Frei(a);
-        }
+    let a = anordnung_berechnen(stand);
+    // Stil „KolibriOS“: ohne Widgets und eigene Anordnung spaltenweise wie früher
+    let spalten = kern::thema::oldschool() && stand.sichtbar().is_empty() && crate::konfig::anordnung().is_empty();
+    if !spalten && a.teile.iter().filter(|t| matches!(t.0, crate::anordnung::Teil::App(_))).count() == n {
+        return Lage::Frei(a);
     }
     Lage::Alt { zelle_h: ZELLE_H, zeilen: ((h - LEISTE_H - 8) / ZELLE_H).max(1) }
 }
-const SYM: u32 = 48;
+const SYM: i32 = 48;
 
 /// Senkrechter Verlauf `oben` → `unten` an Zeile `y` von `h`.
 fn verlauf(oben: u32, unten: u32, y: i32, h: i32) -> u32 {
@@ -576,215 +566,250 @@ pub fn fuellend565(b: &Rgba, w: u32, h: u32) -> Vec<u16> {
     aus
 }
 
-/// Hintergrund des Desktops: Verlauf (zeilenweise gezeichnet, ohne Puffer)
-/// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`,
-/// Bildschirmgrösse). Fehlt das Bild → blauer Verlauf.
-pub enum Grund {
-    Verlauf(u32, u32),
-    Bild(crate::konfig::Bild565),
-}
+/// Z81: mitgelieferte Hintergrundbilder: (englisch, deutsch, hell, dunkel) –
+/// gerechnet mit `werkzeuge/hintergruende_bauen.py`, 640 × 360.
+pub static MOTIVE: [(&str, &str, &[u8], &[u8]); 5] = [
+    ("Shells", "Schalen", include_bytes!("../daten/hintergrund/schalen_hell.jpg"), include_bytes!("../daten/hintergrund/schalen_dunkel.jpg")),
+    ("Dunes", "Dünen", include_bytes!("../daten/hintergrund/duenen_hell.jpg"), include_bytes!("../daten/hintergrund/duenen_dunkel.jpg")),
+    ("Forest", "Wald", include_bytes!("../daten/hintergrund/wald_hell.jpg"), include_bytes!("../daten/hintergrund/wald_dunkel.jpg")),
+    ("Graphite", "Graphit", include_bytes!("../daten/hintergrund/graphit_hell.jpg"), include_bytes!("../daten/hintergrund/graphit_dunkel.jpg")),
+    ("Feathers", "Federn", include_bytes!("../daten/hintergrund/federn_hell.jpg"), include_bytes!("../daten/hintergrund/federn_dunkel.jpg")),
+];
 
-pub fn hintergrund_grund(hg: &crate::konfig::Hintergrund, w: i32, h: i32) -> Grund {
+/// Hintergrund als RGB565-Bild w × h: Motiv und Verlauf gerastert (weiche
+/// Übergänge ohne Streifen), eigenes Bild wie beim Auswählen vorbereitet.
+/// Lässt sich ein Bild nicht lesen, das erste Motiv.
+pub fn hintergrund_puffer(hg: &crate::konfig::Hintergrund, dunkel: bool, w: i32, h: i32) -> kern::grafik::Puffer {
     use crate::konfig::{Hintergrund, VERLAEUFE};
-    let i = match hg {
-        Hintergrund::Bild(p) => match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
-            Some(b) => return Grund::Bild(b),
+    use kern::glas::raster565;
+    let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
+    let motiv = match hg {
+        Hintergrund::Verlauf(i) => {
+            let v = VERLAEUFE[(*i).min(VERLAEUFE.len() - 1)];
+            let alt = kern::thema::oldschool();
+            let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
+            for (y, zeile) in p.px.chunks_exact_mut(bw).enumerate() {
+                let c = verlauf(v.2, v.3, y as i32, h);
+                if alt {
+                    zeile.fill(kern::grafik::zu565(c));
+                    continue;
+                }
+                for (x, p) in zeile.iter_mut().enumerate() {
+                    *p = raster565((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32, x as i32, y as i32);
+                }
+            }
+            return p;
+        }
+        Hintergrund::Bild(datei) => match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
+            Some(b) => return kern::grafik::Puffer { w: bw, h: bh, px: b.px },
             None => {
-                sys::debug_text(&format!("Hintergrund {p}: vorbereitetes Bild fehlt\n"));
+                sys::debug_text(&format!("Hintergrund {datei}: vorbereitetes Bild fehlt\n"));
                 0
             }
         },
-        Hintergrund::Verlauf(i) => (*i).min(VERLAEUFE.len() - 1),
+        Hintergrund::Motiv(i) => (*i).min(MOTIVE.len() - 1),
     };
-    Grund::Verlauf(VERLAEUFE[i].2, VERLAEUFE[i].3)
-}
-
-/// Hintergrund (Verlauf oder Bild) als RGB565-Puffer w×h – für den Desktop
-/// und den Sperrbildschirm (Z56).
-pub fn grund_puffer(grund: &Grund, w: i32, h: i32) -> kern::grafik::Puffer {
-    let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
-    let mut p = kern::grafik::Puffer::neu(bw, bh, 0);
-    match grund {
-        Grund::Verlauf(oben, unten) => {
-            for y in 0..bh {
-                let c = kern::grafik::zu565(verlauf(*oben, *unten, y as i32, h));
-                p.px[y * bw..(y + 1) * bw].fill(c);
-            }
-        }
-        Grund::Bild(b) => {
-            let n = bw.min(b.w as usize);
-            for y in 0..bh.min(b.h as usize) {
-                p.px[y * bw..y * bw + n].copy_from_slice(&b.px[y * b.w as usize..y * b.w as usize + n]);
-            }
+    let daten = if dunkel { MOTIVE[motiv].3 } else { MOTIVE[motiv].2 };
+    // erst entpacken, dann den Puffer anlegen: der Dekoder braucht neben dem
+    // Bild (900 KB) noch die Farbebenen (700 KB)
+    let bild = kolibri::dekoder::dekodieren(daten).ok().and_then(|(_, mut v)| v.pop());
+    let bild = bild.map(|b| if (b.w, b.h) == (w as u32, h as u32) { b } else { fuellend(&b, w as u32, h as u32) });
+    let mut p = kern::grafik::Puffer::neu(bw, bh, if dunkel { 0x141E32 } else { 0xC4D9F2 });
+    if let Some(b) = bild {
+        for (i, (p, q)) in p.px.iter_mut().zip(&b.px).enumerate() {
+            *p = raster565((q >> 16 & 255) as i32, (q >> 8 & 255) as i32, (q & 255) as i32, (i % bw) as i32, (i / bw) as i32);
         }
     }
     p
 }
 
+/// Z81: So wurde das Aussehen zuletzt aufgebaut (Hintergrund, dunkel?, Stil
+/// „KolibriOS“?).
+type Aufbau = (crate::konfig::Hintergrund, bool, bool);
+
+/// Der Schreibtisch läuft (sonst wendet [`aussehen_anwenden`] selbst an).
+static ICON_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// Design, Stil, Glas oder Hintergrund geändert: der Schreibtisch soll es
+/// anwenden.
+static AUSSEHEN_NEU: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Geändertes Aussehen anwenden: der Schreibtisch rechnet zuerst den
+/// Hintergrund und schaltet dann um. Läuft er nicht (Tests einzelner
+/// Programme), gleich hier.
+pub fn aussehen_anwenden() {
+    symbole_vergessen();
+    let pid = ICON_PID.load(R);
+    if pid != 0 && kern::ende_von(pid).is_none() {
+        AUSSEHEN_NEU.store(true, R);
+        // sein Fenster neu zeichnen lassen: weckt ihn sofort
+        kern::fenster::neu_zeichnen(pid);
+        return;
+    }
+    kern::dunkel::AN.store(crate::konfig::dunkel_soll(), R);
+    kern::skin::neu_anwenden();
+}
+
+/// Hintergrund rechnen, als Kulisse hinlegen, Design und Stil umschalten,
+/// alles neu zeichnen lassen. `alt` = letzter Aufbau (spart das Rechnen);
+/// `ersatz` bekommt das Bild, wenn der Speicher fürs Glas nicht reicht.
+fn aussehen_aufbauen(alt: &mut Option<Aufbau>, ersatz: &mut Option<kern::grafik::Puffer>, w: i32, h: i32) {
+    use crate::konfig::Hintergrund;
+    let neu = (crate::konfig::hintergrund(), crate::konfig::dunkel_soll(), kern::thema::oldschool());
+    // „Automatisch“ hat umgeschaltet: auch das weich (sonst läuft er schon)
+    if alt.as_ref().is_some_and(|a| a.1 != neu.1) {
+        sys::vorhang(false);
+    }
+    // andere Symbole (Stil) oder andere Farben (Design): die alten Bilder
+    // braucht niemand mehr
+    if alt.as_ref().is_some_and(|a| (a.1, a.2) != (neu.1, neu.2)) {
+        symbole_vergessen();
+    }
+    // ein Verlauf oder eigenes Bild sieht hell und dunkel gleich aus, ein
+    // Verlauf im Stil „KolibriOS“ etwas anders (nicht gerastert)
+    let gleich = alt.as_ref().is_some_and(|a| {
+        a.0 == neu.0 && (a.1 == neu.1 || !matches!(neu.0, Hintergrund::Motiv(_))) && (a.2 == neu.2 || !matches!(neu.0, Hintergrund::Verlauf(_)))
+    });
+    if !gleich || kern::glas::desktop().is_none() {
+        let t0 = sys::zeit_ns();
+        // altes Bild zuerst freigeben (M6: nicht zwei auf einmal), wenn der
+        // System-Heap nicht für beide reicht
+        let bild = w as usize * h as usize * 2;
+        let platz = || sys::system_platz_fuer(bild + 1024, bild + 160 * 1024);
+        if !platz() {
+            kern::glas::desktop_setzen(None);
+        }
+        let p = hintergrund_puffer(&neu.0, neu.1, w, h);
+        // im System-Heap: die Kulisse gehört allen Programmen
+        let k = if platz() {
+            kern::kern_abschnitt(|| {
+                let mut px = Vec::new();
+                px.try_reserve_exact(p.px.len()).ok()?;
+                px.extend_from_slice(&p.px);
+                kern::glas::Kulisse::neu(kern::grafik::Puffer { w: p.w, h: p.h, px }, 0, 0, 18)
+            })
+        } else {
+            None
+        };
+        // ohne Glas bleibt wenigstens das Bild (im Heap des Schreibtischs);
+        // ein neuer Versuch folgt, sobald wieder Platz ist
+        *ersatz = k.is_none().then_some(p);
+        if k.is_none() {
+            sys::debug_text("Hintergrund: zu wenig Speicher für das Glas\n");
+        }
+        kern::glas::desktop_setzen(k);
+        sys::debug_text(&format!("Hintergrund gerechnet in {} ms\n", (sys::zeit_ns() - t0) / 1_000_000));
+    }
+    kern::glatt::vorbereiten();
+    kern::dunkel::AN.store(neu.1, R);
+    *alt = Some(neu);
+    // Titelleisten und alle Fenster neu
+    kern::skin::neu_anwenden();
+}
+
 /// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
 const WIDGET_KNOPF: u32 = 200;
 
-/// Z55: Bildpunkte im Puffer aufhellen (`anteil` von 255 Richtung Weiss).
-fn aufhellen(p: &mut kern::grafik::Puffer, x: i32, y: i32, w: i32, h: i32, anteil: u32) {
-    let (bw, bh) = (p.w as i32, p.h as i32);
-    for yy in y.max(0)..(y + h).min(bh) {
-        for xx in x.max(0)..(x + w).min(bw) {
-            let i = (yy * bw + xx) as usize;
-            let c = kern::grafik::von565(p.px[i]);
-            let k = |s: u32| (c >> s & 255) + ((255 - (c >> s & 255)) * anteil / 255);
-            p.px[i] = kern::grafik::zu565(k(16) << 16 | k(8) << 8 | k(0));
-        }
-    }
-}
-
-/// Z55: Rahmen (1 px) in den Puffer.
-fn rahmen(p: &mut kern::grafik::Puffer, x: i32, y: i32, w: i32, h: i32, farbe: u32) {
-    let c = kern::grafik::zu565(farbe);
-    let mut z = kern::grafik::Zeichner::neu(p);
-    z.fuellen565(x, y, w, 1, c);
-    z.fuellen565(x, y + h - 1, w, 1, c);
-    z.fuellen565(x, y, 1, h, c);
-    z.fuellen565(x + w - 1, y, 1, h, c);
+/// Schrift auf dem Hintergrundbild: dunkel auf hellen, weiss auf dunklen
+/// Stellen.
+fn schrift_auf(k: Option<&kern::glas::Kulisse>, l: ui::Lage) -> u32 {
+    if k.is_some_and(|k| k.helligkeit(l) > 138) { 0x101624 } else { 0xFFFFFF }
 }
 
 /// Desktop zeichnen; true = Widgets sind zu sehen (Z50). `ordnen`: im
-/// Modus „Anordnen“ (Z55) mit dem gerade gezogenen Teil – dann Raster und
-/// Rahmen statt Knöpfen; der ganze Desktop ist Zeichenfläche (Finger zieht).
-fn icon_zeichnen(w: i32, h: i32, grund: &Grund, stand: &crate::widgets::Stand, lage: &Lage, ordnen: Option<Option<usize>>) -> bool {
-    use kern::grafik::zu565;
+/// Modus „Anordnen“ (Z55) mit dem gerade gezogenen Teil – dann Raster statt
+/// Knöpfen; der ganze Desktop ist Zeichenfläche (Finger zieht).
+///
+/// Gezeichnet wird Stück für Stück direkt ins Fenster (zwischen den Stücken
+/// ist der Kern frei, Tipps kommen durch); der Bildschirm zeigt das Ergebnis
+/// erst am Ende.
+fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ordnen: Option<Option<usize>>, ersatz: Option<&kern::grafik::Puffer>) -> bool {
     let t0 = sys::zeit_ns();
-    // Ganzer Desktop erst im eigenen Puffer (RGB565 wie der Fensterpuffer),
-    // dann in einem Aufruf ins Fenster (O1): jeder Zeichenaufruf wartet sonst
-    // auf die Kernsperre, die der Compositor oft hält – am Board 923 ms für
-    // Grund, Symbole und Beschriftung. Gleiche Rechnung wie die Aufrufe
-    // (Rechteck, Funktion 65 mit 32 bpp, Funktion 4), also gleiche Bildpunkte.
-    let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
-    let mut p = grund_puffer(grund, w, h);
-    let t_grund = sys::zeit_ns() - t0;
-    let (mut t_sym, mut t_misch, mut t_text) = (0u64, 0u64, 0u64);
-    let hg_farbe = |x: i32, y: i32| match grund {
-        Grund::Verlauf(oben, unten) => verlauf(*oben, *unten, y, h),
-        Grund::Bild(b) => kern::grafik::von565(b.px[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]),
-    };
-    // Z55: im Modus „Anordnen“ leere Zellen gestrichelt, Teile gerahmt, das
-    // gezogene hell hinterlegt
+    let f = ui::farben();
+    let alt = kern::thema::oldschool();
+    let kulisse = kern::glas::desktop();
+    let k = kulisse.as_deref();
+    sys::neuzeichnen(1);
+    sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
+    sys::malen(|z| match k {
+        Some(k) => k.einsetzen(z, (0, 0, w, h), (0, 0)),
+        None => match ersatz {
+            Some(p) => z.puffer(p, 0, 0),
+            None => z.fuellen565(0, 0, w, h, kern::grafik::zu565(START_GRUND)),
+        },
+    });
+    // Z55: im Modus „Anordnen“ leere Zellen und Teile sanft hinterlegt, das
+    // gezogene kräftig
     if let (Some(gezogen), Lage::Frei(a)) = (ordnen, lage) {
         use crate::anordnung::{SPALTEN, ZEILEN, rechteck};
-        for c in 0..SPALTEN {
-            for r in 0..ZEILEN {
-                if a.bei(c, r).is_none() {
-                    let (x, y, cw, ch) = rechteck(crate::anordnung::Teil::App(""), c, r);
-                    let mut z = kern::grafik::Zeichner::neu(&mut p);
-                    let f = zu565(0xC8D4E8);
-                    for d in (0..cw - 8).step_by(8) {
-                        z.fuellen565(x + 4 + d, y + 2, 4, 1, f);
-                        z.fuellen565(x + 4 + d, y + ch - 3, 4, 1, f);
-                    }
-                    for d in (0..ch - 8).step_by(8) {
-                        z.fuellen565(x + 2, y + 4 + d, 1, 4, f);
-                        z.fuellen565(x + cw - 3, y + 4 + d, 1, 4, f);
+        sys::malen(|z| {
+            if alt {
+                return crate::alt::raster_zeichnen(z, a, gezogen);
+            }
+            for c in 0..SPALTEN {
+                for r in 0..ZEILEN {
+                    if a.bei(c, r).is_none() {
+                        let (x, y, cw, ch) = rechteck(crate::anordnung::Teil::App(""), c, r);
+                        ui::z_schleier(z, (x + 3, y + 3, cw - 6, ch - 6), 16, (0xFFFFFF, 26));
                     }
                 }
             }
-        }
-        for (i, &(t, c, r)) in a.teile.iter().enumerate() {
-            let (x, y, cw, ch) = rechteck(t, c, r);
-            if Some(i) == gezogen {
-                aufhellen(&mut p, x + 2, y + 2, cw - 4, ch - 4, 110);
+            for (i, &(t, c, r)) in a.teile.iter().enumerate() {
+                let (x, y, cw, ch) = rechteck(t, c, r);
+                ui::z_schleier(z, (x + 3, y + 3, cw - 6, ch - 6), 16, (0xFFFFFF, if Some(i) == gezogen { 150 } else { 60 }));
             }
-            rahmen(&mut p, x + 2, y + 2, cw - 4, ch - 4, if Some(i) == gezogen { 0xFFFFFF } else { 0xA8B8D0 });
-        }
+        });
     }
     let mut knoepfe = Vec::new();
     for (i, a) in desktop_programme().iter().enumerate() {
         let Some((x, y, zw, zh)) = lage.app(i, a.programm) else { continue };
         if ordnen.is_none() {
-            knoepfe.push(((x as u32) << 16 | (zw - 1) as u32, (y as u32) << 16 | (zh - 1) as u32, 0x4000_0000 | (10 + i as u32)));
+            knoepfe.push((10 + i as u32, (x, y, zw, zh)));
         }
-        let z0 = sys::zeit_ns();
-        let s = symbol(a.symbol, SYM);
-        let z1 = sys::zeit_ns();
-        // Alpha über den bekannten Untergrund mischen (wie bild_auf)
-        let (sx, sy) = (x + (zw - SYM as i32) / 2, y + 4);
-        for yy in 0..s.h as i32 {
-            for xx in 0..s.w as i32 {
-                let (px, py) = (sx + xx, sy + yy);
-                if px < 0 || py < 0 || px >= w || py >= h {
-                    continue;
-                }
-                let q = s.px[(yy as u32 * s.w + xx as u32) as usize];
-                let al = q >> 24;
-                let u = hg_farbe(px, py);
-                let k = |sh: u32| ((q >> sh & 255) * al + (u >> sh & 255) * (255 - al)) / 255;
-                p.px[py as usize * bw + px as usize] = zu565(k(16) << 16 | k(8) << 8 | k(0));
+        let s = crate::symbole::holen(a.symbol, SYM);
+        if alt {
+            sys::malen(|z| crate::alt::zelle_zeichnen(z, &s, a.name(), (x, y, zw, zh)));
+            continue;
+        }
+        let (cx, ty) = (x + zw / 2, y + 8 + SYM + 10);
+        let farbe = schrift_auf(k, (x + 8, ty - 8, zw - 16, 16));
+        sys::malen(|z| {
+            crate::symbole::zeichnen(z, &s, cx, y + 6 + SYM / 2, SYM, k, (0, 0), false);
+            if farbe == 0xFFFFFF {
+                // leichter Schatten: auch über unruhigen Bildern lesbar
+                ui::z_mitte(z, x + 2, ty + 1, zw - 2, ui::Schrift::Klein, a.name(), kern::thema::misch(z.lesen(cx, ty + 9), 0, 150));
             }
-        }
-        let z2 = sys::zeit_ns();
-        // Beschriftung mit Schatten (wie text_schatten, Schrift 8×16 UTF-8)
-        let t: String = a.name().chars().take(13).collect();
-        let tw = 8 * t.chars().count() as i32;
-        let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, t.chars().count());
-        let mut z = kern::grafik::Zeichner::neu(&mut p);
-        for (dx, farbe) in [(1, 0x101010), (0, 0xFF_FFFF)] {
-            let c = zu565(farbe);
-            kern::schrift::zeichnen(
-                &zeichen,
-                kern::schrift::Kodierung::Utf8,
-                1,
-                x + (zw - tw) / 2 + dx,
-                y + 8 + SYM as i32 + dx,
-                &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c),
-                None,
-            );
-        }
-        t_sym += z1 - z0;
-        t_misch += z2 - z1;
-        t_text += sys::zeit_ns() - z2;
+            ui::z_mitte(z, x + 1, ty, zw - 2, ui::Schrift::Klein, a.name(), farbe);
+        });
     }
     // Z50/Z55: Widgets an ihrer Stelle im Raster
     let kacheln = lage.widgets();
-    for &(k, (x, y, kw, kh)) in &kacheln {
-        let mut z = kern::grafik::Zeichner::neu(&mut p);
-        crate::widgets::zeichnen(&mut z, x, 0, stand, &[(k, y, kh)]);
+    for &(art, l) in &kacheln {
+        crate::widgets::malen(art, l, stand, k);
         if ordnen.is_none() {
-            let i = crate::widgets::ALLE.iter().position(|&a| a == k).unwrap_or(0) as u32;
-            knoepfe.push(((x as u32) << 16 | (kw - 1) as u32, (y as u32) << 16 | (kh - 1) as u32, 0x4000_0000 | (WIDGET_KNOPF + i)));
+            let i = crate::widgets::ALLE.iter().position(|&a| a == art).unwrap_or(0) as u32;
+            knoepfe.push((WIDGET_KNOPF + i, l));
         }
     }
-    let widgets_da = !kacheln.is_empty();
     // Z55: Hinweis unten (deckt nur die Beschriftung der letzten Zeile)
-    if ordnen.is_some() {
-        let y0 = h - LEISTE_H - 24;
-        let mut z = kern::grafik::Zeichner::neu(&mut p);
-        z.fuellen565(0, y0, w, 24, zu565(0x1C2838));
-        z.fuellen565(0, y0, w, 1, zu565(0x6F8FC0));
-        let t = kern::sprache::t("Drag to move  -  tap to finish", "Ziehen: verschieben  -  Tippen: fertig");
-        let n = t.chars().count();
-        let zeichen = kern::schrift::zeichen(t.as_bytes(), kern::schrift::Kodierung::Utf8, false, n);
-        let c = zu565(0xFFFFFF);
-        kern::schrift::zeichnen(&zeichen, kern::schrift::Kodierung::Utf8, 1, (w - 8 * n as i32) / 2, y0 + 4, &mut |rx, ry, rw, rh| z.fuellen565(rx, ry, rw, rh, c), None);
+    if ordnen.is_some() && alt {
+        sys::malen(|z| crate::alt::anordnen_hinweis(z, w, h));
+    } else if ordnen.is_some() {
+        let t = kern::sprache::t("Drag to move, tap to finish", "Ziehen zum Verschieben, Tippen zum Beenden");
+        let b = kern::glatt::breite(ui::Schrift::KleinFett, t) + 36;
+        let l = ((w - b) / 2, h - LEISTE_H - 32, b, 28);
+        sys::malen(|z| {
+            ui::z_glas(z, l, 14, &f.feld, k, (0, 0), true);
+            ui::z_mitte(z, l.0, l.1 + 14, b, ui::Schrift::KleinFett, t, f.text);
+        });
     }
-    let z_aus = sys::zeit_ns();
-    let roh: Vec<u8> = p.px.iter().flat_map(|v| v.to_le_bytes()).collect();
-    sys::neuzeichnen(1);
-    sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
-    sys::palettenbild(&roh, (bw as u32) << 16 | bh as u32, 0, 16, &[], 0);
-    for (kx, ky, id) in knoepfe {
-        sys::knopf(kx, ky, id, 0);
+    for (id, l) in knoepfe {
+        ui::ziel(id, l);
     }
     sys::zeichenflaeche_setzen(ordnen.map(|_| (0, 0, w, h - LEISTE_H)));
     sys::neuzeichnen(2);
     ICON_GEZEICHNET.store(true, core::sync::atomic::Ordering::Relaxed);
-    sys::debug_text(&format!(
-        "@icon: gezeichnet in {} ms (Grund {}, Symbole {}, Mischen {}, Text {}, Ausgabe {})\n",
-        (sys::zeit_ns() - t0) / 1_000_000,
-        t_grund / 1_000_000,
-        t_sym / 1_000_000,
-        t_misch / 1_000_000,
-        t_text / 1_000_000,
-        (sys::zeit_ns() - z_aus) / 1_000_000
-    ));
-    widgets_da
+    sys::debug_text(&format!("@icon: gezeichnet in {} ms\n", (sys::zeit_ns() - t0) / 1_000_000));
+    !kacheln.is_empty()
 }
 
 /// Z50: Bildschirm-Mitte der Widget-Kachel `k` (Lage wie beim Zeichnen);
@@ -932,26 +957,39 @@ pub fn icon() {
     let (w, h) = bildschirm();
     sys::maske(0x05);
     let mut erst = true;
-    // Hintergrund nur neu berechnen, wenn er sich geändert hat
-    let mut bild: Option<(crate::konfig::Hintergrund, Grund)> = None;
+    // Z81: Hintergrund, Design und Stil, wie zuletzt aufgebaut
+    let mut aufbau: Option<Aufbau> = None;
+    ICON_PID.store(kern::eigene_pid().unwrap_or(0), R);
     // Z50: Stand der Widgets; jede Sekunde prüfen, bei Änderung neu zeichnen
     let mut stand = crate::widgets::stand();
     let mut widgets_da = false;
     // Z55: Modus „Anordnen“
     let mut ordnen: Option<Ordnen> = None;
-    let zeichnen = |bild: &Option<(crate::konfig::Hintergrund, Grund)>, stand: &crate::widgets::Stand, ordnen: &Option<Ordnen>| -> bool {
-        let Some((_, b)) = bild else { return false };
+    let mut ersatz: Option<kern::grafik::Puffer> = None;
+    let mut versuch = 0u32;
+    let zeichnen = |stand: &crate::widgets::Stand, ordnen: &Option<Ordnen>, ersatz: &Option<kern::grafik::Puffer>| -> bool {
         match ordnen {
             Some(o) => {
                 let (l, gezogen) = ordnen_lage(o);
-                icon_zeichnen(w, h, b, stand, &l, Some(gezogen))
+                icon_zeichnen(w, h, stand, &l, Some(gezogen), ersatz.as_ref())
             }
-            None => icon_zeichnen(w, h, b, stand, &lage(h, stand), None),
+            None => icon_zeichnen(w, h, stand, &lage(h, stand), None, ersatz.as_ref()),
         }
     };
     loop {
         match sys::warte_ereignis_max(100) {
             0 => {
+                // Z81: Design „Automatisch“ – abends dunkel, morgens hell
+                if crate::konfig::dunkel_soll() != kern::dunkel::AN.load(R) {
+                    aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
+                    continue;
+                }
+                // Glas fehlt: alle 5 s nachsehen, ob jetzt Platz ist
+                versuch = (versuch + 1) % 5;
+                if ersatz.is_some() && versuch == 0 && sys::system_platz_fuer(w as usize * h as usize * 2 + 1024, w as usize * h as usize * 2 + 512 * 1024) {
+                    aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
+                    continue;
+                }
                 // Review Z51: auch ohne sichtbare Kachel prüfen (z. B. Wecker
                 // eben eingeschaltet → Wecker-Kachel erscheint)
                 if crate::widgets::AN.load(R) != 0 || crate::widgets::AN.load(R) != stand.an {
@@ -960,21 +998,28 @@ pub fn icon() {
                     }
                     let s = crate::widgets::stand();
                     if s != stand {
+                        // Lage gleich, nur der Inhalt anders: nur die Kacheln
+                        if ordnen.is_none() && widgets_da && s.sichtbar() == stand.sichtbar() {
+                            kacheln_erneuern(h, &stand, &s);
+                            stand = s;
+                            continue;
+                        }
                         stand = s;
-                        widgets_da = zeichnen(&bild, &stand, &ordnen);
+                        widgets_da = zeichnen(&stand, &ordnen, &ersatz);
                     }
                 }
             }
             1 => {
-                let hg = crate::konfig::hintergrund();
-                if bild.as_ref().is_none_or(|(k, _)| *k != hg) {
-                    // altes Bild zuerst freigeben (M6: nicht zwei auf einmal)
-                    drop(bild.take());
-                    let b = hintergrund_grund(&hg, w, h);
-                    bild = Some((hg, b));
+                // geändertes Aussehen: umschalten, danach kommt das nächste
+                // Neuzeichnen (für alle Fenster)
+                if AUSSEHEN_NEU.swap(false, R) || aufbau.is_none() {
+                    aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
+                    if !erst {
+                        continue;
+                    }
                 }
                 stand = crate::widgets::stand();
-                widgets_da = zeichnen(&bild, &stand, &ordnen);
+                widgets_da = zeichnen(&stand, &ordnen, &ersatz);
                 if erst {
                     sys::fensterebene(2, u32::MAX, (-2i32) as u32);
                     erst = false;
@@ -986,7 +1031,7 @@ pub fn icon() {
                 if ordnen.is_some() && k & 0xFF == 0 && (k >> 8) & 0xFF == 27 {
                     ordnen = None;
                     ordnen_beenden();
-                    widgets_da = zeichnen(&bild, &stand, &ordnen);
+                    widgets_da = zeichnen(&stand, &ordnen, &ersatz);
                 }
             }
             3 => {
@@ -1015,7 +1060,7 @@ pub fn icon() {
                     }
                 }
                 if ordnen.is_some() {
-                    widgets_da = zeichnen(&bild, &stand, &ordnen);
+                    widgets_da = zeichnen(&stand, &ordnen, &ersatz);
                 }
             }
             6 => {
@@ -1026,10 +1071,21 @@ pub fn icon() {
                     ordnen_beenden();
                 }
                 if neu || fertig {
-                    widgets_da = zeichnen(&bild, &stand, &ordnen);
+                    widgets_da = zeichnen(&stand, &ordnen, &ersatz);
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Z81: Nur die Widget-Kacheln neu zeichnen, deren Inhalt sich geändert hat
+/// (jede Minute die Uhr) – der übrige Schreibtisch bleibt stehen.
+fn kacheln_erneuern(h: i32, alt: &crate::widgets::Stand, neu: &crate::widgets::Stand) {
+    let kulisse = kern::glas::desktop();
+    for (art, l) in lage(h, neu).widgets() {
+        if art.inhalt(alt) != art.inhalt(neu) {
+            crate::widgets::malen(art, l, neu, kulisse.as_deref());
         }
     }
 }
@@ -1038,549 +1094,6 @@ pub fn icon() {
 fn ordnen_beenden() {
     ORDNEN.store(false, R);
     sys::maske(0x05);
-}
-
-// ------------------------------------------------------------ @taskbar
-
-const START_W: i32 = 112;
-const FENSTER_W: i32 = 132;
-const KNOPF_START: u32 = 2;
-const KNOPF_TASTATUR: u32 = 3;
-/// Uhr: langer Druck = Bildschirmfoto (P6), kurzer Tipp = Kalender (Z35).
-const KNOPF_UHR: u32 = 4;
-/// WLAN-Anzeige (W6): öffnet Einstellungen → WLAN.
-const KNOPF_WLAN: u32 = 5;
-/// Breite der WLAN-Anzeige (Knopf 36 px, Vorschlag 4: vorher 32).
-const WLAN_W: i32 = 40;
-
-/// WLAN-Zustand für die Taskleiste: 0 = kein WLAN, sonst Bit 0 = vorhanden,
-/// 1 = verbunden, 2 = verbindet, 3..5 = Balken.
-pub fn wlan_stand() -> u32 {
-    if !kern::wlan::vorhanden() {
-        return 0;
-    }
-    let z = kern::wlan::zustand();
-    1 | u32::from(z.verbunden) << 1 | u32::from(z.verbindet) << 2 | u32::from(kern::wlan::balken(z.rssi)) << 3
-}
-const KNOPF_FENSTER: u32 = 100;
-/// Z18: „+N“ – mehr Fenster als Platz; jeder Tipp holt das nächste davon.
-pub const KNOPF_MEHR: u32 = 6;
-
-/// Breite der Akkuanzeige in der Taskleiste.
-const AKKU_W: i32 = 62;
-
-/// Schmalster Eintrag eines Fensters in der Taskleiste (Q2.3).
-const FENSTER_MIN_W: i32 = 56;
-
-/// Breite eines Fenstereintrags bei `anzahl` Fenstern und `frei` Pixeln.
-fn eintrag_breite(frei: i32, anzahl: usize) -> i32 {
-    (frei / anzahl.max(1) as i32).clamp(FENSTER_MIN_W, FENSTER_W)
-}
-
-/// Mitte des Eintrags `i` von `anzahl` Fenstern in der Taskleiste (Tests,
-/// Autopilot; ohne Akku, mit WLAN-Anzeige wie am Board).
-pub fn fenster_eintrag_mitte(i: usize, anzahl: usize) -> (i32, i32) {
-    let (w, h) = bildschirm();
-    let fw = eintrag_breite(w - START_W - (64 + 48 + WLAN_W), anzahl);
-    (START_W + 4 + i as i32 * fw + (fw - 6) / 2, h - LEISTE_H / 2)
-}
-
-/// Zeichnet die Leiste; liefert alle Fenster der Liste und die Slots der
-/// Fenster ohne eigenen Eintrag (hinter „+N“).
-/// `symbole`: schon entpackte 20-px-Programmsymbole (Index, Bild) im Heap
-/// der Taskleiste – höchstens eines je Programm.
-fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
-    let bg = farbe(0); // taskbar (dtp)
-    let tf = farbe(1); // taskbar_text
-    sys::neuzeichnen(1);
-    sys::fenster((w - 1) as u32, (y0 as u32) << 16 | (LEISTE_H - 1) as u32, 0x01_000000, 0, None);
-    sys::rechteck(w as u32, LEISTE_H as u32, bg);
-    sys::rechteck(w as u32, 1, 0xFFFFFF & (bg | 0x303030));
-    // Start
-    sys::knopf(2 << 16 | (START_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_START, 0x3A7AC0);
-    bild_auf(&symbol(49, 28), 8, 6, |_, _| 0x3A7AC0);
-    text(40, (LEISTE_H - 16) / 2, NAME, 0xFFFFFF);
-    // Fenster der Programme
-    // ohne Dienste, deren Fenster noch den Programmnamen tragen („@icon“,
-    // bevor es auf die unterste Ebene geht – sonst beim Start kurz sichtbar)
-    // Q2.3: auch ohne das Startmenü (es ist kein Programm) und in fester
-    // Reihenfolge nach dem Start – nach der Stapelreihenfolge sprangen die
-    // Einträge bei jedem Wechsel, derselbe Tipp traf ein anderes Programm
-    let menue: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@menu").map(|p| p.pid).collect();
-    let mut liste: Vec<_> =
-        sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@') && !menue.contains(&f.pid)).collect();
-    liste.sort_by_key(|f| (f.pid, f.tid));
-    // Symbol je Programm (schmale Einträge zeigen es statt langer Titel)
-    let programme = kern::liste();
-    let anw = anwendungen();
-    let symbol_von = |pid: u32| {
-        let name = programme.iter().find(|p| p.pid == pid).map(|p| p.name)?;
-        anw.iter().find(|a| a.programm == name).map(|a| a.symbol)
-    };
-    // Akkustand (nur wenn die Firmware misst, siehe board.rs) links neben
-    // dem Tastaturknopf
-    let akku = crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed);
-    // WLAN-Anzeige (W6) links davon, wenn es WLAN gibt
-    let wlan = wlan_stand();
-    // Akku 62 px: Symbol 28 + „100%“ 32 (mit 56 verdeckte der Tastaturknopf
-    // das „%“)
-    let rechts = 64 + 48 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
-    // Q2.3: Einträge schmaler, wenn mehr Fenster offen sind (vorher passten
-    // bei 640 px nur zwei – ein drittes Fenster war nicht erreichbar)
-    let fw = eintrag_breite(w - START_W - rechts, liste.len());
-    let platz = ((w - START_W - rechts) / fw).max(0) as usize;
-    // Z18: passen nicht alle, wird der letzte Platz „+N“ (vorher hatten die
-    // übrigen Fenster gar keinen Eintrag – minimiert waren sie verloren)
-    let sichtbar = if liste.len() > platz { platz.saturating_sub(1) } else { platz };
-    for (i, f) in liste.iter().take(sichtbar).enumerate() {
-        let x = START_W + 4 + i as i32 * fw;
-        // Vorschlag 11: aktiv deutlich heller mit weissem Streifen unten,
-        // minimiert mit gedämpfter Schrift
-        let c = if f.aktiv { 0x7E93C0 } else if f.minimiert { 0x3E4A63 } else { 0x4E5A75 };
-        // Knopf nach dem Fenster-Slot, nicht nach der Stelle in der Liste: ein
-        // Tipp während des Neuzeichnens trifft sonst bei gleichzeitig
-        // geschlossenem Fenster das nächste (Review Q2, Befund 6)
-        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_FENSTER + f.slot as u32, c);
-        if f.aktiv {
-            sys::rechteck(((x + 2) as u32) << 16 | (fw - 9) as u32, ((LEISTE_H - 7) as u32) << 16 | 2, 0xFFFFFF);
-        }
-        let farbe = if f.minimiert && !f.aktiv { 0xA0A8B8 } else { tf };
-        // Vorschlag 4: schmale Einträge (viele Fenster) mit Programmsymbol
-        // und den ersten Buchstaben – „Cal..“ und „Cal..“ waren nicht zu
-        // unterscheiden
-        let mut tx = x + 6;
-        if fw < 80 {
-            if let Some(s) = symbol_von(f.pid) {
-                // eigener Heap: kein weiterer Eintrag im gemeinsamen
-                // Zwischenspeicher je Programm (System-Heap); einmal
-                // entpackt bleibt es in der Taskleiste (Review Z26)
-                if !symbole.iter().any(|(i, _)| *i == s) {
-                    symbole.push((s, symbol_eigen(s, 20)));
-                }
-                if let Some((_, b)) = symbole.iter().find(|(i, _)| *i == s) {
-                    bild_auf(b, x + 4, (LEISTE_H - 20) / 2, |_, _| c);
-                }
-                tx = x + 26;
-            }
-        }
-        // Q1: zu lange Titel mit „..“ statt hart abgeschnitten (neben dem
-        // Symbol nur die ersten Buchstaben, ohne „..“)
-        let max = ((x + fw - 8 - tx) / 8).max(1) as usize;
-        let t: String = if f.titel.chars().count() <= max {
-            f.titel.clone()
-        } else if tx > x + 6 || max < 3 {
-            f.titel.chars().take(max).collect()
-        } else {
-            f.titel.chars().take(max - 2).collect::<String>() + ".."
-        };
-        text(tx, (LEISTE_H - 16) / 2, &t, farbe);
-    }
-    let verdeckt: Vec<usize> = liste.iter().skip(sichtbar).map(|f| f.slot).collect();
-    if !verdeckt.is_empty() && platz > 0 {
-        let x = START_W + 4 + sichtbar as i32 * fw;
-        let c = if liste.iter().skip(sichtbar).any(|f| f.aktiv) { 0x7887A6 } else { 0x4E5A75 };
-        sys::knopf((x as u32) << 16 | (fw - 6) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_MEHR, c);
-        text(x + 6, (LEISTE_H - 16) / 2, &format!("+{}", verdeckt.len()), tf);
-    }
-    if wlan != 0 {
-        let x = w - rechts + 2;
-        sys::knopf((x as u32) << 16 | (WLAN_W - 4) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_WLAN | 0x4000_0000, 0);
-        let (verbunden, verbindet, balken) = (wlan & 2 != 0, wlan & 4 != 0, (wlan >> 3 & 7) as u8);
-        for i in 0..4u8 {
-            let bh = 6 + i32::from(i) * 4;
-            let c = if verbunden && i < balken {
-                0xFFFFFF
-            } else if verbindet {
-                0xC8B060
-            } else {
-                0x6A7488
-            };
-            sys::rechteck(((x + 8 + i32::from(i) * 6) as u32) << 16 | 4, ((32 - bh) as u32) << 16 | bh as u32, c);
-        }
-        if !verbunden && !verbindet {
-            // getrennt: kleines rotes Kreuz
-            for d in 0..7 {
-                sys::rechteck(((x + 24 + d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
-                sys::rechteck(((x + 30 - d) as u32) << 16 | 1, ((10 + d) as u32) << 16 | 1, 0xE04040);
-            }
-        }
-    }
-    if akku <= 100 {
-        let ax = w - rechts + 4 + if wlan != 0 { WLAN_W } else { 0 };
-        let c = if akku < 20 { 0xE04040 } else { 0x60D070 };
-        sys::rechteck((ax as u32) << 16 | 22, 16 << 16 | 14, 0xD0D0D0);
-        sys::rechteck(((ax + 22) as u32) << 16 | 2, 20 << 16 | 6, 0xD0D0D0);
-        sys::rechteck(((ax + 1) as u32) << 16 | 20, 17 << 16 | 12, bg);
-        sys::rechteck(((ax + 2) as u32) << 16 | (u32::from(akku) * 18 / 100).max(1), 18 << 16 | 10, c);
-        let p = format!("{akku}%");
-        text(ax + 28, (LEISTE_H - 16) / 2, &p, tf);
-    }
-    // Bildschirmtastatur ein/aus
-    let kx = w - rechts + 2 + if akku <= 100 { AKKU_W } else { 0 } + if wlan != 0 { WLAN_W } else { 0 };
-    sys::knopf((kx as u32) << 16 | 42, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_TASTATUR, 0x4E5A75);
-    bild_auf(&symbol(118, 28), kx + 8, 6, |_, _| 0x4E5A75);
-    // Uhr (unsichtbarer Knopf: langer Druck = Bildschirmfoto, Tipp = Kalender)
-    sys::knopf(((w - 8 * 5 - 16) as u32) << 16 | (8 * 5 + 14) as u32, 3 << 16 | (LEISTE_H - 7) as u32, KNOPF_UHR | 0x4000_0000, 0);
-    let z = sys::uhrzeit();
-    let bcd = |v: u32| (v >> 4) * 10 + (v & 15);
-    let uhr = format!("{:02}:{:02}", bcd(z & 0xFF), bcd(z >> 8 & 0xFF));
-    text(w - 8 * 5 - 12, (LEISTE_H - 16) / 2, &uhr, tf);
-    sys::neuzeichnen(2);
-    (liste, verdeckt)
-}
-
-/// Taskleiste: immer oben, Arbeitsfläche ohne Leiste.
-pub fn taskbar() {
-    let (w, h) = bildschirm();
-    let y0 = h - LEISTE_H;
-    let eigen = kern::eigene_pid().unwrap_or(0);
-    sys::maske(0x07);
-    // Arbeitsfläche (48.6): maximierte Fenster lassen die Leiste frei
-    sys::stil(6, (w - 1) as u32, (y0 - 1) as u32, &mut []);
-    let mut liste = Vec::new();
-    let mut verdeckt: Vec<usize> = Vec::new();
-    let mut erst = true;
-    let mut letzte = (u32::MAX, Vec::new());
-    let mut symbole: Vec<(usize, Rgba)> = Vec::new();
-    // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
-    sys::fensterliste_beobachten();
-    loop {
-        let e = sys::warte_ereignis_max(50);
-        // Wecker der Uhr (A3) – klingelt auch, wenn die Uhr nicht offen ist
-        crate::uhr::wecker_pruefen();
-        // Z60: Termin-Erinnerungen (liest die Datei einmal je Minute)
-        crate::termine::pruefen();
-        // Z78: Sicherung auf die SD-Karte (startet nur ein Programm)
-        crate::sicherung::automatisch();
-        // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
-        let stand = (
-            sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
-            // Extremtest 06.12.: der ganze Stand je Fenster – eine Summe sah
-            // nicht, welches Fenster aktiv ist (nach einem Wechsel galt das
-            // vorige noch als aktiv, sein Eintrag minimierte statt nach vorn)
-            sys::fenster_liste().iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
-        );
-        match e {
-            1 => {
-                (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
-                // S1-Messung: Eintrag gezeichnet – wie lange nach der
-                // Änderung der Fensterliste (Log, am Board ausgewertet)
-                let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, core::sync::atomic::Ordering::Relaxed);
-                if m != 0 && !erst {
-                    let jetzt = (sys::zeit_ns() / 1_000_000) as u32 | 1;
-                    sys::debug_text(&format!("Taskleiste: Eintrag {} ms nach der Fensteränderung\n", jetzt.wrapping_sub(m)));
-                }
-                if erst {
-                    sys::fensterebene(2, u32::MAX, 1);
-                    erst = false;
-                }
-            }
-            3 => {
-                let k = sys::knopf_id();
-                let (id, rechts) = (k >> 8, k & 2 != 0);
-                match id {
-                    KNOPF_START => starten("@menu"),
-                    KNOPF_TASTATUR => sys::tastatur_umschalten(),
-                    // langer Druck auf die Uhr = Bildschirmfoto
-                    KNOPF_UHR if rechts => starten("@screenshot"),
-                    // kurzer Tipp: Kalender – ist er schon offen, nach vorne
-                    KNOPF_UHR => {
-                        // am Programm erkannt, nicht am Titel (der hängt an
-                        // der Sprache beim letzten Zeichnen)
-                        let pids: Vec<u32> = kern::liste().into_iter().filter(|p| p.name == "kalender" && !p.endet).map(|p| p.pid).collect();
-                        match sys::fenster_liste().into_iter().find(|f| pids.contains(&f.pid)) {
-                            Some(f) => {
-                                sys::minimieren(2, f.slot as u32);
-                            }
-                            None => starten("kalender"),
-                        }
-                    }
-                    KNOPF_WLAN => {
-                        let _ = kern::datei::starten("/sys/einstellungen", "wifi");
-                    }
-                    KNOPF_MEHR => {
-                        // nach dem aktiven der verdeckten Fenster das nächste
-                        // (reihum), sonst das erste
-                        let jetzt = sys::fenster_liste();
-                        let aktiv = verdeckt.iter().position(|&s| jetzt.iter().any(|f| f.slot == s && f.aktiv && !f.minimiert));
-                        let n = verdeckt.len();
-                        if let Some(&slot) = (0..n).map(|k| &verdeckt[(aktiv.map_or(0, |a| a + 1) + k) % n]).find(|&&s| jetzt.iter().any(|f| f.slot == s)) {
-                            sys::minimieren(2, slot as u32);
-                        }
-                    }
-                    id if id >= KNOPF_FENSTER => {
-                        // aktiv → minimieren, sonst nach vorne – nach dem
-                        // Stand von jetzt, nicht dem der letzten Zeichnung
-                        if liste.iter().any(|f| f.slot as u32 == id - KNOPF_FENSTER)
-                            && let Some(f) = sys::fenster_liste().into_iter().find(|f| f.slot as u32 == id - KNOPF_FENSTER)
-                        {
-                            sys::minimieren(if f.aktiv && !f.minimiert { 0 } else { 2 }, f.slot as u32);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-        if stand != letzte {
-            letzte = stand;
-            (liste, verdeckt) = leiste_zeichnen(w, y0, eigen, &mut symbole);
-        }
-    }
-}
-
-// ------------------------------------------------------------ @menu
-
-const ZEILE_M: i32 = 44;
-
-/// Gehört ins Startmenü-Ordner „Spiele“: die Vollbild-Spiele (Start per
-/// Neustart) und die Fenster-Spiele Zahlenschieber und Minenfeld.
-fn ist_spiel(programm: &str) -> bool {
-    programm.starts_with("@spiel_") || matches!(programm, "zahlenschieber" | "minenfeld" | "sudoku" | "vier" | "schlange" | "paare" | "solitaer" | "schach")
-}
-
-/// Z58: Netzwerk-Programme stehen im Unterordner „Netzwerk...“ von „Mehr
-/// Programme“ (sonst wird der Ordner höher als der Bildschirm).
-fn ist_netz(programm: &str) -> bool {
-    matches!(programm, "wlananalyse" | "netzwerk" | "wol" | "dateiserver" | "meshtastic" | "radio" | "fern" | "http_tcp_demo" | "netz_laden")
-}
-
-/// Weg vom Hauptmenü in den Ordner `ordner`: (Ordner, Eintrag) zum
-/// Antippen – „netz“ liegt in „Mehr Programme“ (für Tests, Autopilot).
-pub fn ordner_weg(ordner: &str) -> Vec<(&'static str, &'static str)> {
-    match ordner {
-        "" => vec![],
-        "netz" => vec![("", "@mehr"), ("mehr", "@netz")],
-        "mehr" => vec![("", "@mehr")],
-        "system" => vec![("", "@system")],
-        _ => vec![("", "@spiele")],
-    }
-}
-
-/// Alle Ordner des Startmenüs.
-pub const ORDNER: [&str; 5] = ["", "mehr", "spiele", "netz", "system"];
-
-/// Einträge des Startmenüs (Name, Programm, Symbol). `ordner`: "" = das
-/// Hauptmenü, "mehr" = Programme ohne Desktop-Symbol (Beispiele), "system" =
-/// Task-Manager, Bildschirmfoto, Touchpad-Modus, Neustart, "spiele" = die Spiele. Das
-/// Hauptmenü bleibt so bei höchstens 15 Einträgen (3 Spalten × 5 Zeilen über
-/// der Taskleiste).
-fn menue_eintraege(ordner: &str) -> Vec<(String, &'static str, usize)> {
-    let alle = anwendungen();
-    let eintrag = |a: &Anwendung| (a.name().to_string(), a.programm, a.symbol);
-    // Programme mit Desktop-Symbol, die nicht mehr ins Hauptmenü passen,
-    // stehen vorne im Ordner „Mehr Programme“ (Desktop-Symbol bleibt)
-    let (haupt, ueberlauf) = hauptmenue_programme(&alle);
-    match ordner {
-        "mehr" => {
-            let mut v: Vec<_> = ueberlauf.iter().map(|a| eintrag(a)).chain(alle.iter().filter(|a| !a.auf_desktop && !ist_spiel(a.programm) && !ist_netz(a.programm)).map(eintrag)).collect();
-            if alle.iter().any(|a| !a.auf_desktop && ist_netz(a.programm)) {
-                v.push((kern::sprache::t("Network...", "Netzwerk...").into(), "@netz", 33));
-            }
-            v
-        }
-        "netz" => alle.iter().filter(|a| !a.auf_desktop && ist_netz(a.programm)).map(eintrag).collect(),
-        "spiele" => alle.iter().filter(|a| ist_spiel(a.programm)).map(eintrag).collect(),
-        "system" => vec![
-            (kern::sprache::t("Task manager", "Task-Manager").into(), "taskmanager", 57),
-            (kern::sprache::t("Screenshot", "Bildschirmfoto").into(), "@screenshot", 70),
-            (if sys::eingabe::touchpad() { kern::sprache::t("Touchpad mode off", "Touchpad-Modus aus") } else { kern::sprache::t("Touchpad mode on", "Touchpad-Modus ein") }.into(), "@touchpad", 54),
-            // Z67: jederzeit in den Sperrbildschirm
-            (kern::sprache::t("Lock", "Sperren").into(), "@sperren", 132),
-            // Z54: Neustart hier (im Hauptmenü steht dafür „Suchen...“)
-            (kern::sprache::t("Restart", "Neustart").into(), "@neustart", 12),
-        ],
-        _ => {
-            // Z54: Suche zuerst
-            let mut eintraege: Vec<(String, &'static str, usize)> = vec![(kern::sprache::t("Search...", "Suchen...").into(), "@suche", 131)];
-            eintraege.extend(haupt.iter().map(|a| eintrag(a)));
-            if alle.iter().any(|a| ist_spiel(a.programm)) {
-                eintraege.push((kern::sprache::t("Games...", "Spiele...").into(), "@spiele", 35));
-            }
-            if !eintraege.iter().any(|e| e.1 == "info") {
-                eintraege.push((format!("{} {NAME}", kern::sprache::t("About", "Über")), "info", 113));
-            }
-            if !ueberlauf.is_empty() || alle.iter().any(|a| !a.auf_desktop && !ist_spiel(a.programm)) {
-                eintraege.push((kern::sprache::t("More programs...", "Mehr Programme...").into(), "@mehr", 2));
-            }
-            eintraege.push((kern::sprache::t("System...", "System...").into(), "@system", 6));
-            eintraege.push((kern::sprache::t("Sleep", "Ruhezustand").into(), "@ruhe", 76));
-            eintraege
-        }
-    }
-}
-
-/// Höchstens so viele Einträge hat das Hauptmenü (3 Spalten × 5 Zeilen
-/// über der Taskleiste; mit einer sechsten Zeile reicht es bis an den
-/// oberen Rand und deckt alles zu).
-pub const MENUE_MAX: usize = 15;
-
-/// Programme mit Desktop-Symbol für das Hauptmenü und der Überlauf, der
-/// in „Mehr Programme“ wandert (feste Einträge: Suchen, Spiele, Über, Mehr,
-/// System, Ruhezustand; Neustart steht unter System).
-fn hauptmenue_programme(alle: &[Anwendung]) -> (Vec<&Anwendung>, Vec<&Anwendung>) {
-    let mut progs: Vec<&Anwendung> = alle.iter().filter(|a| a.auf_desktop && !ist_spiel(a.programm)).collect();
-    let fest = |progs: &[&Anwendung], ueberlauf: bool| {
-        3 + usize::from(alle.iter().any(|a| ist_spiel(a.programm)))
-            + usize::from(!progs.iter().any(|a| a.programm == "info"))
-            + usize::from(ueberlauf || alle.iter().any(|a| !a.auf_desktop && !ist_spiel(a.programm)))
-    };
-    if progs.len() + fest(&progs, false) <= MENUE_MAX {
-        return (progs, Vec::new());
-    }
-    let platz = MENUE_MAX.saturating_sub(fest(&progs, true)).min(progs.len());
-    let ueberlauf = progs.split_off(platz);
-    (progs, ueberlauf)
-}
-
-/// Aufbau des Startmenüs: (Zeilen, Spaltenbreite, Breite, Höhe, y des
-/// Fensters). Bis 6 Einträge eine Spalte, bis 10 zwei, darüber drei
-/// schmalere (höchstens 5 Zeilen passen über die Taskleiste).
-fn menue_aufbau(n: usize, skin: i32) -> (i32, i32, i32, i32, i32) {
-    let (_, h) = bildschirm();
-    let spalten = match n {
-        0..=6 => 1,
-        7..=10 => 2,
-        _ => 3,
-    };
-    let sw = if spalten == 3 { 210 } else { 230 };
-    let zeilen = n.div_ceil(spalten) as i32;
-    let mw = sw * spalten as i32 + 10;
-    let mh = (skin + 5 + zeilen * ZEILE_M + 10).min(h - LEISTE_H);
-    (zeilen, sw, mw, mh, h - LEISTE_H - mh)
-}
-
-/// Bildschirm-Mitte des Eintrags `programm` im Hauptmenü bzw. im Ordner
-/// (`menue_eintrag_mitte_in("system", …)`) – für Tests und den Autopiloten,
-/// damit neue Programme sie nicht verschieben.
-pub fn menue_eintrag_mitte(programm: &str) -> Option<(i32, i32)> {
-    menue_eintrag_mitte_in("", programm)
-}
-
-/// Wie [`menue_eintrag_mitte`], im Ordner `ordner` ("", "mehr", "system",
-/// "spiele", "netz").
-pub fn menue_eintrag_mitte_in(ordner: &str, programm: &str) -> Option<(i32, i32)> {
-    let eintraege = menue_eintraege(ordner);
-    let i = eintraege.iter().position(|e| e.1 == programm)? as i32;
-    let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    let (zeilen, sw, _, _, my) = menue_aufbau(eintraege.len(), skin);
-    let (sp, ze) = (i / zeilen, i % zeilen);
-    Some((5 + 2 + sp * sw + (sw - 5) / 2, my + skin + 2 + ze * ZEILE_M + (ZEILE_M - 3) / 2))
-}
-
-/// Startmenü: Programme mit Symbol, „Über ESP32-OS“, Spielekonsole, Neustart.
-pub fn menu() {
-    // Parameter: Ordner („mehr“: Programme ohne Desktop-Symbol, „system“,
-    // „spiele“)
-    let eintraege = menue_eintraege(&kern::argumente());
-    let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
-    let (zeilen, sw, mw, mh, my) = menue_aufbau(eintraege.len(), skin);
-    sys::maske(0x07);
-    let zeichnen = || {
-        sys::neuzeichnen(1);
-        sys::fenster((mw - 1) as u32, (my as u32) << 16 | (mh - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(NAME));
-        for (i, (t, _, s)) in eintraege.iter().enumerate() {
-            let (sp, ze) = (i as i32 / zeilen, i as i32 % zeilen);
-            let (x, y) = (2 + sp * sw, 2 + ze * ZEILE_M);
-            sys::knopf((x as u32) << 16 | (sw - 5) as u32, (y as u32) << 16 | (ZEILE_M - 3) as u32, 10 + i as u32, 0xF4F4F4);
-            bild_auf(&symbol(*s, 32), x + 6, y + (ZEILE_M - 32) / 2 - 1, |_, _| 0xF4F4F4);
-            text(x + 46, y + (ZEILE_M - 16) / 2 - 1, t, 0x101010);
-            // UI: Ordner („Spiele...“, „System...“) mit Pfeil nach rechts
-            if matches!(eintraege[i].1, "@spiele" | "@mehr" | "@system" | "@netz") {
-                crate::pfeil_rechts(x + sw - 18, y + (ZEILE_M - 3) / 2, 0x707070);
-            }
-        }
-        sys::neuzeichnen(2);
-    };
-    let eigen = kern::eigene_tid();
-    let mut gezeigt = false;
-    // Fenster, deren Aktivierung ohne Tipp schon einmal abgewehrt wurde
-    let mut abgewehrt: Vec<(usize, u32)> = Vec::new();
-    // letzter Druck (globaler Tastenzustand, auch auf der Taskleiste)
-    let mut letzter_druck: Option<u64> = None;
-    // Taste beim Start als gedrückt annehmen: der Tipp auf den Startknopf
-    // hält sie oft noch – erst ein neuer Druck zählt
-    let mut war_unten = true;
-    // direkt gestartet (nicht über den Startknopf): soll offen sein
-    if !MENUE_ANGEFORDERT.swap(false, R) {
-        MENUE_ZUSTAND.store(MENUE_OFFEN, R);
-        if let Some(pid) = kern::eigene_pid() {
-            MENUE_PID.store(pid, R);
-        }
-    }
-    loop {
-        // Startknopf noch einmal gedrückt: zu (atomar – ein Tipp genau jetzt
-        // findet „schliesst“ und öffnet ein neues Menü)
-        if MENUE_ZUSTAND.compare_exchange(MENUE_ZU_ANGEFORDERT, MENUE_SCHLIESST, R, R).is_ok() {
-            return;
-        }
-        match sys::warte_ereignis_max(10) {
-            1 => {
-                zeichnen();
-                gezeigt = true;
-            }
-            3 => {
-                let id = sys::knopf_id() >> 8;
-                if id == 1 {
-                    MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
-                    return;
-                }
-                if let Some((_, p, _)) = id.checked_sub(10).and_then(|i| eintraege.get(i as usize)) {
-                    // erst zu, dann starten (ein Unterordner öffnet neu)
-                    MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
-                    starten(p);
-                    return;
-                }
-            }
-            _ => {}
-        }
-        // Bits 0–4: Tasten jetzt (global, auch Taskleiste), Bit 8: Druck seit
-        // dem letzten Abruf (an alle Programme ausser bei Ebene ≥ 1)
-        let maus = sys::maus(3);
-        let unten = maus & 1 != 0;
-        if (unten && !war_unten) || maus & 1 << 8 != 0 {
-            letzter_druck = Some(sys::zeit_ns());
-        }
-        war_unten = unten;
-        // Tipp neben das Menü (auch auf den Desktop, Ebene −1, der nie aktiv
-        // wird): zu. Die Taskleiste nicht – dort schaltet der Startknopf das
-        // Menü selbst, Einträge aktivieren ein Fenster (unten).
-        if maus & 1 << 8 != 0 && gezeigt {
-            let p = sys::maus(0);
-            let (x, y) = ((p >> 16) as i32, (p & 0xFFFF) as i32);
-            let (_, sh) = bildschirm();
-            let im_menue = x < mw && y >= my && y < my + mh;
-            if y < sh - LEISTE_H && !im_menue {
-                sys::debug_text("Startmenü: zu, Tipp daneben");
-                MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
-                return;
-            }
-        }
-        // Menü schliesst, sobald etwas anderes angetippt wird
-        let aktiv = sys::system(7, 0);
-        if gezeigt && eigen.is_some_and(|t| sys::system(21, t) != aktiv) && sys::fenster_liste().iter().any(|f| f.aktiv) {
-            let liste = sys::fenster_liste();
-            let Some(f) = liste.iter().find(|f| f.aktiv) else { continue };
-            // Fokuswechsel ohne Tipp in den letzten 500 ms kommt nicht vom
-            // Nutzer (neues Fenster eines langsam startenden Programms, oder
-            // ein Programm holt sich nach vorn): Menü einmal je Fenster
-            // wieder nach vorn, offen lassen. Extremtest X4: die Bild-Demo
-            // wurde 77 ms nach dem Öffnen aktiv und schloss das Menü.
-            let vom_nutzer = letzter_druck.is_some_and(|t| sys::zeit_ns().saturating_sub(t) < 500_000_000);
-            if !vom_nutzer && !abgewehrt.contains(&(f.slot, f.pid)) {
-                abgewehrt.push((f.slot, f.pid));
-                sys::debug_text(&format!("Startmenü: {} wurde ohne Tipp aktiv – Menü bleibt vorn", f.titel));
-                if let Some(t) = eigen {
-                    sys::system(3, sys::system(21, t));
-                }
-                continue;
-            }
-            // im Log, welches Fenster den Fokus nahm
-            sys::debug_text(&format!("Startmenü: zu, aktiv wurde {} (Slot {}, Ebene {})", f.titel, f.slot, f.ebene));
-            MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
-            return;
-        }
-    }
 }
 
 // ------------------------------------------------------------ @meldung
@@ -1595,63 +1108,70 @@ pub fn melden(titel: &str, text: &str) {
     }
 }
 
-/// Meldungsdialog (Parameter: „Titel\nText“), OK per Touch.
-/// Text einer Meldung auf Zeilen zu höchstens 38 Zeichen (320 px bei 8×16)
-/// umbrechen; Wörter über 38 Zeichen (Pfade, Panikmeldungen) werden hart
-/// geteilt, mehr als `max` Zeilen enden mit „..“ (das Fenster bliebe sonst
-/// nicht im Bild).
-pub fn meldung_zeilen(inhalt: &str, max: usize) -> Vec<String> {
-    const B: usize = 38;
-    let mut zeilen: Vec<String> = Vec::new();
-    for absatz in inhalt.split('\n') {
-        let mut z = String::new();
-        for wort in absatz.split(' ') {
-            let mut wort: Vec<char> = wort.chars().collect();
-            if z.chars().count() + wort.len() + 1 > B && !z.is_empty() {
-                zeilen.push(std::mem::take(&mut z));
-            }
-            while wort.len() > B {
-                zeilen.push(wort.drain(..B).collect());
-            }
-            if !z.is_empty() {
-                z.push(' ');
-            }
-            z.extend(wort);
-        }
-        zeilen.push(z);
-    }
+/// Text einer Meldung auf Zeilen von höchstens `breite` Punkten umbrechen;
+/// zu lange Wörter (Pfade, Panikmeldungen) werden geteilt, mehr als `max`
+/// Zeilen enden mit „…“ (das Fenster bliebe sonst nicht im Bild).
+pub fn meldung_zeilen(inhalt: &str, breite: i32, max: usize) -> Vec<String> {
+    let mut zeilen: Vec<String> = inhalt.split('\n').flat_map(|a| if a.is_empty() { vec![String::new()] } else { kern::glatt::umbrechen(ui::Schrift::Text, a, breite) }).collect();
     if zeilen.len() > max {
         zeilen.truncate(max);
         let l = zeilen.last_mut().expect("max >= 1");
-        while l.chars().count() > B - 2 {
-            l.pop();
-        }
-        l.push_str("..");
+        l.push_str(" …");
+        *l = kern::glatt::kuerzen(ui::Schrift::Text, l, breite);
     }
     zeilen
 }
 
+/// Zeilenabstand einer Meldung und Lage des Textes.
+const MELDUNG_ZEILE: i32 = 21;
+
+/// Meldungsdialog (Parameter: „Titel\nText“), OK per Touch.
 pub fn meldung() {
     let a = kern::argumente();
     let (titel, inhalt) = a.split_once('\n').unwrap_or((kern::sprache::t("Message", "Meldung"), a.as_str()));
     let (titel, inhalt) = (titel.to_string(), inhalt.to_string());
     let (sw, sh) = bildschirm();
-    let zeilen = meldung_zeilen(&inhalt, ((sh - LEISTE_H - 140) / 20).max(1) as usize);
-    let (w, h) = (400, 140 + zeilen.len() as i32 * 20);
+    let w = 420;
+    let zeilen = meldung_zeilen(&inhalt, w - 10 - 72 - 14, ((sh - LEISTE_H - 128) / MELDUNG_ZEILE).max(1) as usize);
+    let text_h = (zeilen.len() as i32 * MELDUNG_ZEILE).max(48);
+    let h = 48 + 6 + text_h + 10 + 44 + 8 + 5;
     let (x, y) = ((sw - w) / 2, ((sh - LEISTE_H - h) / 2).max(0));
+    let ok: ui::Lage = (w - 10 - 110 - 8, 6 + text_h + 10, 110, 42);
+    let mut stil = kern::thema::oldschool();
     loop {
         match sys::warte_ereignis() {
             1 => {
+                let f = ui::farben();
+                let alt = kern::thema::oldschool();
+                let (x, y, w, h) = if alt { crate::alt::meldung_lage(&inhalt) } else { (x, y, w, h) };
+                if core::mem::replace(&mut stil, alt) != alt {
+                    sys::fenster_bewegen(x, y, w - 1, h - 1);
+                }
+                if alt {
+                    sys::neuzeichnen(1);
+                    sys::fenster((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(&titel));
+                    crate::alt::meldung_zeichnen(&inhalt);
+                    sys::neuzeichnen(2);
+                    continue;
+                }
                 sys::neuzeichnen(1);
                 sys::fenster((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(&titel));
-                bild_auf(&symbol(14, 48), 10, 10, |_, _| 0xF4F4F4);
-                for (i, z) in zeilen.iter().enumerate() {
-                    text(70, 14 + i as i32 * 20, z, 0x202020);
-                }
-                let by = 14 + zeilen.len() as i32 * 20 + 14;
-                sys::knopf(((w - 10 - 110 - 10) as u32) << 16 | 109, (by as u32) << 16 | 39, 2, 0x3A7AC0);
-                text(w - 10 - 110 - 10 + 47, by + 12, "OK", 0xFFFFFF);
+                sys::malen(|z| {
+                    ui::z_schleier(z, (12, 6, 44, 44), 22, (kern::thema::akzent(), 36));
+                    ui::z_zeichen(z, 34, 28, 24, Zeichen::Info, kern::thema::akzent_text());
+                    for (i, s) in zeilen.iter().enumerate() {
+                        ui::z_text(z, 72, 6 + i as i32 * MELDUNG_ZEILE + MELDUNG_ZEILE / 2 + if zeilen.len() == 1 { 12 } else { 0 }, w - 90, ui::Schrift::Text, s, f.text);
+                    }
+                });
+                ui::knopf(2, ok, ui::Art::Haupt, "OK");
                 sys::neuzeichnen(2);
+            }
+            2 => {
+                // Enter oder Esc schliesst
+                let c = sys::taste();
+                if c & 0xFF == 0 && matches!((c >> 8) & 0xFF, 13 | 27) {
+                    return;
+                }
             }
             3 => {
                 let id = sys::knopf_id() >> 8;
@@ -1715,44 +1235,66 @@ const BOARD_NAME: &str = "Guition JC4880P443C_I_W";
 
 /// „Läuft seit 2 h 05 min“ aus Sekunden seit dem Start.
 pub fn laufzeit_text(s: u64) -> String {
+    format!("{} {}", kern::sprache::t("Running for", "Läuft seit"), laufzeit_wert(s))
+}
+
+/// „2 h 05 min“ aus Sekunden.
+fn laufzeit_wert(s: u64) -> String {
     let (t, h, m) = (s / 86_400, s / 3600 % 24, s / 60 % 60);
-    let wert = if t > 0 {
+    if t > 0 {
         format!("{t} {} {h} h", kern::sprache::t(if t == 1 { "day" } else { "days" }, if t == 1 { "Tag" } else { "Tage" }))
     } else if h > 0 {
         format!("{h} h {m:02} min")
     } else {
         format!("{m} min")
-    };
-    format!("{} {wert}", kern::sprache::t("Running for", "Läuft seit"))
+    }
 }
 
 /// Info-Dialog „Über ESP32-OS“.
 pub fn info() {
-    let programme = kern::liste().len();
-    let zeilen = [
-        format!("Version {VERSION}"),
-        kern::sprache::t("KolibriOS system functions native,", "KolibriOS-Systemfunktionen nativ,").to_string(),
-        kern::sprache::t("without emulator", "ohne Emulator").to_string(),
-        BOARD_NAME.to_string(),
-        format!("{} {programme}", kern::sprache::t("Running programs:", "Laufende Programme:")),
-        kern::sprache::t("KolibriOS parts: GPL-2.0 (LICENSE)", "KolibriOS-Teile: GPL-2.0 (LICENSE)").to_string(),
-    ];
-    let (w, h) = (440, 280);
+    let t = kern::sprache::t;
+    let mut stil = kern::thema::oldschool();
     loop {
         match sys::warte_ereignis() {
             1 => {
-                sys::neuzeichnen(1);
-                sys::fenster(100 << 16 | (w - 1), 20 << 16 | (h - 1), 0x33 << 24 | 0xF4F4F4, 0, Some(&format!("{} {NAME}", kern::sprache::t("About", "Über"))));
-                bild_auf(&symbol(49, 64), 10, 10, |_, _| 0xF4F4F4);
-                text_gross(90, 18, NAME, 0x1A3A6A, 2);
-                for (i, z) in zeilen.iter().enumerate() {
-                    text(90, 58 + i as i32 * 20, z, 0x202020);
+                let f = ui::farben();
+                let alt = kern::thema::oldschool();
+                let (x, y, w, h) = if alt { crate::alt::INFO } else { (92, 18, 456, 276) };
+                let titel = format!("{} {}", t("About", "Über"), name());
+                if core::mem::replace(&mut stil, alt) != alt {
+                    sys::titel(&titel);
+                    sys::fenster_bewegen(x, y, w - 1, h - 1);
                 }
-                // Laufzeit seit dem Start (beim Zeichnen bestimmt)
-                text(90, 58 + zeilen.len() as i32 * 20, &laufzeit_text(sys::zeit_ns() / 1_000_000_000), 0x202020);
-                sys::knopf(320 << 16 | 99, 182 << 16 | 39, 2, 0x3A7AC0);
-                text(320 + 42, 182 + 12, "OK", 0xFFFFFF);
+                sys::neuzeichnen(1);
+                sys::fenster((x as u32) << 16 | (w - 1) as u32, (y as u32) << 16 | (h - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(&titel));
+                if alt {
+                    crate::alt::info_zeichnen(BOARD_NAME);
+                    sys::neuzeichnen(2);
+                    continue;
+                }
+                bild_auf(&logo(72), 18, 6, |_, _| 0);
+                let frei = kern::system_frei();
+                let rechts = if (frei as u64) < 1 << 32 { crate::einstellungen::mb(frei as u64) } else { "-".into() };
+                let programme = kern::liste().len().to_string();
+                let laeuft = laufzeit_wert(sys::zeit_ns() / 1_000_000_000);
+                sys::malen(|z| {
+                    ui::z_text(z, 106, 26, 330, ui::Schrift::Gross, NAME, f.text);
+                    ui::z_text(z, 106, 50, 330, ui::Schrift::Text, &format!("Version {VERSION}"), f.text2);
+                    ui::z_text(z, 106, 70, 330, ui::Schrift::Klein, t("Runs KolibriOS programs, without emulator", "Führt KolibriOS-Programme aus, ohne Emulator"), f.text2);
+                });
+                let zeilen = [(t("Device", "Gerät"), BOARD_NAME), (t("Running for", "Läuft seit"), laeuft.as_str()), (t("Running programs", "Laufende Programme"), programme.as_str()), (t("Free memory", "Freier Speicher"), rechts.as_str())];
+                for (i, (name, wert)) in zeilen.iter().enumerate() {
+                    ui::wert_zeile(0, (16, 90 + i as i32 * 24, 414, 24), name, wert, i < 3);
+                }
+                sys::malen(|z| ui::z_text(z, 16, 206, 300, ui::Schrift::Klein, t("KolibriOS parts: GPL-2.0", "KolibriOS-Teile: GPL-2.0"), f.text2));
+                ui::knopf(2, (330, 186, 104, 38), ui::Art::Haupt, "OK");
                 sys::neuzeichnen(2);
+            }
+            2 => {
+                let c = sys::taste();
+                if c & 0xFF == 0 && matches!((c >> 8) & 0xFF, 13 | 27) {
+                    return;
+                }
             }
             3 => {
                 let id = sys::knopf_id() >> 8;
@@ -1767,7 +1309,6 @@ pub fn info() {
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     fn laufzeit() {
         // Sprache nicht umstellen (gilt für alle Tests im Prozess)
@@ -1781,46 +1322,20 @@ mod tests {
         assert_eq!(laufzeit_text(600 * 86_400 + 7_500), format!("{v} 600 {} 2 h", tag("days", "Tage")));
     }
 
-    #[test]
-    fn hauptmenue_hoechstens_15() {
-        let a = |programm, auf_desktop| Anwendung { programm, titel: programm, titel_de: programm, symbol: 0, auf_desktop };
-        let mut alle: Vec<Anwendung> = ["info", "a", "b", "c", "d", "e", "f", "g", "h", "browser"].into_iter().map(|p| a(p, true)).collect();
-        alle.push(a("appstore", false));
-        alle.push(a("@spiel_doom", true));
-        // 10 Programme + Suchen, Spiele, Mehr, System, Ruhe = 15: alles passt
-        let (h, u) = hauptmenue_programme(&alle);
-        assert_eq!((h.len(), u.len()), (10, 0));
-        // ein elftes Programm wandert nach „Mehr Programme“
-        alle.push(a("malen", true));
-        let (h, u) = hauptmenue_programme(&alle);
-        assert_eq!((h.len(), u.iter().map(|a| a.programm).collect::<Vec<_>>()), (10, vec!["malen"]));
-        assert_eq!(h.len() + 5, MENUE_MAX);
-    }
-
-    /// Z4–Z8: Der Ordner „Spiele“ passt ebenfalls (höchstens 15 Einträge).
-    #[test]
-    fn spieleordner_passt() {
-        let n = crate::anwendungen().iter().filter(|a| ist_spiel(a.programm)).count();
-        assert!((10..=MENUE_MAX).contains(&n), "{n} Spiele");
-    }
-
     use super::*;
 
     #[test]
     fn meldung_bricht_lange_woerter_und_zeilen() {
-        let pfad = "/sd0/1/ESP32-OS/Programme/ein_sehr_langer_ordnername/noch_einer/programm.kex";
-        let z = meldung_zeilen(&format!("Absturz in {pfad}"), 8);
-        assert!(z.iter().all(|z| z.chars().count() <= 38), "{z:?}");
+        let passt = |z: &[String]| z.iter().all(|z| kern::glatt::breite(ui::Schrift::Text, z) <= 320);
+        let pfad = "/sd0/1/ESP32-OS/Programme/ein_sehr_langer_ordnername/noch_einer/und_noch_viel_mehr/programm.kex";
+        let z = meldung_zeilen(&format!("Absturz in {pfad}"), 320, 8);
+        assert!(passt(&z) && z.len() >= 2, "{z:?}");
         assert_eq!(z.concat().replace(' ', ""), format!("Absturzin{pfad}"));
-        assert_eq!(meldung_zeilen("kurz und gut", 8), ["kurz und gut"]);
-        // Umlaute zählen als ein Zeichen
-        let u = "ä".repeat(40);
-        assert_eq!(meldung_zeilen(&u, 8), ["ä".repeat(38), "ä".repeat(2)]);
-        // zu viele Zeilen: abgeschnitten mit „..“
-        let viel = "zeile\n".repeat(20);
-        let z = meldung_zeilen(&viel, 5);
-        assert_eq!(z.len(), 5);
-        assert_eq!(z[4], "zeile..");
+        assert_eq!(meldung_zeilen("kurz und gut", 320, 8), ["kurz und gut"]);
+        // zu viele Zeilen: abgeschnitten mit „…“
+        let z = meldung_zeilen(&"zeile\n".repeat(20), 320, 5);
+        assert_eq!((z.len(), z[4].as_str()), (5, "zeile …"));
+        assert!(passt(&meldung_zeilen(&"wort ".repeat(400), 320, 6)));
     }
 
     /// O1: Die beim Bauen zerlegten Symbole stimmen mit dem Streifen überein.

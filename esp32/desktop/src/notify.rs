@@ -11,6 +11,7 @@
 //! A E W O N I F C M D S.
 
 use crate::shell::bildschirm;
+use crate::ui::{self, Schrift, Zeichen};
 use kern::sys;
 use std::sync::Mutex;
 
@@ -39,6 +40,44 @@ fn platz_belegen(pid: u32) -> u32 {
     })
 }
 
+/// Z90: gezeigte Meldungen, die neuste zuerst – für die Liste in den
+/// Schnelleinstellungen. Inhalt nur im Kern-Abschnitt anlegen (System-Heap).
+static VERLAUF: Mutex<Vec<Eintrag>> = Mutex::new(Vec::new());
+/// So viele bleiben.
+const VERLAUF_MAX: usize = 20;
+/// Noch nicht in der Liste angesehen (Punkt bei der Uhr der Taskleiste).
+pub static UNGELESEN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Eintrag {
+    /// Sekunden seit 1970 (UTC)
+    pub zeit: i64,
+    pub symbol: Option<char>,
+    pub titel: String,
+    pub text: String,
+}
+
+fn merken(n: &Notiz) {
+    let e = Eintrag { zeit: kern::zeit::unix(), symbol: n.symbol, titel: n.ganz.0.clone(), text: n.ganz.1.clone() };
+    kern::kern_abschnitt(|| {
+        let mut v = VERLAUF.lock().unwrap_or_else(|e| e.into_inner());
+        v.insert(0, e.clone());
+        v.truncate(VERLAUF_MAX);
+    });
+    UNGELESEN.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Kopie der Liste im Heap des Aufrufers.
+pub fn verlauf() -> Vec<Eintrag> {
+    crate::shell::sperre_vorbereiten(&VERLAUF);
+    kern::geschuetzt(|| VERLAUF.lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
+pub fn verlauf_leeren() {
+    kern::kern_abschnitt(|| *VERLAUF.lock().unwrap_or_else(|e| e.into_inner()) = Vec::new());
+    UNGELESEN.store(0, core::sync::atomic::Ordering::Relaxed);
+}
+
 fn platz_freigeben(pid: u32) {
     kern::kern_abschnitt(|| PLAETZE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, _)| *p != pid));
 }
@@ -53,6 +92,8 @@ const ZU_NACH: u32 = 400;
 #[derive(Debug, Default, PartialEq)]
 pub struct Notiz {
     pub zeilen: Vec<String>,
+    /// Titel und Text ohne Umbruch (für die Liste der Mitteilungen)
+    pub ganz: (String, String),
     /// erste Zeile als Titel (fett)
     pub titel: bool,
     /// schliesst sich nicht selbst (d)
@@ -106,6 +147,11 @@ pub fn zerlegen(a: &str) -> Notiz {
     if n.bleibt && n.klick_fest {
         n.klick_fest = false;
     }
+    let (titel, rest) = match text.split_once('\n') {
+        Some((t, r)) if n.titel => (t, r),
+        _ => (text.as_str(), ""),
+    };
+    n.ganz = (titel.replace('\n', " "), rest.replace('\n', " "));
     // Zeilen umbrechen (an Wortgrenzen, sonst hart)
     for absatz in text.split('\n') {
         let mut z = String::new();
@@ -129,56 +175,66 @@ pub fn zerlegen(a: &str) -> Notiz {
 }
 
 /// Farbe und Zeichen des Symbols.
-fn symbol(s: char) -> (u32, &'static str) {
+pub(crate) fn symbol(s: char) -> (u32, Zeichen) {
+    let f = ui::farben();
     match s {
-        'I' => (0x2A6F_D6, "i"),
-        'E' => (0xD63A_2A, "!"),
-        'W' => (0xE89A_1C, "!"),
-        'O' => (0x2E9E_44, "OK"),
-        'N' => (0x3A8A_C0, "N"),
-        'F' => (0xC8A0_30, "F"),
-        'M' => (0x6A5A_C8, "@"),
-        'D' => (0x2E9E_44, "v"),
-        'S' => (0x9A4A_B0, "S"),
-        'C' => (0x6A70_80, "C"),
-        _ => (0x6A70_80, "A"),
+        'I' => (kern::thema::akzent(), Zeichen::Info),
+        'E' => (f.rot, Zeichen::Warnung),
+        'W' => (0xD9822B, Zeichen::Warnung),
+        'O' => (f.gruen, Zeichen::Haken),
+        'N' => (kern::thema::akzent(), Zeichen::Funk),
+        'F' => (0xC79A2E, Zeichen::Ordner),
+        'M' => (0x6A5AC8, Zeichen::Teilen),
+        'D' => (f.gruen, Zeichen::Laden),
+        'S' => (0x9A4AB0, Zeichen::Lautsprecher),
+        'C' => (0x6A7080, Zeichen::Zahnrad),
+        _ => (0x6A7080, Zeichen::Glocke),
     }
 }
 
-fn text(x: i32, y: i32, t: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
-}
+/// Zeilenabstand des Textes.
+const ZEILE: i32 = 18;
 
 fn hoehe(n: &Notiz) -> i32 {
-    (24 + n.zeilen.len() as i32 * 18).clamp(56, 4 * PLATZ_H)
+    (26 + n.zeilen.len() as i32 * ZEILE).clamp(56, 4 * PLATZ_H)
 }
 
-fn zeichnen(n: &Notiz, x: i32, y: i32) {
+/// Meldung als Glasplatte; `k` = was darunter liegt.
+fn zeichnen(n: &Notiz, x: i32, y: i32, k: Option<&kern::glas::Kulisse>) {
     let h = hoehe(n);
+    let f = ui::farben();
     sys::neuzeichnen(1);
     // Stil 1: nur der Bereich, gezeichnet wird alles selbst
     sys::fenster((x as u32) << 16 | (BREITE - 1) as u32, (y as u32) << 16 | (h - 1) as u32, 0x01 << 24, 0, None);
     // Titel mit dem Text (für Tests und den Task-Manager); „@“ hält die
     // Meldung aus der Taskleiste
     sys::titel(&format!("@notify: {}", n.zeilen.join(" ")));
-    sys::rechteck(BREITE as u32, h as u32, 0x40_4450);
-    sys::rechteck(1 << 16 | (BREITE - 2) as u32, 1 << 16 | (h - 2) as u32, 0xF8_F8F8);
-    let tx = if let Some(s) = n.symbol {
-        let (farbe, zeichen) = symbol(s);
-        sys::rechteck(12 << 16 | 32, 12 << 16 | 32, farbe);
-        let w = zeichen.chars().count() as i32 * 8;
-        text(12 + (32 - w) / 2, 20, zeichen, 0xFF_FFFF);
-        56
-    } else {
-        14
-    };
-    for (i, z) in n.zeilen.iter().enumerate() {
-        let y = 12 + i as i32 * 18;
-        text(tx, y, z, 0x20_2020);
-        if i == 0 && n.titel {
-            text(tx + 1, y, z, 0x20_2020);
-        }
+    if kern::thema::oldschool() {
+        crate::alt::notiz_zeichnen(&n.zeilen, n.titel, n.symbol, BREITE, h);
+        sys::neuzeichnen(2);
+        return;
     }
+    sys::malen(|z| {
+        match k {
+            Some(k) => k.einsetzen(z, (0, 0, BREITE, h), (x, y)),
+            None => z.fuellen565(0, 0, BREITE, h, kern::grafik::zu565(f.grund)),
+        }
+        ui::z_glas(z, (0, 0, BREITE, h), 20, &f.feld, k, (x, y), false);
+        let tx = if let Some(s) = n.symbol {
+            let (farbe, zeichen) = symbol(s);
+            ui::z_schleier(z, (12, 12, 32, 32), 16, (farbe, 256));
+            ui::z_zeichen(z, 28, 28, 20, zeichen, 0xFFFFFF);
+            54
+        } else {
+            16
+        };
+        // eine Zeile steht mittig neben dem Symbol
+        let oben = (h - n.zeilen.len() as i32 * ZEILE) / 2 + ZEILE / 2;
+        for (i, s) in n.zeilen.iter().enumerate() {
+            let stil = if i == 0 && n.titel { Schrift::KleinFett } else { Schrift::Klein };
+            ui::z_text(z, tx, oben + i as i32 * ZEILE, BREITE - tx - 12, stil, s, f.text);
+        }
+    });
     sys::neuzeichnen(2);
 }
 
@@ -188,6 +244,7 @@ pub fn programm() {
     if n.zeilen.iter().all(|z| z.trim().is_empty()) {
         sys::ende();
     }
+    merken(&n);
     let pid = kern::eigene_pid().unwrap_or(0);
     let platz = platz_belegen(pid);
     let (sw, sh) = bildschirm();
@@ -195,15 +252,27 @@ pub fn programm() {
     let y = (8 + platz as i32 * PLATZ_H).min(sh - crate::shell::LEISTE_H - hoehe(&n)).max(0);
     let start = sys::zeitzaehler();
     sys::maske(0x27);
-    sys::fensterebene(2, u32::MAX, 1);
+    let k = if kern::thema::oldschool() { None } else { sys::unterlage(x, y, BREITE, hoehe(&n), 14) };
+    let mut erst = true;
     loop {
         match sys::warte_ereignis_max(10) {
-            1 => zeichnen(&n, x, y),
+            1 => {
+                zeichnen(&n, x, y, k.as_ref());
+                // erst jetzt gibt es das Fenster (vorher tat das nichts, und
+                // die Meldung lag unter der App-Übersicht oder verschwand
+                // hinter dem nächsten Fenster). Im Stil „KolibriOS“ bleibt es
+                // wie früher: auf Ebene 0 färbt der Kern sie dunkel um.
+                if core::mem::take(&mut erst) && !kern::thema::oldschool() {
+                    sys::fensterebene(2, u32::MAX, 1);
+                }
+            }
             6 if !n.klick_fest => {
-                // Antippen im Fenster schliesst
+                // Antippen im Fenster schliesst – auch ein kurzer Tipp, der
+                // schon vorbei ist (Bit 8: gedrückt seit dem letzten Lesen)
+                let tasten = sys::maus(3);
                 let p = sys::maus(1);
                 let (mx, my) = ((p >> 16) as i16 as i32, p as i16 as i32);
-                if sys::maus(2) & 1 != 0 && (0..BREITE).contains(&mx) && (0..hoehe(&n)).contains(&my) {
+                if tasten & (1 | 1 << 8) != 0 && (0..BREITE).contains(&mx) && (0..hoehe(&n)).contains(&my) {
                     break;
                 }
             }
@@ -238,6 +307,10 @@ mod tests {
         assert!(n.zeilen.len() == 2 && n.zeilen.iter().all(|z| z.chars().count() <= ZEICHEN), "{:?}", n.zeilen);
         let n = zerlegen(&format!("'{}'", "x".repeat(70)));
         assert_eq!(n.zeilen.iter().map(|z| z.chars().count()).collect::<Vec<_>>(), [29, 29, 12]);
+        // in der Liste steht der Name an einem Stück
+        let n = zerlegen("\"Datei empfangen\\nFamilienfoto_Weihnachten_2026_Bern.jpg\" -tD");
+        assert_eq!(n.ganz, ("Datei empfangen".into(), "Familienfoto_Weihnachten_2026_Bern.jpg".into()));
+        assert_eq!(zerlegen("eins\\nzwei").ganz, ("eins zwei".into(), String::new()));
         // -dc: ohne Steuerkanal bliebe die Meldung für immer → Antippen geht
         let n = zerlegen("'x' -dc");
         assert!(n.bleibt && !n.klick_fest);

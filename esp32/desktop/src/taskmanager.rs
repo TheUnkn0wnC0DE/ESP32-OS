@@ -7,6 +7,7 @@
 //! Dazu das Testprogramm `endlostest` (nicht im Menü): Fenster, dann eine
 //! Schleife ohne jeden Systemaufruf.
 
+use crate::ui::{self, Art, Schrift};
 use kern::sys;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -30,12 +31,19 @@ pub const FW: i32 = 600;
 pub const FH: i32 = 306;
 /// Erste Listenzeile, Zeilenhöhe, sichtbare Zeilen.
 pub const LISTE_Y: i32 = 22;
-// UI: 30 px hohe Zeilen (Touch), dafür eine Zeile weniger
-pub const ZEILE_H: i32 = 30;
+pub const ZEILE_H: i32 = 34;
 pub const ZEILEN: usize = 5;
 /// Knopf „Programm beenden“ (Arbeitsbereich).
-pub const BEENDEN: (i32, i32, i32, i32) = (440, 210, 140, 28);
-const LISTE_W: i32 = 540;
+pub const BEENDEN: (i32, i32, i32, i32) = (444, 204, 138, 42);
+const LISTE_X: i32 = 8;
+const LISTE_W: i32 = 530;
+/// Spalten: PID, Fäden, Speicherbalken, Speicher als Zahl (rechtsbündig)
+const PID_X: i32 = 206;
+const FADEN_X: i32 = 258;
+const BALKEN: (i32, i32) = (332, 78);
+const ZAHL_X: i32 = LISTE_X + LISTE_W - 8;
+/// Speicher als Zahl (linker Rand) im Stil „KolibriOS“
+const ALT_ZAHL_X: i32 = 350;
 const K_BEENDEN: u32 = 2;
 const K_HOCH: u32 = 3;
 const K_RUNTER: u32 = 4;
@@ -43,10 +51,6 @@ const K_RUNTER: u32 = 4;
 /// Liste zwischen Zeichnen und Antippen, wird trotzdem das gezeigte
 /// Programm gewählt.
 const K_ZEILE: u32 = 0x10_0000;
-
-fn text(x: i32, y: i32, t: &str, farbe: u32) {
-    sys::text((x as u32) << 16 | y as u32 & 0xFFFF, 0x3000_0000 | farbe & 0xFF_FFFF, t.as_bytes(), t.chars().count() as u32, 0);
-}
 
 fn kb(b: usize) -> String {
     b.div_ceil(1024).to_string()
@@ -81,14 +85,15 @@ fn zwang_zahl(z: kern::Zwang) -> u32 {
     }
 }
 
-fn status_text(name: &str, z: u32) -> (String, u32) {
+/// Text und ob alles gut ist.
+fn status_text(name: &str, z: u32) -> (String, bool) {
     let t = kern::sprache::t;
     match z {
-        LAEUFT => (format!("{} \"{name}\" ...", t("Ending", "Beende")), 0x404040),
-        0 => (format!("\"{name}\" {}", t("was ended.", "wurde beendet.")), 0x1A6A1A),
-        1 => (format!("\"{name}\" {}", t("hung - force-ended.", "hing - zwangsweise beendet.")), 0x1A6A1A),
-        2 => (format!("\"{name}\" {}", t("could not be stopped.", "liess sich nicht anhalten.")), 0xB03020),
-        _ => (format!("\"{name}\" {}", t("had already ended.", "war schon beendet.")), 0x404040),
+        LAEUFT => (format!("{} \"{name}\" ...", t("Ending", "Beende")), true),
+        0 => (format!("\"{name}\" {}", t("was ended.", "wurde beendet.")), true),
+        1 => (format!("\"{name}\" {}", t("hung, force-ended.", "hing, zwangsweise beendet.")), true),
+        2 => (format!("\"{name}\" {}", t("could not be stopped.", "liess sich nicht anhalten.")), false),
+        _ => (format!("\"{name}\" {}", t("had already ended.", "war schon beendet.")), true),
     }
 }
 
@@ -96,7 +101,7 @@ struct Lage {
     /// Ausgewählte PID.
     auswahl: Option<u32>,
     oben: usize,
-    status: Option<(String, u32)>,
+    status: Option<(String, bool)>,
     auftrag: Option<Auftrag>,
     /// Gezeigter Aufbau (PIDs, Fäden, endet): ändert er sich, wird das
     /// Fenster neu aufgebaut (mit Knöpfen).
@@ -138,28 +143,51 @@ fn werte(l: &Lage, v: &[kern::ProzessInfo]) -> Vec<String> {
     w
 }
 
-/// Zeile `i` (Hintergrund und Texte; der Knopf darüber ist unsichtbar).
+/// Zeile `i`: Name, PID, Fäden, Speicher als Balken und Zahl (der Knopf
+/// darüber ist unsichtbar).
 fn zeile_zeichnen(l: &Lage, i: usize, p: &kern::ProzessInfo) {
+    let f = ui::farben();
     let y = LISTE_Y + i as i32 * ZEILE_H;
     let gewaehlt = l.auswahl == Some(p.pid);
-    let hg = if gewaehlt { 0xC8DCF4 } else if i % 2 == 0 { 0xFFFFFF } else { 0xECECEC };
-    sys::rechteck((4u32) << 16 | LISTE_W as u32, (y as u32) << 16 | ZEILE_H as u32, hg);
-    let farbe = if p.endet { 0x909090 } else if p.name.starts_with('@') { 0x505078 } else { 0x101010 };
-    let name: String = p.name.chars().take(24).collect();
-    let ty = y + (ZEILE_H - 16) / 2;
-    text(10, ty, &name, farbe);
-    text(210, ty, &p.pid.to_string(), farbe);
-    text(262, ty, &p.faeden.to_string(), farbe);
-    text(340, ty, &speicher_text(p), farbe);
+    let dienst = p.name.starts_with('@');
+    let farbe = if p.endet { f.text3 } else if dienst { f.text2 } else { f.text };
+    let anteil = if p.heap_groesse > 0 { (p.heap_belegt as u64 * 1000 / p.heap_groesse as u64) as i32 } else { 0 };
+    let (pid, faeden, speicher) = (p.pid.to_string(), p.faeden.to_string(), speicher_text(p));
+    if kern::thema::oldschool() {
+        // früher: Zeilen abwechselnd getönt, Speicher nur als Zahl
+        sys::malen(|z| {
+            let cy = y + ZEILE_H / 2;
+            ui::alt_rechteck(z, (LISTE_X, y, LISTE_W, ZEILE_H), if gewaehlt { 0xCFE0F5 } else if i % 2 == 0 { 0xFFFFFF } else { 0xEFEFEF });
+            for (x, b, s) in [(LISTE_X + 6, PID_X - LISTE_X - 12, p.name), (PID_X, 50, &pid), (FADEN_X, 50, &faeden), (ALT_ZAHL_X, 180, &speicher)] {
+                ui::z_text(z, x, cy, b, Schrift::Text, s, farbe);
+            }
+        });
+        return;
+    }
+    ui::grund((LISTE_X, y, LISTE_W, ZEILE_H));
+    sys::malen(|z| {
+        let cy = y + ZEILE_H / 2;
+        if gewaehlt {
+            ui::z_schleier(z, (LISTE_X, y + 1, LISTE_W, ZEILE_H - 2), 11, (kern::thema::akzent(), if f.dunkel { 84 } else { 36 }));
+        } else {
+            ui::z_linie(z, f, LISTE_X + 10, y + ZEILE_H - 1, LISTE_W - 20);
+        }
+        ui::z_text(z, LISTE_X + 12, cy, PID_X - LISTE_X - 20, if gewaehlt { Schrift::TextFett } else { Schrift::Text }, p.name, farbe);
+        ui::z_text(z, PID_X, cy, 50, Schrift::Klein, &pid, farbe);
+        ui::z_text(z, FADEN_X, cy, 40, Schrift::Klein, &faeden, farbe);
+        ui::z_balken(z, f, (BALKEN.0, cy - 3, BALKEN.1, 6), anteil);
+        ui::z_rechts(z, ZAHL_X, cy, ZAHL_X - BALKEN.0 - BALKEN.1 - 6, Schrift::Klein, &speicher, farbe);
+    });
 }
 
 const SUMME_Y: i32 = LISTE_Y + ZEILEN as i32 * ZEILE_H + 6;
 
 fn summen_zeichnen(v: &[kern::ProzessInfo]) {
-    sys::rechteck(4 << 16 | 430, (SUMME_Y as u32) << 16 | 38, 0xF4F4F4);
+    let f = ui::farben();
     let [eins, zwei] = summen(v);
-    text(8, SUMME_Y, &eins, 0x202020);
-    text(8, SUMME_Y + 20, &zwei, 0x202020);
+    ui::grund((LISTE_X, SUMME_Y, BEENDEN.0 - LISTE_X - 8, 44));
+    ui::text(LISTE_X + 12, SUMME_Y + 13, BEENDEN.0 - 40, Schrift::Klein, &eins, f.text2);
+    ui::text(LISTE_X + 12, SUMME_Y + 31, BEENDEN.0 - 40, Schrift::Klein, &zwei, f.text2);
 }
 
 /// Nur die Zahlen neu (ohne Fensteraufbau, Knöpfe bleiben).
@@ -180,35 +208,34 @@ fn zeichnen(l: &mut Lage, v: &[kern::ProzessInfo]) {
     l.werte = werte(l, v);
     l.werte_zeit = sys::zeitzaehler();
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(t("Task manager", "Task-Manager")));
-    let grau = 0x606060;
-    text(8, 3, t("Program", "Programm"), grau);
-    text(210, 3, "PID", grau);
-    text(262, 3, t("Threads", "Fäden"), grau);
-    text(340, 3, t("Memory (KB)", "Speicher (KB)"), grau);
+    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | ui::fenstergrund(0xF4F4F4), 0, Some(t("Task manager", "Task-Manager")));
+    ui::seite();
+    let f = ui::farben();
+    sys::malen(|z| {
+        for (x, s) in [(LISTE_X + 12, t("Program", "Programm")), (PID_X, "PID"), (FADEN_X, t("Threads", "Fäden")), (if kern::thema::oldschool() { ALT_ZAHL_X } else { BALKEN.0 }, t("Memory (KB)", "Speicher (KB)"))] {
+            ui::z_text(z, x, 10, 180, Schrift::KleinFett, s, f.text2);
+        }
+    });
     for (i, p) in v.iter().skip(l.oben).take(ZEILEN).enumerate() {
-        let y = LISTE_Y + i as i32 * ZEILE_H;
-        sys::knopf((4u32) << 16 | (LISTE_W - 1) as u32, (y as u32) << 16 | (ZEILE_H - 1) as u32, (K_ZEILE | p.pid) | 0x4000_0000, 0xFFFFFF);
+        ui::ziel(K_ZEILE | p.pid, (LISTE_X, LISTE_Y + i as i32 * ZEILE_H, LISTE_W, ZEILE_H));
         zeile_zeichnen(l, i, p);
     }
     if v.len() > ZEILEN {
-        let x = 4 + LISTE_W + 6;
-        sys::knopf((x as u32) << 16 | 33, (LISTE_Y as u32) << 16 | 39, K_HOCH, 0xD8D8D8);
-        crate::pfeil(x + 17, LISTE_Y + 20, true, 0x202020);
-        let y2 = LISTE_Y + ZEILEN as i32 * ZEILE_H - 40;
-        sys::knopf((x as u32) << 16 | 33, (y2 as u32) << 16 | 39, K_RUNTER, 0xD8D8D8);
-        crate::pfeil(x + 17, y2 + 20, false, 0x202020);
+        let x = LISTE_X + LISTE_W + 6;
+        let h = ZEILEN as i32 * ZEILE_H / 2 - 4;
+        ui::knopf_mit(K_HOCH, (x, LISTE_Y, 40, h), if l.oben > 0 { Art::Normal } else { Art::Aus }, Some(ui::Zeichen::Hoch), "");
+        ui::knopf_mit(K_RUNTER, (x, LISTE_Y + h + 8, 40, h), if l.oben + ZEILEN < v.len() { Art::Normal } else { Art::Aus }, Some(ui::Zeichen::Runter), "");
     }
     summen_zeichnen(v);
-    let (bx, by, bw, bh) = BEENDEN;
     let aktiv = l.auswahl.is_some() && l.auftrag.is_none();
-    sys::knopf((bx as u32) << 16 | (bw - 1) as u32, (by as u32) << 16 | (bh - 1) as u32, K_BEENDEN, if aktiv { 0xC04030 } else { 0xDCD6D6 });
-    let b = t("End program", "Beenden");
-    // UI: ohne Auswahl grau auf hellgrau (weiss auf 0xB0A8A8 war kaum lesbar)
-    text(bx + (bw - b.chars().count() as i32 * 8) / 2, by + 6, b, if aktiv { 0xFFFFFF } else { 0x7A7272 });
-    if let Some((s, f)) = &l.status {
-        let s: String = s.chars().take(52).collect();
-        text(8, by + 6, &s, *f);
+    let s = t("End program", "Beenden");
+    sys::malen(|z| ui::z_knopf(z, f, BEENDEN, if aktiv { Art::Gefahr } else { Art::Aus }, None, s));
+    // auch ohne Auswahl antippbar (sagt, was fehlt)
+    ui::ziel(K_BEENDEN, BEENDEN);
+    if let Some((s, gut)) = &l.status {
+        let b = (LISTE_X, SUMME_Y + 4, BEENDEN.0 - LISTE_X - 10, 36);
+        ui::grund(b);
+        ui::meldung(b, s, *gut);
     }
     sys::neuzeichnen(2);
 }
@@ -239,10 +266,10 @@ pub fn programm() {
                     K_BEENDEN if l.auftrag.is_none() => {
                         neu = true;
                         match l.auswahl.and_then(|pid| v.iter().find(|p| p.pid == pid)) {
-                            None => l.status = Some((kern::sprache::t("Tap a program first.", "Erst ein Programm antippen.").into(), 0xB03020)),
+                            None => l.status = Some((kern::sprache::t("Tap a program first.", "Erst ein Programm antippen.").into(), false)),
                             Some(p) if Some(p.pid) == eigen => return,
                             Some(p) if p.name.starts_with('@') => {
-                                l.status = Some((kern::sprache::t("System services cannot be ended.", "Systemdienste lassen sich nicht beenden.").into(), 0xB03020));
+                                l.status = Some((kern::sprache::t("System services cannot be ended.", "Systemdienste lassen sich nicht beenden.").into(), false));
                             }
                             Some(p) => {
                                 let pid = p.pid;
@@ -262,6 +289,8 @@ pub fn programm() {
                         let pid = id & !K_ZEILE;
                         if v.iter().any(|p| p.pid == pid) {
                             l.auswahl = Some(pid);
+                            // eine Meldung zur vorigen Auswahl gilt nicht mehr
+                            l.status = None;
                             neu = true;
                         }
                     }
@@ -299,8 +328,8 @@ pub static ENDLOS_STOPP: AtomicBool = AtomicBool::new(false);
 pub fn endlostest() {
     sys::pruefe_ereignis();
     sys::neuzeichnen(1);
-    sys::fenster(150 << 16 | 299, 120 << 16 | 119, 0x33 << 24 | 0xFFE8D0, 0, Some(kern::sprache::t("Endless loop", "Endlosschleife")));
-    text(10, 10, kern::sprache::t("Hangs on purpose (no system calls).", "Haengt absichtlich (keine Systemaufrufe)."), 0x802000);
+    sys::fenster(150 << 16 | 299, 120 << 16 | 119, 0x33 << 24 | ui::fenstergrund(0xF4F4F4), 0, Some(kern::sprache::t("Endless loop", "Endlosschleife")));
+    ui::text(14, 20, 270, Schrift::Text, kern::sprache::t("Hangs on purpose (no system calls).", "Hängt absichtlich (keine Systemaufrufe)."), ui::farben().text);
     sys::neuzeichnen(2);
     sys::debug_text("endlostest: Schleife ohne Systemaufruf beginnt");
     let mut n = 0u32;

@@ -5,8 +5,8 @@
 //! SD-Karte).
 
 use desktop::gesten::Gesten;
-use desktop::notizen::{FX, FY, LISTE_X, LISTE_Y, LOESCHEN, NEU, SPEICHERN, TEXT_X, TEXT_Y, ZEILE_H};
-use desktop::tastatur::{HOEHE, sondertaste, tastenmitte};
+use desktop::notizen::{FX, FY, K_LOESCHEN, K_NEU, K_SPEICHERN, LISTE_X, LISTE_Y, TEXT_X, TEXT_Y, ZEILE_H};
+use desktop::tastatur::{sondertaste, tastenmitte};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -36,6 +36,10 @@ struct Finger {
 }
 
 impl Finger {
+    fn knopf(&mut self, id: u32) {
+        let (x, y) = desktop::ui::knopf_holen("notizen", id).unwrap_or_else(|| panic!("Knopf {id}"));
+        self.tippen(x, y);
+    }
     fn tippen(&mut self, x: i32, y: i32) {
         let mut d = 0;
         while d <= 80 {
@@ -79,12 +83,7 @@ const AY: i32 = FY + 48;
 
 /// Oberkante der Bildschirmtastatur – wie `tastatur::dienst` sie legt.
 fn tastatur_oben() -> i32 {
-    let (h, unten) = (360, 360 - desktop::shell::LEISTE_H - HOEHE);
-    match sys::tastatur_soll().1 {
-        Some(f) if f.y1 > unten && f.y0 >= HOEHE => 0,
-        Some(f) if f.y1 > unten => (f.y1 + 2).min(h - HOEHE),
-        _ => unten,
-    }
+    desktop::tastatur::oben()
 }
 
 fn tippe_text(f: &mut Finger, text: &str) {
@@ -130,7 +129,7 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     kern::starte_name("@start").unwrap();
     std::thread::sleep(Duration::from_millis(2500));
     assert!(kern::datei::starten("/sys/notizen", "/sd0/1/Notizen") > 0);
-    bis(|| hat("Notes - new"), "Notizen offen");
+    bis(|| hat("Notes - New note"), "Notizen offen");
     let mut f = Finger { g: Gesten::default(), t: 1000 };
 
     // vorhandene Notiz öffnen
@@ -139,13 +138,13 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     foto("a1_geoeffnet");
 
     // neue Notiz, Text antippen → Tastatur
-    f.tippen(AX + NEU.0 + NEU.1 / 2, AY + 20);
-    bis(|| hat("Notes - new"), "neue Notiz");
+    f.knopf(K_NEU);
+    bis(|| hat("Notes - New note"), "neue Notiz");
     f.tippen(AX + TEXT_X + 200, AY + TEXT_Y + 60);
     bis(|| sys::tastatur_soll().0, "Tastatur bei Fokus");
     std::thread::sleep(Duration::from_millis(300));
     tippe_text(&mut f, "Hallo Welt\nZeile 2");
-    bis(|| hat("Notes - new *"), "Text geändert");
+    bis(|| hat("Notes - New note *"), "Text geändert");
     // Schreibmodus: beide Zeilen über der Tastatur (vorher nur die mit
     // der Schreibmarke), die Tastatur steht unter dem Textbereich
     let unten = match sys::tastatur_soll().1 {
@@ -168,7 +167,7 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     std::thread::sleep(Duration::from_millis(300));
 
     // speichern
-    f.tippen(AX + SPEICHERN.0 + SPEICHERN.1 / 2, AY + 20);
+    f.knopf(K_SPEICHERN);
     bis(|| hat("Notes - Hallo Welt.txt"), "gespeichert");
     let inhalt = std::fs::read_to_string(wurzel.join("sd/Notizen/Hallo Welt.txt")).expect("Datei auf der SD-Karte");
     assert_eq!(inhalt, "Hallo Welt\nZeile 2");
@@ -182,11 +181,11 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     std::thread::sleep(Duration::from_millis(300));
     tippe_text(&mut f, "!");
     bis(|| hat("Notes - Hallo Welt.txt *"), "geändert");
-    f.tippen(AX + NEU.0 + NEU.1 / 2, AY + 20);
+    f.knopf(K_NEU);
     std::thread::sleep(Duration::from_millis(300));
     assert!(hat("Notes - Hallo Welt.txt *"), "erstes Antippen verwirft nicht: {:?}", titel());
-    f.tippen(AX + NEU.0 + NEU.1 / 2, AY + 20);
-    bis(|| hat("Notes - new"), "zweites Antippen verwirft");
+    f.knopf(K_NEU);
+    bis(|| hat("Notes - New note"), "zweites Antippen verwirft");
     assert_eq!(std::fs::read_to_string(wurzel.join("sd/Notizen/Hallo Welt.txt")).unwrap(), "Hallo Welt\nZeile 2", "Datei unverändert");
 
     // A-Review: Datei über 64 KB nur lesen – Tippen ändert nichts,
@@ -200,7 +199,7 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     tippe_text(&mut f, "a");
     std::thread::sleep(Duration::from_millis(300));
     assert!(hat("Notes - Gross.txt"), "nur lesen, nicht geändert: {:?}", titel());
-    f.tippen(AX + SPEICHERN.0 + SPEICHERN.1 / 2, AY + 20);
+    f.knopf(K_SPEICHERN);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(std::fs::metadata(wurzel.join("sd/Notizen/Gross.txt")).unwrap().len(), 300_000, "grosse Datei unverändert");
 
@@ -225,7 +224,7 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     tippe_text(&mut f, "a");
     std::thread::sleep(Duration::from_millis(300));
     assert!(hat("Notes - Z3.txt"), "kein UTF-8: nur lesen: {:?}", titel());
-    f.tippen(AX + SPEICHERN.0 + SPEICHERN.1 / 2, AY + 20);
+    f.knopf(K_SPEICHERN);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(std::fs::read(wurzel.join("sd/Notizen/Z3.txt")).unwrap(), latin1, "Windows-Datei unverändert");
 
@@ -238,7 +237,7 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     std::thread::sleep(Duration::from_millis(300));
     tippe_text(&mut f, "\ndrei");
     bis(|| hat("Notes - Z2.txt *"), "CRLF-Datei geändert");
-    f.tippen(AX + SPEICHERN.0 + SPEICHERN.1 / 2, AY + 20);
+    f.knopf(K_SPEICHERN);
     bis(|| hat("Notes - Z2.txt"), "CRLF-Datei gespeichert");
     assert_eq!(std::fs::read_to_string(wurzel.join("sd/Notizen/Z2.txt")).unwrap(), "eins\r\nzwei\r\ndrei");
 
@@ -271,13 +270,13 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     assert!(kern::datei::starten("/sys/notizen", "/sd0/1/Notizen/Z1.txt") > 0);
     bis(|| hat("Notes - Z1.txt"), "Z1 geöffnet");
     std::thread::sleep(Duration::from_millis(300));
-    f.tippen(AX + LOESCHEN.0 + LOESCHEN.1 / 2, AY + 20);
+    f.knopf(K_LOESCHEN);
     std::thread::sleep(Duration::from_millis(500));
     assert!(wurzel.join("sd/Notizen/Z1.txt").exists(), "erster Tipp löscht nicht");
     assert!(hat("Notes - Z1.txt"), "noch offen: {:?}", titel());
     foto("z41_notiz_loeschen");
-    f.tippen(AX + LOESCHEN.0 + LOESCHEN.1 / 2, AY + 20);
+    f.knopf(K_LOESCHEN);
     bis(|| !wurzel.join("sd/Notizen/Z1.txt").exists(), "zweiter Tipp löscht");
     assert_eq!(std::fs::read_to_string(wurzel.join("sd/ESP32-OS/Papierkorb/Z1.txt")).unwrap(), "Z1", "im Papierkorb");
-    bis(|| hat("Notes - new"), "danach leere neue Notiz");
+    bis(|| hat("Notes - New note"), "danach leere neue Notiz");
 }

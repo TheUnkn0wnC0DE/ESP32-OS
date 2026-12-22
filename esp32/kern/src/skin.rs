@@ -148,7 +148,19 @@ pub fn als_skin(sd: &SkinDatei, s: i32) -> Skin {
             inaktiv: sd.inaktiv.clone().map(|b| b.skaliert(s)),
         })),
         skala: s,
+        modern: false,
     }
+}
+
+/// Z81: die eigene Titelleiste, mit den Massen des Standard-Skins in
+/// Touch-Grösse (KolibriOS-Programme fragen sie ab).
+fn modern(sd: &SkinDatei, s: i32) -> Skin {
+    let mut skin = als_skin(sd, s);
+    skin.bilder = None;
+    skin.modern = true;
+    skin.knopf_zu = (-50, 3, 44, 42);
+    skin.knopf_min = (-94, 3, 44, 42);
+    skin
 }
 
 /// Zuletzt angewendeter Skin (Daten, Faktor) – für das dunkle Design.
@@ -195,7 +207,9 @@ pub fn anwenden(d: &[u8], s: i32) -> Result<(), &'static str> {
     // Alles, was das Programm überlebt (Bitmaps im Welt-Skin), im System-Heap.
     let (sd, skin) = crate::prozess::kern_abschnitt(|| -> Result<_, &'static str> {
         let sd = lesen(d)?;
-        let mut skin = als_skin(&sd, s);
+        // der mitgelieferte Skin ist nur noch Massgeber für Grössen und
+        // Systemfarben; eine fremde Skin-Datei gilt wie in KolibriOS
+        let mut skin = if d == STANDARD && s == 2 && !crate::thema::oldschool() { modern(&sd, s) } else { als_skin(&sd, s) };
         if crate::dunkel::AN.load(std::sync::atomic::Ordering::Relaxed) {
             dunkel_machen(&mut skin);
         }

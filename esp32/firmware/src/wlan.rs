@@ -48,6 +48,7 @@ unsafe extern "C" {
     fn esp32os_wlan_verbinden(ssid: *const c_char, passwort: *const c_char) -> c_int;
     fn esp32os_wlan_trennen() -> c_int;
     fn esp32os_wlan_zustand(z: *mut ZustandRoh) -> c_int;
+    static mut esp32os_signal_alter: c_int;
     fn esp32os_wlan_suchen(liste: *mut NetzRoh, max: c_int) -> c_int;
     fn esp32os_wlan_versionen(host: *mut u32, cp: *mut u32, cp_ziel: *mut c_char, ziel_len: c_int) -> c_int;
     #[cfg(esp32os_c6_ota)]
@@ -167,8 +168,11 @@ pub struct C6;
 impl kern::wlan::Treiber for C6 {
     fn zustand(&self) -> kern::wlan::Zustand {
         let mut z = ZustandRoh::default();
-        // SAFETY: Ausgabe in lokale Struktur.
-        unsafe { esp32os_wlan_zustand(&mut z) };
+        // SAFETY: einfache Zahl; Ausgabe in lokale Struktur.
+        unsafe {
+            esp32os_signal_alter = kern::wlan::signal_alter_ms() as c_int * 1000;
+            esp32os_wlan_zustand(&mut z);
+        }
         kern::wlan::Zustand {
             bereit: z.bereit != 0,
             verbindet: z.verbindet != 0,
