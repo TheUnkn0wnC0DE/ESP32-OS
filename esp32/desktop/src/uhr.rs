@@ -134,7 +134,10 @@ pub fn wecker_pruefen() {
         let r = kern::datei::starten("/sys/uhr", "");
         if r < 0 {
             KLINGELN.store(0, Relaxed);
-            sys::debug_text(&format!("Uhr: Start für den Wecker fehlgeschlagen ({})", -r));
+            // Speicher gerade knapp? In derselben Minute weiter versuchen,
+            // statt den Wecker still ausfallen zu lassen
+            WECKER_MINUTE.store(u32::MAX, Relaxed);
+            sys::debug_text(&format!("Uhr: Start für den Wecker fehlgeschlagen ({}), neuer Versuch", -r));
         }
     }
 }

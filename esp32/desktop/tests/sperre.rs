@@ -127,6 +127,10 @@ fn sperrbildschirm_per_touch() {
     f.tippen(knopf("Settings", 1));
     bis(|| !offen("Settings"), "Einstellungen zu");
 
+    // Z80: nächster Termin und Wetter auf dem Sperrbild
+    std::fs::write(wurzel.join("settings/termine.txt"), "2026-12-21;18:00;60;Weihnachtsessen im Dorf\n").unwrap();
+    desktop::widgets::wetter_setzen_test(3.4, 61);
+
     // Schoner: gesperrt, Always-on-Bild, Licht auf Stufe 1, kein Ruhezustand
     sperre::schoner_meldung(true);
     bis(gesperrt, "gesperrt");

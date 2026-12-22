@@ -22,9 +22,11 @@ pub mod aktualisierung;
 mod alloc;
 pub mod datei;
 pub mod dunkel;
+pub mod fat_verlorene;
 pub mod fenster;
 pub mod grafik;
 pub mod heap;
+pub mod journal;
 pub mod netz;
 mod plattform;
 pub mod prozess;
@@ -49,6 +51,7 @@ pub static TEST_OHNE_ABWICKELN: core::sync::atomic::AtomicBool = core::sync::ato
 #[cfg(not(target_os = "espidf"))]
 pub use plattform::PC;
 pub use plattform::{Lauf, Plattform, ProzessEnde};
+pub use prozess::system_frei;
 pub use prozess::{
     Ende, Faden, ProgrammEintrag, ProzessInfo, StartFehler, Zwang, aufraeumen, beende, beende_selbst, eigene_pid, geschuetzt, zwangsbeenden,
     argumente, bibliothek, bibliothek_setzen, eigene_tid, hw_fehler_abfangen, hw_fehler_beenden, ende_von, neue_abstuerze, starte_mit, faden_starten, init, kern_abschnitt, liste, programme, pruefe_ende, starte, starte_name,

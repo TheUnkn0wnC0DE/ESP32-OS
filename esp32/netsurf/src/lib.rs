@@ -1134,6 +1134,54 @@ fetch('/setzen').then(r => r.text()).then(() => {{
         assert_eq!(px, 0x00_FF00, "Block nach fetch grün");
     }
 
+    /// 22.12.: Ein Skript baut die Seite um, während der Server auf ein Bild
+    /// noch gar nicht geantwortet hat – danach ist die Seite trotzdem fertig,
+    /// „Lädt …“ verschwindet. Einmal bleibt das Bild, einmal entfernt es das
+    /// Skript.
+    #[test]
+    fn umbau_mit_wartendem_bild() {
+        if !im_eigenen_prozess("umbau_mit_wartendem_bild") {
+            c(umbau_mit_bild::<false>);
+        }
+    }
+
+    #[test]
+    fn umbau_entfernt_wartendes_bild() {
+        if !im_eigenen_prozess("umbau_entfernt_wartendes_bild") {
+            c(umbau_mit_bild::<true>);
+        }
+    }
+
+    fn umbau_mit_bild<const ENTFERNEN: bool>() {
+        ressourcen();
+        let port = pruefserver(|pfad| match pfad {
+            "/langsam.png" => {
+                // die Antwort beginnt erst nach dem Umbau der Seite
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                (200, "Content-Type: image/png\r\n", "x".into())
+            }
+            _ => {
+                let weg = if pfad == "/weg" { "document.getElementById('b').remove();" } else { "" };
+                (
+                    200,
+                    "Content-Type: text/html; charset=utf-8\r\n",
+                    format!(
+                        r#"<html><body style="margin:0;background:white"><div id="z" style="width:200px;height:100px;background:red"></div>
+<img id="b" src="/langsam.png" width="10" height="10">
+<script>setTimeout(() => {{ document.getElementById('z').style.background = 'lime'; {weg} }}, 400);</script></body></html>"#
+                    ),
+                )
+            }
+        });
+        let vorher = neu_layouts();
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/{}", if ENTFERNEN { "weg" } else { "" }), 480, 320, 2600, true).expect("Bild");
+        assert_eq!(r, 0, "Frontend endet normal");
+        assert!(neu_layouts() > vorher, "Seite umgebaut");
+        let px = |x: usize, y: usize| bild.px[y * bild.breite as usize + x] & 0xFF_FFFF;
+        // die Leiste „Lädt …“ läge unter der Werkzeugleiste (y 40–60)
+        assert_eq!((px(100, 50), px(400, 50)), (0x00_FF00, 0xFF_FFFF), "Leiste weg (Bild entfernt: {ENTFERNEN})");
+    }
+
     // Cookie-Fix in urldb.c: Test nur lokal (build.rs, urldb_kopie)
     #[cfg(ns_cookie_fix)]
     include!("cookie_fix_test.local.rs");

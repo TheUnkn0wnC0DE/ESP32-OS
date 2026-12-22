@@ -108,6 +108,12 @@ pub fn wetter_merken(w: &crate::wetter::Wetter) {
     WETTER_GELESEN.store(true, Relaxed);
 }
 
+/// Wetterstand ohne Abruf setzen (Tests).
+pub fn wetter_setzen_test(temp: f64, code: u32) {
+    setzen(&WETTER, Some(WetterKurz { temp, code, stand: "07:00".into() }));
+    WETTER_GELESEN.store(true, Relaxed);
+}
+
 /// Gemeinsamen Wert setzen: Kopie und Sperre im Kern-Abschnitt (System-
 /// Heap). Ein `String` aus dem Heap eines Programms (Wetter-App) zeigte
 /// nach dessen Ende in freigegebenen Speicher (Review Z51, wie `Textmerker`).

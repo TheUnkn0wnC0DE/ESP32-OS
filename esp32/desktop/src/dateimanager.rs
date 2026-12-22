@@ -271,7 +271,7 @@ fn herkunft_schreiben(korb: &str, liste: &[(String, String)]) -> Result<(), u32>
 }
 
 /// Ordner samt fehlenden Elternordnern anlegen.
-fn ordner_pfad_anlegen(p: &str) -> Result<(), u32> {
+pub(crate) fn ordner_pfad_anlegen(p: &str) -> Result<(), u32> {
     if art(p) == Some(true) {
         return Ok(());
     }

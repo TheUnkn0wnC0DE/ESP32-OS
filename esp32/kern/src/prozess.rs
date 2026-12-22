@@ -169,7 +169,7 @@ pub(crate) fn intern_frei() -> usize {
 }
 
 /// Grösster freier Block des System-Heaps (Plattform).
-pub(crate) fn system_frei() -> usize {
+pub fn system_frei() -> usize {
     KERN.get().map_or(usize::MAX, |k| (k.pl.system_frei)())
 }
 

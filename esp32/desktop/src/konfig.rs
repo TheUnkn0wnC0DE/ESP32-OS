@@ -108,8 +108,8 @@ pub fn widget_lesen(schluessel: &str) -> Option<String> {
 
 /// Z51: Sperrbildschirm (Bits `sperre::SPERRE_AN`, `sperre::ALWAYS_ON`).
 pub fn sperre_setzen(bits: u8) -> bool {
-    crate::sperre::MODUS.store(bits & 3, Ordering::Relaxed);
-    speichern("lock", &(bits & 3).to_string())
+    crate::sperre::MODUS.store(bits & 7, Ordering::Relaxed);
+    speichern("lock", &(bits & 7).to_string())
 }
 
 /// Z67: „Sperren nach“ (0 = Sperrbildschirm aus, sonst an und Zeit).
@@ -117,7 +117,7 @@ pub fn sperren_nach_setzen(s: u32) -> bool {
     let m = crate::sperre::MODUS.load(Ordering::Relaxed);
     if s == 0 {
         // ohne Sperre auch kein Always-on (das gilt nur gesperrt)
-        return sperre_setzen(m & !(crate::sperre::SPERRE_AN | crate::sperre::ALWAYS_ON));
+        return sperre_setzen(m & !(crate::sperre::SPERRE_AN | crate::sperre::ALWAYS_ON | crate::sperre::FOTOS));
     }
     crate::sperre::SPERREN_NACH.store(s, Ordering::Relaxed);
     speichern("lock_after", &s.to_string()) && sperre_setzen(m | crate::sperre::SPERRE_AN)
@@ -203,7 +203,7 @@ pub fn laden() {
     }
     // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
     if let Some(b) = zahl("lock") {
-        crate::sperre::MODUS.store((b & 3) as u8, Ordering::Relaxed);
+        crate::sperre::MODUS.store((b & 7) as u8, Ordering::Relaxed);
     }
     if let Some(s) = zahl("lock_after").filter(|&s| s > 0) {
         crate::sperre::SPERREN_NACH.store(s.clamp(10, 86_400) as u32, Ordering::Relaxed);
@@ -215,6 +215,8 @@ pub fn laden() {
     if let Some(b) = zahl("widgets") {
         crate::widgets::AN.store((b & 0x0F) as u8, Ordering::Relaxed);
     }
+    // Z78: automatisch auf die SD-Karte sichern (Standard: aus)
+    crate::sicherung::AUTOMATISCH.store(zahl("backup_auto").is_some_and(|a| a != 0), Ordering::Relaxed);
     // Internetzeit (W3b), Standard an
     kern::zeit::ntp_an_setzen(zahl("ntp").is_none_or(|n| n != 0));
     if let Some(t) = zahl("touchpad") {
@@ -228,11 +230,21 @@ pub fn laden() {
     kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(hg));
     // Uhr nach dem Ausschalten (1970) → zuletzt gesicherte Zeit
     if kern::zeit::unix() < UHR_GUELTIG_AB
-        && let Some(t) = zahl("clock")
+        // „clock“ nur als Rückfall: Ältere Versionen schrieben es, seit Z77
+        // ändert es niemand mehr
+        && let Some(t) = UHR_ABLAGE.get().and_then(|(_, lesen)| lesen()).or_else(|| zahl("clock"))
         && t >= UHR_GUELTIG_AB
     {
         kern::zeit::unix_setzen(t);
     }
+}
+
+/// Z78: automatisch sichern ein/aus; nach dem Einschalten bald zum ersten Mal.
+pub fn sicherung_automatisch_setzen(an: bool) -> bool {
+    crate::sicherung::AUTOMATISCH.store(an, Ordering::Relaxed);
+    let ok = speichern("backup_auto", if an { "1" } else { "0" });
+    crate::sicherung::automatisch_in(10);
+    ok
 }
 
 /// Internetzeit (NTP) ein/aus und speichern.
@@ -493,10 +505,24 @@ pub fn uhr_setzen(utc: i64) -> bool {
     uhr_sichern()
 }
 
+/// Z77: Ablage der Uhrzeit ausserhalb der Einstellungsdatei (Firmware: NVS):
+/// (speichern, lesen). Alle 10 Minuten die ganze Datei neu zu schreiben
+/// nutzt den Flash ab und öffnet jedes Mal ein Fenster für Stromausfälle.
+pub type UhrAblage = (fn(i64) -> bool, fn() -> Option<i64>);
+static UHR_ABLAGE: std::sync::OnceLock<UhrAblage> = std::sync::OnceLock::new();
+
+pub fn uhr_ablage_setzen(a: UhrAblage) {
+    let _ = UHR_ABLAGE.set(a);
+}
+
 /// Aktuelle Zeit sichern (nur wenn gestellt).
 pub fn uhr_sichern() -> bool {
     let t = kern::zeit::unix();
-    t >= UHR_GUELTIG_AB && speichern("clock", &t.to_string())
+    t >= UHR_GUELTIG_AB
+        && match UHR_ABLAGE.get() {
+            Some((speichern, _)) => speichern(t),
+            None => speichern("clock", &t.to_string()),
+        }
 }
 
 /// Z55: Gespeicherte Anordnung des Desktops (`schluessel@spalte,zeile;…`,

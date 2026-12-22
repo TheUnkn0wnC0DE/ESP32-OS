@@ -533,6 +533,49 @@ pub fn fuellend(b: &Rgba, w: u32, h: u32) -> Rgba {
     Rgba { w, h, px, delay: 0 }
 }
 
+/// Z79: wie [`fuellend`], aber gleich als RGB565 und ohne Zwischenbild – das
+/// eines Hochformat-Fotos (640 × volle Höhe) sprengte den Heap von `@fotos`.
+/// Verkleinern mittelt, Vergrössern glättet.
+pub fn fuellend565(b: &Rgba, w: u32, h: u32) -> Vec<u16> {
+    let (bw, bh) = (b.w as f32, b.h as f32);
+    let schritt = (bw / w as f32).min(bh / h as f32);
+    let (qx, qy) = ((bw - w as f32 * schritt) / 2.0, (bh - h as f32 * schritt) / 2.0);
+    let punkt = |x: i32, y: i32| b.px[y.clamp(0, b.h as i32 - 1) as usize * b.w as usize + x.clamp(0, b.w as i32 - 1) as usize];
+    let mut aus = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (x0, y0) = (qx + x as f32 * schritt, qy + y as f32 * schritt);
+            let mut s = [0f32; 3];
+            let mut dazu = |c: u32, g: f32| {
+                for (i, s) in s.iter_mut().enumerate() {
+                    *s += (c >> (8 * i) & 255) as f32 * g;
+                }
+            };
+            if schritt > 1.0 {
+                // höchstens 6 × 6 Stützstellen im Quellfeld
+                let n = (schritt.ceil() as i32).clamp(2, 6);
+                let g = 1.0 / (n * n) as f32;
+                let f = |k: i32| (k as f32 + 0.5) / n as f32 * schritt;
+                for j in 0..n {
+                    for i in 0..n {
+                        dazu(punkt((x0 + f(i)) as i32, (y0 + f(j)) as i32), g);
+                    }
+                }
+            } else {
+                let (fx, fy) = (x0 + 0.5 * schritt - 0.5, y0 + 0.5 * schritt - 0.5);
+                let (ix, iy) = (fx.floor(), fy.floor());
+                let (ax, ay) = (fx - ix, fy - iy);
+                for (dx, dy, g) in [(0, 0, (1.0 - ax) * (1.0 - ay)), (1, 0, ax * (1.0 - ay)), (0, 1, (1.0 - ax) * ay), (1, 1, ax * ay)] {
+                    dazu(punkt(ix as i32 + dx, iy as i32 + dy), g);
+                }
+            }
+            let k = |i: usize| (s[i] + 0.5) as u32 & 255;
+            aus.push(kern::grafik::zu565(k(2) << 16 | k(1) << 8 | k(0)));
+        }
+    }
+    aus
+}
+
 /// Hintergrund des Desktops: Verlauf (zeilenweise gezeichnet, ohne Puffer)
 /// oder das beim Auswählen vorbereitete Bild (`konfig::HG_DATEI`,
 /// Bildschirmgrösse). Fehlt das Bild → blauer Verlauf.
@@ -1207,6 +1250,8 @@ pub fn taskbar() {
         crate::uhr::wecker_pruefen();
         // Z60: Termin-Erinnerungen (liest die Datei einmal je Minute)
         crate::termine::pruefen();
+        // Z78: Sicherung auf die SD-Karte (startet nur ein Programm)
+        crate::sicherung::automatisch();
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(core::sync::atomic::Ordering::Relaxed)) << 16 | wlan_stand() << 24,
@@ -1641,7 +1686,8 @@ pub fn waechter() {
             _ => String::new(),
         };
         sys::debug_text(&format!("ABSTURZ: Programm {name}: {grund}{genauer}"));
-        if name != "@meldung" {
+        // „@fotos“ läuft unsichtbar unter der Sperre: nur ins Log (Z79)
+        if !matches!(name, "@meldung" | "@fotos") {
             absturz_melden(name, &grund);
         }
         if DIENSTE.contains(&name) {

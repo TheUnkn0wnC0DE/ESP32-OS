@@ -240,7 +240,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Aufspielen $($p.Name) fehlgeschlagen (Board an `"USB TO UART`"? Sonst BOOT halten + RESET)" }
     }
     if ($Daten) {
-        # Partition „daten“ (FAT mit Verschleißausgleich, siehe partitions.csv)
+        # Partition „daten“ (FAT mit Verschleißausgleich, siehe partitions.csv).
+        # Das Journal davor löschen: es gehört zum alten Inhalt (Z77)
+        espflash erase-region --port $Port --baud 921600 --non-interactive --after no-reset 0x12000 0xE000
+        if ($LASTEXITCODE -ne 0) { throw 'Journal löschen fehlgeschlagen' }
         espflash write-bin --port $Port --baud 921600 --non-interactive $(if ($Board -eq 'guition') { '0xF40000' } else { '0x1000000' }) $Daten
         if ($LASTEXITCODE -ne 0) { throw 'Daten-Abbild aufspielen fehlgeschlagen' }
     }

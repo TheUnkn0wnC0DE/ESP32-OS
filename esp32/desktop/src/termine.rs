@@ -109,6 +109,21 @@ pub fn alle() -> Vec<Termin> {
     lesen_text(&String::from_utf8_lossy(&d))
 }
 
+/// Z80: nächster Termin aus der sortierten Liste für die lokale Minute `jetzt`
+/// (seit 1970): heute oder morgen, ein begonnener noch 15 Minuten lang.
+pub fn naechster(v: &[Termin], jetzt: i64) -> Option<&Termin> {
+    let heute = jetzt.div_euclid(1440);
+    v.iter().find(|t| t.tag * 1440 + i64::from(t.minute) > jetzt - 15).filter(|t| t.tag <= heute + 1)
+}
+
+/// Z80: Zeile fürs Sperrbild: „18:00 Essen“, „Morgen 09:00 Zahnarzt“. Mit
+/// PIN ohne Titel (jeder kann das Sperrbild lesen).
+pub fn sperrzeile(termin: &Termin, jetzt: i64, geheim: bool) -> String {
+    let titel = if geheim { t("Appointment", "Termin") } else { termin.titel.as_str() };
+    let morgen = if termin.tag > jetzt.div_euclid(1440) { t("Tomorrow ", "Morgen ") } else { "" };
+    format!("{morgen}{} {titel}", termin.zeit_text())
+}
+
 /// Termine speichern; die nächste Prüfung liest sie neu.
 pub fn speichern(v: &[Termin]) -> bool {
     let (c, _) = kern::datei::erstellen(DATEI, text(v).as_bytes());
@@ -198,6 +213,22 @@ pub fn wach() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn naechster_fuers_sperrbild() {
+        let v = lesen_text("2026-12-22;09:00;-;Früh\n2026-12-22;18:00;60;Essen\n2026-12-23;08:30;-;Zahnarzt\n2026-12-26;12:00;-;Später\n");
+        let um = |tag: u32, h: i64, m: i64| kern::zeit::tage_aus_datum(2026, 12, tag) * 1440 + h * 60 + m;
+        let titel = |jetzt: i64| naechster(&v, jetzt).map(|t| sperrzeile(t, jetzt, false));
+        assert_eq!(titel(um(22, 7, 0)).as_deref(), Some("09:00 Früh"));
+        assert_eq!(titel(um(22, 9, 14)).as_deref(), Some("09:00 Früh"));
+        assert_eq!(titel(um(22, 9, 15)).as_deref(), Some("18:00 Essen"));
+        assert_eq!(titel(um(22, 20, 0)).as_deref(), Some("Tomorrow 08:30 Zahnarzt"));
+        assert_eq!(titel(um(23, 0, 1)).as_deref(), Some("08:30 Zahnarzt"));
+        // erst übermorgen: nichts
+        assert_eq!(titel(um(23, 12, 0)), None);
+        let t = naechster(&v, um(22, 10, 0)).unwrap();
+        assert_eq!(sperrzeile(t, um(22, 10, 0), true), "18:00 Appointment");
+    }
 
     #[test]
     fn zeiten_und_datei() {

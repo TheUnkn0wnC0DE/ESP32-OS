@@ -40,6 +40,12 @@ $alle = [ordered]@{
     'sperre'       = @{ Umg = @{ ESP32OS_SCHONER_S = '15'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_AUTOPILOT = '32000:320:150:1,32120:320:150:0,38000:320:291:1,38120:320:291:0' }; Bilder = '28,35,44'; Sek = 60 }
     # Z67: Sperre nach 20 s ohne Berührung (Bildschirm bleibt an), Always-on
     # nach 45 s (nur dieser Build, nichts gespeichert)
+    # Z79: Bilderrahmen nach 15 s, zwei Bilder im Wechsel (Ordner im internen
+    # Speicher als Karte; nur ohne echte SD-Karte), danach aufwecken
+    'bilderrahmen' = @{ Umg = @{ ESP32OS_KARTE_TEST = '1'; ESP32OS_SCHONER_S = '15'; ESP32OS_SPERRE_TEST = 'fotos'; ESP32OS_AUTOPILOT = '100000:320:150:1,100120:320:150:0' }; Bilder = '30,88,105'; Sek = 120 }
+    # Z78: sichern, zurückholen (zwei Tipps), Neustart – nur an einem Board
+    # mit gesichertem Speicher
+    'sicherung'    = @{ Umg = @{ ESP32OS_KARTE_TEST = '1'; ESP32OS_START = 'einstellungen storage'; ESP32OS_AUTOPILOT = '15000:115:268:1,15120:115:268:0,24000:321:268:1,24120:321:268:0,28000:321:268:1,28120:321:268:0' }; Bilder = '12,20,26'; Sek = 50 }
     'sperre_zeit'  = @{ Umg = @{ ESP32OS_SCHONER_S = '45'; ESP32OS_SPERRE_TEST = '1'; ESP32OS_SPERREN_NACH_S = '20' }; Bilder = '15,32,55'; Sek = 65 }
     'startmenue'   = @{ Umg = @{ ESP32OS_AUTOPILOT = '20000:40:340:1,20120:40:340:0' }; Bilder = '24'; Sek = 50 }
     'browser'      = @{ Umg = @{ ESP32OS_START_NACH_WLAN = 'browser https://en.wikipedia.org/wiki/ESP32' }; Bilder = '60,80'; Sek = 110 }

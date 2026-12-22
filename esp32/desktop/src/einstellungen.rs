@@ -68,6 +68,14 @@ pub fn widget_knopf_lage(i: usize) -> (i32, i32, i32, i32) {
     (110 + i as i32 * 128, 224, 120, 36)
 }
 pub const UPDATE_INSTALLIEREN: u32 = 161;
+/// Z78, Seite Speicher: jetzt sichern, zurückholen, automatisch.
+pub const SICHERN: u32 = 165;
+pub const ZURUECKHOLEN: u32 = 166;
+pub const AUTO_SICHERN: u32 = 167;
+/// Lage dieser Knöpfe (x, y, w, h).
+pub fn sicherung_knopf_lage(id: u32) -> (i32, i32, i32, i32) {
+    (10 + (id - SICHERN) as i32 * 206, 200, 200, 40)
+}
 
 const HG: u32 = 0xF0F0F0;
 const BLAU: u32 = 0x3A7AC0;
@@ -143,6 +151,10 @@ struct Zustand {
     /// System (U1): gefundene neuere Version, Stand der Suche/Installation.
     update: Option<kern::aktualisierung::Freigabe>,
     update_text: String,
+    /// Z78: Zurückholen einmal angetippt (der zweite Tipp gilt)
+    zurueck_frage: bool,
+    /// Die Meldung ist kein Fehler (blau statt rot)
+    meldung_gut: bool,
 }
 
 fn text(x: i32, y: i32, s: &str, farbe: u32) {
@@ -160,7 +172,12 @@ fn knopf(id: u32, x: i32, y: i32, w: i32, h: i32, farbe: u32, beschriftung: &str
 
 /// Ortszeit als Felder; Uhr nicht gestellt (vor 2020) → 01.01.2026 12:00.
 pub fn ortszeit_felder() -> [i64; FELDER] {
-    let l = zeit::lokal(zeit::unix());
+    felder_von_utc(zeit::unix())
+}
+
+/// UTC → Ortszeit-Felder (Z78).
+pub fn felder_von_utc(utc: i64) -> [i64; FELDER] {
+    let l = zeit::lokal(utc);
     let (y, m, d) = zeit::datum_aus_tagen(l.div_euclid(86_400));
     if y < 2020 {
         return [1, 1, 2026, 12, 0];
@@ -347,20 +364,45 @@ fn zeichnen(z: &Zustand) {
         }
         Seite::Speicher => {
             for (i, (pfad, en, de)) in [("/sd0/1", "SD card", "SD-Karte"), ("/rd/1", "Internal", "Intern")].iter().enumerate() {
-                let y = 64 + i as i32 * 80;
+                let y = 56 + i as i32 * 46;
                 text(20, y, t(en, de), 0x202020);
                 match kern::datei::speicherplatz(pfad) {
                     Some((ges, frei)) if ges > 0 => {
                         let belegt = ges.saturating_sub(frei);
                         let bw = (500 * belegt / ges) as u32;
-                        sys::rechteck(20 << 16 | 500, ((y + 22) as u32) << 16 | 22, 0xC8E0C8);
-                        sys::rechteck(20 << 16 | bw.max(1), ((y + 22) as u32) << 16 | 22, BLAU);
+                        sys::rechteck(20 << 16 | 500, ((y + 20) as u32) << 16 | 16, 0xC8E0C8);
+                        sys::rechteck(20 << 16 | bw.max(1), ((y + 20) as u32) << 16 | 16, BLAU);
                         let s = format!("{} {} {}", mb(frei), t("free of", "frei von"), mb(ges));
-                        text(20, y + 50, &s, 0x404040);
+                        text(520 - 8 * s.chars().count() as i32, y, &s, 0x404040);
                     }
-                    _ => text(20, y + 26, t("not available", "nicht verfügbar"), 0x808080),
+                    _ => text(20, y + 20, t("not available", "nicht verfügbar"), 0x808080),
                 }
             }
+            // Z78: Sicherung auf die SD-Karte
+            text(20, 154, t("Backup on the SD card (settings, appointments, bookmarks, saved games)", "Sicherung auf der SD-Karte (Einstellungen, Termine, Spielstände)"), 0x202020);
+            let i = crate::sicherung::info();
+            let s = match &i {
+                Some(i) => {
+                    let n = if i.dateien == 1 { t("file", "Datei") } else { t("files", "Dateien") };
+                    format!("{} {}, {} {n}, {}", t("Last:", "Letzte:"), crate::sicherung::zeit_text(i), i.dateien, mb(i.bytes.max(1024)))
+                }
+                None => t("No backup yet. Wi-Fi password and PIN are not included.", "Noch keine Sicherung. WLAN-Passwort und PIN sind nie dabei.").to_string(),
+            };
+            text(20, 174, &s, 0x606060);
+            let k = |id: u32, farbe: u32, s: &str, tf: u32| {
+                let (x, y, w, h) = sicherung_knopf_lage(id);
+                knopf(id, x, y, w, h, farbe, s, tf);
+            };
+            k(SICHERN, 0xD8D8D8, t("Back up now", "Jetzt sichern"), 0);
+            if z.zurueck_frage {
+                k(ZURUECKHOLEN, 0xB03030, t("Tap again to restore", "Nochmals tippen"), 0xFFFFFF);
+            } else if i.is_some() {
+                k(ZURUECKHOLEN, 0xD8D8D8, t("Restore...", "Zurückholen..."), 0);
+            } else {
+                k(ZURUECKHOLEN, 0xE8E8E8, t("Restore...", "Zurückholen..."), 0x909090);
+            }
+            let an = crate::sicherung::AUTOMATISCH.load(Relaxed);
+            k(AUTO_SICHERN, if an { BLAU } else { 0xD8D8D8 }, if an { t("Automatic: on", "Automatisch: an") } else { t("Automatic: off", "Automatisch: aus") }, if an { 0xFFFFFF } else { 0 });
         }
         Seite::Energie => {
             // Z67: Zeiten wie bei Windows – erst sperren, später Licht aus
@@ -395,7 +437,8 @@ fn zeichnen(z: &Zustand) {
                     k(RUHE + i as u32, ruhe == *s, &dauer(*s));
                 }
             }
-            k(ALWAYS_ON, aod, if aod { t("Always-on: on", "Always-on: an") } else { t("Always-on: off", "Always-on: aus") });
+            let fotos = aod && m & crate::sperre::FOTOS != 0;
+            k(ALWAYS_ON, aod, if fotos { t("Always-on: photos", "Always-on: Fotos") } else if aod { t("Always-on: clock", "Always-on: Uhr") } else { t("Always-on: off", "Always-on: aus") });
             k(PIN, pin, if pin { t("PIN: on (remove)", "PIN: an (entfernen)") } else { t("PIN: set ...", "PIN: festlegen ...") });
             k(JETZT_SPERREN, false, t("Lock now", "Jetzt sperren"));
         }
@@ -425,7 +468,7 @@ fn zeichnen(z: &Zustand) {
             }
         }
     }
-    let (meldung, farbe) = if z.seite == Seite::Wlan && z.meldung.is_empty() { (&z.wlan.meldung, crate::wlan::meldung_farbe(&z.wlan)) } else { (&z.meldung, 0xB03030) };
+    let (meldung, farbe) = if z.seite == Seite::Wlan && z.meldung.is_empty() { (&z.wlan.meldung, crate::wlan::meldung_farbe(&z.wlan)) } else { (&z.meldung, if z.meldung_gut { 0x1A5A9A } else { 0xB03030 }) };
     if !meldung.is_empty() {
         text(8, h - 20, meldung, farbe);
     }
@@ -440,6 +483,14 @@ fn wlan_neu(z: &mut Zustand, l: &crate::wlan::Liste) {
     );
     zeichnen(z);
     z.wlan = alt;
+}
+
+/// Z78: Meldung nach dem Zurückholen.
+pub(crate) fn zurueck_text(gescheitert: usize) -> String {
+    match gescheitert {
+        0 => t("Restored - restarting...", "Zurückgeholt - Neustart...").to_string(),
+        n => format!("{} {n} - {}", t("Restored, files failed:", "Zurückgeholt, Dateien gescheitert:"), t("restarting...", "Neustart...")),
+    }
 }
 
 fn gespeichert(ok: bool) -> String {
@@ -471,6 +522,8 @@ pub fn programm() {
         wlan: Default::default(),
         update: None,
         update_text: String::new(),
+        zurueck_frage: false,
+        meldung_gut: false,
     };
     sys::maske(0x07);
     let mut wlan_zustand = kern::wlan::zustand();
@@ -503,6 +556,8 @@ pub fn programm() {
             3 => {
                 let id = sys::knopf_id() >> 8;
                 z.meldung.clear();
+                let frage = core::mem::take(&mut z.zurueck_frage);
+                z.meldung_gut = false;
                 match id {
                     1 => sys::ende(),
                     ZURUECK => z.seite = Seite::Start,
@@ -550,10 +605,21 @@ pub fn programm() {
                     }
                     JETZT_SPERREN => crate::sperre::sperren(),
                     ALWAYS_ON => {
-                        // Always-on gilt nur mit Sperrbildschirm: schaltet ihn mit ein
+                        // Always-on gilt nur mit Sperrbildschirm: schaltet ihn mit ein;
+                        // Z79: aus → Uhr → Fotos → aus
+                        use crate::sperre::{ALWAYS_ON as AOD, FOTOS, SPERRE_AN};
                         let m = crate::sperre::MODUS.load(Relaxed);
-                        let neu = if m & crate::sperre::ALWAYS_ON != 0 && m & crate::sperre::SPERRE_AN != 0 { m & !crate::sperre::ALWAYS_ON } else { m | crate::sperre::ALWAYS_ON | crate::sperre::SPERRE_AN };
+                        let neu = if m & AOD == 0 || m & SPERRE_AN == 0 {
+                            (m | AOD | SPERRE_AN) & !FOTOS
+                        } else if m & FOTOS == 0 {
+                            m | FOTOS
+                        } else {
+                            m & !(AOD | FOTOS)
+                        };
                         z.meldung = gespeichert(konfig::sperre_setzen(neu));
+                        if neu & FOTOS != 0 && z.meldung.is_empty() && crate::fotorahmen::bilder().is_empty() {
+                            z.meldung = t("No pictures yet: put them into ESP32-OS/Fotos on the SD card", "Noch keine Bilder: auf der SD-Karte in ESP32-OS/Fotos ablegen").to_string();
+                        }
                     }
                     PIN if crate::sperre::PIN.load(Relaxed) != 0 => z.meldung = gespeichert(konfig::pin_setzen(None)),
                     PIN => {
@@ -642,6 +708,44 @@ pub fn programm() {
                             }
                         }
                     }
+                    // Z78: Sicherung auf die SD-Karte
+                    SICHERN => {
+                        z.meldung = t("Backing up...", "Sichere...").to_string();
+                        z.meldung_gut = true;
+                        zeichnen(&z);
+                        let r = crate::sicherung::sichern();
+                        z.meldung_gut = r.is_ok();
+                        z.meldung = match r {
+                            Ok((_, 0)) => t("Backup saved.", "Sicherung gespeichert.").to_string(),
+                            Ok((_, n)) => format!("{} {n}", t("Backup saved. Files skipped (too large or too many):", "Gespeichert. Ausgelassen (zu gross oder zu viele):")),
+                            Err(f) => f.text().to_string(),
+                        };
+                    }
+                    ZURUECKHOLEN if !frage => {
+                        if crate::sicherung::info().is_some() {
+                            z.zurueck_frage = true;
+                            z.meldung = t("Replaces the current settings and saved games, then restarts.", "Ersetzt Einstellungen und Spielstände und startet neu.").to_string();
+                        } else {
+                            z.meldung = crate::sicherung::Fehler::KeineSicherung.text().to_string();
+                        }
+                    }
+                    ZURUECKHOLEN => {
+                        z.meldung = t("Restoring...", "Hole zurück...").to_string();
+                        z.meldung_gut = true;
+                        zeichnen(&z);
+                        match crate::sicherung::zurueckholen() {
+                            Ok((_, gescheitert)) => {
+                                z.meldung = zurueck_text(gescheitert);
+                                zeichnen(&z);
+                                crate::shell::starten("@neustart");
+                            }
+                            Err(f) => {
+                                z.meldung = f.text().to_string();
+                                z.meldung_gut = false;
+                            }
+                        }
+                    }
+                    AUTO_SICHERN => z.meldung = gespeichert(konfig::sicherung_automatisch_setzen(!crate::sicherung::AUTOMATISCH.load(Relaxed))),
                     SPRACHE => z.meldung = gespeichert(konfig::sprache_setzen(Sprache::Englisch)),
                     id if id == SPRACHE + 1 => z.meldung = gespeichert(konfig::sprache_setzen(Sprache::Deutsch)),
                     _ => {}

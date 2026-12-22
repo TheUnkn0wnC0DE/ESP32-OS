@@ -9,6 +9,32 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 22.12. (Morgen) – Z77 Speicher-Journal, Z78 Sicherung, Z79 Bilderrahmen, Z80 Sperrbild, Z81 neue Oberfläche
+
+- **Z77** fertig: Journal für Dateitabelle und Ordner, Dateitabelle heilen,
+  verlorene Cluster freigeben, Uhr im NVS. 120 harte Resets mit dem
+  endgültigen Code: 0 Fehler. Guition-Daten danach aus der Sicherung
+  zurückgeschrieben.
+- **Z78** Sicherung auf die SD-Karte und **Z79** Bilderrahmen: am Guition
+  mit den Szenen `sicherung` und `bilderrahmen` geprüft (ohne SD-Karte, ein
+  Ordner im internen Speicher spielt die Karte). **Z80** Termin und Wetter
+  auf dem Sperrbild (PC-Bilder).
+- Z77–Z80 und **Z82** (Browser: „Lädt …“ blieb stehen) sind committet und
+  gepusht. Offen: Guition hat noch die Schreiblast-Testfirmware (steht im
+  Bootloader), normale Firmware aufspielen. Waveshare: `daten` sichern,
+  flashen, „Ersteinrichtung: schon erledigt“ und Lautstärke 10 prüfen.
+- **Z81 neue Oberfläche** (Nutzerziel 22.12.: „wirklich ein sehr gutes
+  UI“): Stil **Liquid Glass** (die ersten drei Entwürfe fand er „zu
+  vibecoded“). Der Umbau entsteht in einem eigenen Arbeitsbaum, nicht im
+  Hauptbaum: Schrift Inter/JetBrains Mono geglättet (`kern/src/glatt.rs`,
+  `packen.rs`, `werkzeuge/schrift_bauen.py`), Glas (`kern/src/glas.rs`),
+  Farben (`thema.rs`), runde Fensterecken mit Schatten, Aufleuchten beim
+  Antippen, Schwung beim Wischen, neue Titelleiste, Bausteine
+  (`desktop/src/ui.rs`, `symbole.rs`). Als Nächstes: Entwurf „Liquid Glass“
+  dem Nutzer zeigen, Kern und Desktop danach umstellen, dann die Programme
+  einzeln. Befunde der Durchsicht: 100 Stück, die wichtigsten zentral
+  (Schalter, Regler, Listen mit Wischen, Reiter, Dialoge, Titelleiste).
+
 ## 21.12. (Nacht) – Z66 Fortschritt, Z67 Sperre wie Windows, Z70 QR-Code, Z72 Radio
 
 - Z66: „Dateien über WLAN“ zeigt am Gerät Balken, Prozent, Bytes, Tempo;

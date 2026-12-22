@@ -143,6 +143,38 @@ fn halbe_neue_fassung_und_unlesbare_datei() {
     std::fs::rename(dir.join("a.ini"), dir.join("a.ini.bak")).unwrap();
     std::fs::write(dir.join("a.ini.neu"), "[S]\r\nx=1\r\n[S").unwrap();
     assert_eq!(ini::lesen("/z21/a.ini", "S", "x").as_deref(), Some("2"), "Sicherung statt halber .neu");
+    // Z77: Abbruch zwischen den Umbenennungen – die neueste Fassung liegt in
+    // `.neu`; das nächste Speichern hebt sie auf (als `.bak`), statt sie zu
+    // überschreiben
+    assert!(ini::schreiben("/z21/e.ini", "S", "x", "1"));
+    assert!(ini::schreiben("/z21/e.ini", "S", "x", "2"));
+    std::fs::rename(dir.join("e.ini"), dir.join("e.ini.neu")).unwrap();
+    assert_eq!(ini::lesen("/z21/e.ini", "S", "x").as_deref(), Some("2"));
+    assert!(ini::schreiben("/z21/e.ini", "S", "x", "3"));
+    assert_eq!(ini::lesen("/z21/e.ini", "S", "x").as_deref(), Some("3"));
+    assert!(std::fs::read_to_string(dir.join("e.ini.bak")).unwrap().contains("x=2"), "vorige Fassung aufgehoben");
+    // Z78: gelöschter Flash (0xFF) verdeckt die heile `.bak` nicht, auch nicht
+    // nach einem heilen Anfang ohne Prüfzeile
+    for kaputt in [vec![0xFF; 600], vec![0; 600], [&b"[S]\r\nx=9\r\n"[..], &[0xFF; 300]].concat()] {
+        std::fs::write(dir.join("e.ini"), &kaputt).unwrap();
+        assert_eq!(ini::lesen("/z21/e.ini", "S", "x").as_deref(), Some("2"), "Sicherung statt gelöschter Datei");
+    }
+    // ohne Sicherung: Lesbares zählt, sonst ist die Datei neu – speichern geht
+    // immer
+    for (kaputt, x) in [(vec![0xFF; 600], None), ([&b"[S]\r\nx=9\r\n"[..], &[0xFF; 300]].concat(), Some("9"))] {
+        std::fs::write(dir.join("f.ini"), &kaputt).unwrap();
+        let _ = std::fs::remove_file(dir.join("f.ini.bak"));
+        assert_eq!(ini::lesen("/z21/f.ini", "S", "x").as_deref(), x);
+        assert!(ini::schreiben("/z21/f.ini", "S", "y", "1"));
+        assert_eq!((ini::lesen("/z21/f.ini", "S", "x").as_deref(), ini::lesen("/z21/f.ini", "S", "y").as_deref()), (x, Some("1")));
+    }
+    // Zurückholen einer Sicherung ersetzt auch eine beschädigte Datei; die
+    // bleibt daneben liegen
+    std::fs::write(dir.join("g.ini"), "[S]\r\nx=1\r\n; esp32os-pruefsumme=00000000 9\r\n").unwrap();
+    assert!(!ini::schreiben("/z21/g.ini", "S", "x", "2"), "beschädigt: nicht überschreiben");
+    assert!(ini::ersetzen("/z21/g.ini", |alt| (alt.is_empty()).then(|| "[S]\r\nx=3\r\n".to_string())));
+    assert_eq!(ini::lesen("/z21/g.ini", "S", "x").as_deref(), Some("3"));
+    assert!(dir.join("g.ini.kaputt").exists());
     // grösser als 256 KB: beschädigt – Schreiben baut nichts aus leerem Inhalt
     let gross = format!("[S]\r\nx=3\r\n;{}\r\n", "#".repeat(300 * 1024));
     std::fs::write(dir.join("b.ini"), &gross).unwrap();

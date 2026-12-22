@@ -10,6 +10,8 @@ pub mod bildschirmfoto;
 pub mod dateimanager;
 pub mod einstellungen;
 pub mod ersteinrichtung;
+/// Z79: Always-on mit Fotos von der SD-Karte
+pub mod fotorahmen;
 pub mod gesten;
 pub mod kalender;
 pub mod malen;
@@ -26,6 +28,8 @@ pub mod qr;
 pub mod radio;
 pub mod rechner;
 pub mod schlange;
+/// Z78: Einstellungen und Spielstände auf die SD-Karte sichern
+pub mod sicherung;
 pub mod solitaer;
 pub mod umrechner;
 pub mod wlananalyse;
@@ -754,7 +758,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 44] = [
+const SHELL: [kern::ProgrammEintrag; 46] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -796,6 +800,8 @@ const SHELL: [kern::ProgrammEintrag; 44] = [
     eintrag!("pdfbetrachter", pdfbetrachter::programm, 8192),
     // Benachrichtigung wie KolibriOS notify3 (für C-Programme, Z3)
     eintrag!("@notify", notify::programm, 64),
+    // Z78: automatische Sicherung auf die SD-Karte (ohne Fenster)
+    eintrag!("@sicherung", sicherung::programm, 512),
     // D3: App-Store (Liste; Download der Spiele-Abbilder läuft in der Firmware)
     eintrag!("appstore", appstore::programm, 256),
     // Malen: Leinwand 610 × 213 (390 KB), bis zu vier Stände zum Zurücknehmen
@@ -819,6 +825,9 @@ const SHELL: [kern::ProgrammEintrag; 44] = [
     eintrag!("netzwerk", netzwerk::programm, 256),
     // Z56: Bild im Puffer (640 × 360 × 2) plus Hintergrund des Desktops
     eintrag!("@sperre", sperre::programm, 1536),
+    // Z79: lädt ein Foto für den Bilderrahmen und endet (das Laden lässt
+    // 1,5 MB frei, das fertige Bild braucht 0,5 MB)
+    eintrag!("@fotos", fotorahmen::programm, 6144),
     eintrag!("@suche", suche::programm, 256),
     // Z58: Wake-on-LAN
     eintrag!("wol", wol::programm, 256),

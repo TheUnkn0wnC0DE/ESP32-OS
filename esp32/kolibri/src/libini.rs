@@ -64,8 +64,15 @@ fn pruefen(text: &str) -> Option<String> {
             (u32::from_str_radix(c, 16).ok()? == crc32(inhalt.as_bytes()) && l.parse::<usize>().ok()? == inhalt.len())
                 .then(|| inhalt.to_string())
         }
-        None => (!text.trim().is_empty()).then(|| text.to_string()),
+        None => (!text.trim().is_empty() && !angeschlagen(text)).then(|| text.to_string()),
     }
+}
+
+/// Z78: Ohne Prüfzeile, aber mit Nullen oder unlesbaren Zeichen: ein (teils)
+/// gelöschter Flash-Sektor, keine alte Datei. Sie darf eine heile `.bak`
+/// nicht verdecken.
+fn angeschlagen(text: &str) -> bool {
+    !text.contains(PRUEF) && text.contains(['\0', '\u{FFFD}'])
 }
 
 /// Z21: grösste Einstellungsdatei (darüber gilt sie als beschädigt – ein
@@ -119,8 +126,15 @@ enum Stand {
 
 fn stand(datei_pfad: &str) -> Stand {
     let mut irgendeine = false;
+    let mut notfall = None;
     for (i, kandidat) in [datei_pfad.to_string(), format!("{datei_pfad}.neu"), format!("{datei_pfad}.bak")].into_iter().enumerate() {
         match lesen_roh(&kandidat) {
+            Ok(t) if angeschlagen(&t) => {
+                // ganz ohne Sektion ist nichts zu retten: gilt als „fehlt“
+                if notfall.is_none() && i != 1 && t.lines().any(|z| sektion_von(z).is_some()) {
+                    notfall = Some(t);
+                }
+            }
             Ok(t) => {
                 irgendeine = true;
                 // Z21: `.neu` nur mit Prüfzeile (eine halb geschriebene
@@ -136,6 +150,10 @@ fn stand(datei_pfad: &str) -> Stand {
             Err(Lesefehler::Fehlt) => {}
         }
     }
+    // sonst gibt es nur eine angeschlagene: was darin lesbar ist
+    if let Some(t) = notfall {
+        return Stand::Gueltig(t.lines().filter(|z| !z.contains(['\0', '\u{FFFD}'])).map(|z| format!("{z}\r\n")).collect());
+    }
     if irgendeine { Stand::Beschaedigt } else { Stand::Keine }
 }
 
@@ -144,6 +162,19 @@ fn laden(datei_pfad: &str) -> Option<String> {
         Stand::Gueltig(t) => Some(t),
         _ => None,
     }
+}
+
+/// Z78: ganzer gültiger Inhalt (ohne Prüfzeile), für die Sicherung.
+pub fn inhalt(datei_pfad: &str) -> Option<String> {
+    kern::geschuetzt(|| laden(datei_pfad))
+}
+
+/// Z78: ganzen Inhalt ersetzen (Zurückholen einer Sicherung). `f` bekommt den
+/// jetzigen Inhalt (leer, wenn keiner gültig ist). Anders als [`schreiben`]
+/// auch dann, wenn alle Fassungen beschädigt sind – genau dafür ist die
+/// Sicherung da. Die beschädigte Datei bleibt als `.kaputt` liegen.
+pub fn ersetzen(datei_pfad: &str, f: impl FnOnce(&str) -> Option<String>) -> bool {
+    aendern_mit(datei_pfad, true, f)
 }
 
 /// Prüf-Haken (V2): wird nach jedem Schritt des Speicherns mit der
@@ -177,12 +208,14 @@ fn sicher_speichern(datei_pfad: &str, inhalt: &str) -> bool {
     let bak = format!("{datei_pfad}.bak");
     let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
     let b = daten.as_bytes();
-    let haelfte = b.len() / 2;
+    // Zwei Hälften nur für den Prüf-Haken: jedes Schreiben erneuert auch
+    // Ordner und Dateitabelle (Z77, Flash-Verschleiss)
+    let haelfte = if HAKEN.load(Ordering::Acquire) != 0 { b.len() / 2 } else { b.len() };
     if datei::erstellen(&neu, &b[..haelfte]).0 != 0 {
         return false;
     }
     schritt(1);
-    if datei::schreiben(&neu, haelfte as u64, &b[haelfte..]).0 != 0 {
+    if haelfte < b.len() && datei::schreiben(&neu, haelfte as u64, &b[haelfte..]).0 != 0 {
         return false;
     }
     schritt(2);
@@ -211,14 +244,35 @@ fn sicher_speichern(datei_pfad: &str, inhalt: &str) -> bool {
 /// Lesen–Ändern–Schreiben unter der Sperre. `f` bekommt den gültigen Inhalt
 /// (leer, wenn es noch keine Datei gibt) und liefert den neuen oder None.
 fn aendern(datei_pfad: &str, f: impl FnOnce(&str) -> Option<String>) -> bool {
+    aendern_mit(datei_pfad, false, f)
+}
+
+fn aendern_mit(datei_pfad: &str, erzwingen: bool, f: impl FnOnce(&str) -> Option<String>) -> bool {
     kern::kern_abschnitt(|| {
         let _g = SPERRE.lock().unwrap_or_else(|e| e.into_inner());
         let alt = match stand(datei_pfad) {
             Stand::Gueltig(t) => t,
             Stand::Keine => String::new(),
             // nichts überschreiben, was vielleicht noch zu retten ist
-            Stand::Beschaedigt => return false,
+            Stand::Beschaedigt if !erzwingen => return false,
+            Stand::Beschaedigt => {
+                let weg = format!("{datei_pfad}.kaputt");
+                let _ = datei::loeschen(&weg);
+                let _ = datei::umbenennen(datei_pfad, weg.rsplit('/').next().unwrap_or(&weg));
+                String::new()
+            }
         };
+        // Z77: Liegt nach einem Abbruch die neueste Fassung noch in `.neu`
+        // (zwischen den beiden Umbenennungen), erst die Umbenennung
+        // nachholen – sonst überschriebe das Speichern sie zuerst, und beim
+        // nächsten Abbruch bliebe nur die vorletzte
+        let zwischen = format!("{datei_pfad}.neu");
+        if lesen_roh(datei_pfad).ok().and_then(|t| pruefen(&t)).is_none() && lesen_roh(&zwischen).is_ok_and(|t| t.contains(PRUEF) && pruefen(&t).is_some()) {
+            let _ = datei::loeschen(datei_pfad);
+            if datei::umbenennen(&zwischen, datei_pfad.rsplit('/').next().unwrap_or(datei_pfad)) != 0 {
+                return false;
+            }
+        }
         match f(&alt) {
             Some(neu) => sicher_speichern(datei_pfad, &neu),
             None => false,

@@ -73,6 +73,22 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 | Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
 
+### New since 1.2
+
+In the source code, not in a release yet ([Building](#building)); all details are in the [changelog](CHANGELOG.md).
+
+- **Remote control:** a browser on a PC or phone in the same Wi-Fi shows the screen and controls the device with mouse, finger and keyboard (random key in the address, QR code; not encrypted, so for your own Wi-Fi only)
+- **Files over Wi-Fi:** upload to and download from the microSD card in the browser, with progress and QR code
+- **Backup on the microSD card:** settings, appointments, bookmarks and saved games; restore from the settings or the first-run setup (never included: Wi-Fi passwords, PIN, cookies, browser history)
+- **Photo frame:** the always-on display can show photos from the microSD card
+- **Settings survive** a reset or power cut in the middle of a save (journal for the internal storage)
+- **Internet radio:** MP3 stations over HTTP with title display and automatic reconnect
+- **Lock screen** with PIN, always-on clock and lock after a set time; **dark mode**; **desktop widgets** and free arrangement of the icons; search in the start menu
+- **News** (RSS and Atom), calendar appointments with reminder, Wake-on-LAN, Wi-Fi analyzer, network tools, chess
+- **Meshtastic (beta):** needs an SX1262 LoRa module; tested against an emulated chip only, not over the air
+- **Battery level** on the Waveshare without soldering
+- The OS image is 486 KB smaller (Guition: 88 % instead of 96 % of its slot)
+
 ## Limitations
 
 - Wi-Fi passwords are stored unencrypted in flash (no flash encryption, no eFuses).
@@ -81,7 +97,7 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 - The browser draws rounded corners, shadows and grid columns in a simplified way: no `gap`, no animations (transitions jump to their end state), only the first outer shadow.
 - The image viewer scales large JPEG and PNG photos down while decoding (JPEG by 1/2, 1/4 or 1/8). A 12-megapixel phone photo opens in 5.9 s, a 48-megapixel image in 11.4 s; 39 to 45 % of that is reading the microSD card ([p2g_messung.txt](docs/nachweise/p2_gross/p2g_messung.txt)). Progressive JPEGs need more memory: 12 megapixels open, 48 megapixels are refused. GIF and BMP open up to about 0.85 megapixels.
 - All programs share one address space. A faulty program is stopped and reported, but can still disturb the system.
-- No battery gauge chip and no camera module on the boards; battery level only with an optional voltage divider.
+- No battery gauge chip and no camera module on the boards. In release 1.2 the battery level needs an optional voltage divider; since then the Waveshare measures its battery voltage itself (the charging state is not visible to the software).
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether binaries may be distributed in this combination has not been settled; the source code is not affected.
 - Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
 - Guition: from 1.1 on there are two firmware slots and updates over Wi-Fi (only `guition-esp32os.bin`, SHA-256 check, rollback). Install 1.1 once over USB, because the partition layout changed; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.

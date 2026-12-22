@@ -14,6 +14,9 @@ pub const ZURUECK: u32 = 3;
 /// Sprache: 10 Englisch, 11 Deutsch; Layout: 20 CH, 21 US.
 pub const SPRACHE: u32 = 10;
 pub const LAYOUT: u32 = 20;
+/// Z78: Einstellungen von der SD-Karte zurückholen (nur mit Sicherung).
+pub const HOLEN: u32 = 12;
+pub const HOLEN_LAGE: (i32, i32, i32, i32) = (20, 164, 420, 44);
 /// Uhr: Plus 30 + Feld, Minus 40 + Feld.
 pub const PLUS: u32 = 30;
 pub const MINUS: u32 = 40;
@@ -60,6 +63,10 @@ pub fn weiter_lage() -> (i32, i32, i32, i32) {
 }
 
 fn zeichnen(i: usize, zeit: &[i64; FELDER], logo: &kolibri::dekoder::Rgba, wl: &crate::wlan::Liste) {
+    zeichnen_mit(i, zeit, logo, wl, "");
+}
+
+fn zeichnen_mit(i: usize, zeit: &[i64; FELDER], logo: &kolibri::dekoder::Rgba, wl: &crate::wlan::Liste, meldung: &str) {
     sys::neuzeichnen(1);
     let titel = t("Welcome to ESP32-OS", "Willkommen bei ESP32-OS");
     sys::fenster(639, (360 - LEISTE_H - 1) as u32, 0x33 << 24 | HG, 0, Some(titel));
@@ -72,8 +79,13 @@ fn zeichnen(i: usize, zeit: &[i64; FELDER], logo: &kolibri::dekoder::Rgba, wl: &
             bild_auf(logo, 8, 36, |_, _| HG);
             text(64, 50, "Choose your language / Sprache wählen", 0x1A3A6A);
             for (k, (name, s)) in [("English", Sprache::Englisch), ("Deutsch", Sprache::Deutsch)].iter().enumerate() {
-                knopf(SPRACHE + k as u32, 20 + k as i32 * 220, 100, 200, 56, aktuell() == *s, name);
+                knopf(SPRACHE + k as u32, 20 + k as i32 * 220, 96, 200, 56, aktuell() == *s, name);
             }
+            if let Some(s) = crate::sicherung::info() {
+                let (x, y, w, h) = HOLEN_LAGE;
+                knopf(HOLEN, x, y, w, h, false, &format!("{} {}", t("Restore from SD card:", "Von der SD-Karte zurückholen:"), crate::sicherung::zeit_text(&s)));
+            }
+            text(8, wy + 14, meldung, 0xB03030);
         }
         Schritt::Tastatur => {
             text(20, 50, t("Choose the on-screen keyboard layout", "Layout der Bildschirmtastatur wählen"), 0x1A3A6A);
@@ -189,6 +201,21 @@ pub fn programm() {
                     }
                     id if id == SPRACHE + 1 => {
                         let _ = konfig::sprache_setzen(Sprache::Deutsch);
+                    }
+                    HOLEN if SCHRITTE[i] == Schritt::Sprache => {
+                        zeichnen_mit(i, &zeit, &logo, &wl, t("Restoring...", "Hole zurück..."));
+                        match crate::sicherung::zurueckholen() {
+                            Ok((_, gescheitert)) => {
+                                zeichnen_mit(i, &zeit, &logo, &wl, &crate::einstellungen::zurueck_text(gescheitert));
+                                crate::shell::starten("@neustart");
+                                sys::ende();
+                            }
+                            Err(f) => {
+                                sys::debug_text(&format!("Ersteinrichtung: {f:?}\n"));
+                                zeichnen_mit(i, &zeit, &logo, &wl, f.text());
+                                continue;
+                            }
+                        }
                     }
                     LAYOUT => {
                         let _ = konfig::layout_setzen(Layout::Ch);

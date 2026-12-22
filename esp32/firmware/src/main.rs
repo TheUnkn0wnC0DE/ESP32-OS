@@ -237,6 +237,7 @@ fn main() {
         panic!("ESP32OS_DEFEKT: absichtlich defektes Programm");
     }
     if !slots::hier(ziel) {
+        pudding_fw::daten::vor_dem_wechsel();
         if let Some(n) = nvs.as_deref() {
             n.schreiben(start::START_SCHLUESSEL, &[ziel.als_u8()]);
         }
@@ -360,6 +361,24 @@ fn main() {
         if option_env!("ESP32OS_NETSURF_RESTE").is_some() {
             pudding_fw::speicher::netsurf_testreste_loeschen();
         }
+        // Test-Build Z77 (nur mit Sicherung der Partition `daten`): pausenlos
+        // eine eigene Datei speichern, während der PC das Board zu
+        // zufälligen Zeiten zurücksetzt (werkzeuge/board/reset_lauf.py)
+        if option_env!("ESP32OS_SCHREIBLAST").is_some() {
+            const DATEI: &str = "/sys/schreiblast.ini";
+            let stand = kolibri::libini::lesen(DATEI, "test", "n").and_then(|n| n.trim().parse::<u32>().ok());
+            log::warn!("Schreiblast: Stand {stand:?}, Einrichtung {}", desktop::konfig::einrichtung_fertig());
+            let _ = std::thread::Builder::new().stack_size(32 * 1024).spawn(move || {
+                for n in stand.unwrap_or(0) + 1.. {
+                    // kurz Luft, sonst kommt der Start nicht an die Sperren
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let ok = kolibri::libini::schreiben(DATEI, "test", "n", &n.to_string());
+                    if n % 10 == 0 || !ok {
+                        log::info!("Schreiblast: {n} {ok}");
+                    }
+                }
+            });
+        }
         // Test-Build V2: Stromausfall beim Speichern der Einstellungen
         if option_env!("ESP32OS_STROMAUSFALL").is_some() {
             pudding_fw::stromtest::lauf(desktop::konfig::DATEI);
@@ -369,6 +388,21 @@ fn main() {
             let r = kern::datei::loeschen(desktop::konfig::DATEI);
             log::warn!("ESP32OS_ERSTEINRICHTUNG: Einstellungen gelöscht (Code {r})");
         }
+        // Z77: Uhrzeit alle 10 min ins NVS statt in die Einstellungsdatei
+        desktop::konfig::uhr_ablage_setzen((
+            |t| {
+                use konsole::start::Speicher;
+                pudding_fw::store::Nvs::open().is_ok_and(|n| {
+                    n.schreiben("uhr", &t.to_le_bytes());
+                    n.lesen("uhr").is_some_and(|v| v == t.to_le_bytes())
+                })
+            },
+            || {
+                use konsole::start::Speicher;
+                let v = pudding_fw::store::Nvs::open().ok()?.lesen("uhr")?;
+                Some(i64::from_le_bytes(v.get(..8)?.try_into().ok()?))
+            },
+        ));
         // Sprache und Tastaturlayout (Auftrag 12.1) vor dem ersten Text laden
         desktop::konfig::laden();
         // Extremtest: zu Beginn eines Laufs (nicht beim Wiederaufsetzen nach
@@ -611,8 +645,10 @@ fn main() {
                 desktop::sperre::SPERREN_NACH.store(s, Ordering::Relaxed);
                 log::info!("Sperre: Testbuild, sperren nach {s} s");
             }
-            if option_env!("ESP32OS_SPERRE_TEST").is_some() {
-                desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON, Ordering::Relaxed);
+            if let Some(m) = option_env!("ESP32OS_SPERRE_TEST") {
+                // „fotos“: Bilderrahmen (Z79)
+                let fotos = if m == "fotos" { desktop::sperre::FOTOS } else { 0 };
+                desktop::sperre::MODUS.store(desktop::sperre::SPERRE_AN | desktop::sperre::ALWAYS_ON | fotos, Ordering::Relaxed);
                 log::info!("Sperre: Testbuild, Sperrbildschirm mit Always-on");
             }
             if let Err(e) = kern::skin::anwenden(kern::skin::STANDARD, 2) {
@@ -982,6 +1018,7 @@ fn main() {
             schoner_dunkel = true;
             ruhe = true;
         }
+        desktop::sperre::SCHLAEFT.store(ruhe, Ordering::Relaxed);
         // Ruhezustand: nichts zeichnen, nur alle 50 ms nach Berührung sehen
         // (Programme laufen weiter, z. B. Uhr und Wecker)
         if ruhe {

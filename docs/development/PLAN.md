@@ -4853,6 +4853,9 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ganzer Bildschirm 14 KB, Startmenü 18 KB, Klick bis Bild im Mittel
   387 ms, höchstens 457 ms (davon je Bild lesen 27, vergleichen 29, senden
   26 ms), in Ruhe 0 Bytes, 0 Abstürze; Firmware 5 383 792 B (88,33 %).
+  Waveshare: Klick bis Bild 475 ms, 0 Abstürze, 5 391 952 B (86,60 %);
+  Radio dort ohne Aussetzer (Pausen nur, während das Bildschirmfoto über
+  die serielle Leitung geht).
 - [x] **Z76 Review Z75** – Subagent mit Schwerpunkt Sicherheit: Zugriff nur
   mit Schlüssel, Handschlag, Rahmen und Bildformat (Seitencode gegen 1560
   Zufallsbilder) in Ordnung. Behoben: Verschwand der Browser mit
@@ -4868,6 +4871,126 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Neuzeichnen anstand. Alle Fälle in `tests/fern.rs`. Suite FEHLER=0
   (64 Bit: kern 65, kolibri 24, desktop 234, pudding-core 56, netsurf 77;
   i686: kern 65, kolibri 29, desktop 14, netsurf 87).
+- [x] **Z77 Interner Speicher übersteht Reset und Stromausfall** – am
+  22.12. war auf dem Waveshare die Ersteinrichtung wieder offen. Abbild der
+  Partition `daten` ausgewertet (nur gelesen): Ordner `SETTINGS` und beide
+  FAT-Kopien bestehen aus gelöschten Sektoren (0xFF), 16 gültige alte
+  Fassungen der Einstellungen liegen noch im Flash (neueste kurz vor einem
+  Flash-Vorgang). Ursache: FATFS überschreibt einen 4-KB-Sektor durch
+  Löschen und Schreiben; ein Reset dazwischen (espflash, Stecker) lässt ihn
+  leer. FATFS liest nur FAT 1 und spiegelt sie nach FAT 2 – eine leere FAT 1
+  zerstört so auch die zweite. Meldung „No space left“ im Log war die Folge.
+  (a) Gerät reparieren (FAT und Ordner am PC aus dem Abbild
+  rekonstruieren, nur diese Sektoren schreiben, Sicherung liegt lokal) –
+  **erledigt 22.12.**: 5 Sektoren geschrieben und zurückgelesen, alle
+  Dateien heil (Doom-WAD mit bekannter SHA-1, Einstellungen mit gültiger
+  Prüfsumme), 11,9 MB frei statt 0; Log „Ersteinrichtung: schon erledigt“,
+  Lautstärke 10 wie vorher.
+  (b) Jeder einzelne Sektor wird über ein Journal geschrieben (freie
+  Sektoren zwischen `otadata` und `esp32os_a`), beim Start nachgeholt;
+  Logik als Rust-Modul mit PC-Test, der nach jedem Schritt den Strom
+  abschaltet. (c) leere FAT-1-Sektoren beim Start aus FAT 2 holen.
+  (d) Uhrzeit alle 10 min ins NVS statt in die Einstellungsdatei (weniger
+  Schreiben). (e) Board-Lauf mit harten Resets während des Speicherns
+  (Testbau `ESP32OS_SCHREIBLAST`, `werkzeuge/board/reset_lauf.py`).
+  **Stand 22.12.:** (b) `kern/src/journal.rs` + `daten_journal.c`; PC-Test
+  mit Stromausfall nach jedem Schritt, auch ein zweites Mal beim Nachholen,
+  Gegenprobe ohne Journal geht kaputt. (c), (d) umgesetzt.
+  (e) Guition, harte Resets zu zufälligen Zeiten, laufendes Speichern:
+
+  | Lauf | Resets | Journal nachgeholt | Fehler |
+  |---|---|---|---|
+  | vor den Korrekturen | 6 + 75 + 75 | 6 + 41 + 38 | 2 (Stand um 1 zurück) |
+  | libini korrigiert | 90 + 90 | 43 + 38 | 0 |
+  | mit Freigabe verlorener Cluster | 60 | 30 | 0 |
+
+  | nach der Prüfung überarbeitet, 29 davon beim Start | 150 | 43 | 0 |
+  | endgültiger Code, 21 davon beim Start | 120 | 41 | 0 |
+
+  Danach beide FATs gleich, alle Dateien heil, Ersteinrichtung blieb
+  erledigt. Zwei Funde daraus: (f) Brach der Strom zwischen den beiden
+  Umbenennungen ab, überschrieb das nächste Speichern die neueste Fassung
+  (`.neu`) zuerst – jetzt wird die Umbenennung nachgeholt (Test in
+  `kolibri/tests/libini.rs`). (g) Abbrüche liessen Cluster belegt zurück,
+  die zu keiner Datei gehören (nach 156 Resets 36 von 181, nach 336 dann
+  114) – `kern/src/fat_verlorene.rs` gibt sie beim Start frei, bei jeder
+  Unstimmigkeit ändert es nichts (am Guition 86 freigegeben; Abbilder
+  gegengeprüft: gleiche Zahl wie `fat_lesen.py`, das beschädigte Abbild
+  des Waveshare bleibt unberührt).
+  (h) Zwei Prüfungen durch Subagenten. Behoben, erste: `freigeben` hätte bei
+  einer nur halb geschriebenen Dateitabelle Cluster echter Dateien
+  freigegeben (jetzt: Kette gegen Dateigrösse, beide Kopien gleich, Ordner
+  beginnt mit „.“, nichts hinter dem Ordnerende; Test bricht das Schreiben
+  der Tabelle an 512 Stellen ab); ein offener Satz konnte nach einem
+  Zwischenspiel einer älteren Version über Neueres geschrieben werden
+  (jetzt mit dem Umzugszähler des Verschleissausgleichs, nur der neueste
+  Satz je Ziel, Journal vor dem Umschalten zu Doom/Quake nachgeholt, beim
+  Aufspielen von `daten` gelöscht); Heilen und Freigeben selbst über das
+  Journal; Plätze werden gegengelesen und bleiben, solange ihr Satz offen
+  ist; nur noch Dateitabelle 1 und Ordner über das Journal (Verschleiss);
+  Uhr im NVS vor dem alten Wert, Speicherfehler gemeldet. Zweite: Heilen
+  prüft die Übereinstimmung mit der Kopie. Dabei gefunden:
+  `build_flash.sh` schrieb Doom und Quake am Guition an Adressen der alten
+  Partitionstabelle (behoben).
+  Verschleiss: gemessen rund 7,6 Journal-Sektoren je Speichern einer
+  Einstellung (2293 bei 303 Ständen und 150 Resets), danach die Datei in
+  einem Zug statt in zwei Hälften geschrieben. 13 Plätze zu 100 000
+  Löschungen reichen so für über 170 000 Speichervorgänge; ein abgenutzter
+  Platz fällt beim Gegenlesen auf und wird übersprungen.
+- [x] **Z78 Sicherung auf die SD-Karte** (22.12., Folge aus Z77: gegen
+  Verlust hilft nur eine Kopie ausserhalb des Geräts) – Einstellungen →
+  Speicher: „Jetzt sichern“, „Zurückholen...“ (zweiter Tipp bestätigt, dann
+  Neustart), „Automatisch“ (Standard aus; nur bei Änderungen, alle 6 h);
+  die Ersteinrichtung bietet eine vorhandene Sicherung an. Eine Datei
+  `ESP32-OS/Sicherung/einstellungen.esb` mit Prüfsummen, die vorige als
+  `.alt`. Drin: Einstellungen, Termine, Hintergrund, Lesezeichen,
+  Spielstände. Nicht drin: WLAN-Passwörter, PIN, Cookies, Verlauf. Dazu
+  gilt eine gelöschte (0xFF) Einstellungsdatei nicht mehr als „alte Datei
+  ohne Prüfzeile“ (verdeckte die heile `.bak`).
+  Nachweis: `desktop/tests/sicherung.rs` (Touch, Sicherung an jeder 997.
+  Stelle beschädigt, PIN bleibt, gescheiterte Datei, zu wenig Platz,
+  ärmere Fassung verdrängt die gute nicht); Guition-Szene `sicherung`
+  22.12.: gesichert, zurückgeholt, Neustart, 0 Abstürze (keine SD-Karte im
+  Gerät – ein Ordner im internen Speicher spielt die Karte).
+- [x] **Z79 Bilderrahmen** (22.12.) – Always-on hat drei Stufen: aus, Uhr,
+  Fotos. Fotos: jede Minute das nächste Bild aus `ESP32-OS/Fotos` (sonst
+  `Fotos`, `Bilder`, `Pictures`, `DCIM`) der SD-Karte, Uhr klein unten
+  links, Licht auf halber Helligkeit; ohne Bilder bleibt die Uhr auf
+  Schwarz. Laden in einem eigenen Programm (`@fotos`), damit das Sperrbild
+  klein bleibt. Nachweis: `desktop/tests/fotorahmen.rs`; Guition-Szene
+  `bilderrahmen` 22.12.: zwei Fotos im Minutenwechsel, Aufwecken zeigt das
+  Sperrbild, 2,8 MB PSRAM frei, 0 Abstürze.
+- [x] **Z80 Sperrbild mit Wetter und nächstem Termin** (22.12.; der Wunsch
+  vom 20.12. nannte „nächster Wecker/Termin“, der Termin fehlte noch) –
+  Termin von heute oder morgen unter Uhr und Datum, auch im Always-on und im
+  Bilderrahmen; mit PIN nur die Uhrzeit, ohne Titel. Wetter in der
+  Statuszeile, wenn das Widget an ist. Nachweis: `termine.rs`
+  (`naechster_fuers_sperrbild`), Bilder `z51_*`, `z79_*`.
+- [x] **Z82 Browser: „Lädt …“ blieb stehen** (22.12., gefunden durch einen
+  wackligen Test, 1 von 90 Läufen) – Baute ein Skript die Seite um, während
+  ein Bild noch auf die erste Antwort seines Servers wartete, zählte das
+  alte Bild für immer als offen: Die Seite wurde nie fertig gemeldet, die
+  Leiste oben blieb (`c/neu_layout.c`, `objekte_freigeben`). Jetzt zählt
+  alles ausser fertigen Bildern ab, und nach dem Umbau wird geprüft, ob die
+  Seite damit fertig ist. Nachweis: `umbau_mit_wartendem_bild` und
+  `umbau_entfernt_wartendes_bild` (ohne Behebung schlägt der erste jedes
+  Mal fehl), NetSurf-Suiten 79 (64 Bit) und 89 (i686) grün.
+- [ ] **Z81 Neue Oberfläche (Nutzer 22.12.: „Setze mehr Fokus auf das UI.
+  Ich möchte wirklich ein sehr gutes UI haben.“)** – Reihenfolge:
+  (a) Durchsicht aller Bildschirme (100 Befunde) und Entwürfe als Bilder;
+  die ersten drei lehnte der Nutzer am 22.12. ab („zu vibecoded … vielleicht
+  liquidglass oder so“) – Stil ist jetzt **Liquid Glass**;
+  (b) zentral im Kern: geglättete Schrift (Inter, OFL), Knöpfe,
+  Fensterrahmen, Farben für hell und dunkel; (c) Symbole: die alten
+  KolibriOS-Symbole bleiben Standard (Nutzer 22.12.: die neuen gefallen
+  „absolut gar nicht“), die gläsernen nur als Wahl; neue Seite
+  **Personalisieren** in den Einstellungen (Symbole, hell/dunkel, Klarheit
+  des Glases, Akzentfarbe, Hintergrundbild, Widgets);
+  (d) Desktop, Taskleiste, Startmenü, Schnelleinstellungen; (e) gemeinsame
+  Bausteine (Schalter, Regler, Listen mit Wischen) und die Programme
+  nacheinander darauf umstellen; (f) Review, Board: Zeichenzeiten und
+  Bildschirmfotos auf beiden Geräten. Die Geometrie (Titelleiste, Ränder,
+  Taskleiste) bleibt, damit auch die C-Programme passen.
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11

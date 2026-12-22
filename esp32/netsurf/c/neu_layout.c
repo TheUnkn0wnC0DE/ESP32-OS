@@ -230,11 +230,13 @@ static void objekte_freigeben(html_content *htmlc, struct content_html_object *l
 {
 	struct content_html_object *behalten = htmlc->object_list, *o;
 	for (o = liste; o != NULL; o = o->next) {
-		if (o->content != NULL && o->box != NULL) {
-			content_status s = content_get_status(o->content);
-			if (s == CONTENT_STATUS_LOADING || s == CONTENT_STATUS_READY)
-				htmlc->base.active--;
-		}
+		/* 22.12.: alles ausser DONE zählt noch als offen (object.c löst den
+		 * Inhalt nach einem Fehler). Auch ein Bild, dessen Server noch gar
+		 * nicht geantwortet hat: Es hat noch keinen Inhalt, sein Zustand
+		 * liest sich als ERROR – vorher blieb es für immer mitgezählt, die
+		 * Seite wurde nie fertig („Lädt …“ blieb stehen) */
+		if (o->content != NULL && o->box != NULL && content_get_status(o->content) != CONTENT_STATUS_DONE)
+			htmlc->base.active--;
 	}
 	htmlc->object_list = liste;
 	if (offen)
@@ -747,6 +749,9 @@ static void umbau_fertig(html_content *htmlc, bool ok)
 	if (u->bw != NULL && !iframes_gleich && n_neu > 0)
 		browser_window_create_iframes(u->bw);
 	umbau_freigeben(u);
+	/* das letzte offene Bild ist mit dem alten Baum gegangen (ein Skript hat
+	 * es entfernt): die Seite ist fertig, niemand sonst meldet es */
+	html_proceed_to_done(htmlc);
 	ns_js_neu_layout_fertig(htmlc);
 }
 

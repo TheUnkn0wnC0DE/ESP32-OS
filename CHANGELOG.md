@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Settings survive a reset or power cut:** the internal storage could lose a directory or its allocation table when the power went away in the middle of a save (settings gone, first-run setup open again). Every single-sector write now goes through a small journal and is completed at the next start; space left allocated by an interrupted save is freed.
+- **Backup on the microSD card (new):** Settings > Storage backs up settings, appointments, wallpaper, bookmarks and saved games (Doom, Quake, Cube World) into one checked file, on demand or automatically when something changed. *Restore* asks for a second tap and restarts; the first-run setup offers an existing backup. Never included: Wi-Fi passwords, PIN, cookies and browser history. The previous backup is kept.
+- **Photo frame (new):** *Always-on* in Settings > Power now has three steps: off, clock, photos. Photos come from `ESP32-OS/Fotos` on the card (or `Fotos`, `Bilder`, `Pictures`, `DCIM`), one per minute at half brightness with a small clock.
+- **Alarm:** if memory is short at the minute of the alarm, the clock keeps trying instead of staying silent.
+- **Browser:** "Loading ..." could stay on screen forever when a script rebuilt the page while an image was still waiting for its server.
+- **build_flash.sh:** Doom and Quake for the Guition were written to the addresses of an older partition table.
 - **Smaller system:** the OS image is 486 KB smaller (Guition: 88 % instead of 96 % of its slot), with no feature removed.
 - **Remote control (new):** while the program runs (also minimised), a browser on a PC or phone in the same Wi-Fi shows the screen of the device and controls it with mouse, finger and keyboard. Address with a random key and QR code, new at every start; the lock screen and PIN also apply. Not encrypted, so use it in your own Wi-Fi only. In *Start → More programs → Network*.
 - **Internet radio (new):** MP3 stations with title display, volume and automatic reconnect (SRF 3, Radio Swiss Pop, Deutschlandfunk and Radio Paradise preset); add your own stream or .m3u address. Keeps playing when minimised and when the screen is off. MP3 over HTTP only, no AAC. In *Start → More programs → Network*.

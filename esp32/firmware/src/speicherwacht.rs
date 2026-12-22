@@ -94,6 +94,8 @@ pub fn starten() {
                 unsafe { esp32os_speicherbericht() };
             }
             n += 1;
+            // Z77: Journal des internen Speichers nebenher aufräumen
+            crate::daten::journal_vorbereiten();
             std::thread::sleep(Duration::from_secs(1));
         }
     });

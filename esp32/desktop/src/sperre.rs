@@ -20,6 +20,8 @@ use kern::sys;
 pub static MODUS: AtomicU8 = AtomicU8::new(0);
 pub const SPERRE_AN: u8 = 1;
 pub const ALWAYS_ON: u8 = 2;
+/// Z79: Always-on zeigt Fotos statt Schwarz (Bilderrahmen).
+pub const FOTOS: u8 = 4;
 /// Prüfsumme der PIN (0 = keine PIN).
 pub static PIN: AtomicU32 = AtomicU32::new(0);
 
@@ -32,6 +34,8 @@ pub static SPERREN_NACH: AtomicU32 = AtomicU32::new(300);
 pub static GESPERRT: AtomicBool = AtomicBool::new(false);
 /// Die Firmware hat den Bildschirm abgeschaltet bzw. gedimmt (Schoner).
 pub static SCHONER: AtomicBool = AtomicBool::new(false);
+/// Ruhezustand: das Panel schläft (von der Firmware gesetzt).
+pub static SCHLAEFT: AtomicBool = AtomicBool::new(false);
 
 /// Prüfsumme einer PIN (FNV-1a über einen festen Vorsatz und die Ziffern;
 /// nie 0).
@@ -112,8 +116,11 @@ pub fn beim_start() {
 }
 
 /// Helligkeit während des Schoners: Always-on hält das Licht auf Stufe 1,
-/// sonst aus.
+/// der Bilderrahmen (Z79) auf der halben eingestellten, sonst aus.
 pub fn schoner_helligkeit() -> u8 {
+    if GESPERRT.load(Relaxed) && crate::fotorahmen::an() && crate::fotorahmen::NUMMER.load(Relaxed) != 0 {
+        return crate::konfig::HELLIGKEIT.load(Relaxed).div_ceil(2).max(1);
+    }
     u8::from(GESPERRT.load(Relaxed) && MODUS.load(Relaxed) & (SPERRE_AN | ALWAYS_ON) == SPERRE_AN | ALWAYS_ON)
 }
 
@@ -201,6 +208,9 @@ struct Zustand {
     /// Zeitzähler (1/100 s), bis zu dem nach Fehlversuchen gewartet wird.
     warten_bis: Option<u32>,
     meldung: Option<&'static str>,
+    /// Z80: nächster Termin (Minute, für die er gilt; mit PIN?; Zeile) –
+    /// die Datei nur einmal je Minute lesen
+    termin: Option<(i64, bool, Option<String>)>,
     /// Z56: Hintergrund des Desktops (einmal geladen, abgedunkelt gezeigt).
     grund: Option<crate::shell::Grund>,
 }
@@ -216,9 +226,31 @@ fn pillen_knopf(p: &mut Puffer, (x, y, w, h): (i32, i32, i32, i32), farbe: u32, 
     sb::text(p, x + (w - sb::text_breite(s, faktor)) / 2, y + (h - 16 * faktor) / 2, s, tf, faktor);
 }
 
-/// Akku und Wecker als kleine Zeile mit Symbolen; Breite für die Mitte.
+/// Z80: Zeile mit dem nächsten Termin, höchstens `zeichen` lang.
+fn termin_zeile(z: &mut Zustand, minute: Option<i64>, zeichen: usize) -> Option<String> {
+    let jetzt = minute?.div_euclid(60);
+    let geheim = PIN.load(Relaxed) != 0;
+    if z.termin.as_ref().is_none_or(|(m, g, _)| (*m, *g) != (jetzt, geheim)) {
+        let v = crate::termine::alle();
+        z.termin = Some((jetzt, geheim, crate::termine::naechster(&v, jetzt).map(|t| crate::termine::sperrzeile(t, jetzt, geheim))));
+    }
+    let s = z.termin.as_ref()?.2.as_ref()?;
+    Some(if s.chars().count() > zeichen { s.chars().take(zeichen.saturating_sub(2)).chain("..".chars()).collect() } else { s.clone() })
+}
+
+/// Z80: Wetter kurz („7° Regen“), wenn das Widget an ist und Werte hat.
+fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
+    let w = s.wetter.as_ref().filter(|_| s.an & crate::widgets::Kachel::Wetter.bit() != 0)?;
+    Some(format!("{}° {}", w.temp.round() as i64, crate::wetter::art_text(w.code)))
+}
+
+/// Wetter, Akku und Wecker als kleine Zeile mit Symbolen; Breite für die
+/// Mitte.
 fn status_breite(s: &crate::widgets::Stand) -> i32 {
     let mut b = 0;
+    if let Some(w) = wetter_kurz(s) {
+        b += sb::text_breite(&w, 1) + 16;
+    }
     if let Some(p) = s.akku {
         b += 26 + sb::text_breite(&format!("{p} %"), 1) + 16;
     }
@@ -230,6 +262,10 @@ fn status_breite(s: &crate::widgets::Stand) -> i32 {
 
 fn status(p: &mut Puffer, x: i32, y: i32, s: &crate::widgets::Stand, farbe: u32) {
     let mut x = x;
+    if let Some(w) = wetter_kurz(s) {
+        sb::text(p, x, y, &w, farbe, 1);
+        x += sb::text_breite(&w, 1) + 16;
+    }
     if let Some(a) = s.akku {
         sb::akku(p, x, y + 3, a, farbe);
         let tx = format!("{a} %");
@@ -248,9 +284,17 @@ fn zeichnen(z: &mut Zustand) {
     let s = crate::widgets::stand();
     let zeit = s.minute.map_or("--:--".to_string(), |l| format!("{:02}:{:02}", l.rem_euclid(86_400) / 3600, l.rem_euclid(3600) / 60));
     let datum = s.minute.map(crate::widgets::datum_text).unwrap_or_default();
+    let termin = termin_zeile(z, s.minute, (w / 8 - 6).max(10) as usize);
     let mut knoepfe: Vec<(u32, (i32, i32, i32, i32))> = Vec::new();
     // Z56: Grund – Always-on schwarz, sonst der Desktop-Hintergrund abgedunkelt
-    let mut p = if aod {
+    let foto = crate::fotorahmen::puffer(w, h);
+    let mit_foto = foto.is_some();
+    let mut p = if let Some(mut p) = foto {
+        if !aod {
+            if z.pin.is_some() { sb::abdunkeln(&mut p, 90, 60) } else { sb::abdunkeln(&mut p, 130, 60) }
+        }
+        p
+    } else if aod {
         Puffer::neu(w.max(1) as usize, h.max(1) as usize, 0)
     } else {
         let g = z.grund.get_or_insert_with(|| crate::shell::hintergrund_grund(&crate::konfig::hintergrund(), w, h));
@@ -258,16 +302,38 @@ fn zeichnen(z: &mut Zustand) {
         if z.pin.is_some() { sb::abdunkeln(&mut p, 90, 60) } else { sb::abdunkeln(&mut p, 130, 60) }
         p
     };
-    if aod {
+    if aod && mit_foto {
+        // Z79 Bilderrahmen: Uhr klein unten links auf einem Schatten
+        let zh = (h / 8).clamp(40, 90);
+        let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, 16, 8);
+        let (x, y) = (28 + dx, h - zh - 50 + dy);
+        sb::schatten_unten(&mut p, h - zh - 90, 190);
+        sb::ziffern(&mut p, x + 2, y + 2, &zeit, zh, 0x101010);
+        sb::ziffern(&mut p, x, y, &zeit, zh, 0xFFFFFF);
+        sb::text(&mut p, x, y + zh + 10, &datum, 0xE6ECF5, 1);
+        if let Some(t) = &termin {
+            // rechts über der Statuszeile, höchstens bis zur Uhr
+            let platz = ((w - 28 + dx - x - sb::ziffern_breite(&zeit, zh) - 24) / 8).max(0) as usize;
+            let t: String = if t.chars().count() > platz { t.chars().take(platz.saturating_sub(2)).chain("..".chars()).collect() } else { t.clone() };
+            sb::text(&mut p, w - 28 - sb::text_breite(&t, 1) + dx, y + zh - 12, &t, 0xE6ECF5, 1);
+        }
+        status(&mut p, w - 28 - status_breite(&s) + dx, y + zh + 10, &s, 0xE6ECF5);
+    } else if aod {
         // Always-on: Grau auf Schwarz, Block wandert jede Minute
         let zh = (h / 5).clamp(48, 120);
-        let block_h = zh + 56;
+        let block_h = zh + 56 + if termin.is_some() { 24 } else { 0 };
         let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, w / 3, (h - block_h) / 2);
         let y = (h - block_h) / 2 + dy;
         let grau = 0x9AA4B0;
         sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2 + dx, y, &zeit, zh, grau);
         sb::text(&mut p, (w - sb::text_breite(&datum, 1)) / 2 + dx, y + zh + 14, &datum, 0x707A86, 1);
         status(&mut p, (w - status_breite(&s)) / 2 + dx, y + zh + 38, &s, 0x707A86);
+        if let Some(t) = &termin {
+            // darf nicht über den Rand, wenn der Block wandert
+            let b = sb::text_breite(t, 1);
+            let x = ((w - b) / 2 + dx).clamp(8, (w - b - 8).max(8));
+            sb::text(&mut p, x, y + zh + 62, t, 0x707A86, 1);
+        }
     } else if let Some(pin) = &z.pin {
         sb::mitte(&mut p, w, 12, t("Enter PIN", "PIN eingeben"), 0xFFFFFF, 2);
         // Punkte: gefüllt je Ziffer, Ringe bis mindestens 4
@@ -310,6 +376,9 @@ fn zeichnen(z: &mut Zustand) {
         sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2 + 2, y + 2, &zeit, zh, 0x101820);
         sb::ziffern(&mut p, (w - sb::ziffern_breite(&zeit, zh)) / 2, y, &zeit, zh, 0xFFFFFF);
         sb::mitte(&mut p, w, y + zh + 14, &datum, 0xE6ECF5, 2);
+        if let Some(t) = &termin {
+            sb::mitte(&mut p, w, y + zh + 50, t, 0xC8D4E8, 1);
+        }
         // Entsperren: Pille mit Schloss
         let pin = PIN.load(Relaxed) != 0;
         let a = if pin { t("Unlock with PIN", "Mit PIN entsperren") } else { t("Unlock", "Entsperren") };
@@ -364,17 +433,20 @@ pub fn programm() {
     sys::maske(0xC000_0027);
     let mut z = Zustand::default();
     let mut erst = true;
-    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false);
+    let foto = || crate::fotorahmen::NUMMER.load(Relaxed);
+    crate::fotorahmen::gleich_weiter();
+    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false, foto());
     sys::debug_text("Sperre: gesperrt");
     loop {
         let frei = match sys::warte_ereignis_max(100) {
             0 => {
+                crate::fotorahmen::takt();
                 // Ende der Wartezeit: Ziffernfeld wieder normal zeichnen
                 if z.warten_bis.is_some() && !wartet(&z) {
                     z.warten_bis = None;
                     z.meldung = None;
                 }
-                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some());
+                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some(), foto());
                 if jetzt != zuletzt {
                     // aufgeweckt: Ziffernfeld neu, alte Eingabe weg
                     if zuletzt.1 && !jetzt.1 {
@@ -485,6 +557,7 @@ pub fn programm() {
             }
             sys::debug_text("Sperre: entsperrt");
             GESPERRT.store(false, Relaxed);
+            crate::fotorahmen::freigeben();
             return;
         }
     }

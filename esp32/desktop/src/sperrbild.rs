@@ -40,6 +40,16 @@ pub fn abdunkeln(p: &mut Puffer, oben: u32, unten: u32) {
     }
 }
 
+/// Ab Zeile `ab` nach unten immer dunkler (Schrift auf Fotos, Z79);
+/// `staerke` 0–255 an der Unterkante.
+pub fn schatten_unten(p: &mut Puffer, ab: i32, staerke: u32) {
+    let (ab, h) = (ab.max(0), p.h as i32);
+    for y in ab..h {
+        let a = staerke * (y - ab + 1) as u32 / (h - ab).max(1) as u32;
+        zeile(p, 0, p.w as i32, y, 0, a);
+    }
+}
+
 /// Gefülltes Rechteck mit runden Ecken (Radius `r`), gemischt.
 pub fn pille(p: &mut Puffer, x: i32, y: i32, w: i32, h: i32, r: i32, farbe: u32, alpha: u32) {
     let r = r.min(w / 2).min(h / 2).max(0);
