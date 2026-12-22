@@ -274,6 +274,8 @@ fn annehmen_innen(nr: u32) -> Result<(u32, SocketAddrV4), u32> {
         match l.accept() {
             Ok((t, von)) => {
                 let _ = t.set_nonblocking(false);
+                // wie beim Verbinden: kleine Antworten sofort schicken (Z75)
+                let _ = t.set_nodelay(true);
                 let von = match von {
                     std::net::SocketAddr::V4(v) => v,
                     _ => SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0),

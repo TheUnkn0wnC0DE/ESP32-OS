@@ -253,6 +253,13 @@ fn feld_melden(z: &Zustand) {
     }
 }
 
+/// Länge des zuletzt gezeichneten Textes (für Tests).
+static ZEICHEN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+pub fn zeichen_zuletzt() -> u32 {
+    ZEICHEN.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(1);
     let titel = match &z.name {
@@ -308,6 +315,7 @@ fn zeichnen(z: &Zustand) {
 /// Tastendruck das ganze Fenster neu: am Board 174 725 px je Bild, 15,9
 /// Bilder/s bei schnellem Tippen).
 fn text_zeichnen(z: &Zustand) {
+    ZEICHEN.store(z.text.len() as u32, core::sync::atomic::Ordering::Relaxed);
     let (ty, th, n) = lage(z);
     sys::rechteck((TEXT_X as u32) << 16 | TEXT_W as u32, (ty as u32) << 16 | th as u32, 0xFFFFFF);
     let z_anfang = zeilen(&z.text);

@@ -81,7 +81,7 @@ pub fn stand() -> String {
 }
 
 /// Zufälliger Schlüssel (8 Zeichen a–z, 2–9; ohne 0/1/l/o zum Abtippen).
-fn neuer_schluessel() -> String {
+pub(crate) fn neuer_schluessel() -> String {
     use std::hash::{BuildHasher, Hasher};
     const ZEICHEN: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -271,19 +271,21 @@ const STILL_FRIST: Duration = Duration::from_secs(15);
 /// Programmende schliesst sie auch beim Zwangsbeenden). Gewartet wird in
 /// kurzen Schritten; dazwischen wirken „Beenden“ und das Schliessen des
 /// Fensters sofort, auch mitten in einer Übertragung.
-struct Verbindung {
-    nr: u32,
+pub(crate) struct Verbindung {
+    pub(crate) nr: u32,
     /// „Beenden“ oder Fenster zu während der Übertragung.
-    stopp: bool,
+    pub(crate) stopp: bool,
     /// „QR-Code“/„Adresse“ während der Übertragung: wirkt danach.
     umschalten: bool,
+    /// Das Fenster wollte während der Übertragung neu gezeichnet werden.
+    pub(crate) neu: bool,
     /// Letzter Blick auf die Fensterereignisse.
     geschaut: Instant,
 }
 
 impl Verbindung {
-    fn neu(nr: u32) -> Self {
-        Verbindung { nr, stopp: false, umschalten: false, geschaut: Instant::now() }
+    pub(crate) fn neu(nr: u32) -> Self {
+        Verbindung { nr, stopp: false, umschalten: false, neu: false, geschaut: Instant::now() }
     }
 
     /// Kurz warten (1 ms, damit volle Sendepuffer die Rate nicht drücken)
@@ -292,7 +294,17 @@ impl Verbindung {
         std::thread::sleep(Duration::from_millis(1));
         if self.geschaut.elapsed() >= Duration::from_millis(50) {
             self.geschaut = Instant::now();
-            match sys::pruefe_ereignis() {
+            let mut e = sys::pruefe_ereignis();
+            if e == 1 {
+                // Neuzeichnen steht an und verdeckte „Beenden“, bis es
+                // erledigt ist – das geschieht nach der Übertragung, die
+                // Knöpfe zählen aber sofort
+                self.neu = true;
+                let m = sys::maske(0x06);
+                e = sys::pruefe_ereignis();
+                sys::maske(m);
+            }
+            match e {
                 2 => while sys::taste() & 0xFF != 1 {},
                 3 => match sys::knopf_id() >> 8 {
                     1 | 2 => self.stopp = true,
@@ -322,7 +334,7 @@ impl Verbindung {
     }
 
     /// Alles schreiben; false = Fehler, Abbruch oder 15 s ohne Fortschritt.
-    fn schreiben(&mut self, daten: &[u8]) -> bool {
+    pub(crate) fn schreiben(&mut self, daten: &[u8]) -> bool {
         let mut n = 0;
         let mut frist = Instant::now() + STILL_FRIST;
         while n < daten.len() {
@@ -403,21 +415,14 @@ impl Drop for Verbindung {
     }
 }
 
-fn antwort(s: &mut Verbindung, status: &str, typ: &str, inhalt: &[u8]) {
-    let kopf = format!("HTTP/1.1 {status}\r\nContent-Type: {typ}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", inhalt.len());
-    let _ = s.schreiben(kopf.as_bytes()) && s.schreiben(inhalt);
-}
-
-/// Eine Anfrage bearbeiten (Verbindung danach zu).
-fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
-    // Kopf lesen (bis 8 KB, höchstens 10 s); was danach im Puffer liegt,
-    // gehört zum Inhalt
+/// Kopf einer Anfrage lesen (bis 8 KB, bis zur Frist): (Kopf, was danach
+/// schon im Puffer lag). None = Verbindung zu, zu langsam oder zu lang.
+pub(crate) fn kopf_holen(s: &mut Verbindung, frist: Instant) -> Option<(String, Vec<u8>)> {
     let mut kopf = Vec::with_capacity(1024);
     let mut b = [0u8; 1024];
-    let frist = Instant::now() + KOPF_FRIST;
     let ende = loop {
         match s.lesen(&mut b, frist) {
-            None | Some(0) => return,
+            None | Some(0) => return None,
             Some(n) => kopf.extend_from_slice(&b[..n]),
         }
         if let Some(i) = kopf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -425,11 +430,31 @@ fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
         }
         if kopf.len() > 8192 {
             antwort(s, "431 Request Header Fields Too Large", "text/plain", b"");
-            return;
+            return None;
         }
     };
     let rest = kopf.split_off(ende);
-    let kopf = String::from_utf8_lossy(&kopf).into_owned();
+    Some((String::from_utf8_lossy(&kopf).into_owned(), rest))
+}
+
+/// Eigene IPv4-Adresse, wenn das WLAN verbunden ist.
+pub(crate) fn eigene_adresse() -> Option<String> {
+    if let ip @ 1.. = TEST_IP.load(Relaxed) {
+        return Some(Ipv4Addr::from(ip).to_string());
+    }
+    let w = kern::wlan::zustand();
+    w.verbunden.then(|| Ipv4Addr::from(w.ip).to_string())
+}
+
+pub(crate) fn antwort(s: &mut Verbindung, status: &str, typ: &str, inhalt: &[u8]) {
+    let kopf = format!("HTTP/1.1 {status}\r\nContent-Type: {typ}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", inhalt.len());
+    let _ = s.schreiben(kopf.as_bytes()) && s.schreiben(inhalt);
+}
+
+/// Eine Anfrage bearbeiten (Verbindung danach zu).
+fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
+    // was nach dem Kopf schon da ist, gehört zum Inhalt
+    let Some((kopf, rest)) = kopf_holen(s, Instant::now() + KOPF_FRIST) else { return };
     let mut zeilen = kopf.lines();
     let erste = zeilen.next().unwrap_or("");
     let mut teile = erste.split(' ');
@@ -581,20 +606,6 @@ fn text(x: i32, y: i32, s: &str, farbe: u32, mal: u32) {
     sys::text((x as u32) << 16 | y as u32 & 0xFFFF, f | farbe & 0xFF_FFFF, s.as_bytes(), s.chars().count() as u32, 0);
 }
 
-/// QR-Code samt 4 Modulen Ruhezone als Bild (3 Byte je Pixel), `s` Pixel je
-/// Modul.
-fn qr_bild(q: &crate::qr::Qr, s: usize) -> Vec<u8> {
-    let seite = (q.groesse + 8) * s;
-    let mut b = vec![0xFFu8; seite * seite * 3];
-    for y in 0..q.groesse * s {
-        for x in (0..q.groesse).filter(|&x| q.dunkel(x, y / s)) {
-            let i = ((y + 4 * s) * seite + (x + 4) * s) * 3;
-            b[i..i + 3 * s].fill(0);
-        }
-    }
-    b
-}
-
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd: bool, fehler_start: Option<&str>) {
     sys::neuzeichnen(1);
     sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some(t("Files over Wi-Fi", "Dateien über WLAN")));
@@ -615,9 +626,7 @@ fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd:
             let (x0, y0, s) = qr_lage(q.groesse);
             let rand = 4 * s;
             let seite = q.groesse as i32 * s + 2 * rand;
-            // als Bild: Rechtecke färbt das dunkle Design um, und einen
-            // hellen Code auf dunklem Grund lesen viele Handys nicht
-            sys::bild(&qr_bild(&q, s as usize), (seite as u32) << 16 | seite as u32, ((x0 - rand) as u32) << 16 | (y0 - rand) as u32);
+            sys::bild(&q.bild(s as usize), (seite as u32) << 16 | seite as u32, ((x0 - rand) as u32) << 16 | (y0 - rand) as u32);
             let tx = QR_TEXT_X;
             text(tx, 40, t("Or type in the browser:", "Oder im Browser eingeben:"), 0x505A68, 1);
             text(tx, 60, &url, 0x1A4A8A, 1);
@@ -676,13 +685,7 @@ pub fn programm() {
     });
     let mut z = Zustand::default();
     let sd = crate::dateimanager::lesen(WURZEL).is_ok();
-    let adresse = || {
-        if let ip @ 1.. = TEST_IP.load(Relaxed) {
-            return Some(Ipv4Addr::from(ip).to_string());
-        }
-        let w = kern::wlan::zustand();
-        w.verbunden.then(|| Ipv4Addr::from(w.ip).to_string())
-    };
+    let adresse = eigene_adresse;
     let fehler_start = lauscher.as_ref().err().map(|&e| {
         let grund = if e == netz::fehler::EADDRINUSE { t("port 8080 is in use", "Port 8080 ist belegt").to_string() } else { format!("{} {e}", t("error", "Fehler")) };
         format!("{} {grund}", t("Server could not start:", "Server startet nicht:"))

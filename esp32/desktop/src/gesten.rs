@@ -65,11 +65,14 @@ pub struct Gesten {
     offen: Option<(u64, (i32, i32))>,
     /// Lag im letzten Schritt ein Finger auf?
     vorher: bool,
+    /// Z75: Finger zeigt direkt auf die Stelle, auch im Touchpad-Modus
+    /// (Fernbedienung: dort klickt man auf das Bild selbst)
+    pub direkt: bool,
 }
 
 impl Default for Gesten {
     fn default() -> Gesten {
-        Gesten { zustand: Zustand::Frei, tp: Tp::Frei, letzter_tp_tipp: 0, letzter_kopf_tipp: None, offen: None, vorher: false }
+        Gesten { zustand: Zustand::Frei, tp: Tp::Frei, letzter_tp_tipp: 0, letzter_kopf_tipp: None, offen: None, vorher: false, direkt: false }
     }
 }
 
@@ -104,7 +107,7 @@ impl Gesten {
             eingabe::maus(q.0, q.1, 0);
             self.offen = None;
         }
-        if eingabe::touchpad() {
+        if eingabe::touchpad() && !self.direkt {
             self.touchpad(t, p);
             return;
         }

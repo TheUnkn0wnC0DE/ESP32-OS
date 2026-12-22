@@ -20,6 +20,22 @@ impl Qr {
     pub fn dunkel(&self, x: usize, y: usize) -> bool {
         self.module[y * self.groesse + x]
     }
+
+    /// Code samt 4 Modulen Ruhezone als Bild (3 Byte je Pixel, `s` Pixel je
+    /// Modul; Kante `(groesse + 8) * s`). Als Bild, weil das dunkle Design
+    /// Rechtecke umfärbt und viele Handys einen hellen Code auf dunklem
+    /// Grund nicht lesen.
+    pub fn bild(&self, s: usize) -> Vec<u8> {
+        let seite = (self.groesse + 8) * s;
+        let mut b = vec![0xFFu8; seite * seite * 3];
+        for y in 0..self.groesse * s {
+            for x in (0..self.groesse).filter(|&x| self.dunkel(x, y / s)) {
+                let i = ((y + 4 * s) * seite + (x + 4) * s) * 3;
+                b[i..i + 3 * s].fill(0);
+            }
+        }
+        b
+    }
 }
 
 /// Multiplikation in GF(256) mit dem QR-Polynom x⁸+x⁴+x³+x²+1.

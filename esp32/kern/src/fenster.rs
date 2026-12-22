@@ -258,6 +258,9 @@ pub struct Welt {
     pub hg_zuletzt: Clip,
     /// Geänderte Bildschirmbereiche seit dem letzten Zusammensetzen.
     pub schmutz: Vec<Clip>,
+    /// Z75: zählt jede Änderung am Bild (läuft über) – für Mitleser, die
+    /// `schmutz` nicht leeren dürfen ([`crate::sys::mitlesen`]).
+    pub aenderungen: u32,
     /// Faden, dessen Textfeld den Eingabefokus hat (Bildschirmtastatur, D8).
     pub textfokus: Option<u32>,
     /// S1: Faden, der bei jeder Änderung der Fensterliste sofort ein
@@ -347,6 +350,7 @@ impl Welt {
             hg_modus: 2,
             hg_zuletzt: crate::grafik::LEER,
             schmutz: vec![Clip { x0: 0, y0: 0, x1: w, y1: h }],
+            aenderungen: 0,
             textfokus: None,
             listen_beobachter: None,
             textfeld: None,
@@ -372,6 +376,7 @@ impl Welt {
 
     /// Ganzen Bildschirm neu zusammensetzen.
     pub fn alles(&mut self) {
+        self.aenderungen = self.aenderungen.wrapping_add(1);
         self.schmutz.clear();
         self.schmutz.push(Clip { x0: 0, y0: 0, x1: self.w, y1: self.h });
     }
@@ -382,6 +387,8 @@ impl Welt {
         if c.leer() {
             return;
         }
+        // auch wenn der Bereich schon ansteht: der Inhalt ist neu
+        self.aenderungen = self.aenderungen.wrapping_add(1);
         if self.schmutz.iter().any(|s| s.schnitt(c) == c) {
             return;
         }
@@ -1013,6 +1020,18 @@ impl Welt {
             fz.tasten.push_back(code);
         }
         wecken();
+    }
+
+    /// Z75: Platz in der Tastenschlange des aktiven Fensters (ohne aktives
+    /// Fenster gehen Tasten ohnehin verloren: voller Platz).
+    pub fn tasten_frei(&mut self) -> usize {
+        self.aktiv().and_then(|s| self.slots[s].as_ref()).map_or(120, |fz| 120usize.saturating_sub(fz.tasten.len()))
+    }
+
+    /// Z75: Zeichnet sich gerade ein sichtbares Fenster neu (höchstens
+    /// [`NEUZEICHNEN_HALTEN_NS`])? Sein Bild ist dann erst halb fertig.
+    pub fn zeichnet_gerade(&self, jetzt_ns: u64) -> bool {
+        self.slots.iter().flatten().any(|f| f.neuzeichnen_seit.is_some_and(|t| jetzt_ns.saturating_sub(t) < NEUZEICHNEN_HALTEN_NS) && f.fenster.as_ref().is_some_and(|w| !w.minimiert))
     }
 }
 

@@ -1568,6 +1568,11 @@ pub mod eingabe {
     }
 
     /// Taste (Rückgabewert-Format von Funktion 2).
+    /// Platz in der Tastenschlange des aktiven Fensters.
+    pub fn tasten_frei() -> usize {
+        kern_abschnitt(|| fenster::mit_welt(|w| w.tasten_frei()))
+    }
+
     pub fn taste(code: u32) {
         kern_abschnitt(|| fenster::mit_welt(|w| w.taste(code)));
     }
@@ -1587,6 +1592,24 @@ pub fn komponieren(ziel: &mut Puffer, immer: bool) -> bool {
             w.komponieren(ziel);
             w.schmutz.clear();
             true
+        })
+    })
+}
+
+/// Z75: Bildschirm in den Puffer `ziel` eines Programms mitlesen
+/// (Fernbedienung), ohne der Anzeige ihre geänderten Bereiche wegzunehmen.
+/// `gesehen` ist der Stand vom letzten Mal; liefert den neuen oder None,
+/// wenn sich nichts geändert hat, ein Fenster gerade halb gezeichnet ist
+/// (gleich noch einmal fragen) oder `ziel` nicht so gross ist wie der
+/// Bildschirm.
+pub fn mitlesen(ziel: &mut Puffer, gesehen: Option<u32>) -> Option<u32> {
+    kern_abschnitt(|| {
+        fenster::mit_welt(|w| {
+            if gesehen == Some(w.aenderungen) || ziel.w != w.w as usize || ziel.h != w.h as usize || w.zeichnet_gerade(crate::zeit::nanos()) {
+                return None;
+            }
+            w.komponieren(ziel);
+            Some(w.aenderungen)
         })
     })
 }

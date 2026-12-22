@@ -26,6 +26,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   ihren Platz) – beim Testlauf aufgefallen, nachgestellt, behoben.
 - Z72: Internetradio (`radio.rs`), Umrechner gemeinsam mit dem
   Musikplayer (`musik::Wandler`).
+- Z73: Review Z70–Z72 behoben (u. a. QR-Code im dunklen Design, Radio
+  verbindet nicht mehr endlos, Musikplayer: Wischen, WAV mit 96 kHz).
+- Z74: 486 KB weniger im Abbild (Guition 96 → 88 %), Z49b ist damit nicht
+  mehr dringend.
+- Z75: Fernbedienung (`fern.rs`, `fern.html`) – Bildschirm im Browser.
 - Hinweis zum Arbeiten: Die Suite dauert rund eine Stunde; währenddessen
   Neues in einem eigenen git-Worktree schreiben (kein cargo parallel).
 - Offen: Z47(d) Funktest mit LoRa-Modul, Z49b (Flash 95 %) – Entscheid

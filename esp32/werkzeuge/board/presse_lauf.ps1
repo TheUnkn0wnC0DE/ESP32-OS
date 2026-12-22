@@ -67,6 +67,9 @@ $alle = [ordered]@{
     # etwa 85 s spielt er bei dunklem Bildschirm mit WLAN im Sparbetrieb
     # weiter (Zeilen „Radio: … Vorrat“ im Log)
     'radio'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_SCHONER_S = '30'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '52000:500:20:1,52120:500:20:0,55000:171:77:1,55120:171:77:0' }; Bilder = '54,75,120'; Sek = 150 }
+    # Z75: Fernbedienung mit festem Schlüssel; waehrenddessen am PC
+    # fern_pruefen.py <IP> <Ordner> (misst Bilder und Reaktionszeit)
+    'fern'         = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'fern' }; Bilder = '30,75'; Sek = 90 }
     'dateiserver'  = @{ Umg = @{ ESP32OS_DATEISERVER_TEST = '1'; ESP32OS_START_NACH_WLAN = 'dateiserver' }; Bilder = '40,100'; Sek = 120 }
     # Z47: Meshtastic (Beta) – ohne Modul: Hinweis, Pins wieder frei
     'meshtastic'   = @{ Umg = @{ ESP32OS_START = 'meshtastic' }; Bilder = '25'; Sek = 45 }

@@ -21,6 +21,7 @@ pub mod appstore;
 pub mod musik;
 pub mod notizen;
 pub mod paare;
+pub mod fern;
 pub mod qr;
 pub mod radio;
 pub mod rechner;
@@ -544,8 +545,22 @@ impl Spiel for Desktop {
             kern::sys::debug_text(&format!("Autopilot: Runde beginnt, {} Programme offen geblieben {:?}", offen.len(), offen.iter().map(|o| o.1).collect::<Vec<_>>()));
         }
         let echt = [input.touch[0], input.touch.get(1).copied().flatten()].map(|t| t.map(|(x, y)| (i32::from(x), i32::from(y))));
-        let ap = if self.gesperrt { [None, None] } else { self.ap_finger };
-        let finger = if echt.iter().any(Option::is_some) { echt } else { ap };
+        // Z75: ferner Finger (immer abholen, auch wenn er nur weckt). Wer am
+        // Gerät tippt, hat Vorrang und beendet eine ferne Berührung.
+        let am_geraet = echt.iter().any(Option::is_some);
+        if am_geraet {
+            fern::loslassen();
+        }
+        let fern = fern::finger(ms);
+        if am_geraet || fern.is_some() {
+            self.gesten.direkt = !am_geraet;
+        }
+        let ap = match fern {
+            _ if self.gesperrt => [None, None],
+            Some(_) => [fern, None],
+            None => self.ap_finger,
+        };
+        let finger = if am_geraet { echt } else { ap };
         self.gesten.schritt(ms, finger);
         if ms >= self.waechter_ms {
             self.waechter_ms = ms + 500;
@@ -659,7 +674,7 @@ impl Spiel for Desktop {
     fn fremde_eingabe(&mut self) -> bool {
         self.ap_extern = true;
         self.ap_vorruecken();
-        self.ap_finger.iter().any(Option::is_some)
+        self.ap_finger.iter().any(Option::is_some) || fern::aktiv()
     }
 
     fn eingabe_sperren(&mut self, an: bool) {
@@ -739,7 +754,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 43] = [
+const SHELL: [kern::ProgrammEintrag; 44] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -818,12 +833,15 @@ const SHELL: [kern::ProgrammEintrag; 43] = [
     // Z72: Internetradio – MP3-Puffer bis 128 KB (Vec wächst auf das
     // Doppelte), Decoder und Ausgabe; Stapel wie der Musikplayer
     kern::ProgrammEintrag { name: "radio", heap_kb: 1024, stapel_kb: 256, start: radio::programm },
+    // Z75: Fernbedienung – zwei Bilder zu 450 KB (jetzt, beim Browser), der
+    // Vergleich und das kodierte Bild (schlimmstenfalls 460 KB)
+    eintrag!("fern", fern::programm, 2048),
 ];
 
 /// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
 #[cfg(target_pointer_width = "32")]
 pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
-    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34], SHELL[35], SHELL[36], SHELL[37], SHELL[38], SHELL[39], SHELL[40], SHELL[41], SHELL[42],
+    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34], SHELL[35], SHELL[36], SHELL[37], SHELL[38], SHELL[39], SHELL[40], SHELL[41], SHELL[42], SHELL[43],
     eintrag!("absturz_test", kolibri::absturz_test, 128),
     eintrag!("basic_gui", kolibri::basic_gui, 512),
     eintrag!("boxlib_demo", kolibri::boxlib_demo, 512),
@@ -870,7 +888,7 @@ pub fn anwendungen() -> Vec<shell::Anwendung> {
     // Z1/Z2 (18.12.): Malen mit Desktop-Symbol (im Startmenü hinten, bei
     // vollem Hauptmenü unter „Mehr Programme“), Zahlenschieber und Minenfeld
     // (Z3) bei den Spielen
-    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 33, false), a("netzwerk", "Network tools", "Netzwerk-Werkzeuge", 33, false), a("wol", "Wake-on-LAN", "Wake-on-LAN", 33, false), a("dateiserver", "Files over Wi-Fi", "Dateien über WLAN", 51, false), a("meshtastic", "Meshtastic (Beta)", "Meshtastic (Beta)", 33, false), a("rss", "News (RSS)", "Nachrichten (RSS)", 88, false), a("radio", "Internet radio", "Internetradio", 133, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Vier in einer Reihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false), a("schach", "Chess", "Schach", 82, false)]);
+    v.extend([a("wlananalyse", "Wi-Fi analyzer", "WLAN-Analyse", 33, false), a("netzwerk", "Network tools", "Netzwerk-Werkzeuge", 33, false), a("wol", "Wake-on-LAN", "Wake-on-LAN", 33, false), a("dateiserver", "Files over Wi-Fi", "Dateien über WLAN", 51, false), a("meshtastic", "Meshtastic (Beta)", "Meshtastic (Beta)", 33, false), a("rss", "News (RSS)", "Nachrichten (RSS)", 88, false), a("radio", "Internet radio", "Internetradio", 133, false), a("fern", "Remote control", "Fernbedienung", 108, false), a("umrechner", "Unit converter", "Umrechner", 121, false), a("malen", "Paint", "Malen", 59, true), a("zahlenschieber", "Number Slide", "Zahlenschieber", 53, false), a("minenfeld", "Mine Field", "Minenfeld", 14, false), a("sudoku", "Sudoku", "Sudoku", 25, false), a("vier", "Four in a Row", "Vier in einer Reihe", 13, false), a("schlange", "Snake", "Schlange", 32, false), a("paare", "Pairs", "Paare", 116, false), a("solitaer", "Solitaire", "Solitär", 68, false), a("schach", "Chess", "Schach", 82, false)]);
     // Spiele (S0, Auftrag 13.8): je ein Desktop-Symbol, im Startmenü im
     // Ordner „Spiele...“; Start per Neustart ins Spiel (alter Launcher weg)
     v.extend([

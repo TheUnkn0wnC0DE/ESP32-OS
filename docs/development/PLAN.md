@@ -4834,13 +4834,40 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   normalize() am Gerät), Hacker News mit JavaScript 6,4 s. Suite
   FEHLER=0. Weitere Reserve, nicht genutzt: `-Os` für die übrigen
   NetSurf-Dateien (gemessen an 479 davon: −110 KB).
-- [ ] **Z75 Fernbedienung (Idee, 22.12.)** – Programm unter Netzwerk:
+- [x] **Z75 Fernbedienung (Idee, 22.12.)** – Programm unter Netzwerk:
   Solange es läuft (auch minimiert), zeigt ein Browser im selben WLAN den
   Bildschirm des Geräts und bedient ihn mit Maus, Finger und Tastatur.
   Adresse mit Zufallsschlüssel und QR-Code wie „Dateien über WLAN“, neu bei
   jedem Start; Sperrbildschirm und PIN gelten auch dort. WebSocket,
   übertragen werden nur geänderte Streifen (`desktop/src/fern.rs`,
   `fern.html`); ferne Tipps laufen durch dieselbe Gestenerkennung.
+  Nachweis: Unit-Tests (Handschlag und Rahmen nach RFC 6455, 400
+  Zufallsänderungen kodiert und dekodiert, Klick kürzer als ein Bild);
+  `tests/fern.rs` spielt den Browser (Bild gleich dem Bildschirm, Startmenü
+  und Rechner per Fernklick und Ferntastatur, zweiter Browser löst ab,
+  Abriss mit gehaltenem Finger, falscher Schlüssel 403, Beenden). Mit einem
+  echten Browser (Chromium) am PC: Fenster minimiert und verschoben,
+  „Hallo vom PC! Grüezi äöü“ in die Notizen getippt, Handy-Ansicht; dabei
+  gefunden: Text aus IME, toten Tasten und Handy-Tastaturen kam nicht an
+  (jetzt über ein Eingabefeld). Guition (Szene `fern`, `fern_pruefen.py`):
+  ganzer Bildschirm 14 KB, Startmenü 18 KB, Klick bis Bild im Mittel
+  387 ms, höchstens 457 ms (davon je Bild lesen 27, vergleichen 29, senden
+  26 ms), in Ruhe 0 Bytes, 0 Abstürze; Firmware 5 383 792 B (88,33 %).
+- [x] **Z76 Review Z75** – Subagent mit Schwerpunkt Sicherheit: Zugriff nur
+  mit Schlüssel, Handschlag, Rahmen und Bildformat (Seitencode gegen 1560
+  Zufallsbilder) in Ordnung. Behoben: Verschwand der Browser mit
+  gehaltenem Finger (WLAN weg, Programm beendet), blieb der Finger liegen
+  und das Gerät war per Touch nicht mehr bedienbar (jetzt Lebenszeichen
+  alle 0,5 s, nach 2,5 s losgelassen; wer am Gerät tippt, hat Vorrang);
+  Heap reichte beim Browserwechsel mit Foto nicht sicher; langer
+  eingefügter Text verlor Zeichen; Fernklicks im Touchpad-Modus trafen
+  daneben; halb gezeichnete Fenster; stumme Verbindungen hielten das Bild
+  3 s auf; kleine Pakete verzögert (Nagle); Rad und zweiter Finger;
+  Löschen auf Handy-Tastaturen. Dazu älter, auch „Dateien über WLAN“:
+  „Beenden“ wirkte während einer Übertragung nicht, solange ein
+  Neuzeichnen anstand. Alle Fälle in `tests/fern.rs`. Suite FEHLER=0
+  (64 Bit: kern 65, kolibri 24, desktop 234, pudding-core 56, netsurf 77;
+  i686: kern 65, kolibri 29, desktop 14, netsurf 87).
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11
