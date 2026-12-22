@@ -20,13 +20,13 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 
 | | Value | Evidence |
 |---|---|---|
-| OS image | 5.6 MiB (5,841,584 bytes), 93.8 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.2.txt](docs/nachweise/v12/release_paket_v1.2.txt) |
+| OS image | 5.2 MiB (5,450,096 bytes), 87.5 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.3.txt](docs/nachweise/v13/release_paket_v1.3.txt) |
 | Power-on to desktop | 3.5 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
 | Games | Pudding-Panik 55, Doom 55, Würfelwelt 27.6, Quake 27.5 frames/s | [o4/](docs/nachweise/o4/) |
 | Wi-Fi throughput (TCP) | 11.6 Mbit/s to the board, 9.8 Mbit/s from the board | [w8_durchsatz.txt](docs/nachweise/w8_durchsatz.txt) |
-| Endurance | two 75 min endurance runs during the 1.0.6 work, no new run for 1.0.7 (all programs, menu, browser, sleep mode): 0 crashes, 0 resets, internal RAM stable (218 → 214 KB) | [dauertest_75min_2.txt](docs/nachweise/q2_5/dauertest_75min_2.txt) |
+| Endurance | 40 + 35 min with release 1.3 on the Guition (34 programs, menu, browser; 928 program starts): 0 crashes, 0 resets, internal RAM stable (197 → 204 KB) | [dauerlauf_guition_v1.3.txt](docs/nachweise/v13/dauerlauf_guition_v1.3.txt) |
 
 ## Supported boards
 
@@ -39,7 +39,7 @@ The screenshots and measurements above are from the Waveshare board.
 
 ## Quick start
 
-Install the latest release (1.2, chip revision v1.x). In the web flasher, choose your board first. Release files without a prefix are for the Waveshare, files starting with `guition-` are for the Guition; never flash one board's files on the other. The steps below describe the Waveshare; on the Guition use its USB port ("USB JTAG/serial debug unit").
+Install the latest release (1.3, chip revision v1.x). In the web flasher, choose your board first. Release files without a prefix are for the Waveshare, files starting with `guition-` are for the Guition; never flash one board's files on the other. The steps below describe the Waveshare; on the Guition use its USB port ("USB JTAG/serial debug unit").
 
 **Web flasher** (Chrome or Edge on a desktop computer): open the [ESP32-OS web flasher](https://theunkn0wnc0de.github.io/ESP32-OS/), connect the board's USB TO UART port, click *Connect*, choose the board's serial port and click *Install*. Without *Erase device*, settings and saved Wi-Fi networks are kept ([o8_webflasher.txt](docs/nachweise/o8/o8_webflasher.txt)).
 
@@ -73,9 +73,9 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 | Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
 
-### New since 1.2
+### New in 1.3
 
-In the source code, not in a release yet ([Building](#building)); all details are in the [changelog](CHANGELOG.md).
+All details are in the [changelog](CHANGELOG.md).
 
 - **Remote control:** a browser on a PC or phone in the same Wi-Fi shows the screen and controls the device with mouse, finger and keyboard (random key in the address, QR code; not encrypted, so for your own Wi-Fi only)
 - **Files over Wi-Fi:** upload to and download from the microSD card in the browser, with progress and QR code
@@ -87,7 +87,7 @@ In the source code, not in a release yet ([Building](#building)); all details ar
 - **News** (RSS and Atom), calendar appointments with reminder, Wake-on-LAN, Wi-Fi analyzer, network tools, chess
 - **Meshtastic (beta):** needs an SX1262 LoRa module; tested against an emulated chip only, not over the air
 - **Battery level** on the Waveshare without soldering
-- The OS image is 486 KB smaller (Guition: 88 % instead of 96 % of its slot)
+- The OS image is about 390 KB smaller than 1.2 (Guition: 89 % instead of 96 % of its slot)
 
 ## Limitations
 
@@ -97,7 +97,7 @@ In the source code, not in a release yet ([Building](#building)); all details ar
 - The browser draws rounded corners, shadows and grid columns in a simplified way: no `gap`, no animations (transitions jump to their end state), only the first outer shadow.
 - The image viewer scales large JPEG and PNG photos down while decoding (JPEG by 1/2, 1/4 or 1/8). A 12-megapixel phone photo opens in 5.9 s, a 48-megapixel image in 11.4 s; 39 to 45 % of that is reading the microSD card ([p2g_messung.txt](docs/nachweise/p2_gross/p2g_messung.txt)). Progressive JPEGs need more memory: 12 megapixels open, 48 megapixels are refused. GIF and BMP open up to about 0.85 megapixels.
 - All programs share one address space. A faulty program is stopped and reported, but can still disturb the system.
-- No battery gauge chip and no camera module on the boards. In release 1.2 the battery level needs an optional voltage divider; since then the Waveshare measures its battery voltage itself (the charging state is not visible to the software).
+- No battery gauge chip and no camera module on the boards. The Waveshare measures its battery voltage itself since 1.3 (the charging state is not visible to the software).
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether binaries may be distributed in this combination has not been settled; the source code is not affected.
 - Both build scripts build both boards: `build_flash.sh --board guition` (macOS/Linux) and `bauen_flashen.ps1 -Board guition` (Windows).
 - Guition: from 1.1 on there are two firmware slots and updates over Wi-Fi (only `guition-esp32os.bin`, SHA-256 check, rollback). Install 1.1 once over USB, because the partition layout changed; Guition settings are lost once. Sound, the microSD slot, Doom and Quake were tested by the contributor on his board.

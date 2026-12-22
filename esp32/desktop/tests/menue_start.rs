@@ -7,6 +7,19 @@ use std::time::Duration;
 #[global_allocator]
 static A: KernAlloc = KernAlloc;
 
+/// Alles, was im Startmenü steht, gibt es auch in der Programmtabelle des
+/// Geräts (32 Bit hat eine eigene; 22.12. fehlten dort zwei).
+#[test]
+fn jeder_eintrag_hat_sein_programm() {
+    let fehlt: Vec<&str> = desktop::anwendungen().iter().map(|a| a.programm).filter(|p| !p.starts_with("@spiel_") && !desktop::PROGRAMME.iter().any(|e| e.name == *p)).collect();
+    assert!(fehlt.is_empty(), "nicht startbar: {fehlt:?}");
+    let mut namen: Vec<&str> = desktop::PROGRAMME.iter().map(|e| e.name).collect();
+    let n = namen.len();
+    namen.sort_unstable();
+    namen.dedup();
+    assert_eq!(namen.len(), n, "doppelte Namen");
+}
+
 #[test]
 fn menue_startet_programm() {
     kern::init(&kern::PC, desktop::PROGRAMME);

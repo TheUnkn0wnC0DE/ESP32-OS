@@ -9,6 +9,24 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 22.12. (Mittag) – Release 1.3
+
+- **Release v1.3 veröffentlicht** (Nutzer 22.12.: „Mache auch mal einen
+  Github Release, … einfach mit denen sachen die sicher schonmal fehlerfrei
+  laufen“): der gepushte Stand mit Z12–Z80 und Z82, dazu Z84 (Neustart nach
+  zwei WLAN-Suchen, steckte auch in 1.2). Die neue Oberfläche (Z81, Z83) ist
+  nicht dabei.
+- Geprüft: alle Tests, Dauerlauf am Guition 40 und 35 min (928
+  Programmstarts, 0 Abstürze), Starttest beider Boards mit den Release-Dateien, Update über
+  WLAN 1.2 → 1.3 am Guition vor der Veröffentlichung (Testquelle am PC,
+  echte Release-Datei, bitgleich). Nachweise: `docs/nachweise/v13/`.
+- Der erste Dauerlauf fand einen Fehler im gepushten Stand: Radio und
+  Fernbedienung standen im Startmenü, starteten am Gerät aber nicht (von
+  Hand gezählte Programmtabelle zu kurz). Behoben, mit Test; danach alles
+  noch einmal geprüft.
+- Waveshare: vor dem Aufspielen gesichert, Einstellungen erhalten, läuft mit
+  1.3. Ohne SD-Karte wartet sein Start 3 s auf sie (war schon vorher so).
+
 ## 22.12. (Morgen) – Z77 Speicher-Journal, Z78 Sicherung, Z79 Bilderrahmen, Z80 Sperrbild, Z81 neue Oberfläche
 
 - **Z77** fertig: Journal für Dateitabelle und Ordner, Dateitabelle heilen,

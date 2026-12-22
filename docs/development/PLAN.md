@@ -4991,6 +4991,31 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   nacheinander darauf umstellen; (f) Review, Board: Zeichenzeiten und
   Bildschirmfotos auf beiden Geräten. Die Geometrie (Titelleiste, Ränder,
   Taskleiste) bleibt, damit auch die C-Programme passen.
+- [x] **Z84 Absturz nach zwei WLAN-Suchen** (22.12., steckt auch in 1.2) –
+  Die Liste der Netznamen im WLAN-Treiber (`firmware/src/wlan.rs`,
+  `ROH_NAMEN`) legte ihr Sperrobjekt im Heap des Programms an, das zuerst
+  sucht. Nach dessen Ende griff die nächste Suche ins Leere: Einstellungen →
+  WLAN, schliessen, WLAN-Analyse öffnen → ganzes System neu gestartet (nur,
+  wenn beim Start kein bekanntes Netz da war). Jetzt im Kern-Abschnitt.
+  Dieselbe Falle beim Puffer für die Logausgabe während eines
+  Bildschirmfotos (`hw.rs`). Nachweis: Die Dauerprobe
+  stürzte vorher an dieser Stelle ab, danach nicht mehr; Dauerlauf zu 1.3
+  (R13) mit beiden Programmen in jeder Runde, 0 Abstürze.
+- [x] **R13 Release 1.3** (Nutzer 22.12.: „Mache auch mal einen Github
+  Release, … einfach mit denen sachen die sicher schonmal fehlerfrei
+  laufen“) – der gepushte Stand (Z12–Z80, Z82) und Z84, ohne die neue
+  Oberfläche (Z81, Z83 in Arbeit). Gebaut in einem
+  eigenen Arbeitsbaum mit eigener Kopie der NetSurf-Quellen. Nachweis: alle
+  683 Tests (FEHLER=0); Paket `docs/nachweise/v13/release_paket_v1.3.txt`;
+  Dauerlauf am Guition 40 und 35 min, 26 Runden über 34 Programme,
+  928 Programmstarts, 0 Abstürze, interner RAM 197 → 204 KB
+  (`dauerlauf_guition_v1.3.txt`); Starttest beider Boards
+  (`starttest_release_v1.3.txt`); Update über WLAN 1.2 → 1.3 am Guition mit
+  der Release-Datei, bitgleich (`update_guition_1.2_auf_1.3.txt`).
+  Fund des ersten Dauerlaufs: Radio und Fernbedienung starteten am Gerät
+  nicht mehr – die Programmtabelle für 32 Bit zählte `SHELL[0]…[43]` von
+  Hand auf und war seit Z78/Z79 zu kurz. Jetzt zusammengesetzt; Test
+  `jeder_eintrag_hat_sein_programm` (i686).
 - [ ] **Z68 Antwort auf die Pull Requests von erni4711 (Nutzer 21.12.)** –
   er hat den grossen PR wie vorgeschlagen aufgeteilt (#6 Board, #7 native
   Auflösung, #8 FTP, #9 Quellen-Downloader, #10 SHT3x, #11

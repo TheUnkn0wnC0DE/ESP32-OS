@@ -847,10 +847,9 @@ const SHELL: [kern::ProgrammEintrag; 46] = [
     eintrag!("fern", fern::programm, 2048),
 ];
 
-/// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
+/// KolibriOS-C-Programme und Browser (nur 32 Bit).
 #[cfg(target_pointer_width = "32")]
-pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
-    SHELL[0], SHELL[1], SHELL[2], SHELL[3], SHELL[4], SHELL[5], SHELL[6], SHELL[7], SHELL[8], SHELL[9], SHELL[10], SHELL[11], SHELL[12], SHELL[13], SHELL[14], SHELL[15], SHELL[16], SHELL[17], SHELL[18], SHELL[19], SHELL[20], SHELL[21], SHELL[22], SHELL[23], SHELL[24], SHELL[25], SHELL[26], SHELL[27], SHELL[28], SHELL[29], SHELL[30], SHELL[31], SHELL[32], SHELL[33], SHELL[34], SHELL[35], SHELL[36], SHELL[37], SHELL[38], SHELL[39], SHELL[40], SHELL[41], SHELL[42], SHELL[43],
+const C_PROGRAMME: [kern::ProgrammEintrag; 12] = [
     eintrag!("absturz_test", kolibri::absturz_test, 128),
     eintrag!("basic_gui", kolibri::basic_gui, 512),
     eintrag!("boxlib_demo", kolibri::boxlib_demo, 512),
@@ -870,6 +869,21 @@ pub static PROGRAMME: &[kern::ProgrammEintrag] = &[
     // wie vorher mit 10 MB)
     kern::ProgrammEintrag { name: "browser", heap_kb: 10 * 1024 + 512, stapel_kb: 384, start: netsurf::programm },
 ];
+
+/// Programme des Desktops (statisch eingelinkt): Shell + KolibriOS-C-Programme.
+/// Zusammengesetzt statt aufgezählt: Die Aufzählung `SHELL[0], SHELL[1], …`
+/// war beim Erweitern zu kurz geblieben – Radio und Fernbedienung standen im
+/// Startmenü, liessen sich am Gerät aber nicht starten (22.12., Dauerlauf).
+#[cfg(target_pointer_width = "32")]
+pub static PROGRAMME: &[kern::ProgrammEintrag] = &{
+    let mut v = [SHELL[0]; SHELL.len() + C_PROGRAMME.len()];
+    let mut i = 0;
+    while i < v.len() {
+        v[i] = if i < SHELL.len() { SHELL[i] } else { C_PROGRAMME[i - SHELL.len()] };
+        i += 1;
+    }
+    v
+};
 
 #[cfg(not(target_pointer_width = "32"))]
 pub static PROGRAMME: &[kern::ProgrammEintrag] = &SHELL;

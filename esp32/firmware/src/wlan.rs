@@ -210,9 +210,15 @@ impl kern::wlan::Treiber for C6 {
                 }
             })
             .collect();
-        if let Ok(mut r) = ROH_NAMEN.lock() {
-            *r = roh_namen;
-        }
+        // im Kern-Abschnitt: Sperrobjekt und Liste in den System-Heap. Hier
+        // läuft das suchende Programm – sein Heap ist nach dem Ende weg, die
+        // nächste Suche griff ins Leere (Dauerprobe 22.12.: WLAN-Seite der
+        // Einstellungen, danach WLAN-Analyse → Absturz des Systems)
+        kern::kern_abschnitt(|| {
+            if let Ok(mut r) = ROH_NAMEN.lock() {
+                *r = roh_namen.clone();
+            }
+        });
         Ok(netze)
     }
 
@@ -220,7 +226,8 @@ impl kern::wlan::Treiber for C6 {
         // Z21: Namen, die kein UTF-8 sind (etwa Latin-1-Umlaute älterer
         // Router), mit den echten Bytes aus der letzten Suche – der
         // angezeigte Name mit Ersatzzeichen passte nie
-        let bytes = ROH_NAMEN.lock().ok().and_then(|r| r.iter().find(|(n, _)| n == ssid).map(|(_, b)| b.clone())).unwrap_or_else(|| ssid.as_bytes().to_vec());
+        let bytes = kern::kern_abschnitt(|| ROH_NAMEN.lock().ok().and_then(|r| r.iter().find(|(n, _)| n == ssid).map(|(_, b)| b.clone())));
+        let bytes = bytes.unwrap_or_else(|| ssid.as_bytes().to_vec());
         let (Ok(s), Ok(p)) = (CString::new(bytes), CString::new(passwort)) else { return Err(-1) };
         // SAFETY: gültige C-Zeichenketten während des Aufrufs.
         match unsafe { esp32os_wlan_verbinden(s.as_ptr(), p.as_ptr()) } {
