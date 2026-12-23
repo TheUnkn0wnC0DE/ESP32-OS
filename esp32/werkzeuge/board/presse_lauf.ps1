@@ -127,6 +127,19 @@ $alle = [ordered]@{
     # Z87: Radio auf dem Sperrbildschirm: läuft, Pause, weiter, nächster
     # Sender, entsperren (danach die Glas-Insel); leise, speichert nichts
     'sperrradio'   = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '12000:!stil 0 0,55000:!knopf radio 100,68000:!start @sperre,78000:427:220:1,78080:427:220:0,88000:427:220:1,88080:427:220:0,100000:473:220:1,100080:473:220:0,114000:320:287:1,114080:320:287:0,118000:!start @menu,121000:!ende @menu,122000:!ende radio' }; Bilder = '62,74,84,96,110,117'; Sek = 130 }
+    # Fotos und Schritte laufen nach derselben Uhr; sie steht während jeder
+    # Übertragung still (1,6 s). Sek = letzter Schritt + 1,6 s je Foto + 6 s
+    # Z137: Musik mit Titel, Interpret und Cover (PRESSE_COVER = MP3 aus
+    # `test_cover.py`): Player, spulen (Z138), Insel, nächster Titel, zurück, Sperre; Z136:
+    # Browser mit gepackten Texten (Startseite, Lizenzseite); Z140: Seite „Ton“;
+    # Z141: Notizen, vier Tasten, Haken (speichert „….txt“ in den eigenen Ordner);
+    # Z143: die Suche findet sie; Z142: Menü eines Symbols mit Zeichen
+    'cover'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_COVER_TEST = $env:PRESSE_COVER; ESP32OS_AUTOPILOT = '12000:!stil 0 0,16000:!start musik /sys/Musik_Test/01.mp3,18000:300:137:1,18100:314:137:1,18200:328:137:1,18300:342:137:1,18400:356:137:1,18500:370:137:1,18600:384:137:1,18700:398:137:1,18800:412:137:1,18900:426:137:1,19000:440:137:1,22400:440:137:0,26500:565:26:1,26580:565:26:0,29000:320:336:1,29080:320:336:0,33500:!knopf @inselkarte 103,37000:!start @sperre,42500:320:287:1,42580:320:287:0,44000:!ende musik,44500:!weg /sys/Musik_Test,45000:!start browser,60500:!ende browser,62000:!start browser about:licence,75500:!ende browser,76500:!start einstellungen sound,81500:!knopf einstellungen 402,87500:!ende einstellungen,88500:!start notizen,91500:!knopf notizen 4,94500:368:197:1,94580:368:197:0,94900:172:197:1,94980:172:197:0,95300:319:197:1,95380:319:197:0,95700:417:197:1,95780:417:197:0,100800:!knopf notizen 3,106500:!ende notizen,107500:!start @suche,110500:368:197:1,110580:368:197:0,110900:172:197:1,110980:172:197:0,111300:319:197:1,111380:319:197:0,117000:!knopf @suche 2,118000:!messen,120000:!ende notizen,121500:64:118:1,122400:64:118:0' }; Bilder = '9,20,24,31,39,58,73,85,98,104,114,119,124'; Sek = 152 }
+    # Z144: Musik-Widget: spielt, Pause, nächster Titel, Pause, beendet
+    # (braucht wie `cover` PRESSE_COVER)
+    'musikwidget'  = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_COVER_TEST = $env:PRESSE_COVER; ESP32OS_AUTOPILOT = '12000:!stil 0 0,13000:!widgets 257,16000:!start musik /sys/Musik_Test/01.mp3,22000:73:336:1,22080:73:336:0,28000:!knopf widget 1,33000:!knopf widget 2,39000:!knopf widget 1,41000:!ende musik,42000:!weg /sys/Musik_Test,46000:!messen' }; Bilder = '26,31,37,44'; Sek = 50 }
+    # Z136: „Pudding Panic“ mit gepackten Levels: Kapitel 1 spielt sich selbst
+    'pudding'      = @{ Umg = @{ KONSOLE_START = 'pudding'; KONSOLE_AUTOPILOT = '1' }; Bilder = '14,24'; Sek = 40 }
     # Z96: Klangbild im Radio, in der Glas-Insel und ihrer Karte; leise. Z98:
     # Zeit fürs geglättete Verdoppeln („halb x2“ im Log)
     'klang'        = @{ Umg = @{ ESP32OS_LAUTSTAERKE = '2'; ESP32OS_START_NACH_WLAN = 'radio'; ESP32OS_AUTOPILOT = '12000:!stil 0 0,20000:!messen,45000:!zeiten an,50000:!knopf radio 100,72000:!zeiten klang,73000:555:28:1,73080:555:28:0,84000:!zeiten insel,84500:320:336:1,84580:320:336:0,94000:!zeiten karte,95000:320:60:1,95080:320:60:0,97000:!ende radio' }; Bilder = '66,69,81,90'; Sek = 102 }

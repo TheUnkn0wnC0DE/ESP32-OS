@@ -234,7 +234,9 @@ mod tests {
                 for farbe in [Farbe::Schlicht, Farbe::Akzent, Farbe::Bunt] {
                     let b = holen(a.symbol, g, farbe).unwrap_or_else(|| panic!("{}: Symbol {} bei {g}", a.programm, a.symbol));
                     assert_eq!(b.px.len(), (b.w * b.h) as usize);
-                    let deckend = b.px.iter().filter(|p| *p >> 24 > 250).count() as i32;
+                    // (ab halber Deckung: schmale Formen wie „<>“ haben klein fast
+                    // nur weiche Ränder)
+                    let deckend = b.px.iter().filter(|p| *p >> 24 > 127).count() as i32;
                     let k = formgroesse(g);
                     assert!(deckend * 100 / (k * k) >= 8, "{} bei {g}: {deckend} Punkte", a.programm);
                 }

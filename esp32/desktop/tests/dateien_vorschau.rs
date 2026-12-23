@@ -1,7 +1,7 @@
 //! Z111-Nachweis (PC): „Dateien“ zeigt Bilddateien als kleine Vorschau –
 //! auch nach dem Rollen und nach dem Ersetzen einer Datei; eine kaputte
 //! behält das Zeichen; ein Tipp öffnet das Bild; Ordner wechseln, während
-//! noch geladen wird, stört nicht. Im Stil „KolibriOS“ bleibt es beim
+//! noch geladen wird, stört nicht. MP3-Dateien zeigen ihr Cover (Z139). Im Stil „KolibriOS“ bleibt es beim
 //! Symbol.
 
 use desktop::dateimanager::{K_EINTRAG, K_HOCH};
@@ -79,6 +79,13 @@ fn vorschau_in_der_liste() {
     }
     std::fs::write(fotos.join("x_kaputt.jpg"), b"\xff\xd8\xff\xe0kaputt").unwrap();
     std::fs::write(fotos.join("y_notiz.txt"), "Hallo").unwrap();
+    // Musik mit Cover (ID3v2.3, PNG) und ohne
+    let rahmen = [b"\0image/png\0\x03\0".as_slice(), &bild(0xE0_20_A0)].concat();
+    let n = rahmen.len() + 10;
+    let laenge = [21, 14, 7, 0].map(|s| (n >> s & 0x7F) as u8);
+    let mp3 = [b"ID3\x03\0\0".as_slice(), &laenge, b"APIC", &(rahmen.len() as u32).to_be_bytes(), &[0, 0], &rahmen, &[0xFF, 0xFB, 0x90, 0]].concat();
+    std::fs::write(fotos.join("z_lied.MP3"), mp3).unwrap();
+    std::fs::write(fotos.join("zz_ohne.mp3"), [0xFF, 0xFB, 0x90, 0]).unwrap();
     // feste Zeit für Dateien und Uhr (Dienstag, 22.12.2026 14:35)
     let zeit = kern::zeit::tage_aus_datum(2026, 12, 22) * 86_400 + 13 * 3600 + 35 * 60 + 5;
     for e in std::fs::read_dir(&fotos).unwrap() {
@@ -104,7 +111,7 @@ fn vorschau_in_der_liste() {
         rollen(300);
         std::thread::sleep(Duration::from_millis(60));
     }
-    bis(|| zeile(21).is_some() && da(18..20), "Ende der Liste");
+    bis(|| zeile(23).is_some() && farbe_von(22).is_some_and(|c| nah(c, 0xE0_20_A0)), "Ende der Liste mit Cover");
     std::thread::sleep(Duration::from_millis(300));
     foto("z111_ende");
 

@@ -235,6 +235,7 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
                 ebene: 0,
                 zeiger: 0,
                 zeichenflaeche: None,
+                zeichenflaeche2: None,
                 versatz,
                 umriss_rahmen: Default::default(),
                 grund,
@@ -518,11 +519,15 @@ pub fn neuzeichnen(sub: u32) {
                 {
                     // die alten Knöpfe bis 12.2 für einen Druck merken; ein
                     // zweites 12.1 ohne 12.2 behält die letzte ganze Liste
-                    // (Review Q2: sonst die halb angelegte)
+                    // (Review Q2: sonst die halb angelegte). Schliessen und
+                    // Minimieren bleiben gültig: Nur Funktion 0 legt sie neu
+                    // an, und wer bloss einen Teil neu malt, ruft sie nicht
                     if schon {
-                        f.knoepfe.clear();
+                        f.knoepfe.retain(|k| k.system);
                     } else {
-                        f.knoepfe_vorher = std::mem::take(&mut f.knoepfe);
+                        let alle = std::mem::take(&mut f.knoepfe);
+                        f.knoepfe.extend(alle.iter().filter(|k| k.system).cloned());
+                        f.knoepfe_vorher = alle;
                     }
                 }
             }
@@ -1193,6 +1198,18 @@ pub fn zeichenflaeche_setzen(r: Option<(i32, i32, i32, i32)>) {
         if let Some(f) = w.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) {
             let (ax, ay, _, _) = f.clientbox(&skin);
             f.zeichenflaeche = r.map(|(x, y, bw, bh)| (ax + x, ay + y, bw, bh));
+        }
+    });
+}
+
+/// Z138: zweite Zeichenfläche neben [`zeichenflaeche_setzen`] (zwei Regler in
+/// einem Fenster).
+pub fn zeichenflaeche_zweite(r: Option<(i32, i32, i32, i32)>) {
+    mit_faden(|w, s| {
+        let skin = w.skin.clone();
+        if let Some(f) = w.slots[s].as_mut().and_then(|f| f.fenster.as_mut()) {
+            let (ax, ay, _, _) = f.clientbox(&skin);
+            f.zeichenflaeche2 = r.map(|(x, y, bw, bh)| (ax + x, ay + y, bw, bh));
         }
     });
 }

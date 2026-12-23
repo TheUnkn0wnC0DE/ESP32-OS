@@ -779,7 +779,26 @@ fn anzeige_zeichnen(z: &mut Zustand, allein: bool) {
     if allein {
         sys::neuzeichnen(3);
     }
-    if oben_neu {
+    if oben_neu && !kern::thema::oldschool() {
+        // Z137: Kachel wie bei der Musik, daneben Sender und Titel
+        ui::grund((RX, 0, RW, STREIFEN.1));
+        let (x, w) = musik::NEBEN_KACHEL;
+        let (kopf, farbe) = match (name.is_empty(), z.sender.is_empty()) {
+            (false, _) => (crate::rss::darstellbar(&name), f.text),
+            (_, true) => (t("No station", "Kein Sender").into(), f.text2),
+            _ => (t("Choose a station", "Sender wählen").into(), f.text2),
+        };
+        let zeilen = crate::rss::umbruch(Schrift::Text, &unten, w);
+        let zweite = zeilen.get(1..).map(|r| r.join(" ")).unwrap_or_default();
+        let ys = if unten.is_empty() { [36, 0, 0] } else if zweite.is_empty() { [24, 49, 0] } else { [14, 37, 57] };
+        sys::malen(|m| {
+            musik::kachel(m, Zeichen::Funk);
+            crate::rss::z_zeile(m, x, ys[0], w, Schrift::Titel, &kopf, farbe);
+            for (s, y) in [zeilen.first().map_or("", |s| s), zweite.as_str()].into_iter().zip(&ys[1..]) {
+                crate::rss::z_zeile(m, x, *y, w, Schrift::Text, s, f.text2);
+            }
+        });
+    } else if oben_neu {
         ui::grund((RX, 0, RW, STREIFEN.1));
         let cy = if name.is_empty() {
             musik::ueberschrift(if z.sender.is_empty() { t("No station", "Kein Sender") } else { t("Choose a station", "Sender wählen") }, f.text2)
@@ -834,7 +853,7 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
         (_, Some(_)) => Zeichen::Warnung,
         _ => Zeichen::Stopp,
     };
-    musik::liste_zeichnen(LISTE, &z.lauf, namen.len(), &|i| &namen[i], z.aktuell.map(|i| (i, was)));
+    musik::liste_zeichnen(LISTE, &z.lauf, namen.len(), &|i| (namen[i].clone(), String::new()), z.aktuell.map(|i| (i, was)));
     musik::liste_ziele(LISTE, &z.lauf, namen.len(), K_SENDER);
     if namen.is_empty() {
         let (x, y, w, h) = LISTE;
@@ -967,7 +986,8 @@ pub fn programm() {
     let mut z = Zustand { sender: sender_lesen(crate::konfig::radio().as_deref()), ..Default::default() };
     sys::debug_text(&format!("Radio: {} Sender", z.sender.len()));
     // Rad/Wischen (Ereignis 6) blättert die Senderliste
-    sys::maske(0x27);
+    // Finger nur, solange das Fenster vorn ist (Lautstärke, siehe musik.rs)
+    sys::maske(0x8000_0027);
     let mut frames = Vec::with_capacity(kern::ton::FRAMES);
     let mut log = 0u32;
     loop {

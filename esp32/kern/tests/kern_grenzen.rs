@@ -84,6 +84,16 @@ fn pruef() {
     sys::fenster(20 << 16 | 299, 40 << 16 | 199, 0x33 << 24 | 0xFFFFFF, 0, Some("Grenzen"));
     sys::neuzeichnen(2);
 
+    // 12 ohne Funktion 0 (nur ein Teil neu gemalt): die eigenen Knöpfe gehen,
+    // Schliessen und Minimieren bleiben – auch zweimal nacheinander
+    let eigene = eigene_knoepfe();
+    sys::knopf(10 << 16 | 5, 10 << 16 | 5, 0x4000_0000 | 9, 0);
+    sys::neuzeichnen(1);
+    sys::neuzeichnen(1);
+    sys::neuzeichnen(2);
+    let k = eigene_knoepfe();
+    pruefe((eigene, k) == (2, 2), &format!("12 ohne 0: {eigene} → {k} Knöpfe"));
+
     // 37.1: gleiche Spalte, einmal im Fenster, einmal darüber
     sys::eingabe::maus(100, 150, 0);
     std::thread::sleep(Duration::from_millis(20));

@@ -365,7 +365,9 @@ pub fn programm() {
     sys::maske(0x27);
     sys::klappe();
     let l = platte(crate::shell::ordner_mitte(nr).unwrap_or((320, 156)), apps.len());
-    let k = sys::unterlage(l.0 - RAND, l.1 - RAND, l.2 + 2 * RAND, l.3 + 2 * RAND, 18);
+    let unterlage = || sys::unterlage(l.0 - RAND, l.1 - RAND, l.2 + 2 * RAND, l.3 + 2 * RAND, 18);
+    let mut dahinter = crate::shell::dahinter();
+    let mut k = unterlage();
     let beginn = crate::leiste::aussehen_stand();
     let mut gezeigt = false;
     loop {
@@ -418,6 +420,12 @@ pub fn programm() {
                             _ => dialog = true,
                         }
                     }
+                }
+            }
+            0 if gezeigt && crate::shell::dahinter_neu(&mut dahinter) => {
+                if let Some(neu) = unterlage() {
+                    k = Some(neu);
+                    zeichnen(&o, &apps, l, k.as_ref());
                 }
             }
             _ => {}

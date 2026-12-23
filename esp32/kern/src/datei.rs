@@ -341,6 +341,17 @@ pub fn ordner_lesen(pfad: &str, start: u32, anzahl: u32, kod: u32, buf: &mut [u8
     })
 }
 
+/// Namen in einem Ordner und ob es selbst einer ist, höchstens `max`, in der
+/// Reihenfolge des Dateisystems. Ohne Grösse und Datum: Die kosten auf einer
+/// Karte je Datei eine Suche durch den ganzen Ordner.
+pub fn namen(pfad: &str, max: usize) -> Vec<(String, bool)> {
+    pruefe_ende();
+    crate::prozess::ins_programm(kern_abschnitt(|| match aufloesen(pfad) {
+        Ok(Ziel::Host(h, _)) => fs::read_dir(&h).map_or_else(|_| Vec::new(), |r| r.flatten().take(max).map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().is_ok_and(|t| t.is_dir()))).collect()),
+        _ => Vec::new(),
+    }))
+}
+
 /// Schreiben bis alles drin ist; Z19: bei Fehler (Speicher voll) mit der
 /// Zahl der schon geschriebenen Bytes wie KolibriOS (vorher immer 0).
 fn alles_schreiben(f: &mut fs::File, daten: &[u8]) -> (u32, u32) {

@@ -132,6 +132,16 @@ fn einhaengung(p: &str) -> Option<String> {
 /// Höchstens 100 Versuche (ein Dateisystem ohne lange Namen bildet alle
 /// Varianten auf denselben Kurznamen ab – dann `None` statt Endlosschleife).
 pub fn freier_name(ordner: &str, name: &str) -> Option<String> {
+    let kopie = t("Copy", "Kopie");
+    frei(ordner, name, |stamm, n| if n == 1 { format!("{stamm} ({kopie})") } else { format!("{stamm} ({kopie} {n})") })
+}
+
+/// Für Neues, das keine Kopie ist: „x.txt“, sonst „x 2.txt“, „x 3.txt“ …
+pub fn neuer_name(ordner: &str, name: &str) -> Option<String> {
+    frei(ordner, name, |stamm, n| format!("{stamm} {}", n + 1))
+}
+
+fn frei(ordner: &str, name: &str, bauen: impl Fn(&str, u32) -> String) -> Option<String> {
     if art(&verbinden(ordner, name)).is_none() {
         return Some(name.to_string());
     }
@@ -139,8 +149,7 @@ pub fn freier_name(ordner: &str, name: &str) -> Option<String> {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
     };
-    let kopie = t("Copy", "Kopie");
-    (1..=100).map(|n| if n == 1 { format!("{stamm} ({kopie}){endung}") } else { format!("{stamm} ({kopie} {n}){endung}") }).find(|k| art(&verbinden(ordner, k)).is_none())
+    (1..=100).map(|n| bauen(stamm, n) + endung).find(|k| art(&verbinden(ordner, k)).is_none())
 }
 
 fn liegt_in(kind: &str, eltern: &str) -> bool {
@@ -209,6 +218,34 @@ pub fn loeschen(p: &str) -> Result<(), u32> {
     match datei::loeschen(p) {
         datei::OK => Ok(()),
         c => Err(c),
+    }
+}
+
+/// Datei anlegen oder ersetzen, ohne den alten Stand zu gefährden: erst die
+/// neue daneben („…~“), dann die alte weg und umbenennen (FAT benennt nicht
+/// über eine bestehende Datei). Reicht der Platz nicht, bleibt die alte.
+/// Fällt mittendrin der Strom aus, liegt der neue Stand in „…~“.
+pub fn ersetzen(p: &str, daten: &[u8]) -> u32 {
+    let neu = art(p).is_none();
+    let ziel = if neu { p.to_string() } else { format!("{p}~") };
+    let (c, _) = datei::erstellen(&ziel, daten);
+    if c != datei::OK {
+        // kein halber Rest
+        datei::loeschen(&ziel);
+        return c;
+    }
+    if neu {
+        return c;
+    }
+    let c = datei::loeschen(p);
+    if c != datei::OK {
+        datei::loeschen(&ziel);
+        return c;
+    }
+    match datei::umbenennen(&ziel, name_von(p)) {
+        // (schon da: Ein anderes Fenster hat es beim Lesen nachgeholt)
+        c if c != datei::OK && art(p) != Some(false) => datei::erstellen(p, daten).0,
+        _ => datei::OK,
     }
 }
 
@@ -938,7 +975,7 @@ fn liste_malen(z: &mut Zustand) -> Vec<(usize, i32)> {
         ui::mitte(X, ly + lh / 2 - 10, B, Schrift::Text, s, f.text2);
     }
     let zeilen: Vec<(usize, i32)> = z.lauf.zeilen(z.liste.len(), ZEILE, lh).collect();
-    let bilder = zeilen.iter().map(|&(i, _)| &z.liste[i]).filter(|e| !e.ordner && programm_fuer(&e.name) == Some("bildbetrachter"));
+    let bilder = zeilen.iter().map(|&(i, _)| &z.liste[i]).filter(|e| !e.ordner && (programm_fuer(&e.name) == Some("bildbetrachter") || kleinbild::mit_cover(&e.name) && !kern::thema::oldschool()));
     z.klein.zeigen(bilder.map(|e| (vorschau_schluessel(&z.pfad, e), verbinden(&z.pfad, &e.name))).collect());
     let inhalt = z.liste.len() as i32 * ZEILE;
     let kanten = ui::Kanten::merken(LISTE, z.lauf.oben, inhalt);
@@ -1189,7 +1226,7 @@ fn kontext(z: &mut Zustand, i: usize) {
 }
 
 fn neuer_ordner(z: &mut Zustand) {
-    let vorschlag = freier_name(&z.pfad, t("New folder", "Neuer Ordner")).unwrap_or_default();
+    let vorschlag = neuer_name(&z.pfad, t("New folder", "Neuer Ordner")).unwrap_or_default();
     if let Some(n) = name_dialog(t("New folder", "Neuer Ordner"), &vorschlag) {
         z.meldung = if n.contains('/') {
             t("Name without /", "Name ohne /").to_string()

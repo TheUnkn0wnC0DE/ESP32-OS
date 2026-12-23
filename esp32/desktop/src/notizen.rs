@@ -10,6 +10,11 @@
 //! Umlaute), Rücktaste, Eingabe, Pfeil links/rechts. Ein Tipp in den Text
 //! setzt die Schreibmarke dorthin, Wischen rollt ihn (Z97).
 //!
+//! Z141: Ausser im Stil „KolibriOS“ zeigt die Liste je Notiz auch den Anfang
+//! des Textes, und eigene Notizen speichern sich von selbst (Tastatur zu,
+//! andere Notiz, Schliessen, kurze Pause). Dateien anderer Ordner (aus dem
+//! Dateimanager, z. B. eine .ini) schreibt weiter nur „Speichern“.
+//!
 //! Ordner: Argument des Programms (Ordner oder Datei, die geöffnet wird –
 //! der Dateimanager öffnet so .txt/.ini/.log/.md/.cfg), sonst `/sd0/1/ESP32-OS/Notizen` (eigener Ordner von ESP32-OS auf
 //! der SD-Karte), ohne SD-Karte `/rd/1/Notizen` (interne Partition).
@@ -24,26 +29,42 @@ pub const FX: i32 = 20;
 pub const FY: i32 = 4;
 pub const FW: i32 = 600;
 pub const FH: i32 = 306;
-/// Liste links: x, Breite, erste Zeile, Zeilenhöhe.
-pub const LISTE_X: i32 = 6;
-pub const LISTE_W: i32 = 150;
-pub const LISTE_Y: i32 = 50;
-/// Zeilen ≥ 7 mm (1 px = 0,173 mm), wie Menü- und Kontextmenüzeilen
-pub const ZEILE_H: i32 = 42;
-/// Ende der Liste (Arbeitsbereich y)
-const LISTE_ENDE: i32 = 250;
-/// Textbereich rechts.
-pub const TEXT_X: i32 = 164;
-pub const TEXT_Y: i32 = 50;
-pub const TEXT_W: i32 = 424;
-pub const TEXT_H: i32 = 172;
-/// Knöpfe oben (x, Breite; y 4, Höhe 40).
-pub const NEU: (i32, i32) = (6, 70);
-pub const SPEICHERN: (i32, i32) = (82, 100);
-/// Z41: „Löschen“ (nur bei einer gespeicherten Notiz, nicht im Schreibmodus)
-pub const LOESCHEN: (i32, i32) = (188, 100);
-pub const KNOPF_Y: i32 = 4;
-pub const KNOPF_H: i32 = 40;
+
+/// Wo was steht (Arbeitsbereich).
+struct Mass {
+    /// Zeilen der Liste: x, y, Breite; Zeilenhöhe (≥ 7 mm, 1 px = 0,173 mm)
+    liste: (i32, i32, i32),
+    zeile: i32,
+    /// Text: ganz, und im Schreibmodus (die Bildschirmtastatur bedeckt das
+    /// Fenster ab y ≈ 73: drei Textzeilen, die Liste entfällt)
+    text: Lage,
+    tipp: Lage,
+    /// Platz um den Text: links und rechts, oben und unten
+    rand: (i32, i32),
+}
+
+/// Sichtbare Zeilen der Liste.
+const LISTE_ZEILEN: usize = 4;
+
+/// Stil „KolibriOS“: wie früher.
+static MASS_ALT: Mass = Mass { liste: (6, 50, 150), zeile: 42, text: (164, 50, 424, 172), tipp: (164, 4, 424, 66), rand: (6, 4) };
+static MASS_NEU: Mass = Mass { liste: (4, 46, 172), zeile: 50, text: (186, 46, 402, 204), tipp: (4, 3, 536, 68), rand: (14, 8) };
+
+fn mass() -> &'static Mass {
+    if kern::thema::oldschool() { &MASS_ALT } else { &MASS_NEU }
+}
+
+/// Knöpfe des Stils „KolibriOS“ (x, Breite; y 4, Höhe 40), auch im
+/// Schreibmodus; Z41: „Löschen“ nur bei einer gespeicherten Notiz.
+const NEU: (i32, i32) = (6, 70);
+const SPEICHERN: (i32, i32) = (82, 100);
+const LOESCHEN: (i32, i32) = (188, 100);
+const NEU_TIPP: (i32, i32) = (6, 60);
+const SPEICHERN_TIPP: (i32, i32) = (70, 88);
+const KNOPF_Y: i32 = 4;
+const KNOPF_H: i32 = 40;
+/// So lange ohne Taste, bis eine eigene Notiz sich speichert.
+const PAUSE: u64 = 4_000_000_000;
 /// Grösste Datei, die sich bearbeiten lässt; grössere nur lesen (sonst
 /// würde „Speichern“ sie gekürzt zurückschreiben); der Text liegt als
 /// `Vec<char>` (4 Byte je Zeichen) im Heap des Programms, Tippen endet
@@ -56,24 +77,28 @@ pub const K_TEXT: u32 = 4;
 pub const K_LOESCHEN: u32 = 5;
 pub const K_EINTRAG: u32 = 100;
 
-/// Platz des Textes im Feld: links und rechts, oben.
-const RAND_X: i32 = 6;
-const RAND_Y: i32 = 4;
-
-/// Schreibmodus (Bildschirmtastatur offen): Sie bedeckt das Fenster ab
-/// Arbeitsbereich-y ≈ 73. Der Text rückt nach oben und zeigt drei Zeilen
-/// (die Schreibmarke in der untersten) statt einer; die Liste entfällt,
-/// „Neu“ und „Speichern“ stehen klein links daneben.
-pub const TEXT_Y_TIPP: i32 = 4;
-pub const TEXT_H_TIPP: i32 = 66;
-/// Knöpfe im Schreibmodus (x, Breite), gleiche Höhe wie sonst
-pub const NEU_TIPP: (i32, i32) = (6, 60);
-pub const SPEICHERN_TIPP: (i32, i32) = (70, 88);
-const LISTE_ZEILEN: usize = ((LISTE_ENDE - LISTE_Y) / ZEILE_H) as usize;
+/// Eine Notiz der Liste.
+struct Notiz {
+    name: String,
+    datum: (u8, u8, u16),
+    /// Uhrzeit und Grösse: Mit ihnen ändert sich auch der Anfang
+    stand: ((u8, u8, u8), u64),
+    /// Titel und Anfang des Textes, sobald gelesen
+    kurz: Option<(String, String)>,
+}
 
 struct Zustand {
     ordner: String,
-    notizen: Vec<String>,
+    notizen: Vec<Notiz>,
+    /// Z141: der eigene Ordner für Notizen (speichert von selbst)
+    eigen: bool,
+    /// Zeit und Grösse der Datei beim letzten Lesen oder Schreiben, und ihr
+    /// Inhalt als Prüfsumme
+    datei: ([u8; 16], u64),
+    /// Speichern ging nicht, und die Meldung war schon zu sehen
+    gewarnt: bool,
+    /// letzte Taste (`zeit::nanos`)
+    getippt: u64,
     /// Name der geöffneten Notiz (None = neu, noch nicht gespeichert)
     name: Option<String>,
     text: Vec<char>,
@@ -95,6 +120,7 @@ struct Zustand {
     /// zuletzt gezeichnet im Schreibmodus? (Ein- und Ausblenden der Tastatur
     /// – „Weg“, Taskleiste – meldet sich nicht beim Programm.)
     modus: std::cell::Cell<bool>,
+    gezeichnet: std::cell::Cell<bool>,
     /// Z97: Schrift und Umbruch, und wie weit der Text gerollt ist
     satz: Satz,
     lauf: Bildlauf,
@@ -112,9 +138,15 @@ fn schreibmodus(z: &Zustand) -> bool {
     z.fokus && sys::textfeld_mit_fokus().is_some_and(|t| Some(t) == kern::eigene_tid()) && sys::tastatur_soll().0
 }
 
-/// Textbereich: (y, Höhe) je nach Modus.
-fn lage(z: &Zustand) -> (i32, i32) {
-    if schreibmodus(z) { (TEXT_Y_TIPP, TEXT_H_TIPP) } else { (TEXT_Y, TEXT_H) }
+/// Textbereich je nach Modus, und der Platz um den Text.
+fn lage(z: &Zustand) -> (Lage, (i32, i32)) {
+    let m = mass();
+    if schreibmodus(z) { (m.tipp, (m.rand.0, 4)) } else { (m.text, m.rand) }
+}
+
+/// Z141: Speichert diese Notiz sich von selbst?
+fn selbst(z: &Zustand) -> bool {
+    z.eigen && !kern::thema::oldschool()
 }
 
 fn t(en: &'static str, de: &'static str) -> &'static str {
@@ -137,7 +169,7 @@ fn standard_ordner() -> String {
 /// Erste Notiz im Standardordner (fürs Widget, solange keine offen war).
 pub(crate) fn erste() -> Option<String> {
     let o = standard_ordner();
-    notizen_lesen(&o).first().map(|n| verbinden(&o, n))
+    notizen_lesen(&o).first().map(|n| verbinden(&o, &n.name))
 }
 
 /// Anfang einer Notiz, höchstens `max` Byte (fürs Widget).
@@ -149,10 +181,53 @@ pub(crate) fn anfang(pfad: &str, max: usize) -> Option<String> {
 }
 
 /// Notizen des Ordners (`*.txt`, nach Namen).
-fn notizen_lesen(ordner: &str) -> Vec<String> {
+fn notizen_lesen(ordner: &str) -> Vec<Notiz> {
     dateimanager::lesen(ordner)
-        .map(|v| v.into_iter().filter(|e| !e.ordner && e.name.to_lowercase().ends_with(".txt")).map(|e| e.name).collect())
+        .map(|mut v| {
+            // Strom weg mitten in [`dateimanager::ersetzen`]: zu Ende bringen
+            for i in 0..v.len() {
+                if let Some(n) = v[i].name.strip_suffix(".txt~").map(|n| format!("{n}.txt"))
+                    && v.iter().all(|e| e.name != n)
+                    && datei::umbenennen(&verbinden(ordner, &v[i].name), &n) == datei::OK
+                {
+                    v[i].name = n;
+                }
+            }
+            v.into_iter().filter(|e| !e.ordner && e.name.to_lowercase().ends_with(".txt")).map(|e| Notiz { name: e.name, datum: e.datum, stand: (e.zeit, e.groesse), kurz: None }).collect()
+        })
         .unwrap_or_default()
+}
+
+/// Liste neu lesen; was von den anderen Notizen schon bekannt ist, bleibt.
+fn liste_neu(z: &mut Zustand) {
+    let alt = core::mem::replace(&mut z.notizen, notizen_lesen(&z.ordner));
+    for n in &mut z.notizen {
+        if z.name.as_ref() != Some(&n.name) {
+            n.kurz = alt.iter().find(|a| a.name == n.name && (a.datum, a.stand) == (n.datum, n.stand)).and_then(|a| a.kurz.clone());
+        }
+    }
+    z.oben = z.oben.min(z.notizen.len().saturating_sub(LISTE_ZEILEN));
+}
+
+/// Anfang der sichtbaren Notizen lesen (erst nach dem Zeichnen: das Fenster
+/// steht sofort da); true = es kam etwas dazu.
+fn kurz_lesen(z: &mut Zustand) -> bool {
+    let mut neu = false;
+    for n in z.notizen.iter_mut().skip(z.oben).take(LISTE_ZEILEN).filter(|n| n.kurz.is_none()) {
+        let inhalt = anfang(&verbinden(&z.ordner, &n.name), 256).unwrap_or_default();
+        n.kurz = Some(kurzform(&n.name, &inhalt));
+        neu = true;
+    }
+    neu
+}
+
+/// Titel und die erste Zeile danach.
+fn kurzform(name: &str, inhalt: &str) -> (String, String) {
+    let k = crate::notizkachel::aufteilen(name, inhalt);
+    // (eine einzige lange Zeile: weiter, wo der Name aufhört)
+    let rest = k.text.trim_start().strip_prefix(k.titel.as_str()).unwrap_or(&k.text);
+    let zeile = rest.lines().map(str::trim).find(|z| !z.is_empty()).unwrap_or("").to_string();
+    (k.titel, zeile)
 }
 
 /// Wie eine Datei gelesen wurde.
@@ -208,7 +283,7 @@ fn bytes(text: &[char]) -> usize {
 
 /// Name aus der ersten Zeile: höchstens 24 Zeichen, nur unbedenkliche.
 fn name_aus_text(text: &[char]) -> String {
-    let erste: String = text.iter().take_while(|&&c| c != '\n').collect();
+    let erste: String = text.iter().skip_while(|c| c.is_whitespace()).take_while(|&&c| c != '\n').collect();
     let mut n: String = erste
         .chars()
         .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
@@ -224,7 +299,8 @@ fn name_aus_text(text: &[char]) -> String {
 
 impl Zustand {
     fn zeilen(&self) -> Vec<usize> {
-        self.satz.zeilen(&self.text, TEXT_W - 2 * RAND_X)
+        let ((_, _, w, _), (rx, _)) = lage(self);
+        self.satz.zeilen(&self.text, w - 2 * rx)
     }
 
     /// Text neu setzen, wenn Stil oder Zeichen es verlangen.
@@ -238,7 +314,7 @@ impl Zustand {
     fn marke_zeigen(&mut self) {
         let zeilen = self.zeilen();
         let i = zeile_von(&zeilen, self.marke) as i32;
-        let (zh, sicht) = (self.satz.zeile(), lage(self).1 - 2 * RAND_Y);
+        let (zh, sicht) = (self.satz.zeile(), self.sicht());
         // ganze Zeilen: oben stünde sonst eine angeschnittene
         self.lauf.zeigen(i, zh, zeilen.len() as i32 * zh, sicht / zh * zh);
     }
@@ -246,19 +322,26 @@ impl Zustand {
     /// Um `px` rollen; true = hat sich bewegt.
     fn rollen(&mut self, px: i32) -> bool {
         let inhalt = self.zeilen().len() as i32 * self.satz.zeile();
-        self.lauf.schieben(px, inhalt, lage(self).1 - 2 * RAND_Y)
+        self.lauf.schieben(px, inhalt, self.sicht())
+    }
+
+    /// Höhe des sichtbaren Textes.
+    fn sicht(&self) -> i32 {
+        let ((_, _, _, h), (_, ry)) = lage(self);
+        h - 2 * ry
     }
 
     /// Stelle im Text beim Punkt (x, y) des Arbeitsbereichs.
     fn stelle_bei(&self, x: i32, y: i32) -> usize {
+        let ((tx, ty, _, _), (rx, ry)) = lage(self);
         let zeilen = self.zeilen();
-        let i = (y - lage(self).0 - RAND_Y + self.lauf.oben).div_euclid(self.satz.zeile());
+        let i = (y - ty - ry + self.lauf.oben).div_euclid(self.satz.zeile());
         if i >= zeilen.len() as i32 {
             // unter dem Text: ans Ende
             return self.text.len();
         }
         let i = i.max(0) as usize;
-        self.satz.stelle_bei(&self.text, zeilen[i], zeilen.get(i + 1).copied().unwrap_or(self.text.len()), x - TEXT_X - RAND_X)
+        self.satz.stelle_bei(&self.text, zeilen[i], zeilen.get(i + 1).copied().unwrap_or(self.text.len()), x - tx - rx)
     }
 }
 
@@ -269,7 +352,8 @@ fn zeile_von(zeilen: &[usize], marke: usize) -> usize {
 
 /// Bildschirmzeile der Schreibmarke (Arbeitsbereich-Koordinate y).
 fn marke_y(z: &Zustand) -> i32 {
-    lage(z).0 + RAND_Y + zeile_von(&z.zeilen(), z.marke) as i32 * z.satz.zeile() - z.lauf.oben
+    let ((_, ty, _, _), (_, ry)) = lage(z);
+    ty + ry + zeile_von(&z.zeilen(), z.marke) as i32 * z.satz.zeile() - z.lauf.oben
 }
 
 /// Lage des Textfelds für die Bildschirmtastatur: die Zeile der
@@ -277,10 +361,11 @@ fn marke_y(z: &Zustand) -> i32 {
 /// Im Schreibmodus der ganze (niedrige) Textbereich: Die Tastatur steht
 /// dann fest darunter und springt nicht mit der Schreibmarke.
 fn feld_melden(z: &Zustand) {
+    let ((x, y, w, h), _) = lage(z);
     if schreibmodus(z) {
-        sys::textfeld_lage(TEXT_X, TEXT_Y_TIPP, TEXT_W, TEXT_H_TIPP);
+        sys::textfeld_lage(x, y, w, h);
     } else {
-        sys::textfeld_lage(TEXT_X, marke_y(z) - 2, TEXT_W, z.satz.zeile() + 2);
+        sys::textfeld_lage(x, marke_y(z) - 2, w, z.satz.zeile() + 2);
     }
 }
 
@@ -292,7 +377,6 @@ pub fn zeichen_zuletzt() -> u32 {
 }
 
 fn zeichnen(z: &mut Zustand) {
-    let f = ui::farben();
     z.satz_pruefen(None);
     if z.fokus || z.tippt {
         z.marke_zeigen();
@@ -302,74 +386,145 @@ fn zeichnen(z: &mut Zustand) {
     }
     let z = &*z;
     sys::neuzeichnen(1);
-    let titel = match &z.name {
-        Some(n) => format!("{n}{}", if z.geaendert { " *" } else { "" }),
-        None => format!("{}{}", t("New note", "Neue Notiz"), if z.geaendert { " *" } else { "" }),
-    };
-    let titel = format!("{} - {titel}", t("Notes", "Notizen"));
+    let titel = titel(z);
     sys::fenster_fuellend((FX, FY, FW, FH), ui::fenstergrund(0xF2F0EA), &titel);
     // Funktion 0 setzt den Titel nur beim Anlegen (71.1 danach)
     sys::titel(&titel);
     ui::seite();
     let tipp = schreibmodus(z);
     z.modus.set(tipp);
+    if kern::thema::oldschool() {
+        alt_zeichnen(z, tipp);
+    } else if tipp {
+        // Fertig: Tastatur zu; eigene Notizen speichern sich dabei
+        ui::knopf_mit(K_SPEICHERN, (546, 3, 44, 68), Art::Haupt, Some(Zeichen::Haken), "");
+    } else {
+        kopf_zeichnen(z);
+        liste_zeichnen(z);
+        ui::ziel(K_NEU, (134, 0, 44, 44));
+        let (x, y, w) = mass().liste;
+        for i in (z.oben..z.notizen.len()).take(LISTE_ZEILEN) {
+            ui::ziel(K_EINTRAG + i as u32, (x, y + (i - z.oben) as i32 * mass().zeile, w, mass().zeile - 1));
+        }
+    }
+    // Textbereich (als Knopf: Antippen öffnet die Tastatur)
+    ui::ziel(K_TEXT, lage(z).0);
+    text_zeichnen(z);
+    z.gezeichnet.set(true);
+    sys::neuzeichnen(2);
+}
+
+/// Titel des Fensters.
+fn titel(z: &Zustand) -> String {
+    let stern = if z.geaendert && !selbst(z) { " *" } else { "" };
+    if kern::thema::oldschool() {
+        let name = z.name.as_deref().unwrap_or(t("New note", "Neue Notiz"));
+        return format!("{} - {name}{stern}", t("Notes", "Notizen"));
+    }
+    let name = z.name.as_deref().map_or(t("New note", "Neue Notiz"), |n| n.strip_suffix(".txt").unwrap_or(n));
+    format!("{name}{stern}")
+}
+
+/// Stil „KolibriOS“: Knöpfe, Liste und Meldung wie früher.
+fn alt_zeichnen(z: &Zustand, tipp: bool) {
     let (neu, speichern) = if tipp { (NEU_TIPP, SPEICHERN_TIPP) } else { (NEU, SPEICHERN) };
     let lage = |(x, w): (i32, i32)| -> Lage { (x, KNOPF_Y, w, KNOPF_H) };
     ui::knopf(K_NEU, lage(neu), Art::Normal, t("New", "Neu"));
     let speicherbar = z.geaendert && !z.nur_lesen;
     // auch ohne Änderung antippbar (sagt, warum nichts geschieht)
     ui::knopf(K_SPEICHERN, lage(speichern), if speicherbar { Art::Haupt } else { Art::Normal }, t("Save", "Speichern"));
+    if tipp {
+        return;
+    }
     // Z41: Löschen – zweimal tippen (wie beim Verwerfen), dann Papierkorb
-    if !tipp && z.name.is_some() && !z.nur_lesen {
+    if z.name.is_some() && !z.nur_lesen {
         let scharf = z.verwerfen == Some(K_LOESCHEN);
         ui::knopf(K_LOESCHEN, lage(LOESCHEN), if scharf { Art::Gefahr } else { Art::Normal }, t("Delete", "Löschen"));
     }
-    // Liste (ab `oben`; Wischen blättert) – im Schreibmodus läge sie unter
-    // der Tastatur
-    if !tipp {
-        let hoch = LISTE_ZEILEN as i32 * ZEILE_H;
-        let k = kern::glas::desktop();
-        let alt = kern::thema::oldschool();
-        sys::malen(|m| {
-            for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN).filter(|_| alt) {
-                // früher: je Notiz ein weisser Knopf, die offene blau getönt
-                let l = (LISTE_X, LISTE_Y + (i - z.oben) as i32 * ZEILE_H, LISTE_W, ZEILE_H - 2);
-                ui::alt_knopf(m, l, if z.name.as_deref() == Some(n.as_str()) { 0xCFE0F5 } else { 0xFFFFFF });
-                ui::z_text(m, l.0 + 8, l.1 + l.3 / 2, l.2 - 12, Schrift::Text, n.trim_end_matches(".txt"), kern::thema::alt(0x202020));
-            }
-            if alt {
-                if z.notizen.is_empty() {
-                    ui::z_text(m, LISTE_X + 4, LISTE_Y + 14, LISTE_W, Schrift::Text, t("(no notes)", "(keine Notizen)"), f.text3);
-                }
-                return;
-            }
-            let schirm = (m.schirm.0 + m.ox, m.schirm.1 + m.oy);
-            ui::z_glas(m, (LISTE_X - 2, LISTE_Y - 3, LISTE_W + 4, hoch + 5), 14, &f.seite, k.as_deref(), schirm, false);
-            for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN) {
-                let y = LISTE_Y + (i - z.oben) as i32 * ZEILE_H;
-                let gewaehlt = z.name.as_deref() == Some(n.as_str());
-                if gewaehlt {
-                    ui::z_auswahl(m, (LISTE_X + 2, y, LISTE_W - 4, ZEILE_H - 2));
-                }
-                ui::z_text(m, LISTE_X + 12, y + ZEILE_H / 2 - 1, LISTE_W - 22, if gewaehlt { Schrift::TextFett } else { Schrift::Text }, n.trim_end_matches(".txt"), f.text);
-            }
-            if z.notizen.is_empty() {
-                ui::z_zeichen(m, LISTE_X + LISTE_W / 2, LISTE_Y + hoch / 2 - 14, 24, Zeichen::Stift, f.text3);
-                ui::z_mitte(m, LISTE_X, LISTE_Y + hoch / 2 + 12, LISTE_W, Schrift::Klein, t("No notes yet", "Noch keine Notizen"), f.text2);
-            }
-            ui::z_bildlauf(m, f, (LISTE_X + LISTE_W - 3, LISTE_Y + 4, 3, hoch - 8), z.notizen.len() as i32, LISTE_ZEILEN as i32, z.oben as i32);
-        });
-        for i in (z.oben..z.notizen.len()).take(LISTE_ZEILEN) {
-            ui::ziel(K_EINTRAG + i as u32, (LISTE_X, LISTE_Y + (i - z.oben) as i32 * ZEILE_H, LISTE_W, ZEILE_H - 1));
+    let ((x, y, w), zh) = (mass().liste, mass().zeile);
+    sys::malen(|m| {
+        for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN) {
+            // je Notiz ein weisser Knopf, die offene blau getönt
+            let l = (x, y + (i - z.oben) as i32 * zh, w, zh - 2);
+            ui::alt_knopf(m, l, if z.name.as_ref() == Some(&n.name) { 0xCFE0F5 } else { 0xFFFFFF });
+            ui::z_text(m, l.0 + 8, l.1 + l.3 / 2, l.2 - 12, Schrift::Text, n.name.trim_end_matches(".txt"), kern::thema::alt(0x202020));
         }
+        if z.notizen.is_empty() {
+            ui::z_text(m, x + 4, y + 14, w, Schrift::Text, t("(no notes)", "(keine Notizen)"), ui::farben().text3);
+        }
+    });
+    for i in (z.oben..z.notizen.len()).take(LISTE_ZEILEN) {
+        ui::ziel(K_EINTRAG + i as u32, (x, y + (i - z.oben) as i32 * zh, w, zh - 1));
     }
-    // Textbereich (als Knopf: Antippen öffnet die Tastatur)
-    let (ty, th) = self::lage(z);
-    ui::ziel(K_TEXT, (TEXT_X, ty, TEXT_W, th));
-    text_zeichnen(z);
-    if let Some((s, gut)) = z.status.as_ref().filter(|_| !tipp) {
-        ui::meldung((TEXT_X, TEXT_Y + TEXT_H + 3, TEXT_W, 28), s, *gut);
+    if let Some((s, gut)) = z.status.as_ref() {
+        let (tx, ty, tw, th) = mass().text;
+        ui::meldung((tx, ty + th + 3, tw, 28), s, *gut);
     }
+}
+
+/// Über dem Text: Datum oder Meldung, Löschen, bei fremden Dateien Speichern.
+fn kopf_zeichnen(z: &Zustand) {
+    let (x, _, w, _) = mass().text;
+    let mut rechts = x + w;
+    if z.name.is_some() && !z.nur_lesen {
+        let scharf = z.verwerfen == Some(K_LOESCHEN);
+        ui::knopf_mit(K_LOESCHEN, (rechts - 40, 1, 40, 40), if scharf { Art::Gefahr } else { Art::Normal }, Some(Zeichen::Papierkorb), "");
+        rechts -= 48;
+    }
+    if !selbst(z) {
+        // auch ohne Änderung antippbar (sagt, warum nichts geschieht)
+        let speicherbar = z.geaendert && !z.nur_lesen;
+        ui::knopf(K_SPEICHERN, (rechts - 96, 1, 96, 40), if speicherbar { Art::Haupt } else { Art::Normal }, t("Save", "Speichern"));
+        rechts -= 104;
+    }
+    if let Some((s, gut)) = &z.status {
+        ui::meldung((x, 6, rechts - x, 30), s, *gut);
+        return;
+    }
+    let datum = z.notizen.iter().find(|n| Some(&n.name) == z.name.as_ref()).map(|n| n.datum).filter(|d| d.2 != 0);
+    let text = match datum {
+        Some((tag, monat, jahr)) => format!("{} {tag:02}.{monat:02}.{jahr}", t("Changed on", "Geändert am")),
+        None if selbst(z) => t("Saves by itself", "Speichert von selbst").to_string(),
+        None => return,
+    };
+    ui::text(x + 14, 22, rechts - x - 20, Schrift::Klein, &text, ui::farben().text2);
+}
+
+/// Karte links: Überschrift, Plus und die Notizen mit dem Anfang ihres Textes.
+fn liste_zeichnen(z: &Zustand) {
+    let f = ui::farben();
+    let ((x, y, w), zh) = (mass().liste, mass().zeile);
+    let karte = (x - 2, 0, w + 4, y + LISTE_ZEILEN as i32 * zh + 4);
+    let hoch = LISTE_ZEILEN as i32 * zh;
+    let k = kern::glas::desktop();
+    sys::neuzeichnen(3);
+    ui::grund(karte);
+    sys::malen(|m| {
+        let schirm = (m.schirm.0 + m.ox, m.schirm.1 + m.oy);
+        ui::z_glas(m, karte, 16, &f.seite, k.as_deref(), schirm, false);
+        let breit = ui::z_text(m, x + 12, 23, 90, Schrift::TextFett, t("Notes", "Notizen"), f.text);
+        if !z.notizen.is_empty() {
+            ui::z_text(m, x + 12 + breit + 7, 23, 30, Schrift::Klein, &z.notizen.len().to_string(), f.text2);
+        }
+        ui::z_rund(m, f, x + w - 20, 23, 15, Zeichen::Plus);
+        for (i, n) in z.notizen.iter().enumerate().skip(z.oben).take(LISTE_ZEILEN) {
+            let y = y + (i - z.oben) as i32 * zh;
+            let gewaehlt = z.name.as_ref() == Some(&n.name);
+            if gewaehlt {
+                ui::z_auswahl(m, (x + 2, y, w - 4, zh - 2));
+            }
+            let (titel, zeile) = n.kurz.as_ref().map_or((n.name.trim_end_matches(".txt"), ""), |(a, b)| (a, b));
+            ui::z_text(m, x + 12, y + 16, w - 24, if gewaehlt { Schrift::TextFett } else { Schrift::Text }, titel, f.text);
+            let (tag, monat, jahr) = n.datum;
+            let datum = if n.kurz.is_some() && zeile.is_empty() && jahr != 0 { format!("{tag:02}.{monat:02}.{jahr}") } else { String::new() };
+            ui::z_text(m, x + 12, y + 34, w - 24, Schrift::Klein, if zeile.is_empty() { &datum } else { zeile }, f.text2);
+        }
+        if z.notizen.is_empty() {
+            ui::z_zeichen(m, x + w / 2, y + hoch / 2 - 26, 24, Zeichen::Stift, f.text3);
+            ui::z_mitte(m, x, y + hoch / 2, w, Schrift::Klein, t("No notes yet", "Noch keine Notizen"), f.text2);
+        }
+        ui::z_bildlauf(m, f, (x + w - 3, y + 6, 3, hoch - 12), z.notizen.len() as i32, LISTE_ZEILEN as i32, z.oben as i32);
+    });
     sys::neuzeichnen(2);
 }
 
@@ -378,37 +533,47 @@ fn zeichnen(z: &mut Zustand) {
 /// Bilder/s bei schnellem Tippen).
 fn text_zeichnen(z: &Zustand) {
     ZEICHEN.store(z.text.len() as u32, core::sync::atomic::Ordering::Relaxed);
-    let (ty, th) = lage(z);
+    let ((tx, ty, tw, th), (rx, ry)) = lage(z);
     let f = ui::farben();
     let alt = kern::thema::oldschool();
     sys::neuzeichnen(3);
-    ui::grund((TEXT_X, ty, TEXT_W, th));
-    sys::malen(|m| ui::z_schleier(m, (TEXT_X, ty, TEXT_W, th), 12, (f.flaeche, 256)));
+    ui::grund((tx, ty, tw, th));
+    let glas = kern::glas::desktop().is_some();
+    sys::malen(|m| {
+        if alt {
+            ui::z_schleier(m, (tx, ty, tw, th), 12, (f.flaeche, 256));
+        } else if glas {
+            ui::z_karte(m, f, (tx, ty, tw, th));
+        } else {
+            // ohne Glas wäre die Karte weiss auf weiss: mit Rand
+            ui::z_glas(m, (tx, ty, tw, th), 16, &f.seite, None, (0, 0), false);
+        }
+    });
     if z.text.is_empty() && !z.fokus && !alt {
-        ui::text(TEXT_X + 14, ty + 18, TEXT_W - 20, Schrift::Text, t("Tap here to write", "Hier tippen zum Schreiben"), f.text3);
+        ui::text(tx + rx, ty + ry + 10, tw - 2 * rx, Schrift::Text, t("Tap here to write", "Hier tippen zum Schreiben"), f.text3);
     }
     let zeilen = z.zeilen();
     let marke_zeile = zeile_von(&zeilen, z.marke);
-    let (zh, sicht) = (z.satz.zeile(), th - 2 * RAND_Y);
+    let (zh, sicht) = (z.satz.zeile(), th - 2 * ry);
     // (beim Schreiben ist jede Zeile ganz zu lesen)
     let schreibt = z.fokus || z.tippt;
-    let kanten = ui::Kanten::merken((TEXT_X, ty + RAND_Y, TEXT_W, sicht), if schreibt { 0 } else { z.lauf.oben }, if schreibt { 0 } else { zeilen.len() as i32 * zh });
-    sys::malbereich(Some((TEXT_X, ty + RAND_Y, TEXT_W, sicht)));
+    let kanten = ui::Kanten::merken((tx, ty + ry, tw, sicht), if schreibt { 0 } else { z.lauf.oben }, if schreibt { 0 } else { zeilen.len() as i32 * zh });
+    sys::malbereich(Some((tx, ty + ry, tw, sicht)));
     for (j, y) in z.lauf.zeilen(zeilen.len(), zh, sicht) {
         let (a, ende) = (zeilen[j], zeilen.get(j + 1).copied().unwrap_or(z.text.len()));
         let s: String = z.text[a..ende].iter().filter(|&&c| c != '\n').collect();
-        let y = ty + RAND_Y + y;
+        let y = ty + ry + y;
         // (die Marke steht nur, wo getippt wird; früher stand sie immer da)
         let marke = (j == marke_zeile && (z.fokus || z.tippt || alt)).then(|| z.satz.weite(&z.text, a, z.marke));
         sys::malen(|m| {
-            z.satz.malen(m, TEXT_X + RAND_X, y, &s, f.text);
+            z.satz.malen(m, tx + rx, y, &s, f.text);
             if let Some(x) = marke {
-                m.fuellen565(TEXT_X + RAND_X + x, y + 1, 2, zh - 2, kern::grafik::zu565(if alt { 0xC03020 } else { kern::thema::akzent() }));
+                m.fuellen565(tx + rx + x, y + 1, 2, zh - 2, kern::grafik::zu565(if alt { 0xC03020 } else { kern::thema::akzent() }));
             }
         });
     }
     kanten.malen();
-    sys::malen(|m| ui::z_bildlauf(m, f, (TEXT_X + TEXT_W - 5, ty + 8, 3, th - 16), zeilen.len() as i32 * zh, sicht, z.lauf.oben));
+    sys::malen(|m| ui::z_bildlauf(m, f, (tx + tw - 5, ty + 8, 3, th - 16), zeilen.len() as i32 * zh, sicht, z.lauf.oben));
     sys::malbereich(None);
     sys::neuzeichnen(2);
 }
@@ -424,6 +589,7 @@ fn oeffnen(z: &mut Zustand, name: &str) {
                 crate::notizkachel::benutzt(&verbinden(&z.ordner, name));
             }
             z.name = Some(name.into());
+            z.datei = (datei_stand(&verbinden(&z.ordner, name)), pruefsumme(&s));
             z.geaendert = false;
             z.nur_lesen = gelesen != Gelesen::Ganz;
             z.status = match gelesen {
@@ -433,6 +599,52 @@ fn oeffnen(z: &mut Zustand, name: &str) {
             };
         }
         None => z.status = Some((format!("{} {name}", t("Cannot open", "Nicht zu öffnen:")), false)),
+    }
+}
+
+/// Zeit der letzten Änderung und Grösse der Datei (0 = nicht da).
+fn datei_stand(pfad: &str) -> [u8; 16] {
+    let mut b = [0u8; 40];
+    datei::info(pfad, &mut b);
+    let mut s = [0; 16];
+    s.copy_from_slice(&b[24..]);
+    s
+}
+
+fn pruefsumme(s: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    h.write(s.as_bytes());
+    h.finish()
+}
+
+/// Hat ein anderes Fenster (oder „Dateien über WLAN“) die Notiz inzwischen
+/// geändert? Nur eine andere Zeit zählt nicht: Die Uhr kann seither gestellt
+/// worden sein.
+fn fremd_geaendert(z: &mut Zustand) -> bool {
+    let Some(name) = &z.name else { return false };
+    let pfad = verbinden(&z.ordner, name);
+    let jetzt = datei_stand(&pfad);
+    if jetzt == z.datei.0 || jetzt == [0; 16] {
+        return false;
+    }
+    let gleich = datei_lesen(&pfad).is_some_and(|(s, _)| pruefsumme(&s) == z.datei.1);
+    if gleich {
+        z.datei.0 = jetzt;
+    }
+    !gleich
+}
+
+/// Z143: Dann gilt deren Text – sonst ginge er beim nächsten Speichern
+/// verloren.
+fn auffrischen(z: &mut Zustand) {
+    if !z.geaendert
+        && fremd_geaendert(z)
+        && let Some(name) = z.name.clone()
+    {
+        let marke = z.marke;
+        oeffnen(z, &name);
+        z.marke = marke.min(z.text.len());
     }
 }
 
@@ -454,12 +666,30 @@ fn loeschen(z: &mut Zustand) {
             z.marke = 0;
             z.geaendert = false;
             z.crlf = false;
-            z.notizen = notizen_lesen(&z.ordner);
-            z.oben = z.oben.min(z.notizen.len().saturating_sub(LISTE_ZEILEN));
+            liste_neu(z);
             z.status = Some((format!("{} {name}", t("Deleted:", "Gelöscht:")), true));
         }
         Err(c) => z.status = Some((format!("{} ({})", t("Delete failed", "Löschen fehlgeschlagen"), dateimanager::fehlertext(c)), false)),
     }
+}
+
+/// So lange ruht das Schreiben, bis gespeichert wird.
+fn pause(z: &Zustand) -> u64 {
+    if z.name.is_some() || z.text.iter().skip_while(|c| c.is_whitespace()).any(|&c| c == '\n') { PAUSE } else { PAUSE * 4 }
+}
+
+/// Z141: eigene Notiz von selbst speichern; true = nichts ging verloren, wenn
+/// jetzt eine andere kommt.
+fn sichern(z: &mut Zustand) -> bool {
+    if z.geaendert && !z.nur_lesen && selbst(z) {
+        if z.name.is_none() && z.text.iter().all(|c| c.is_whitespace()) {
+            z.geaendert = false;
+        } else {
+            z.getippt = kern::zeit::nanos();
+            speichern(z);
+        }
+    }
+    !z.geaendert || z.nur_lesen
 }
 
 fn speichern(z: &mut Zustand) {
@@ -467,11 +697,17 @@ fn speichern(z: &mut Zustand) {
         z.status = Some((format!("{} {}", t("Cannot create folder", "Ordner nicht anlegbar:"), z.ordner), false));
         return;
     }
+    // Hier geschrieben, und zugleich hat ein anderes Fenster die Notiz
+    // geändert: beide behalten
+    let doppelt = selbst(z) && fremd_geaendert(z);
     let name = match &z.name {
-        Some(n) => n.clone(),
-        None => {
-            let wunsch = name_aus_text(&z.text);
-            match dateimanager::freier_name(&z.ordner, &wunsch) {
+        Some(n) if !doppelt => n.clone(),
+        n => {
+            let frei = match n {
+                Some(n) => dateimanager::freier_name(&z.ordner, n),
+                None => dateimanager::neuer_name(&z.ordner, &name_aus_text(&z.text)),
+            };
+            match frei {
                 Some(n) => n,
                 None => {
                     z.status = Some((t("No free file name", "Kein freier Dateiname").into(), false));
@@ -482,7 +718,7 @@ fn speichern(z: &mut Zustand) {
     };
     let pfad = verbinden(&z.ordner, &name);
     let inhalt = inhalt(&z.text, z.crlf);
-    let (c, _) = datei::erstellen(&pfad, inhalt.as_bytes());
+    let c = dateimanager::ersetzen(&pfad, inhalt.as_bytes());
     if c != datei::OK {
         z.status = Some((format!("{} ({})", t("Save failed", "Speichern fehlgeschlagen"), dateimanager::fehlertext(c)), false));
         return;
@@ -492,9 +728,14 @@ fn speichern(z: &mut Zustand) {
         crate::notizkachel::benutzt(&pfad);
     }
     z.name = Some(name.clone());
-    z.geaendert = false;
-    z.notizen = notizen_lesen(&z.ordner);
-    z.status = Some((format!("{} {name}", t("Saved:", "Gespeichert:")), true));
+    z.datei = (datei_stand(&pfad), pruefsumme(&inhalt));
+    (z.geaendert, z.gewarnt) = (false, false);
+    liste_neu(z);
+    z.status = match () {
+        _ if doppelt => Some((t("Changed elsewhere: this is a copy", "Anderswo geändert: hier eine Kopie").into(), false)),
+        _ if selbst(z) => None,
+        _ => Some((format!("{} {name}", t("Saved:", "Gespeichert:")), true)),
+    };
 }
 
 /// Taste (Funktion 2): Zeichen, Rücktaste, Eingabe, Pfeile.
@@ -504,6 +745,7 @@ fn taste(z: &mut Zustand, code: u32) -> bool {
         return false;
     }
     z.verwerfen = None;
+    z.getippt = kern::zeit::nanos();
     let zeichen = if code & 0xFF == 3 {
         char::from_u32(code >> 16)
     } else {
@@ -561,7 +803,7 @@ pub fn programm() {
     } else {
         (standard_ordner(), None)
     };
-    let mut z = Zustand { notizen: notizen_lesen(&ordner), ordner, name: None, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None, modus: std::cell::Cell::new(false), satz: Satz::fuer(&[]), lauf: Bildlauf::default(), tippt: false, listenweg: 0 };
+    let mut z = Zustand { notizen: notizen_lesen(&ordner), eigen: ordner.trim_end_matches('/') == standard_ordner(), getippt: 0, datei: ([0; 16], 0), gewarnt: false, gezeichnet: std::cell::Cell::new(false), ordner, name: None, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None, modus: std::cell::Cell::new(false), satz: Satz::fuer(&[]), lauf: Bildlauf::default(), tippt: false, listenweg: 0 };
     // Ereignisse: Neuzeichnen, Tasten, Knöpfe, Maus (Wischen = Scrollen)
     sys::maske(0x27);
     if let Some(n) = datei_name {
@@ -571,11 +813,33 @@ pub fn programm() {
     loop {
         // Mit Textfokus alle 0,2 s nachsehen, ob die Tastatur noch so steht
         // wie gezeichnet (Schreibmodus an/aus)
-        let e = if z.fokus { sys::warte_ereignis_max(20) } else { sys::warte_ereignis() };
+        if z.gezeichnet.get() && !z.modus.get() && !kern::thema::oldschool() && kurz_lesen(&mut z) {
+            liste_zeichnen(&z);
+        }
+        let offen = z.geaendert && !z.nur_lesen && selbst(&z);
+        let e = if z.fokus || offen { sys::warte_ereignis_max(20) } else { sys::warte_ereignis() };
+        // Tastatur zu (auch „Weg“, Taskleiste, ein anderes Feld): speichern
+        if z.modus.get() && !schreibmodus(&z) {
+            sichern(&mut z);
+        }
         match e {
             0 if schreibmodus(&z) != z.modus.get() => {
                 zeichnen(&mut z);
                 feld_melden(&z);
+            }
+            // Pause beim Schreiben. (Eine neue Notiz nach der ersten Zeile:
+            // die gibt ihr den Namen; ohne zweite nach einer langen Pause)
+            0 if offen && kern::zeit::nanos().saturating_sub(z.getippt) > pause(&z) => {
+                let vorher = titel(&z);
+                sichern(&mut z);
+                // Es ging nicht: einmal die Tastatur zu, sie verdeckt die Meldung
+                if z.geaendert && !core::mem::replace(&mut z.gewarnt, true) {
+                    sys::textfeld_fokus(false);
+                    z.fokus = false;
+                }
+                if !schreibmodus(&z) || titel(&z) != vorher {
+                    zeichnen(&mut z);
+                }
             }
             1 => {
                 // Review Z26: Lage des Felds auch hier – fällt ein
@@ -591,6 +855,7 @@ pub fn programm() {
                 // beim ersten Tastendruck bzw. selten: dann ganzes Fenster,
                 // sonst nur der Text (Q1)
                 let vorher = (z.geaendert, z.status.clone());
+                auffrischen(&mut z);
                 loop {
                     let c = sys::taste();
                     if c & 0xFF == 1 {
@@ -600,6 +865,12 @@ pub fn programm() {
                 }
                 if neu {
                     z.tippt = true;
+                    // Tastatur über die Taskleiste geöffnet: auch das ist der
+                    // Schreibmodus (und beim Ausblenden wird gespeichert)
+                    if !z.fokus && !kern::thema::oldschool() && sys::tastatur_soll().0 {
+                        sys::textfeld_fokus(true);
+                        z.fokus = true;
+                    }
                     // Review Z26: Modus inzwischen gewechselt (Taskleiste) –
                     // ganzes Fenster, sonst stünde der Text im alten Rahmen
                     if vorher == (z.geaendert, z.status.clone()) && schreibmodus(&z) == z.modus.get() {
@@ -615,6 +886,12 @@ pub fn programm() {
             }
             3 => {
                 let id = sys::knopf_id() >> 8;
+                // (vor dem Speichern merken: Es ordnet die Liste neu)
+                let eintrag = id.checked_sub(K_EINTRAG).and_then(|i| z.notizen.get(i as usize)).map(|n| n.name.clone());
+                if id == 1 || id == K_NEU || id >= K_EINTRAG {
+                    // (geht es nicht, folgt die Warnung wie bei fremden Dateien)
+                    sichern(&mut z);
+                }
                 match id {
                     1 if z.geaendert && !z.nur_lesen && z.verwerfen != Some(1) => {
                         // Schliessen verwirft Ungespeichertes erst beim zweiten Tipp
@@ -651,7 +928,8 @@ pub fn programm() {
                     }
                     K_LOESCHEN if z.name.is_some() && !z.nur_lesen && z.verwerfen != Some(K_LOESCHEN) => {
                         z.verwerfen = Some(K_LOESCHEN);
-                        z.status = Some((t("Tap Delete again to delete the note", "Nochmal Löschen tippen zum Löschen").into(), false));
+                        let alt = kern::thema::oldschool();
+                        z.status = Some((if alt { t("Tap Delete again to delete the note", "Nochmal Löschen tippen zum Löschen") } else { t("Tap again to delete", "Zum Löschen nochmal tippen") }.into(), false));
                         sys::textfeld_fokus(false);
                         z.fokus = false;
                     }
@@ -668,12 +946,18 @@ pub fn programm() {
                     }
                     K_SPEICHERN => {
                         z.verwerfen = None;
-                        speichern(&mut z);
+                        if selbst(&z) {
+                            sichern(&mut z);
+                        } else if z.geaendert || !z.modus.get() || kern::thema::oldschool() {
+                            // (der Haken schreibt nichts Unverändertes)
+                            speichern(&mut z);
+                        }
                         sys::textfeld_fokus(false);
                         z.fokus = false;
                     }
                     K_TEXT => {
                         z.verwerfen = None;
+                        auffrischen(&mut z);
                         // Die Schreibmarke kommt dorthin, wo der Finger war
                         let p = sys::maus(1);
                         z.marke = z.stelle_bei((p >> 16) as u16 as i16 as i32, p as u16 as i16 as i32);
@@ -684,9 +968,9 @@ pub fn programm() {
                         zeichnen(&mut z);
                         feld_melden(&z);
                     }
-                    i if i >= K_EINTRAG => {
+                    K_EINTRAG.. => {
                         z.verwerfen = None;
-                        if let Some(n) = z.notizen.get((i - K_EINTRAG) as usize).cloned() {
+                        if let Some(n) = eintrag {
                             oeffnen(&mut z, &n);
                         }
                         sys::textfeld_fokus(false);
@@ -698,7 +982,7 @@ pub fn programm() {
             }
             6 => {
                 let px = sys::rollen().1;
-                if (sys::maus(1) >> 16) as u16 as i16 as i32 >= TEXT_X - 6 || z.modus.get() {
+                if (sys::maus(1) >> 16) as u16 as i16 as i32 >= mass().text.0 - 6 || z.modus.get() {
                     // über dem Text: ihn rollen
                     z.tippt = false;
                     if z.rollen(px) {
@@ -708,8 +992,9 @@ pub fn programm() {
                 }
                 // Wischen blättert die Liste (mehr Notizen als Zeilen)
                 z.listenweg += px;
-                let s = z.listenweg / (ZEILE_H / 2);
-                z.listenweg -= s * (ZEILE_H / 2);
+                let halb = mass().zeile / 2;
+                let s = z.listenweg / halb;
+                z.listenweg -= s * halb;
                 let max = z.notizen.len().saturating_sub(LISTE_ZEILEN);
                 let neu = (z.oben as i32 + s).clamp(0, max as i32) as usize;
                 if neu != z.oben {
@@ -735,6 +1020,12 @@ mod tests {
         let text: Vec<char> = "a\nb\n".chars().collect();
         assert_eq!(inhalt(&text, true), "a\r\nb\r\n");
         assert_eq!(inhalt(&text, false), "a\nb\n");
+        let k = |n: &str, t: &str| kurzform(n, t);
+        assert_eq!(k("Einkauf.txt", "Einkauf\n\n Milch\nBrot"), ("Einkauf".into(), "Milch".into()));
+        assert_eq!(k("Einkauf.txt", "Milch\nBrot"), ("Einkauf".into(), "Milch".into()));
+        assert_eq!(k("Nur Titel.txt", "Nur Titel\n"), ("Nur Titel".into(), String::new()));
+        assert_eq!(k("Den Schlüssel bitte beim.txt", "Den Schlüssel bitte beim Nachbarn abgeben"), ("Den Schlüssel bitte beim".into(), "Nachbarn abgeben".into()));
+        assert_eq!(name_aus_text(&"\n  Titel?\nText".chars().collect::<Vec<_>>()), "Titel_.txt");
         assert_eq!(bytes(&"aä€".chars().collect::<Vec<_>>()), 1 + 2 + 3);
     }
 }

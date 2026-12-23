@@ -23,10 +23,14 @@ mod ressourcen {
 fn ressourcen_anmelden() -> bool {
     use std::sync::atomic::{AtomicBool, Ordering};
     unsafe extern "C" {
+        fn esp32os_eingebettet_leeren();
         fn esp32os_eingebettet_anmelden(basis: *const core::ffi::c_char, dateien: *const ressourcen::Datei, n: usize) -> i32;
     }
     static ANGEMELDET: AtomicBool = AtomicBool::new(false);
     if ANGEMELDET.load(Ordering::Acquire) {
+        // SAFETY: Nur der Browser öffnet hier Dateien, und es läuft kein
+        // zweiter (prüft der Aufrufer).
+        unsafe { esp32os_eingebettet_leeren() };
         return true;
     }
     // SAFETY: Tabelle und Namen sind statisch im Abbild.

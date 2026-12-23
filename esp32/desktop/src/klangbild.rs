@@ -63,7 +63,7 @@ impl Klangbild {
             return false;
         }
         self.da = if spielt { (self.da + 0.2).min(1.0) } else { (self.da - 0.2).max(0.0) };
-        let ziel = if spielt { self.rechnen().map(|db| self.hoehen(db)) } else { None };
+        let ziel = if spielt { self.rechnen().map(|db| huegel(self.hoehen(db))) } else { None };
         for (i, s) in self.stufen.iter_mut().enumerate() {
             // schnell hinauf, langsam zurück
             *s = ziel.map_or(0.0, |z| z[i]).max(*s * 0.84 - 0.008).clamp(0.0, 1.0);
@@ -143,18 +143,34 @@ impl Klangbild {
         let hoechstens = (h / 2 - 1) as f32;
         for (i, s) in self.stufen.iter().enumerate() {
             let i = i as i32;
-            // in Ruhe ein Punkt; nach aussen blasser
+            // nach aussen blasser; in Ruhe ist es weg (lauter Punkte in einer
+            // Reihe sahen hinter den Tasten wie eine gestrichelte Linie aus)
             let hh = (BREIT as f32 / 2.0 + s * s.sqrt() * hoechstens * self.da) as i32;
             let hh = hh.clamp(2, h / 2 - 1);
-            let a = ((150 - i * 8) as f32 * self.da) as i32;
+            let a = ((150 - i * 8) as f32 * self.da * (s * 5.0).min(1.0)) as i32;
+            if a < 6 {
+                continue;
+            }
             let abstand = SCHRITT / 2 + i * SCHRITT;
             for bx in [mx + abstand - BREIT / 2, mx - abstand - BREIT / 2] {
                 if bx >= x && bx + BREIT <= x + w {
-                    ui::z_schleier(m, (bx, my - hh, BREIT, 2 * hh), BREIT / 2, (kern::thema::akzent(), a.max(8)));
+                    ui::z_schleier(m, (bx, my - hh, BREIT, 2 * hh), BREIT / 2, (kern::thema::akzent(), a));
                 }
             }
         }
     }
+}
+
+/// Nachbarn eines lauten Bands gehen mit hinauf: Ein einzelner Ton (Flöte,
+/// Stimme) ist ein Hügel und nicht ein Pfahl hinter den Tasten.
+fn huegel(mut h: [f32; BAENDER]) -> [f32; BAENDER] {
+    for i in 1..BAENDER {
+        h[i] = h[i].max(h[i - 1] * 0.7);
+    }
+    for i in (1..BAENDER).rev() {
+        h[i - 1] = h[i - 1].max(h[i] * 0.7);
+    }
+    h
 }
 
 /// Untere Grenze des Bands `b` in Stellen der Transformation: gleichmässig in
@@ -194,6 +210,16 @@ fn fourier(re: &mut [f32], im: &mut [f32], dreh: &[(f32, f32)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ein_ton_ist_ein_huegel() {
+        let mut h = [0.0; BAENDER];
+        (h[5], h[6]) = (1.0, 0.9);
+        let h = huegel(h);
+        assert_eq!((h[5], h[6]), (1.0, 0.9), "was klingt, bleibt");
+        assert!(h[..6].windows(2).all(|w| w[0] < w[1]) && h[6..].windows(2).all(|w| w[0] > w[1]), "{h:?}");
+        assert_eq!(huegel([0.0; BAENDER]), [0.0; BAENDER], "Stille bleibt flach");
+    }
 
     /// Ein Ton landet in seinem Band und nur dort hoch; Stille bleibt unten.
     #[test]

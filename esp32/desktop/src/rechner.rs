@@ -29,7 +29,7 @@ pub const ABSTAND: i32 = 4;
 pub const TASTEN: [[(&str, char); 4]; 5] = [
     [("C", 'C'), ("<-", '<'), ("%", '%'), ("÷", '/')],
     [("7", '7'), ("8", '8'), ("9", '9'), ("×", '*')],
-    [("4", '4'), ("5", '5'), ("6", '6'), ("-", '-')],
+    [("4", '4'), ("5", '5'), ("6", '6'), ("−", '-')],
     [("1", '1'), ("2", '2'), ("3", '3'), ("+", '+')],
     [("0", '0'), (",", ','), ("±", 'n'), ("=", '=')],
 ];
@@ -329,7 +329,9 @@ fn anzeige_zeichnen(r: &Rechner, hinweis: Option<&str>) {
     let (x, y, w, _) = anzeige_lage();
     let s = r.anzeige();
     ZULETZT.setzen(&s);
-    let v = r.vorgang();
+    // (kopiert wird mit dem Bindestrich: so lesen ihn andere Programme)
+    let s = crate::minus(&s);
+    let v = crate::minus(&r.vorgang());
     sys::neuzeichnen(3);
     if kern::thema::oldschool() {
         // weisses Feld: links klein die Rechnung (wenn sie Platz hat), rechts

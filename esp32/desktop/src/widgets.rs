@@ -1,11 +1,12 @@
 //! Z50: Widgets auf dem Desktop – Glaskacheln (Z81) im Raster der Symbole:
 //! Uhr mit Datum, Wetter (letzter Abruf, alle 30 min neu), Akku, der
 //! nächste Wecker, der nächste Termin (Z89), das Monatsblatt (Z92), eine Notiz
-//! und ein Foto (Z103), diese vier nicht im Stil „KolibriOS“. `@icon` zeichnet eine Kachel neu, sobald sich ihr Inhalt
+//! und ein Foto (Z103), Musik und Radio mit Tasten (Z144), diese fünf nicht
+//! im Stil „KolibriOS“. `@icon` zeichnet eine Kachel neu, sobald sich ihr Inhalt
 //! ändert (jede Minute die Uhr). Antippen öffnet das passende Programm.
 //! Welche Kacheln sichtbar sind, steht in den Einstellungen (Personalisieren).
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
 use crate::ui::{self, Schrift, Zeichen};
 use kern::glas::Kulisse;
 use kern::grafik::Zeichner;
@@ -32,17 +33,19 @@ pub enum Kachel {
     Notiz,
     /// Z103: Foto von der SD-Karte, zwei Zeilen hoch
     Foto,
+    /// Z144: Musik oder Radio mit Cover und Tasten, zwei Zeilen hoch
+    Musik,
 }
 
-pub const ALLE: [Kachel; 8] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin, Kachel::Monat, Kachel::Notiz, Kachel::Foto];
+pub const ALLE: [Kachel; 9] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin, Kachel::Monat, Kachel::Notiz, Kachel::Foto, Kachel::Musik];
 /// Reihenfolge auf dem Desktop: Was hinten steht, fällt zuerst weg, wenn
 /// nicht alles passt – die grossen schaltet man selbst ein, also vorn.
-const ORDNUNG: [Kachel; 8] = [Kachel::Uhr, Kachel::Monat, Kachel::Notiz, Kachel::Foto, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin];
+const ORDNUNG: [Kachel; 9] = [Kachel::Uhr, Kachel::Monat, Kachel::Notiz, Kachel::Foto, Kachel::Musik, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin];
 /// So viele der ersten gibt es im Stil „KolibriOS“.
 pub const ALLE_ALT: usize = 4;
 
 impl Kachel {
-    pub fn bit(self) -> u8 {
+    pub fn bit(self) -> u16 {
         1 << ALLE.iter().position(|&k| k == self).unwrap_or(0)
     }
 
@@ -56,12 +59,13 @@ impl Kachel {
             Kachel::Monat => t("Month (large)", "Monat (gross)"),
             Kachel::Notiz => t("Note (large)", "Notiz (gross)"),
             Kachel::Foto => t("Photo (large)", "Foto (gross)"),
+            Kachel::Musik => t("Music and radio (large)", "Musik und Radio (gross)"),
         }
     }
 
     /// Höhe in Zeilen des Rasters.
     pub fn zeilen(self) -> i32 {
-        if matches!(self, Kachel::Monat | Kachel::Notiz | Kachel::Foto) { 2 } else { 1 }
+        if matches!(self, Kachel::Monat | Kachel::Notiz | Kachel::Foto | Kachel::Musik) { 2 } else { 1 }
     }
 
     /// Programm (und Argument), das ein Tipp auf die Kachel öffnet.
@@ -73,6 +77,7 @@ impl Kachel {
             Kachel::Termin | Kachel::Monat => ("kalender", ""),
             Kachel::Notiz => ("notizen", ""),
             Kachel::Foto => ("bildbetrachter", ""),
+            Kachel::Musik => ("musik", ""),
         }
     }
 
@@ -88,6 +93,7 @@ impl Kachel {
             Kachel::Monat => (s.monat.map(|m| m.0), s.monat.map_or(String::new(), |m| m.1.to_string())),
             Kachel::Notiz => (None, format!("{:?}", s.notiz)),
             Kachel::Foto => (Some(i64::from(s.foto.nummer)), s.foto.leer.to_string()),
+            Kachel::Musik => (None, format!("{:?}", s.musik)),
         }
     }
 }
@@ -104,7 +110,7 @@ pub const HOEHE: i32 = 72;
 /// Eingeschaltete Kacheln (Bits nach [`Kachel::bit`]); Standard am Board:
 /// alle. Auf dem PC (Tests) aus – sie zeigten die echte Uhrzeit in jedem
 /// Desktop-Bild; der Widget-Test schaltet sie selbst ein.
-pub static AN: AtomicU8 = AtomicU8::new(if cfg!(target_os = "espidf") { 0x1F } else { 0 });
+pub static AN: AtomicU16 = AtomicU16::new(if cfg!(target_os = "espidf") { 0x1F } else { 0 });
 
 /// Kurzform des letzten Wetterabrufs (für die Kachel und den Neustart).
 #[derive(Clone, Debug, PartialEq)]
@@ -197,7 +203,7 @@ fn wetter() -> Option<WetterKurz> {
 /// Alles, was die Kacheln zeigen – ändert er sich, zeichnet `@icon` neu.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Stand {
-    pub an: u8,
+    pub an: u16,
     /// Ortszeit auf die Minute (Sekunden seit 1970), `None` = Uhr nicht gestellt.
     pub minute: Option<i64>,
     pub ort: Option<String>,
@@ -213,6 +219,8 @@ pub struct Stand {
     pub monat: Option<(i64, u32)>,
     pub notiz: Option<crate::notizkachel::NotizKurz>,
     pub foto: crate::fotorahmen::KachelStand,
+    /// Was spielt oder angehalten ist
+    pub musik: Option<crate::insel::Taetigkeit>,
 }
 
 /// Termin für die Kachel.
@@ -292,6 +300,7 @@ pub fn stand() -> Stand {
         monat: minute.filter(|_| neu(Kachel::Monat)).map(|m| monat(m.div_euclid(86_400))),
         notiz: neu(Kachel::Notiz).then(|| crate::notizkachel::kurz(unix.div_euclid(60) as u32)).flatten(),
         foto: if neu(Kachel::Foto) { crate::fotorahmen::kachel_stand() } else { Default::default() },
+        musik: neu(Kachel::Musik).then(crate::insel::medien).flatten(),
     }
 }
 
@@ -309,7 +318,7 @@ pub fn kacheln(s: &Stand, y0: i32, hoehe: i32) -> Vec<(Kachel, i32, i32)> {
                 Kachel::Wecker => s.wecker.is_some(),
                 Kachel::Termin => s.termin.is_some(),
                 Kachel::Monat => s.monat.is_some(),
-                Kachel::Notiz | Kachel::Foto => !kern::thema::oldschool(),
+                Kachel::Notiz | Kachel::Foto | Kachel::Musik => !kern::thema::oldschool(),
                 _ => true,
             };
         let h = k.zeilen() * (HOEHE + RAND) - RAND;
@@ -358,6 +367,9 @@ pub fn malen(art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>) {
         Some(n) if art == Kachel::Notiz => kern::glatt::umbrechen(Schrift::Klein, &n.text, l.2 - 32),
         _ => Vec::new(),
     };
+    let musik = s.musik.as_ref().filter(|_| art == Kachel::Musik).map(|m| {
+        (m, zwei_zeilen(Schrift::KleinFett, &m.titel, l.2 - MUSIK_TEXT - MUSIK_RAND_R), if m.cover != 0 { crate::musik::cover_gross() } else { None })
+    });
     kern::sys::malen(|z| {
         if let Some(k) = k {
             k.einsetzen(z, l, (0, 0));
@@ -367,7 +379,70 @@ pub fn malen(art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>) {
         }
         zeichnen(z, art, l, s, k, (0, 0));
         z_notiz(z, l, &zeilen);
+        if let Some((m, titel, cover)) = &musik {
+            z_musik(z, l, m, titel, cover.as_deref());
+        }
     });
+}
+
+/// Text auf höchstens zwei Zeilen, nur zwischen Wörtern getrennt; was zu
+/// breit bleibt, kürzt das Zeichnen mit „…“.
+fn zwei_zeilen(stil: Schrift, s: &str, platz: i32) -> Vec<String> {
+    let s = s.trim();
+    if kern::glatt::breite(stil, s) <= platz {
+        return vec![s.to_string()];
+    }
+    let trennung = s.match_indices(' ').map(|(i, _)| i).take_while(|&i| kern::glatt::breite(stil, &s[..i]) <= platz).last().or_else(|| s.find(' '));
+    trennung.map_or_else(|| vec![s.to_string()], |i| vec![s[..i].to_string(), s[i + 1..].to_string()])
+}
+
+const MUSIK_RAND: i32 = 14;
+/// Rand rechts vom Text
+const MUSIK_RAND_R: i32 = 9;
+const COVER: i32 = crate::musikinfo::SEITE;
+/// Text neben dem Cover: Abstand vom linken Rand
+const MUSIK_TEXT: i32 = MUSIK_RAND + COVER + 10;
+
+/// Musik oder Radio: Cover, daneben Titel (höchstens zwei Zeilen) und
+/// Interpret, darunter die drei Tasten.
+fn z_musik(z: &mut Zeichner<'_>, (x, y, w, _): ui::Lage, m: &crate::insel::Taetigkeit, titel: &[String], cover: Option<&[u16]>) {
+    let f = ui::farben();
+    let (cx, cy) = (x + MUSIK_RAND, y + MUSIK_RAND);
+    match cover {
+        Some(px) => z.bild_rund(cx, cy, COVER, px, 14),
+        None => {
+            let was = if m.art == crate::insel::Art::Radio { Zeichen::Funk } else { Zeichen::Note };
+            ui::z_schleier(z, (cx, cy, COVER, COVER), 14, (kern::thema::akzent(), if f.dunkel { 90 } else { 40 }));
+            ui::z_zeichen(z, cx + COVER / 2, cy + COVER / 2, 30, was, kern::thema::akzent_text());
+        }
+    }
+    let (tx, platz) = (x + MUSIK_TEXT, w - MUSIK_TEXT - MUSIK_RAND_R);
+    let mut ty = cy + COVER / 2 - 9 * titel.len() as i32;
+    for s in titel {
+        ui::z_text(z, tx, ty, platz, Schrift::KleinFett, s, f.text);
+        ty += 17;
+    }
+    ui::z_text(z, tx, ty + 1, platz, Schrift::Klein, &m.zeile, f.text2);
+    for (i, (was, _)) in crate::insel::tasten(m).iter().enumerate() {
+        let (mx, my) = musik_taste((x, y), i as i32);
+        if i == 1 {
+            z.scheibe(mx, my, 44, kern::thema::akzent());
+        }
+        ui::z_zeichen(z, mx, my, 24, *was, if i == 1 { 0xFFFFFF } else { f.text });
+    }
+}
+
+/// Mitte der Taste `i` in einem Musik-Widget bei (x, y).
+pub fn musik_taste((x, y): (i32, i32), i: i32) -> (i32, i32) {
+    (x + BREITE / 2 + (i - 1) * 58, y + 116)
+}
+
+/// Taste unter dem Finger (Punkt im Widget).
+pub fn musik_taste_bei((x, y): (i32, i32)) -> Option<usize> {
+    (0..3).find(|&i| {
+        let (mx, my) = musik_taste((0, 0), i);
+        (x - mx).abs() <= 28 && (y - my).abs() <= 28
+    }).map(|i| i as usize)
 }
 
 /// Zeilenabstand im Notiz-Widget.
@@ -414,7 +489,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
         Kachel::Wetter => match (&s.ort, &s.wetter) {
             (Some(o), Some(w0)) => {
                 kopf(z, o, platz - 56);
-                let tt = format!("{}°", w0.temp.round() as i64);
+                let tt = crate::wetter::temp(w0.temp);
                 let b = ui::z_text(z, tx - 1, unten, 90, Schrift::Riesig, &tt, f.text);
                 ui::z_text(z, tx + b + 6, unten + 4, platz - b - 62, Schrift::Klein, crate::wetter::art_text(w0.code), f.text2);
                 crate::wetterbild::malen(z, (x + w - 64, y + (h - 52) / 2, 52), w0.code, w0.nacht, None);
@@ -471,6 +546,15 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
             let (a, b) = s.foto.text();
             ui::z_mitte(z, x + 8, y + 92, w - 16, Schrift::KleinFett, a, f.text);
             ui::z_mitte(z, x + 8, y + 110, w - 16, Schrift::Klein, b, f.text2);
+        }
+        // (was spielt: [`z_musik`])
+        Kachel::Musik => {
+            if s.musik.is_none() {
+                ui::z_schleier(z, (x + w / 2 - 22, y + 28, 44, 44), 22, f.fuellung);
+                ui::z_zeichen(z, x + w / 2, y + 50, 22, Zeichen::Note, f.text2);
+                ui::z_mitte(z, x + 8, y + 92, w - 16, Schrift::KleinFett, t("Nothing playing", "Es spielt nichts"), f.text);
+                ui::z_mitte(z, x + 8, y + 110, w - 16, Schrift::Klein, t("Tap for your music", "Tippen für Musik"), f.text2);
+            }
         }
     }
 }
@@ -573,6 +657,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn titel_auf_zwei_zeilen() {
+        let z = |s: &str| zwei_zeilen(Schrift::KleinFett, s, 95);
+        assert_eq!(z("Kurz"), ["Kurz"]);
+        assert_eq!(z("Lied aus dem Namen"), ["Lied aus dem", "Namen"]);
+        // ein langes Wort bleibt ganz (das Zeichnen kürzt es)
+        assert_eq!(z("Donaudampfschifffahrt"), ["Donaudampfschifffahrt"]);
+        assert_eq!(z("Donaudampfschifffahrt im Winter"), ["Donaudampfschifffahrt", "im Winter"]);
+        assert_eq!(z(""), [""]);
+    }
+
+    #[test]
     fn wetter_text_hin_und_zurueck() {
         for nacht in [false, true] {
             let w = WetterKurz { temp: -3.4, code: 61, stand: "14:30".into(), nacht };
@@ -584,7 +679,7 @@ mod tests {
 
     #[test]
     fn kacheln_je_nach_stand() {
-        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default() };
+        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default(), musik: None };
         let k: Vec<Kachel> = kacheln(&s, 8, 400).iter().map(|k| k.0).collect();
         assert_eq!(k, [Kachel::Uhr, Kachel::Wetter], "ohne Akkumessung und Wecker");
         s.akku = Some(80);
@@ -605,7 +700,7 @@ mod tests {
     /// Neu gezeichnet wird nur, was sich geändert hat.
     #[test]
     fn inhalt_je_kachel() {
-        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default() };
+        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default(), musik: None };
         let mut b = a.clone();
         b.minute = Some(6 * 3600 + 60);
         let anders = |x: &Stand, y: &Stand| ALLE.into_iter().filter(|k| k.inhalt(x) != k.inhalt(y)).collect::<Vec<_>>();

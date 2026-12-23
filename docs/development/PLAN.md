@@ -5470,23 +5470,25 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ohne Bewegung). Nachweis: Guition, 0 Abstürze; je Bild 2 ms (Stein fällt),
   11 ms (Steine gleiten), 2 ms (Schach), 1,4 ms (Karten drehen)
   (`docs/nachweise/z81/guition_spiele.jpg`, `guition_zweifinger.jpg`).
-- [ ] **Z136 Platz im Abbild** – Levels von „Pudding Panic“ und die Texte des
-  Browsers gepackt ablegen (das Abbild des Guition ist zu 99,5 % voll). Code
-  und PC-Tests fertig, noch nicht in diesem Stand; es fehlt der Nachweis am
-  Gerät (Browser-Startseite, Lizenzseite, Spielstart, Grösse des Abbilds).
-- [ ] **Z137 Musik mit Titel, Interpret und Cover** – aus ID3 und Ogg gelesen,
+- [x] **Z136 Platz im Abbild** – Levels von „Pudding Panic“ und die Texte des
+  Browsers gepackt abgelegt (das Abbild des Guition war zu 99,5 % voll).
+  Nachweis: Guition, Startseite, Lizenzseite und Spiel mit 60 FPS
+  (`nachweise/z81/guition_gepackt.jpg`), Abbild 5 936 512 Byte = 97,4 %.
+- [x] **Z137 Musik mit Titel, Interpret und Cover** – aus ID3 und Ogg gelesen,
   auch auf Insel und Sperrbildschirm; Radio mit demselben Kopf. Behebt: Bei
-  Dateien mit grossem Cover fehlte die Länge. Code und PC-Tests fertig, noch
-  nicht in diesem Stand; es fehlt der Nachweis am Gerät (Szene `cover`).
-- [ ] **Z138 Im Titel spulen** – am Balken ziehen, für MP3, WAV, Ogg und MIDI;
-  Ogg bekommt eine Länge. Stand wie Z137.
-- [ ] **Z139 Titelliste und „Dateien“ mit Angaben** – Liste mit Titel und
-  Interpret, Cover als kleine Vorschau. Stand wie Z137.
-- [ ] **Z140 Seite „Ton“** – Weckton wählen (Klassisch, Glocken, Harfe,
+  Dateien mit grossem Cover fehlte die Länge. Nachweis: Guition, Szene
+  `cover` (`nachweise/z81/guition_musik.jpg`: Player, Insel-Karte, Sperrbildschirm).
+- [x] **Z138 Im Titel spulen** – am Balken ziehen, für MP3, WAV, Ogg und MIDI;
+  Ogg bekommt eine Länge. Nachweis: Test `musik_spulen`; Guition: am Balken
+  gezogen, Log „gespult nach 0:24“, Vorrat dabei nie unter 510 ms.
+- [x] **Z139 Titelliste und „Dateien“ mit Angaben** – Liste mit Titel und
+  Interpret, Cover als kleine Vorschau. Nachweis: wie Z137 (Titelliste links
+  im Player); „Dateien“ auf dem PC (`musik_cover`).
+- [x] **Z140 Seite „Ton“** – Weckton wählen (Klassisch, Glocken, Harfe,
   Digital) und anhören, leise beginnen, Tastatur klickt, Ton bei Mitteilungen
   (alles ausser dem Weckton zuerst aus; Stil „KolibriOS“ unverändert). PC:
-  Tests `toene`, `einstellungen`, `uhr`, `tastatur_finger` grün. Stand wie
-  Z137; es fehlt der Nachweis am Gerät.
+  Tests `toene`, `einstellungen`, `uhr`, `tastatur_finger` grün. Nachweis:
+  Guition, Harfe gewählt (`nachweise/z81/guition_musik.jpg`, unten rechts).
 - Sechstes Review (23.12., Subagent, Z127–Z131): acht Befunde, alle im Code
   nachgeprüft und behoben. (1) Schwer: `main.rs` rückte den zweiten Finger auf
   den ersten Platz, sobald der erste losliess – mit zwei Daumen wäre aus „abc“
@@ -5620,32 +5622,91 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   – nach der Startmenü-Suche. **Sperrbildschirm schöner gestalten**
   (Nutzer: „sieht nicht so schön aus, wie ich es erwartet habe“) – in der
   Reihenfolge, nicht dringend.
-- [ ] **Z141 Notizen auf Glas** – Liste mit Name und Textanfang, runder
+- [x] **Z141 Notizen auf Glas** – Liste mit Name und Textanfang, runder
   Plus-Knopf, höheres Textfeld auf klarem Glas; beim Tippen fast die ganze
   Breite und nur ein Haken. Eigene Notizen speichern sich von selbst (Tastatur
   zu, andere Notiz, Schliessen, 4 s Pause); Dateien anderer Ordner behalten
   „Speichern“ und die Warnung. Stil „KolibriOS“ unverändert. PC:
   `notizen.rs` (64 Bit), `extrem`, `fps_lauf` (32 Bit) grün, Bilder
-  `z141_*.png` angesehen; es fehlt der Nachweis am Gerät.
-- [ ] **Z142 Zeichen in den Kontextmenüs** – alle Menüs des Systems (Dateien,
+  `z141_*.png` angesehen. Nachweis: Guition, getippt, Haken, Log „gespeichert
+  …/iruo (Copy 2).txt“ (`nachweise/z81/guition_notizen_suche.jpg`).
+- [x] **Z142 Zeichen in den Kontextmenüs** – alle Menüs des Systems (Dateien,
   Desktop, Ordner, Textfelder, Browser) mit Zeichen, „Löschen“ und „Entfernen“
   rot. PC: `ablage`, `bild_menue`, `desktop_menue`, `ordner`, `radio`, `rss`
-  grün, Bilder angesehen; es fehlt der Nachweis am Gerät.
-- [ ] **Z143 Suche findet auch Inhalte** – im Startmenü ab zwei Buchstaben
+  grün, Bilder angesehen. Nachweis: Guition, langer Druck auf ein Symbol
+  (wie Z141, unten rechts).
+- [x] **Z143 Suche findet auch Inhalte** – im Startmenü ab zwei Buchstaben
   Notizen (Name, ab drei Buchstaben auch der Text), Termine ab heute und
   Dateien der Karte, die sich öffnen lassen; ein Termin öffnet den Kalender am
   richtigen Tag. Ein eigener Faden liest einmal beim Öffnen der Suche. Eine
   offene Notiz zeigt den neuen Stand, wenn ein anderes Fenster sie geändert
   hat. Suchfeld in glatter Schrift mit Hinweis. Stil „KolibriOS“ unverändert.
-  PC: `suche.rs` (64 und 32 Bit) grün, `z143_*.png` angesehen; es fehlt der
-  Nachweis am Gerät.
-- [ ] **Z144 Musik-Widget** – zwei Zeilen hoch: Cover, Titel, Interpret und
+  PC: `suche.rs` (64 und 32 Bit) grün, `z143_*.png` angesehen. Nachweis:
+  Guition, „iru“ findet drei Notizen (wie Z141).
+- [x] **Z144 Musik-Widget** – zwei Zeilen hoch: Cover, Titel, Interpret und
   drei Tasten; dieselbe Kachel zeigt das Radio. Die Tasten wirken, ohne das
   Programm zu öffnen, ein Tipp daneben holt es nach vorn. Aus, bis man es in
   den Einstellungen einschaltet (neuntes Widget, `AN` darum 16 Bit). Stil
   „KolibriOS“ unverändert. PC: `musik_cover`, `notiz_foto_widget`,
-  `widget_stapel` (64 und 32 Bit) grün, `z144_*.png` angesehen; es fehlt der
-  Nachweis am Gerät (Szene `musikwidget`).
+  `widget_stapel` (64 und 32 Bit) grün, `z144_*.png` angesehen. Nachweis:
+  Guition, spielt / Pause / nächster Titel
+  (`nachweise/z81/guition_musikwidget.jpg`).
+- [x] **Z145 Hinweis „Speicher fast voll“** – unter 24 KB freiem internem
+  Speicher kommt einmal eine Mitteilung, ein Tipp öffnet die Seite
+  „Speicher“. Anlass: Beim Lauf am Guition waren nur noch 8 KB frei, der
+  Browser konnte Verlauf und Cookies nicht speichern, und man merkte nichts.
+  PC: `tests/platz.rs` grün, `z145_platz.png` angesehen. Dazu drei kleine
+  Verbesserungen: „100 %“ im Player wird nicht mehr gekürzt, das Klangbild
+  zeigt in Ruhe keine Punktreihe mehr, und der Titel einer Mitteilung bleibt
+  auch über zwei Zeilen ein Titel. Nachweis: Guition (wie Z141, oben links).
+- [x] **Z146 Spiele in der Sprache des Systems** – „Pudding Panic“ und die
+  Blocknamen der Würfelwelt waren immer deutsch. Jetzt englisch oder deutsch
+  wie der Desktop (er merkt die Sprache beim Wechsel ins Spiel im NVS): Menüs,
+  Geschichte, Meldungen und alle Tipps der acht Kapitel. Der neue Test
+  `texte_passen_in_beiden_sprachen` fand zwei deutsche Tipps in Kapitel 8, die
+  breiter als das Bild waren – gekürzt. Nachweis: Guition, Kapitel 1 auf
+  Englisch mit 60 FPS (`nachweise/z81/guition_gepackt.jpg`, unten).
+- [x] **Z147 Schliessen und Minimieren gehen nach dem Blättern wieder** –
+  Musik, Radio und Nachrichten malen beim Blättern nur die Liste neu
+  (Funktion 12.1 ohne Funktion 0). Der Kern warf dabei auch die Knöpfe der
+  Titelleiste weg: Man sah sie, aber ein Tipp tat nichts, bis das Fenster ganz
+  neu gezeichnet wurde. Der Fehler steckt schon in 7721a0f. Gefunden am
+  Guition (Szene `cover`: das Musikfenster liess sich nicht minimieren), mit
+  einem Messlauf belegt (Knopfliste des Fensters ohne Systemknöpfe). Der Kern
+  behält sie jetzt; Tests in `kern_grenzen`, `radio` und `rss` waren vorher
+  rot. Nachweis: Guition, dieselbe Szene minimiert das Fenster, die Karte der
+  Insel erscheint (`nachweise/z81/guition_musik.jpg`, oben rechts).
+- [x] **Z148 Neue Notizen und Ordner mit Zahl** – eine neue Notiz mit gleichem
+  Anfang hiess „iruo (Copy 2)“, obwohl sie keine Kopie ist (am Guition
+  gesehen). Jetzt „iruo 2“, neue Ordner ebenso; echte Kopien heissen weiter
+  „(Copy)“. Nachweis: neuer Schritt in `tests/notizen.rs`, grün.
+- [x] **Z149 Riesige Bildbreite aus einem C-Programm** – Funktion 65 mit z. B.
+  0x40000001 Punkten Breite: Auf 32 Bit lief „Breite mal 4“ über und wurde
+  klein, der Griff in die Zeile ging daneben (Panik im Kern). Gerechnet wird
+  jetzt sättigend. Nachweis: `riesige_masse_nur_sichtbarer_teil` auf i686
+  ohne Überlaufprüfung (wie am Gerät) vorher rot, jetzt grün. Dazu laufen
+  `rss` und `radio` in der Testreihe auch auf 32 Bit.
+- [x] **Z150 Offene Menüs gehen mit** – Startmenü, Schnelleinstellungen und
+  Ordner merken sich beim Öffnen, was unter ihrem Glas liegt, samt dem
+  Schatten rings um die Platte. Änderte sich dahinter ein Widget (neue Minute,
+  neuer Titel), blieb dort ein Streifen mit dem alten Text stehen (auf dem
+  README-Bild gesehen). Jetzt holen sie es neu, sobald kein Finger aufliegt.
+  Nachweis: `tests/menue_vorab.rs` vergleicht Punkt für Punkt mit einem frisch
+  geöffneten Menü; vorher rot, für beide Fenster einzeln geprüft. Dazu zeigt
+  das Klangbild einen einzelnen Ton als Hügel statt als Pfahl hinter den
+  Tasten (Test `ein_ton_ist_ein_huegel`).
+- **Achtes Review (23.12., Z141–Z144):** acht Befunde, alle behoben.
+  Notizen: Schreiben ohne Tipp in den Text (Tastatur aus der Taskleiste,
+  Fernbedienung) speichert jetzt auch, eine einzeilige Notiz nach einer
+  langen Pause; geht Speichern nicht, bleibt der alte Stand (erst daneben
+  schreiben, dann umbenennen) und die Tastatur gibt die Meldung einmal frei;
+  hat ein anderes Fenster dieselbe Notiz geändert, bleiben beide Stände; ein
+  Tipp in die Liste öffnet auch dann die angetippte Notiz, wenn das Speichern
+  sie neu ordnet; der Haken schreibt fremde Dateien nur bei Änderungen.
+  Widget: „Öffnen“ aus dem Menü löst keine Musiktaste aus. Suche: ein Ordner
+  wird in einem Zug gelesen, Treffer wechseln nicht unter dem Finger, und die
+  Tastatur liegt richtig, während die Suche noch endet. Neue Schritte in
+  `tests/notizen.rs` und `tests/musik_cover.rs`, PC grün.
 - **Siebtes Review (23.12., Musik-Runde Z136–Z140):** 21 Befunde, alle
   bestätigt und behoben, zwei davon schwer: Ein grosses Cover konnte
   „Dateien“ wegen Speichermangel beenden (jetzt liest der Leser nur, was er

@@ -228,6 +228,7 @@ pub fn programm() {
     let dx = if crate::notify::verlauf().is_empty() { 0 } else { MIT_LISTE };
     crate::notify::UNGELESEN.store(0, Relaxed);
     let holen = || sys::unterlage(FX - dx, FY, FW + dx, FH, 18);
+    let mut dahinter = crate::shell::dahinter();
     let mut k = holen();
     // Z117: Wechselt das Aussehen (die Kachel „Dunkel“), gilt das Bild von
     // unten nicht mehr: erst über dem neuen Hintergrundbild zeichnen, und
@@ -331,6 +332,12 @@ pub fn programm() {
             veraltet = false;
             k = holen();
             bild(&k, veraltet, oben);
+        }
+        if gezeigt && !veraltet && crate::shell::dahinter_neu(&mut dahinter) {
+            if let Some(neu) = holen() {
+                k = Some(neu);
+                bild(&k, veraltet, oben);
+            }
         }
         // Design umgeschaltet, WLAN-Stand anders, neue Mitteilung: neu zeichnen
         let jetzt = stand_jetzt();

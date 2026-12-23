@@ -474,7 +474,10 @@ fn browser_szenario(l: &mut Lauf) {
 }
 
 fn tastatur_szenario(l: &mut Lauf) {
-    let s = oeffnen(l, "", "notizen", 3_000);
+    // im Testordner: eigene Notizen speicherten sich von selbst (Z141)
+    l.befehl(&format!("start notizen {ORDNER}"));
+    l.warte(3_000);
+    let s = fenster_von("notizen").expect("Notizen");
     let (x, y, w, h) = rechteck(s);
     l.tipp((x + w / 2, y + h / 2));
     l.warte(1_500);

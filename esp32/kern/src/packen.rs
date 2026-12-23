@@ -1,5 +1,9 @@
 //! Z81: kleiner Entpacker für DEFLATE (RFC 1951) – nur für eingebaute Daten
 //! (Schriften, Symbole). Bilder aus dem Netz entpackt `kolibri::dekoder`.
+//! Auch das Spiel (`pudding-core`, ohne std) bindet diese Datei ein (Levels).
+
+extern crate alloc;
+use alloc::vec::Vec;
 
 struct Bits<'a> {
     d: &'a [u8],

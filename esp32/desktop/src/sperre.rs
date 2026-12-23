@@ -252,7 +252,7 @@ fn termin_zeile(z: &mut Zustand, minute: Option<i64>) -> Option<String> {
 /// Z80: Wetter kurz („7° Regen“), wenn das Widget an ist und Werte hat.
 pub(crate) fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
     let w = s.wetter.as_ref().filter(|_| s.an & crate::widgets::Kachel::Wetter.bit() != 0)?;
-    Some(format!("{}° {}", w.temp.round() as i64, crate::wetter::art_text(w.code)))
+    Some(format!("{} {}", crate::wetter::temp(w.temp), crate::wetter::art_text(w.code)))
 }
 
 /// Teil der Zustandszeile: Zeichen davor (Akku mit Füllstand) und Text.
@@ -548,8 +548,12 @@ fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, (zei
         let l = medien_lage(w);
         z_flaeche(z, l, 22, k);
         let cy = l.1 + l.3 / 2;
-        z.scheibe(l.0 + 33, cy, 40, kern::thema::akzent());
-        ui::z_zeichen(z, l.0 + 33, cy, 24, if m.art == crate::insel::Art::Radio { Zeichen::Funk } else { Zeichen::Note }, WEISS);
+        if m.cover != 0 {
+            crate::insel::cover_malen(z, l.0 + 33, cy);
+        } else {
+            z.scheibe(l.0 + 33, cy, 40, kern::thema::akzent());
+            ui::z_zeichen(z, l.0 + 33, cy, 24, if m.art == crate::insel::Art::Radio { Zeichen::Funk } else { Zeichen::Note }, WEISS);
+        }
         let platz = l.2 - 64 - 14 - 3 * 46 - 8;
         ui::z_text(z, l.0 + 64, cy - 10, platz, Schrift::TextFett, &m.titel, WEISS);
         ui::z_text(z, l.0 + 64, cy + 10, platz, Schrift::Klein, &m.zeile, 0xDCE4F2);

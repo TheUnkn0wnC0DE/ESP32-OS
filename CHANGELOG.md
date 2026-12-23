@@ -27,6 +27,18 @@
 - **Choose what is on the desktop (new):** press and hold a program in the start menu to add it to the desktop or remove it.
 - **Tapping beside an open menu** now only closes the menu. Before, the tap also reached whatever was behind it, so a program could start by accident or Paint got a dot.
 - **Speed test (new):** Network tools > *Speed* measures download, upload and response time of your internet connection (against Cloudflare, up to 60 MB, no personal data).
+- **Music player (new):** shows title, artist, album and cover from the file (MP3; title and artist also from Ogg), in the player, on the glass island and on the lock screen. The track list names title and artist instead of file names, and Files shows the cover as a thumbnail.
+- **Music widget (new):** cover, title and buttons on the desktop, for the radio too. Switch it on in Settings > Personalise.
+- **Skip within a track (new):** drag the progress bar, also while paused. Works for MP3, WAV, Ogg and MIDI; Ogg files now show their length.
+- **Search** in the start menu also finds your notes (by name and text), upcoming appointments and files on the microSD card.
+- **Sounds (new):** Settings > Sound offers four alarm sounds to listen to, an alarm that starts quietly and gets louder, keyboard clicks and a sound for notifications (the last three are off at first).
+- **Menus** have symbols, and what deletes something is red. In Liquid Glass and Plain.
+- **Storage almost full (new):** a notification tells you when less than 24 KB of the internal storage is left. Tap it to open the storage page.
+- **Fixed:** after scrolling the list in Music, Internet radio or News, the close and minimise buttons did nothing until the window was redrawn.
+- **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
+- **Fixed:** when a widget changed behind the open start menu, a strip of the old text stayed next to the menu.
+- **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
+- **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.
 - **Fixed:** pressing and holding the text field of a dialog (rename, Wi-Fi password) opened a menu that did not react to any tap, and the program was stuck.
 - **On-screen keyboard:** typing fast with two thumbs no longer loses letters. Hold *Delete* or an arrow to repeat it, hold a letter for its accents (é, ê, ñ, ß ...), swipe on the space bar to move the cursor, tap shift twice for caps lock. A tap in the gap between two keys counts for the nearer one.
@@ -38,7 +50,7 @@
 - **Weather and News without Wi-Fi:** Weather opens with the last forecast at once and says how old it is. Both offer a button to set up Wi-Fi and load by themselves as soon as it is connected.
 - **Start menu:** long program names use two lines instead of being cut off.
 - **Music and radio move:** waves run outwards from the play button, computed from the real sound. The glass island shows them too while music plays in the background. Off when animations are off.
-- **Notes:** smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Search, name and password fields use the smooth font as well.
+- **Notes (new look):** the list shows the name and the first words of every note, the text stands on glass and has more room, also while typing. Your notes now save themselves: when the keyboard closes, when you open another note, when you close the window, and when you pause. Files opened from Files (for example an .ini) still have a Save button. Smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Unchanged in the style KolibriOS. Search, name and password fields use the smooth font as well.
 - **Waveshare:** diagonal edges are smoothed when the picture is doubled to 1280 x 720, so text and round corners lose their steps.
 - **Files:** shows where you are in plain words, and the list uses the chosen icon set. Long names are shortened in the middle. The open dialog lists only files that fit (pictures, PDF).
 - **Thumbnails in Files (new):** pictures show a small preview in the list, in the styles Liquid Glass and Plain.

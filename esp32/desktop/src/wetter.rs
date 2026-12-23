@@ -691,8 +691,9 @@ fn verlauf_zeichnen(z: &Zustand, tag: usize) {
     }
 }
 
-fn temp(v: f64) -> String {
-    format!("{}°", v.round() as i64)
+/// Temperatur, gerundet: „−3°“.
+pub(crate) fn temp(v: f64) -> String {
+    crate::minus(&format!("{}°", v.round() as i64))
 }
 
 /// Wetter im Stil „KolibriOS“: grosses Symbol, Werte als Text, fünf weisse

@@ -130,7 +130,7 @@ fn dunkles_design_per_touch() {
     for (name, arg, titel, bild) in [
         ("dateimanager", "/sys", "Files", "z53_dateimanager"),
         ("rechner", "", "Calculator", "z53_rechner"),
-        ("notizen", "/sys/notiz.txt", "Notes", "z53_notizen"),
+        ("notizen", "/sys/notiz.txt", "notiz", "z53_notizen"),
         ("kalender", "", "Calendar", "z53_kalender"),
         ("taskmanager", "", "Task manager", "z53_taskmanager"),
         ("uhr", "", "Clock", "z53_uhr"),

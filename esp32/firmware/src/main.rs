@@ -92,6 +92,10 @@ const AUTOPILOT: Option<&str> = option_env!("ESP32OS_AUTOPILOT");
 /// Abbilder ohne die Einstellungen des Desktops).
 const DREHEN: &str = "gedreht";
 
+/// NVS-Schlüssel: Sprache der Spiele (1 = Deutsch), geschrieben vom Desktop
+/// beim Wechsel in ein Spiel (Z146).
+const SPRACHE: &str = "sprache";
+
 /// NVS-Schlüssel: Autopilot-Zeit beim Wechsel in ein Spiel (Extremtest).
 const AP_WEITER: &str = "ap_weiter";
 
@@ -345,6 +349,8 @@ fn main() {
         // Test-Build (A5): Testtöne für den Musikplayer auf die SD-Karte
         #[cfg(esp32os_musik_test)]
         pudding_fw::speicher::musik_testdaten();
+        #[cfg(esp32os_cover_test)]
+        pudding_fw::speicher::cover_testdaten();
         // Test-Build (Z1): Test-PDFs für den PDF-Betrachter auf die SD-Karte
         #[cfg(esp32os_pdf_test)]
         pudding_fw::speicher::pdf_testdaten();
@@ -491,6 +497,8 @@ fn main() {
             spiel: |id| {
                 if let Ok(n) = store::Nvs::open() {
                     n.schreiben(start::START_SCHLUESSEL, &[id]);
+                    // Z146: die Spiele sprechen die Sprache des Desktops
+                    n.schreiben(SPRACHE, &[u8::from(kern::sprache::aktuell() == kern::sprache::Sprache::Deutsch)]);
                     // Extremtest: Autopilot-Zeit merken, nach der Rückkehr
                     // aus dem Spiel geht es am Wiederaufsetzpunkt weiter
                     if AUTOPILOT.is_some() {
@@ -503,6 +511,9 @@ fn main() {
             },
         });
     }
+    // Der Desktop hat sie beim Wechsel ins Spiel gemerkt (Einstellungen liest
+    // dieser Start nicht)
+    pudding_core::sprache::deutsch_setzen(nvs.as_ref().and_then(|n| n.lesen(SPRACHE)).is_some_and(|v| v == [1]));
     let spielstand = if ziel == SpielId::Wuerfelwelt {
         // Z21: die Datei oder ihre Sicherung, je nachdem, welche lesbar ist
         pudding_fw::daten::einbinden()

@@ -2,13 +2,14 @@
 
 A KolibriOS-compatible OS running natively on an ESP32-P4 touch console.
 
-![ESP32-OS on the board: desktop, browser, App store, music player, PDF viewer, weather, Quake and file manager (screenshots from the framebuffer)](docs/images/esp32-os.gif)
+![Desktop with widgets, start menu, music player, notes, calendar, timer, settings in dark and the lock screen, all in the Liquid Glass style](docs/images/esp32-os.gif)
+
+*The Liquid Glass style from the current source code, rendered on a PC from the same code that runs on the board. The default style looks like KolibriOS, see [the three styles](docs/images/styles.png).*
 
 | | |
 |---|---|
-| ![Web browser](docs/images/browser.png) | ![PDF viewer](docs/images/pdf-viewer.png) |
-| ![Notes with on-screen keyboard](docs/images/notes-keyboard.png) | ![Würfelwelt](docs/images/wuerfelwelt.png) |
-| ![Weather](docs/images/weather.png) | |
+| ![Web browser on the board](docs/images/browser.png) | ![Cube World, a block world to explore and build in](docs/images/wuerfelwelt.png) |
+| ![Chess against the computer](docs/images/chess.png) | ![Settings in the dark Liquid Glass style](docs/images/settings-dark.png) |
 
 ESP32-OS re-implements the KolibriOS system functions in Rust instead of emulating x86. Original KolibriOS C programs are compiled for the RISC-V CPU and run unchanged. On top of that run a touch desktop, system programs, the NetSurf web browser and four games.
 
@@ -24,7 +25,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 | Power-on to desktop | 3.5 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
-| Games | Pudding-Panik 55, Doom 55, Würfelwelt 27.6, Quake 27.5 frames/s | [o4/](docs/nachweise/o4/) |
+| Games | Pudding Panic 55, Doom 55, Cube World 27.6, Quake 27.5 frames/s | [o4/](docs/nachweise/o4/) |
 | Wi-Fi throughput (TCP) | 11.6 Mbit/s to the board, 9.8 Mbit/s from the board | [w8_durchsatz.txt](docs/nachweise/w8_durchsatz.txt) |
 | Endurance | 40 + 35 min with release 1.3 on the Guition (34 programs, menu, browser; 928 program starts): 0 crashes, 0 resets, internal RAM stable (197 → 204 KB) | [dauerlauf_guition_v1.3.txt](docs/nachweise/v13/dauerlauf_guition_v1.3.txt) |
 
@@ -70,7 +71,7 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 | Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm (by weekday), timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast with hourly curve, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
 | Wi-Fi 6 | Via the ESP32-C6: scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage) |
-| Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
+| Games | Pudding Panic, Cube World, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
 
 ### New since 1.3
@@ -98,6 +99,9 @@ In the source code, not in a release yet ([Building](#building)).
 - **Lock screen clocks:** six to choose from, including hands, a ring of minutes and the time in words
 - **Swipe back:** in from the left edge, one level back, also in the browser
 - **Speed test** in the network tools: download, upload and response time of your internet connection
+- **Music** with title, artist and cover, a bar to skip within a track, and a widget for the desktop
+- **Notes** that save themselves, with the first words of every note in the list
+- **Search** for programs, settings, notes, appointments and files, and it calculates too
 
 ### New in 1.3
 

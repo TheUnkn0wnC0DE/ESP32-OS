@@ -150,7 +150,7 @@ fn schritt(f: &mut Finger, s: &str, stil: &str, ordner: Option<&PathBuf>) {
             let _ = konfig::hintergrund_setzen(konfig::Hintergrund::Motiv(zahl(1) as usize));
         }
         "widgets" => {
-            let _ = konfig::widgets_setzen(zahl(1) as u8);
+            let _ = konfig::widgets_setzen(zahl(1) as u16);
             warten(400);
         }
         "wetter" => {

@@ -568,6 +568,9 @@ impl Stand {
                     self.abschliessen(1 - nr);
                 }
                 let taste = taste_unter_finger(&self.lage, e.x, e.y);
+                if taste.is_some() {
+                    crate::toene::taste();
+                }
                 self.griffe[nr] = Some(Griff { taste, ab: sys::zeitzaehler(), x: e.x, y: e.y, x0: e.x, tut: Tut::Druecken });
             }
             Bewegt => self.bewegt(nr, e.x, e.y),
@@ -667,7 +670,12 @@ fn pfeil(a: Aktion) {
 /// Ist die Suche offen und braucht den Platz über der Tastatur? (Im Stil
 /// „KolibriOS“ ist sie niedriger, die Taskleiste bleibt frei.)
 fn suche_laeuft() -> bool {
-    !kern::thema::oldschool() && kern::liste().iter().any(|p| p.name == "@suche" && !p.endet)
+    if kern::thema::oldschool() {
+        return false;
+    }
+    // (mit Fenster: Ihr Lesefaden kann es kurz überleben)
+    let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == "@suche" && !p.endet).map(|p| p.pid).collect();
+    !pids.is_empty() && sys::fenster_liste().iter().any(|f| pids.contains(&f.pid))
 }
 
 /// Oberkante der Tastatur auf einem `h` Punkte hohen Schirm. Sie lässt das

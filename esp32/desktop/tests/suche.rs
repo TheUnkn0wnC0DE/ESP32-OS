@@ -95,11 +95,26 @@ fn suche_per_touch() {
     let _ = std::fs::remove_dir_all(&wurzel);
     std::fs::create_dir_all(wurzel.join("settings")).unwrap();
     std::fs::write(wurzel.join("settings/esp32os.ini"), "[system]\nsetup=1\nwidgets=0\nrecent=uhr,rechner\n").unwrap();
+    // Z143: was die Suche auf der Karte findet
+    let sd = wurzel.join("sd");
+    for (n, t) in [
+        ("ESP32-OS/Notizen/Velo.txt", "Velo\nSchlauch 28 Zoll"),
+        ("ESP32-OS/Notizen/Werkstatt.txt", "Werkstatt\nLampe links, VELO zum Service bringen"),
+        ("ESP32-OS/Notizen/Einkauf.txt", "Einkauf\nMilch"),
+        ("ESP32-OS/Musik/Wintermorgen.mp3", "x"),
+        ("ESP32-OS/Papierkorb/Velo alt.txt", "x"),
+        ("Bilder/Velotour.jpg", "x"),
+        ("Bilder/Velo.xyz", "x"),
+    ] {
+        std::fs::create_dir_all(sd.join(n).parent().unwrap()).unwrap();
+        std::fs::write(sd.join(n), t).unwrap();
+    }
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     kern::datei::einhaengen("/sys", &wurzel);
     kern::datei::einhaengen("/rd/1", &wurzel);
+    kern::datei::einhaengen("/sd0/1", &sd);
     kern::zeit::zone_setzen(3600, true);
     kern::zeit::unix_setzen(kern::zeit::utc_aus_lokal(kern::zeit::tage_aus_datum(2026, 12, 21) * 86_400 + 7 * 3600 + 12 * 60 + 5));
     desktop::shell::anwendungen_setzen(&desktop::anwendungen());
@@ -140,4 +155,30 @@ fn suche_per_touch() {
     foto("z54_suche_nichts");
     f.tippen(knopf("Search", 2));
     bis(|| !offen("Search"), "Suche geschlossen");
+
+    // Z143: Notizen (Name und Text), Termine und Dateien; nicht, was im
+    // Papierkorb liegt oder sich nicht öffnen lässt
+    let heute = kern::zeit::tage_aus_datum(2026, 12, 21);
+    let termin = |tage: i64, titel: &str| desktop::termine::Termin { tag: heute + tage, minute: 600, vorher: None, titel: titel.into() };
+    assert!(desktop::termine::speichern(&[termin(-3, "Velo geholt"), termin(3, "Velo abholen")]));
+    suche_oeffnen(&mut f);
+    tippen_text(&mut f, "velo");
+    bis(|| suche::angezeigt() == "#Velo,#Velo abholen,#Velotour.jpg,#Werkstatt", "Treffer velo");
+    foto("z143_suche");
+    f.tippen(treffer_mitte(3));
+    bis(|| offen("Werkstatt"), "Notiz geöffnet");
+    f.tippen(knopf("Werkstatt", 1));
+    bis(|| !offen("Werkstatt"), "Notiz zu");
+    suche_oeffnen(&mut f);
+    tippen_text(&mut f, "abh");
+    bis(|| suche::angezeigt() == "#Velo abholen", "Treffer abh");
+    f.tippen(treffer_mitte(0));
+    bis(|| desktop::kalender::tag_zuletzt() == 24, "der Tag im Kalender");
+    foto("z143_termin");
+    suche_oeffnen(&mut f);
+    tippen_text(&mut f, "wint");
+    bis(|| suche::angezeigt() == "#Wintermorgen.mp3", "Musik");
+    f.tippen(knopf("Search", 2));
+    bis(|| !offen("Search"), "Suche geschlossen");
+    assert!(kern::neue_abstuerze().is_empty());
 }

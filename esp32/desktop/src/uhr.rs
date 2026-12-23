@@ -935,7 +935,7 @@ pub fn programm() {
                 KLINGELN.store(0, Relaxed);
                 z.klingeln_seit = None;
                 zeichnen(&mut z);
-            } else if z.letzter_ton == 0 || jetzt.saturating_sub(z.letzter_ton) >= 1_000_000_000 {
+            } else if z.letzter_ton == 0 || jetzt.saturating_sub(z.letzter_ton) >= crate::toene::abstand_ns() {
                 z.letzter_ton = jetzt.max(1);
                 konfig::SIGNAL.fetch_add(1, Relaxed);
             }

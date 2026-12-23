@@ -211,8 +211,13 @@ fn solitaer_per_finger() {
             }
         }
         let mut bilder: Vec<Vec<u32>> = Vec::new();
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_millis(500) {
+        // eine halbe Sekunde ab dem Zug (auf einem ausgelasteten PC kommt er
+        // später)
+        let (mut t0, mut gezogen) = (Instant::now(), false);
+        while t0.elapsed() < Duration::from_millis(if gezogen { 500 } else { 10_000 }) {
+            if !gezogen && zahl("Zuege ") != vorher {
+                (t0, gezogen) = (Instant::now(), true);
+            }
             let px = sys::foto().2;
             if bilder.last() != Some(&px) {
                 bilder.push(px);

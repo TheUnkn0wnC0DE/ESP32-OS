@@ -391,6 +391,41 @@ fn km_innen() -> i32 {
     if kern::thema::oldschool() { 2 } else { 5 }
 }
 
+/// Z142: Zeichen vor einem Eintrag, aus seinem Text (deutsch oder englisch)
+/// – so bleiben die Aufrufe eine Liste von Texten.
+fn km_zeichen(text: &str) -> Option<ui::Zeichen> {
+    use ui::Zeichen as Z;
+    Some(match text {
+        "Open" | "Öffnen" => Z::Start,
+        "Copy" | "Kopieren" => Z::Kopieren,
+        "Cut" | "Ausschneiden" => Z::Ausschneiden,
+        "Paste" | "Einfügen" => Z::Einfuegen,
+        "Select all" | "Alles markieren" => Z::Vollbild,
+        "Rename" | "Umbenennen" => Z::Umbenennen,
+        "Restore" | "Wiederherstellen" => Z::Rueckgaengig,
+        "Reload" | "Neu laden" => Z::Aktualisieren,
+        "Change wallpaper" | "Hintergrund ändern" | "Set as wallpaper" | "Als Hintergrund" => Z::Bild,
+        "Choose widgets" | "Widgets wählen" => Z::Uhr,
+        "Arrange desktop" | "Desktop anordnen" => Z::Gitter,
+        "Add to desktop" | "Auf den Desktop" => Z::Plus,
+        "Remove from desktop" | "Vom Desktop nehmen" => Z::Minus,
+        "Ungroup" | "Auflösen" => Z::Vollbild,
+        "Take out of the folder" | "Aus dem Ordner nehmen" => Z::Ordner,
+        "Bookmarks and history" | "Lesezeichen und Verlauf" => Z::Stern,
+        "New tab" | "Neuer Tab" => Z::Plus,
+        "Home page" | "Startseite" => Z::Welt,
+        "Load with JavaScript" | "Mit JavaScript laden" | "Load without JavaScript" | "Ohne JavaScript laden" => Z::Konsole,
+        "Cancel" | "Abbrechen" => Z::Zu,
+        "Delete" | "Löschen" | "Delete permanently" | "Endgültig löschen" | "Remove station" | "Sender entfernen" | "Remove feed" | "Feed entfernen" => Z::Papierkorb,
+        _ => return None,
+    })
+}
+
+/// Platz für die Zeichen: nur, wenn ein Eintrag eines hat.
+fn km_spalte(namen: &[&str]) -> i32 {
+    if !kern::thema::oldschool() && namen.iter().any(|n| km_zeichen(n).is_some()) { 28 } else { 0 }
+}
+
 /// Lage des Menüs für einen Klick bei (x, y): (x, y, Breite, Höhe) der Platte
 /// auf dem Bildschirm.
 pub fn kontextmenue_lage(x: i32, y: i32, namen: &[&str]) -> Lage {
@@ -402,7 +437,7 @@ pub fn kontextmenue_lage(x: i32, y: i32, namen: &[&str]) -> Lage {
         let b = (b + 28).clamp(180, 320);
         return (x.clamp(0, w - b), y.clamp(0, h - mh), b, mh);
     }
-    let b = b.clamp(120, 260) + 40;
+    let b = b.clamp(110, 260) + 40 + km_spalte(namen);
     (x.clamp(4, w - b - 4), y.clamp(4, h - mh - 4), b, mh)
 }
 
@@ -434,6 +469,7 @@ pub fn kontextmenue(x: i32, y: i32, eintraege: &[&str]) -> Option<usize> {
 fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
     let kurz: Vec<&str> = namen.iter().map(String::as_str).collect();
     let (x, y, b, mh) = kontextmenue_lage(x, y, &kurz);
+    let spalte = km_spalte(&kurz);
     // Fenster ringsum um den Schatten grösser, ohne über den Schirm zu ragen
     let alt = kern::thema::oldschool();
     let (rand, innen) = (if alt { 0 } else { KM_RAND }, km_innen());
@@ -477,9 +513,15 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
                     ui::z_glas(z, (ox, oy, b, mh), 18, &f.feld, k.as_ref(), (fx, fy), true);
                     for (i, n) in namen.iter().enumerate() {
                         let yy = oy + innen + i as i32 * KM_ZEILE;
-                        ui::z_text(z, ox + 20, yy + KM_ZEILE / 2, b - 34, Schrift::Text, n, f.text);
+                        let was = km_zeichen(n);
+                        // was etwas wegnimmt, ist rot
+                        let farbe = if was == Some(ui::Zeichen::Papierkorb) { f.rot } else { f.text };
+                        if let Some(was) = was {
+                            ui::z_zeichen(z, ox + 24, yy + KM_ZEILE / 2, 20, was, farbe);
+                        }
+                        ui::z_text(z, ox + 20 + spalte, yy + KM_ZEILE / 2, b - 34 - spalte, Schrift::Text, n, farbe);
                         if i > 0 {
-                            ui::z_linie(z, f, ox + 20, yy, b - 40);
+                            ui::z_linie(z, f, ox + 20 + spalte, yy, b - 40 - spalte);
                         }
                     }
                 });
@@ -507,6 +549,19 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod km_tests {
+    /// Jeder Eintrag der Menüs des Systems hat ein Zeichen, in beiden
+    /// Sprachen; ein fremder Text keines.
+    #[test]
+    fn zeichen_je_eintrag() {
+        for (en, de) in [("Open", "Öffnen"), ("Cut", "Ausschneiden"), ("Ungroup", "Auflösen"), ("Remove feed", "Feed entfernen"), ("Change wallpaper", "Hintergrund ändern"), ("New tab", "Neuer Tab"), ("Cancel", "Abbrechen")] {
+            assert!(super::km_zeichen(en).is_some() && super::km_zeichen(en) == super::km_zeichen(de), "{en} / {de}");
+        }
+        assert_eq!(super::km_zeichen("15 minutes before"), None);
     }
 }
 

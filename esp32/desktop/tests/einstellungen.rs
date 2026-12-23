@@ -129,6 +129,17 @@ fn einstellungen_per_touch_und_nach_neustart() {
     f.knopf(es::DREHEN);
     bis(|| konfig::GEDREHT.load(Relaxed), "wieder gedreht");
     foto("p3_anzeige");
+    // Ein Tipp in ein Fenster davor verstellt den Regler dahinter nicht
+    kern::starte_name("notizen").unwrap();
+    std::thread::sleep(Duration::from_millis(900));
+    f.tippen(regler_x(3, 1, 10), regler_lage().1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(konfig::HELLIGKEIT.load(Relaxed), 9, "Regler unter einem anderen Fenster");
+    for p in kern::liste().iter().filter(|p| p.name == "notizen") {
+        kern::beende(p.pid);
+    }
+    bis(|| !kern::liste().iter().any(|p| p.name == "notizen"), "Notizen zu");
+    std::thread::sleep(Duration::from_millis(400));
 
     // Ton: Lautstärke 6 → 5, Probeton angefordert
     f.seite(Seite::Ton);
@@ -136,7 +147,17 @@ fn einstellungen_per_touch_und_nach_neustart() {
     f.tippen(regler_x(5, 0, 10), regler_lage().1);
     bis(|| konfig::LAUTSTAERKE.load(Relaxed) == 5, "Lautstärke 5");
     bis(|| konfig::TON_PROBE.load(Relaxed) && ini(&wurzel).contains("volume=5"), "Probeton, gespeichert");
+    // Z140: Weckton wählen (spielt vor), leise beginnen, Tasten und Mitteilungen
+    use desktop::toene::{ANSCHWELLEN, HINWEISTON, TASTENTON, WECKTON};
+    f.knopf(es::WECKTON + 2);
+    bis(|| WECKTON.load(Relaxed) == 2 && ini(&wurzel).contains("alarm_sound=2"), "Weckton Harfe");
+    for (i, (an, name)) in [(&ANSCHWELLEN, "alarm_fade"), (&TASTENTON, "key_sound"), (&HINWEISTON, "notify_sound")].into_iter().enumerate() {
+        f.knopf(es::TON + i as u32);
+        bis(|| an.load(Relaxed) && ini(&wurzel).contains(&format!("{name}=1")), name);
+    }
     foto("p3_ton");
+    f.knopf(es::TON + 1);
+    bis(|| !TASTENTON.load(Relaxed) && ini(&wurzel).contains("key_sound=0"), "Tastenton wieder aus");
 
     // Akku: ohne Messung klarer Hinweis
     f.seite(Seite::Akku);

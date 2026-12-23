@@ -12,6 +12,7 @@ pub mod einstellungen;
 pub mod ersteinrichtung;
 /// Z79: Always-on mit Fotos von der SD-Karte
 pub mod fotorahmen;
+mod fundus;
 pub mod galerie;
 pub mod gesten;
 pub mod insel;
@@ -28,6 +29,7 @@ pub mod minenfeld;
 pub mod ogg;
 pub mod appstore;
 pub mod musik;
+pub mod musikinfo;
 pub mod notizen;
 pub mod notizkachel;
 pub mod paare;
@@ -47,6 +49,7 @@ pub mod leiste;
 /// Stil „KolibriOS“: die Oberfläche wie vor Z81
 pub mod akzent;
 pub mod alt;
+pub mod spulen;
 pub mod startmenue;
 pub mod schnell;
 pub mod solitaer;
@@ -72,6 +75,7 @@ pub mod taskmanager;
 pub mod sudoku;
 pub mod tastatur;
 pub mod uebersicht;
+pub mod toene;
 pub mod uhr;
 pub mod uhrstile;
 pub mod vier;
@@ -116,6 +120,12 @@ pub fn bild_schreiben(pfad: &std::path::Path, daten: &[u8]) {
             Err(e) => panic!("{}: {e}", pfad.display()),
         }
     }
+}
+
+/// Zahl für die Anzeige: Minuszeichen statt Bindestrich (so breit wie „+“).
+/// Die Pixelschrift des Stils „KolibriOS“ hat nur diesen.
+pub(crate) fn minus(zahl: &str) -> String {
+    if kern::thema::oldschool() { zahl.into() } else { zahl.replace('-', "−") }
 }
 
 /// Z134: Bewegung in Spielen zeigen? Nur mit Animationen, nicht im Stil
@@ -238,7 +248,7 @@ pub struct Desktop {
     /// Zuletzt gesehener NTP-Abgleich (danach Uhr sichern).
     ntp_gesehen: Option<i64>,
     /// Zuletzt an den Synth geschickte Lautstärke.
-    lautstaerke: Option<u8>,
+    toene: toene::Toene,
     start_us: u64,
     /// Vorlauf der Autopilot-Uhr nach einem Spiel (Wiederaufsetzpunkt): die
     /// Uhr des Boards beginnt nach dem Neustart bei 0, der Ablauf nicht.
@@ -272,7 +282,7 @@ impl Desktop {
             waechter_ms: 0,
             uhr_ms: 600_000,
             ntp_gesehen: None,
-            lautstaerke: None,
+            toene: Default::default(),
             start_us: uhr(),
             ap_vorlauf_us: 0,
             schirm: Schirm::default(),
@@ -564,13 +574,22 @@ impl Desktop {
                 let namen: Vec<String> = dateimanager::lesen(arg).map(|v| v.into_iter().map(|e| e.name).collect()).unwrap_or_default();
                 kern::sys::debug_text(&format!("LISTE {arg}: {namen:?}"));
             }
+            // Eigene Testdateien wieder löschen (nur Ordner „…_Test“)
+            "weg" if arg.ends_with("_Test") => {
+                let ok = dateimanager::loeschen(arg).is_ok();
+                kern::sys::debug_text(&format!("Autopilot: {arg} gelöscht: {ok}"));
+            }
             // Knopf `id` im obersten Fenster des Programms `name` antippen –
             // die Lage wird erst jetzt bestimmt (wie ein Finger, der den
             // Knopf dort trifft, wo er gerade ist): Update-Tests am Board
             "knopf" => {
                 let (prog, id) = arg.split_once(' ').unwrap_or((arg, ""));
                 let id: u32 = id.trim().parse().unwrap_or(u32::MAX);
-                let lage = ui::knopf_mitte(prog, id);
+                let lage = match prog {
+                    // Z144: Taste des Musik-Widgets auf dem Desktop
+                    "widget" => shell::widget_mitte(widgets::Kachel::Musik).map(|(x, y)| widgets::musik_taste((x - widgets::BREITE / 2, y - 76), id as i32)),
+                    _ => ui::knopf_mitte(prog, id),
+                };
                 kern::sys::debug_text(&format!("Autopilot: Knopf {prog} {id}: {lage:?}"));
                 if let Some(p) = lage {
                     // `autopilot` ist absteigend sortiert (der nächste Schritt hinten)
@@ -695,23 +714,9 @@ impl Spiel for Desktop {
         unsafe { fd.vollbild565(p.px.as_ptr(), p.w, p.h) };
     }
 
-    /// Lautstärke (Einstellungen) an den Synth; Probeton nach dem Ändern.
+    /// Lautstärke (Einstellungen) und angeforderte Töne an den Synth.
     fn ton(&mut self, f: &mut dyn FnMut(AudioCmd)) {
-        let v = konfig::LAUTSTAERKE.load(Relaxed);
-        if self.lautstaerke != Some(v) {
-            self.lautstaerke = Some(v);
-            f(AudioCmd::SfxVolume(v));
-            f(AudioCmd::MusicVolume(v));
-        }
-        if konfig::TON_PROBE.swap(false, Relaxed) {
-            f(AudioCmd::Sfx(pudding_core::audio::Sfx::Cherry));
-        }
-        // Signalton der Uhr (Wecker/Timer, A3)
-        let n = konfig::SIGNAL.swap(0, Relaxed);
-        if n > 0 {
-            f(AudioCmd::Sfx(pudding_core::audio::Sfx::Checkpoint));
-            kern::sys::debug_text(&format!("Ton: Signal der Uhr an den Synth (Lautstärke {v})"));
-        }
+        self.toene.schritt(f);
     }
 
     /// Akkustand von der Firmware (nur mit Spannungsteiler, siehe board.rs).
@@ -983,7 +988,7 @@ const SHELL: [kern::ProgrammEintrag; 53] = [
     eintrag!("@fotos", fotorahmen::programm, 6144),
     // Z103: Foto-Widget, ebenso
     eintrag!("@fotokachel", fotorahmen::programm_kachel, 6144),
-    eintrag!("@suche", suche::programm, 256),
+    eintrag!("@suche", suche::programm, 768),
     // Z58: Wake-on-LAN
     eintrag!("wol", wol::programm, 256),
     // Z59: Nachrichten (RSS); Feed bis 512 KB plus Meldungen

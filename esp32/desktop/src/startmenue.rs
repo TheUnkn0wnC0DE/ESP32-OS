@@ -666,14 +666,15 @@ pub fn menu() {
     let (px, py, pw, ph) = if alt { crate::alt::menue_lage(a.eintraege.len()) } else { PLATTE };
     // Was unter dem Glas liegt: einmal beim Öffnen
     let mut bild = if alt { None } else { sys::untergrund(0, 0, FW, FH) };
-    let kennung = bild.as_ref().map(|b| kern::glas::kennung(b, &merkmale(&a)));
+    let mut dahinter = shell::dahinter();
+    let mut kennung = bild.as_ref().map(|b| kern::glas::kennung(b, &merkmale(&a)));
     // weichgezeichnet erst, wenn wirklich gezeichnet wird
     let mut k: Option<Kulisse> = None;
-    let mut weich = |k: &mut Option<Kulisse>| {
+    fn weich(bild: &mut Option<kern::grafik::Puffer>, k: &mut Option<Kulisse>) {
         if let Some(b) = bild.take() {
             *k = Kulisse::neu(b, 0, 0, 18);
         }
-    };
+    }
     let t1 = sys::zeit_ns();
     let eigen = kern::eigene_tid();
     let mut gezeigt = false;
@@ -712,7 +713,7 @@ pub fn menu() {
                 let zeiten = if fertig_zeichnen(&a, kennung) {
                     [0; 3]
                 } else {
-                    weich(&mut k);
+                    weich(&mut bild, &mut k);
                     let z = zeichnen(&a, k.as_ref());
                     if let Some(kennung) = kennung.filter(|_| a.ordner.is_empty()) {
                         sys::malen(|z| kern::glas::merkbild_setzen(z, kennung));
@@ -737,7 +738,7 @@ pub fn menu() {
                         return;
                     }
                     a = Ansicht::neu("");
-                    weich(&mut k);
+                    weich(&mut bild, &mut k);
                     zeichnen(&a, k.as_ref());
                 }
             }
@@ -756,7 +757,7 @@ pub fn menu() {
                         a = Ansicht::neu(if a.ordner == "netz" { "mehr" } else { "" });
                         sys::uebergang(ZURUECK_WEG);
                         if !fertig_zeichnen(&a, kennung) {
-                            weich(&mut k);
+                            weich(&mut bild, &mut k);
                             zeichnen(&a, k.as_ref());
                         }
                     }
@@ -769,7 +770,7 @@ pub fn menu() {
                             Some((_, Some(o))) => {
                                 a = Ansicht::neu(o);
                                 sys::uebergang(-ZURUECK_WEG);
-                                weich(&mut k);
+                                weich(&mut bild, &mut k);
                                 zeichnen(&a, k.as_ref());
                             }
                             Some((p, None)) if rechts && !alt && shell::anwendungen().iter().any(|a| a.programm == p) => {
@@ -791,7 +792,17 @@ pub fn menu() {
                 let s = sys::rollen().1;
                 let (inhalt, sicht) = a.hoehen();
                 if s != 0 && !alt && !a.ordner.is_empty() && a.lauf.schieben(s, inhalt, sicht) {
-                    weich(&mut k);
+                    weich(&mut bild, &mut k);
+                    zeichnen(&a, k.as_ref());
+                }
+            }
+            0 if gezeigt && !alt && shell::dahinter_neu(&mut dahinter) => {
+                // (beide Bilder zugleich passen nicht in den Heap des Menüs)
+                (bild, k) = (None, None);
+                if let Some(b) = sys::untergrund(0, 0, FW, FH) {
+                    kennung = a.ordner.is_empty().then(|| kern::glas::kennung(&b, &merkmale(&a)));
+                    bild = Some(b);
+                    weich(&mut bild, &mut k);
                     zeichnen(&a, k.as_ref());
                 }
             }

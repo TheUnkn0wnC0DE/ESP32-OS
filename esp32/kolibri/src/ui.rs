@@ -723,6 +723,11 @@ impl Zug {
     pub fn aktiv(&self) -> bool {
         self.aktiv
     }
+
+    /// Der Finger, der noch liegt, gilt nicht mehr.
+    pub fn loslassen(&mut self) {
+        self.aktiv = false;
+    }
 }
 
 /// Hinweis oder Meldung am unteren Rand: Zeichen, Text, Farbe je nach Art.

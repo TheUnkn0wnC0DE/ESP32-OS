@@ -511,7 +511,9 @@ fn main() {
 /// Ressourcen fürs Board (CSS, Messages de/en, Willkommensseiten, Symbole)
 /// als `OUT_DIR/ressourcen.rs`: `DATEIEN`, eine Tabelle im Format von
 /// firmware/komponenten/esp32os/eingebettet.c (Name, Zeiger, Länge) mit den
-/// eingebetteten Inhalten; das Programm meldet sie als /nsres an.
+/// eingebetteten Inhalten; das Programm meldet sie als /nsres an. Texte
+/// liegen gepackt im Abbild (Z136: 102 KB weniger); beim Öffnen entpackt sie
+/// eingebettet.c.
 fn ressourcen_liste(q: &Path) {
     let res = q.join("netsurf/frontends/framebuffer/res");
     let mut liste: Vec<(String, PathBuf)> = Vec::new();
@@ -563,22 +565,33 @@ fn ressourcen_liste(q: &Path) {
         "// Erzeugt von build.rs (ressourcen_liste).\n\
          /// Eintrag wie `struct eingebettet` in eingebettet.c.\n\
          #[repr(C)]\n\
-         pub struct Datei {\n    pub name: *const core::ffi::c_char,\n    pub daten: *const u8,\n    pub laenge: usize,\n}\n\
+         pub struct Datei {\n    pub name: *const core::ffi::c_char,\n    pub daten: *const u8,\n    pub laenge: usize,\n    /// 0 = liegt unverändert im Abbild\n    pub gepackt: usize,\n}\n\
          // SAFETY: zeigt nur auf unveränderliche Daten des Abbilds.\n\
          unsafe impl Sync for Datei {}\n",
     );
     // je Datei eine Konstante (einmal eingebettet), dann die Tabelle
+    let aus = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let mut laengen = Vec::new();
     for (i, (_, quelle)) in liste.iter().enumerate() {
-        assert!(quelle.exists(), "Ressource fehlt: {}", quelle.display());
         println!("cargo:rerun-if-changed={}", quelle.display());
+        let roh = std::fs::read(quelle).unwrap_or_else(|e| panic!("Ressource {}: {e}", quelle.display()));
+        // PNG ist schon gepackt; der Rest nur, wenn es sich lohnt
+        let z = miniz_oxide::deflate::compress_to_vec(&roh, 10);
+        if z.len() * 10 < roh.len() * 9 {
+            std::fs::write(aus.join(format!("res{i}.z")), &z).expect("res.z");
+            t.push_str(&format!("const D{i}: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/res{i}.z\"));\n"));
+            laengen.push((roh.len(), z.len()));
+            continue;
+        }
+        laengen.push((roh.len(), 0));
         t.push_str(&format!("const D{i}: &[u8] = include_bytes!({:?});\n", quelle.to_string_lossy().replace('\\', "/")));
     }
     t.push_str(&format!("pub static DATEIEN: [Datei; {}] = [\n", liste.len()));
     for (i, (ziel, _)) in liste.iter().enumerate() {
-        t.push_str(&format!("    Datei {{ name: c{ziel:?}.as_ptr(), daten: D{i}.as_ptr(), laenge: D{i}.len() }},\n"));
+        let (laenge, gepackt) = laengen[i];
+        t.push_str(&format!("    Datei {{ name: c{ziel:?}.as_ptr(), daten: D{i}.as_ptr(), laenge: {laenge}, gepackt: {gepackt} }},\n"));
     }
     t.push_str("];\n");
-    let aus = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     std::fs::write(aus.join("ressourcen.rs"), t).expect("ressourcen.rs");
 }
 

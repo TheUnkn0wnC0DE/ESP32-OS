@@ -333,6 +333,20 @@ pub fn musik_testdaten() {
     testdaten_ablegen("Musik-Test", "Musik_Test", &[("Test.ogg", include_bytes!(env!("ESP32OS_OGG_PFAD")))]);
 }
 
+/// Entwicklungs-Build (Z137): MP3 mit Cover nach `/sys/Musik_Test`, dazu
+/// dieselbe ohne Angaben, der Ton je dreimal hintereinander.
+#[cfg(esp32os_cover_test)]
+pub fn cover_testdaten() {
+    const DATEI: &[u8] = include_bytes!(env!("ESP32OS_COVER_PFAD"));
+    const ORDNER: &str = "/daten/Musik_Test";
+    let ton = desktop::musikinfo::id3_laenge(DATEI) as usize;
+    let _ = std::fs::create_dir_all(ORDNER);
+    for (n, kopf) in [("01.mp3", &DATEI[..ton]), ("02 - Night Trio - Headlights.mp3", &[])] {
+        let d = [kopf, &DATEI[ton..], &DATEI[ton..], &DATEI[ton..]].concat();
+        log::warn!("Cover-Test: {n} ({} Byte): {:?}", d.len(), std::fs::write(format!("{ORDNER}/{n}"), d).map_err(|e| e.to_string()));
+    }
+}
+
 /// Entwicklungs-Build (Z1): die Test-PDFs des PDF-Betrachters
 /// (`desktop/tests/pdf`) nach `ESP32-OS/PDF_Test`.
 #[cfg(esp32os_pdf_test)]

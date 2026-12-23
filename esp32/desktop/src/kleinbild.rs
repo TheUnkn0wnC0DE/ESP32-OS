@@ -2,7 +2,7 @@
 //! Liste in „Dateien“) und, für Listen, nebenher vorhalten.
 //!
 //! Handyfotos bringen ein kleines Bild im Kopf der Datei mit; sonst wird beim
-//! Dekodieren verkleinert.
+//! Dekodieren verkleinert. Von Musikdateien (MP3) kommt das Cover (Z139).
 
 use kern::{datei, sys};
 use kolibri::dekoder::{self, Rgba};
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 const KOPF: u64 = 96 * 1024;
 
 /// So viel darf das Laden belegen: Dem Programm bleiben `reserve` Bytes.
-fn frei(reserve: u64) -> u64 {
+pub(crate) fn frei(reserve: u64) -> u64 {
     let f = sys::programm_speicher_frei().map_or(16 << 20, |f| f as u64).saturating_sub(reserve);
     f.min(sys::programm_speicher_groesster_block().map_or(u64::MAX, |g| (g as u64).saturating_sub(64 * 1024)))
 }
@@ -44,6 +44,11 @@ fn ohne_balken(b: Rgba, foto: Option<(u32, u32)>) -> Rgba {
     Rgba { w: nw as u32, h: nh as u32, px, ..b }
 }
 
+/// Musikdatei, die ein Cover enthalten kann?
+pub fn mit_cover(pfad: &str) -> bool {
+    pfad.len() > 4 && pfad.is_char_boundary(pfad.len() - 4) && pfad[pfad.len() - 4..].eq_ignore_ascii_case(".mp3")
+}
+
 /// Vorschaubild einer Datei, füllend auf `b` × `h`. `Err(true)`: ein Bild,
 /// aber zu gross für den freien Speicher; `Err(false)`: nicht lesbar (oder
 /// `halt` sagte beim Lesen, dass es aufhören soll; das Ergebnis gilt dann
@@ -53,10 +58,17 @@ pub fn laden(pfad: &str, (b, h): (i32, i32), reserve: u64, halt: &dyn Fn() -> bo
     if datei::info(pfad, &mut info) != datei::OK {
         return Err(false);
     }
-    let groesse = u64::from_le_bytes(info[32..40].try_into().unwrap_or([0; 8]));
+    let mut groesse = u64::from_le_bytes(info[32..40].try_into().unwrap_or([0; 8]));
+    let cover = if mit_cover(pfad) { Some(crate::musikinfo::lesen(pfad, "", true).cover.and_then(|c| c.holen(pfad)).ok_or(false)?) } else { None };
+    if let Some(c) = &cover {
+        groesse = c.laenge();
+    }
     let lesen = |ab: u64, puf: &mut [u8]| -> usize {
         if halt() {
             return 0;
+        }
+        if let Some(c) = &cover {
+            return c.lesen(pfad, ab, puf);
         }
         let (c, n) = datei::lesen(pfad, ab, puf);
         if c == datei::OK || c == datei::EOF { n as usize } else { 0 }
@@ -66,6 +78,9 @@ pub fn laden(pfad: &str, (b, h): (i32, i32), reserve: u64, halt: &dyn Fn() -> bo
         return Err(false);
     }
     let format = dekoder::format(&kopf).ok_or(false)?;
+    if cover.is_some() && !matches!(format, dekoder::Format::Jpeg | dekoder::Format::Png) {
+        return Err(false);
+    }
     let masse = dekoder::masse(&kopf);
     let bild = if let Some(v) = eingebettet(&kopf, (b, h)) {
         dekoder::drehen(ohne_balken(v, masse), dekoder::jpeg_ausrichtung(&kopf))

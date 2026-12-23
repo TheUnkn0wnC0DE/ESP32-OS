@@ -282,13 +282,15 @@ impl Zeichner<'_> {
     /// Pixel, Palette für bpp ≤ 8, `zeilen_extra` Bytes nach jeder Zeile.
     #[allow(clippy::too_many_arguments)]
     pub fn bild(&mut self, data: &[u8], w: i32, h: i32, x: i32, y: i32, bpp: u32, palette: &[u32], zeilen_extra: i32) {
-        let zeile_bits = |w: i32| (w as usize * bpp as usize).div_ceil(8);
+        // Sättigend: Auf 32 Bit wurde „4 · Breite“ sonst wieder klein und der
+        // Griff in die Zeile unten lag ausserhalb (Absturz)
+        let bytes = |n: usize| (w.max(0) as usize).saturating_mul(n);
         let schritt = match bpp {
-            9 => w as usize,
-            15 | 16 => 2 * w as usize,
-            24 => 3 * w as usize,
-            32 => 4 * w as usize,
-            1 | 2 | 4 | 8 => zeile_bits(w),
+            9 => bytes(1),
+            15 | 16 => bytes(2),
+            24 => bytes(3),
+            32 => bytes(4),
+            1 | 2 | 4 | 8 => bytes(bpp as usize).div_ceil(8),
             _ => return,
         };
         let pal = |i: usize| palette.get(i).copied().unwrap_or(0);
@@ -297,7 +299,7 @@ impl Zeichner<'_> {
         // beschneiden, dann ganze Zeilen übernehmen (B5: Browser scrollt
         // flüssig – vorher Umweg über 24 Bit und Prüfung je Bildpunkt)
         if bpp == 16 && zeilen_extra >= 0 {
-            self.bild565(data, w, h, x, y, schritt + zeilen_extra as usize);
+            self.bild565(data, w, h, x, y, schritt.saturating_add(zeilen_extra as usize));
             return;
         }
         // Z19: nur der sichtbare Teil – vorher liefen die Schleifen über das
@@ -309,9 +311,9 @@ impl Zeichner<'_> {
         }
         let (ya, ye) = (r.y0 - y.saturating_add(self.oy), r.y1 - y.saturating_add(self.oy));
         let (xa, xe) = (r.x0 - x.saturating_add(self.ox), r.x1 - x.saturating_add(self.ox));
-        let abstand = schritt as isize + zeilen_extra as isize;
+        let abstand = schritt as i64 + i64::from(zeilen_extra);
         for yy in ya..ye {
-            let Some(off) = usize::try_from(yy as isize * abstand).ok() else { continue };
+            let Some(off) = i64::from(yy).checked_mul(abstand).and_then(|o| usize::try_from(o).ok()) else { continue };
             let z = match off.checked_add(schritt).and_then(|e| data.get(off..e)) {
                 Some(z) => z,
                 None => return,
@@ -1080,6 +1082,11 @@ mod tests {
         assert_eq!((z.lesen(7, 1), z.lesen(0, 2)), (0xFFFFFF, 0), "zwei volle Zeilen, dann Ende");
         z.bild(&[0xFF; 16], i32::MAX, i32::MAX, i32::MAX - 1, 0, 32, &[], 0);
         z.bild(&[0xFF; 16], 4, 4, 0, 0, 16, &[], i32::MIN);
+        // 32 Bit: Breite mal Bytes je Bildpunkt lief über und wurde klein,
+        // der Griff in die Zeile ging daneben
+        z.bild(&[0xFF; 64], 0x4000_0001, 2, 0, 0, 32, &[], 0);
+        z.bild(&[0xFF; 64], 0x5555_5556, 2, 0, 0, 24, &[], 0);
+        z.bild(&[0xFF; 64], i32::MAX, 2, 0, 0, 16, &[], i32::MAX);
         assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
     }
 

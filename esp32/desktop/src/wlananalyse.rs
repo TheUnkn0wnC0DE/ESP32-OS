@@ -582,7 +582,8 @@ fn karte_schritt(a: &mut Analyse, zug: &mut ui::Zug, signal: &mut (i32, u32)) ->
 pub fn programm() {
     let mut a = Analyse { netze: Vec::new(), verlauf: Vec::new(), reiter: 0, auto: true, lauf: Bildlauf::default(), meldung: None, suchen: 0, namen: Default::default(), karte: Default::default() };
     // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen in der Liste)
-    sys::maske(0x27);
+    // Finger nur, solange das Fenster vorn ist (Karte)
+    sys::maske(0x8000_0027);
     zeichnen(&a);
     suchen(&mut a);
     neu_zeichnen(&a);

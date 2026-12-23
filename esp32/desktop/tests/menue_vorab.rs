@@ -103,6 +103,48 @@ fn menue_liegt_bereit() {
     assert_eq!(n, 1, "eine Minute später passt es nicht mehr");
     schliessen();
 
+    // Z150: Die Minute wechselt hinter dem offenen Menü. Rand und Glas gehen
+    // mit – vorher blieb im Schatten neben der Platte die alte Ziffer stehen
+    oeffnen();
+    uhr(10, 11, 1);
+    warten(2500);
+    let danach = bild();
+    schliessen();
+    assert!(danach == oeffnen().0, "wie frisch geöffnet");
+    schliessen();
+    // Schnelleinstellungen ebenso
+    let schnell = || {
+        kern::starte_name("@schnell").unwrap();
+        warten(1200);
+    };
+    let zu = || {
+        kern::liste().iter().filter(|p| p.name == "@schnell").for_each(|p| {
+            kern::beende(p.pid);
+        });
+        bis(|| !kern::liste().iter().any(|p| p.name == "@schnell"), "zu");
+        warten(500);
+    };
+    let ganz = || sys::foto().2[..312 * 640].to_vec();
+    // (dahinter erscheint ein Termin)
+    let _ = desktop::konfig::widgets_setzen(15 | desktop::widgets::Kachel::Termin.bit());
+    warten(1500);
+    schnell();
+    let tag = kern::zeit::tage_aus_datum(2026, 11, 23);
+    let termin = desktop::termine::Termin { tag, minute: 1080, vorher: None, titel: "Kino".into() };
+    assert!(desktop::termine::speichern(&[termin]));
+    warten(2500);
+    let danach = ganz();
+    zu();
+    schnell();
+    assert!(danach == ganz(), "Schnelleinstellungen wie frisch geöffnet");
+    zu();
+    // zurück, und das gemerkte Bild gilt wieder für das, was da ist
+    assert!(desktop::termine::speichern(&[]));
+    let _ = desktop::konfig::widgets_setzen(15);
+    warten(1500);
+    oeffnen();
+    schliessen();
+
     // mit Vorzeichnen: zurück zur ersten Uhrzeit, das Bild ist dasselbe
     VORZEICHNEN.store(true, SeqCst);
     let k1 = kern::glas::merkbild_kennung();

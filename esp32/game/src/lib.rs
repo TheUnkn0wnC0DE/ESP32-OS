@@ -37,12 +37,16 @@ pub mod hud;
 pub mod input;
 pub mod jelly;
 pub mod level;
+// Entpacker für die eingebauten Levels (dieselbe Datei wie im Kern)
+#[path = "../../kern/src/packen.rs"]
+mod packen;
 pub mod particles;
 pub mod play;
 pub mod player;
 pub mod present;
 pub mod render;
 pub mod save;
+pub mod sprache;
 pub mod testbild;
 pub mod touchpad;
 pub mod world;

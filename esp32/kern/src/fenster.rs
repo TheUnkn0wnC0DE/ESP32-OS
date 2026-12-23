@@ -139,6 +139,8 @@ pub struct Fenster {
     /// aufsetzt, drückt sofort die linke Taste und zieht (kein Wischen/
     /// Scrollen) – für Malprogramme (`sys::zeichenflaeche_setzen`).
     pub zeichenflaeche: Option<(i32, i32, i32, i32)>,
+    /// Z138: eine zweite (`sys::zeichenflaeche_zweite`)
+    pub zeichenflaeche2: Option<(i32, i32, i32, i32)>,
     /// S5: Fenster mit Skin ohne Flag „relativ“ (KolibriOS-Programme, die in
     /// Fensterkoordinaten zeichnen und die Höhe der KolibriOS-Titelleiste
     /// annehmen): Inhalt um so viel nach unten, wie die Touch-Titelleiste
@@ -1742,7 +1744,7 @@ impl Welt {
         let Some(f) = self.fenster_bei(x, y).and_then(|s| self.slots[s].as_ref()).and_then(|f| f.fenster.as_ref()) else { return false };
         let (lx, ly) = (x - f.x, y - f.y);
         let auf_knopf = f.knoepfe.iter().any(|k| lx >= k.x && ly >= k.y && lx < k.x + k.w && ly < k.y + k.h);
-        !f.minimiert && !auf_knopf && f.zeichenflaeche.is_some_and(|(zx, zy, zw, zh)| lx >= zx && ly >= zy && lx < zx + zw && ly < zy + zh)
+        !f.minimiert && !auf_knopf && [f.zeichenflaeche, f.zeichenflaeche2].into_iter().flatten().any(|(zx, zy, zw, zh)| lx >= zx && ly >= zy && lx < zx + zw && ly < zy + zh)
     }
 
     /// Z129: Slot des Fensters bei (x, y), wenn es die Finger selbst nimmt.

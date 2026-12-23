@@ -385,11 +385,11 @@ pub fn pin_setzen(pin: Option<&str>) -> bool {
 }
 
 /// Z50: eingeschaltete Widgets (Bits, siehe `widgets::Kachel::bit`).
-pub fn widgets_setzen(bits: u8) -> bool {
+pub fn widgets_setzen(bits: u16) -> bool {
     crate::widgets::AN.store(bits, Ordering::Relaxed);
     // In der Datei heisst 0x20: diese Fassung kennt auch den Termin (Bit 4);
     // alles ab dem Monatsblatt (Bit 5) steht darum eine Stelle weiter
-    speichern("widgets", &(u32::from(bits & 0x1F) | 0x20 | u32::from(bits & 0xE0) << 1).to_string())
+    speichern("widgets", &(u32::from(bits & 0x1F) | 0x20 | u32::from(bits & !0x1F) << 1).to_string())
 }
 
 /// D3: im App-Store entfernte Programme speichern.
@@ -509,6 +509,13 @@ pub fn laden() {
     if let Some(s) = lesen("alarm_days") {
         WECKER_TAGE.store(s.bytes().filter(|c| (b'1'..=b'7').contains(c)).fold(0, |m, c| m | 1 << (c - b'1')), Ordering::Relaxed);
     }
+    // Z140: Töne
+    if let Some(i) = zahl("alarm_sound").filter(|i| (0..crate::toene::NAMEN.len() as i64).contains(i)) {
+        crate::toene::WECKTON.store(i as u8, Ordering::Relaxed);
+    }
+    for (name, wo) in TOENE {
+        wo.store(zahl(name) == Some(1), Ordering::Relaxed);
+    }
     // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
     if let Some(b) = zahl("lock") {
         crate::sperre::MODUS.store((b & 7) as u8, Ordering::Relaxed);
@@ -526,7 +533,7 @@ pub fn laden() {
     if let Some(b) = zahl("widgets") {
         // (Z89: ältere Fassungen kannten den Termin noch nicht – dann an, ausser es waren alle aus)
         let b = if b & 0x20 == 0 && b != 0 { b | 0x10 } else { b };
-        crate::widgets::AN.store((b & 0x1F | b >> 1 & 0xE0) as u8, Ordering::Relaxed);
+        crate::widgets::AN.store((b & 0x1F | b >> 1 & 0xFFE0) as u16, Ordering::Relaxed);
     }
     // Z78: automatisch auf die SD-Karte sichern (Standard: aus)
     crate::sicherung::AUTOMATISCH.store(zahl("backup_auto").is_some_and(|a| a != 0), Ordering::Relaxed);
@@ -678,6 +685,24 @@ pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);
     WECKER.store(minute | u32::from(an) << 16, Ordering::Relaxed);
     speichern("alarm", &format!("{:02}:{:02}", minute / 60, minute % 60)) && speichern("alarm_on", if an { "1" } else { "0" })
+}
+
+/// Z140: schaltbare Töne (Name in der Datei, Merker).
+const TOENE: [(&str, &AtomicBool); 3] =
+    [("alarm_fade", &crate::toene::ANSCHWELLEN), ("key_sound", &crate::toene::TASTENTON), ("notify_sound", &crate::toene::HINWEISTON)];
+
+/// Einen der Töne umschalten (`i` in [`TOENE`]).
+pub fn ton_umschalten(i: usize) -> bool {
+    let (name, wo) = TOENE[i];
+    let an = !wo.fetch_xor(true, Ordering::Relaxed);
+    speichern(name, if an { "1" } else { "0" })
+}
+
+/// Weckton wählen, speichern und einmal vorspielen.
+pub fn weckton_setzen(i: u8) -> bool {
+    crate::toene::WECKTON.store(i.min(crate::toene::NAMEN.len() as u8 - 1), Ordering::Relaxed);
+    crate::toene::weckton_probe();
+    speichern("alarm_sound", &i.to_string())
 }
 
 /// Z133: Tage des Weckers setzen und speichern.

@@ -323,7 +323,7 @@ fn fernbedienung() {
     // Langer eingefügter Text (300 Zeichen, die Tastenschlange fasst 120):
     // nichts geht verloren
     kern::starte_name("notizen").unwrap();
-    d.bis(|| offen("Notes"), "Notizen");
+    d.bis(|| offen("New note"), "Notizen");
     d.warten(400);
     let text: String = (0..300).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
     for c in text.chars() {
@@ -333,7 +333,7 @@ fn fernbedienung() {
     // Notizen (samt Bildschirmtastatur) wieder weg
     let pid = kern::liste().iter().find(|p| p.name == "notizen").expect("Notizen").pid;
     kern::beende(pid);
-    d.bis(|| !offen("Notes") && !sys::tastatur_soll().0, "Notizen zu");
+    d.bis(|| !offen("New note") && !sys::tastatur_soll().0, "Notizen zu");
 
     // Foto über den ganzen Bildschirm (Rauschen), dann ein weiterer
     // Browser: beides passt in den Heap

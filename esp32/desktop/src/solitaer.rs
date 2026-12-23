@@ -985,8 +985,8 @@ mod tests {
                     assert_eq!(nach, f.nach);
                     assert_eq!(lage_von(&alt, f.k).unwrap().1, f.von);
                     match stelle {
-                        0..7 => basis.spalten[stelle].push((f.k, true)),
-                        8 => basis.ablage.push(f.k),
+                        0..=6 => basis.spalten[stelle].push((f.k, true)),
+                        7 | 8 => basis.ablage.push(f.k),
                         _ => basis.ziele[stelle - 9].push(f.k),
                     }
                 }

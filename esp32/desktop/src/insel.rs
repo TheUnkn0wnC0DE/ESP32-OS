@@ -81,6 +81,8 @@ pub struct Taetigkeit {
     /// Fortschritt in Promille
     pub anteil: Option<i32>,
     pub laeuft: bool,
+    /// Z137: Nummer des Covers (`musik::cover_klein`), 0 = keines
+    pub cover: u32,
 }
 
 fn zeit(s: u32) -> String {
@@ -113,6 +115,7 @@ pub fn taetigkeiten(nur_hinten: bool) -> Vec<Taetigkeit> {
             titel: u.name,
             anteil: Some(u.prozent as i32 * 10),
             laeuft: true,
+            cover: 0,
         });
     }
     if da(Art::Timer)
@@ -125,20 +128,26 @@ pub fn taetigkeiten(nur_hinten: bool) -> Vec<Taetigkeit> {
             zeile: if laeuft { format!("{} {}", t("Timer for", "Timer über"), zeit(soll)) } else { t("Timer paused", "Timer angehalten").into() },
             anteil: Some((rest * 1000 / soll.max(1)) as i32),
             laeuft,
+            cover: 0,
         });
     }
     if da(Art::Musik) {
         let (titel, laeuft, sek) = crate::musik::zustand();
         if !titel.is_empty() {
             let gesamt = crate::musik::gesamt();
-            let titel = crate::rss::darstellbar(ohne_endung(&titel));
+            // Titel und Interpret aus der Datei, sonst ihr Name
+            let (name, interpret) = crate::musik::angezeigt();
+            let titel = if name.is_empty() { crate::rss::darstellbar(ohne_endung(&titel)) } else { name };
+            let dauer = if gesamt > 0 { format!("{} / {}", zeit(sek.min(gesamt)), zeit(gesamt)) } else { zeit(sek) };
             aus.push(Taetigkeit {
                 art: Art::Musik,
                 kurz: titel.clone(),
                 titel,
-                zeile: if gesamt > 0 { format!("{} / {}", zeit(sek.min(gesamt)), zeit(gesamt)) } else { zeit(sek) },
+                // (wie weit er ist, zeigt der Balken darunter)
+                zeile: if interpret.is_empty() { dauer } else { interpret },
                 anteil: (gesamt > 0).then(|| (sek.min(gesamt) * 1000 / gesamt) as i32),
                 laeuft,
+                cover: crate::musik::cover_nr(),
             });
         }
     }
@@ -161,6 +170,7 @@ pub fn taetigkeiten(nur_hinten: bool) -> Vec<Taetigkeit> {
                 titel: name,
                 anteil: None,
                 laeuft,
+                cover: 0,
             });
         }
     }
@@ -174,7 +184,12 @@ pub fn taetigkeiten(nur_hinten: bool) -> Vec<Taetigkeit> {
 pub(crate) fn medien() -> Option<Taetigkeit> {
     let mut m = taetigkeiten(false).into_iter().find(|a| matches!(a.art, Art::Musik | Art::Radio))?;
     if m.art == Art::Musik {
-        m.zeile = if m.laeuft { t("Music", "Musik") } else { t("Paused", "Angehalten") }.into();
+        let (_, interpret) = crate::musik::angezeigt();
+        m.zeile = match (m.laeuft, interpret.is_empty()) {
+            (true, false) => interpret,
+            (true, true) => t("Music", "Musik").into(),
+            _ => t("Paused", "Angehalten").into(),
+        };
     }
     m.anteil = None;
     Some(m)
@@ -411,6 +426,12 @@ fn form(von: Lage, bis: Lage, s: i32) -> Lage {
     (m(von.0, bis.0), m(von.1, bis.1), m(von.2, bis.2), m(von.3, bis.3))
 }
 
+/// Kleines Cover, mittig um (cx, cy).
+pub(crate) fn cover_malen(z: &mut Zeichner<'_>, cx: i32, cy: i32) {
+    const S: i32 = crate::musikinfo::SEITE_KLEIN;
+    z.bild_rund(cx - S / 2, cy - S / 2, S, &crate::musik::cover_klein(), 9);
+}
+
 struct Karte {
     /// Fenster auf dem Bildschirm
     f: Lage,
@@ -467,10 +488,15 @@ impl Karte {
         }
     }
 
-    /// Marke der Zeile `i`.
+    /// Marke der Zeile `i`; Musik mit Cover zeigt dieses.
     fn marke(&self, z: &mut Zeichner<'_>, n: usize, i: usize, a: &Taetigkeit, klang: &Klangbild) {
         let (px, py, _, _) = self.platte(n);
-        marke(z, px + 34, py + LUFT + i as i32 * ZEILE_H + ZEILE_H / 2, 40, a, klang);
+        let (cx, cy) = (px + 34, py + LUFT + i as i32 * ZEILE_H + ZEILE_H / 2);
+        if a.cover == 0 {
+            marke(z, cx, cy, 40, a, klang);
+        } else {
+            cover_malen(z, cx, cy);
+        }
     }
 
     fn zeichnen(&self, alle: &[Taetigkeit], klang: &Klangbild) {
@@ -546,7 +572,7 @@ pub fn karte() {
     };
     loop {
         let mut neu = false;
-        let ton = alle.iter().position(klingt);
+        let ton = alle.iter().position(|a| klingt(a) && a.cover == 0);
         let da = klang.sichtbar();
         if let Some(i) = ton
             && klang.schritt(true)

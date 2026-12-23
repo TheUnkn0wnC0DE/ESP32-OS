@@ -164,6 +164,9 @@ impl Finger {
         self.g.schritt(self.t, [None, None]);
         self.t += 700;
         std::thread::sleep(Duration::from_millis(250));
+        // Blättern malt nur die Liste neu: Schliessen und Minimieren bleiben
+        let n = kern::fenster::mit_welt(|w| w.slots.iter().flatten().filter(|z| z.name == "radio").filter_map(|z| z.fenster.as_ref()).map(|f| f.knoepfe.iter().filter(|k| k.system).count()).max());
+        assert_eq!(n, Some(2), "Knöpfe der Titelleiste");
     }
 
     fn knopf(&mut self, k: u32) {

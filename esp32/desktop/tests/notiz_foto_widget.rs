@@ -196,9 +196,9 @@ fn notiz_und_foto_per_touch() {
     bis(|| fotorahmen::KACHEL_NUMMER.load(Relaxed) == 0 && fotorahmen::kachel_pfad().is_none(), "Foto freigegeben");
     assert!(widget_mitte(Kachel::Notiz).is_none());
     // im Stil „KolibriOS“ gibt es beide nicht
-    assert!(desktop::konfig::widgets_setzen(0xC1));
+    assert!(desktop::konfig::widgets_setzen(0x1C1));
     desktop::konfig::laden();
-    assert_eq!(widgets::AN.load(Relaxed) & 0xC0, 0xC0, "nach dem Neustart noch an");
+    assert_eq!(widgets::AN.load(Relaxed) & 0x1C0, 0x1C0, "nach dem Neustart noch an");
     desktop::konfig::stil_setzen(kern::thema::OLDSCHOOL);
     bis(|| widget_mitte(Kachel::Notiz).is_none() && widget_mitte(Kachel::Foto).is_none(), "nicht im alten Stil");
     assert!(kern::neue_abstuerze().is_empty());

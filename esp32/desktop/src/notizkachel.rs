@@ -52,7 +52,7 @@ pub fn pfad() -> Option<String> {
 
 /// Überschrift und Text: Heisst die Datei wie ihre erste Zeile, steht die nur
 /// einmal da.
-fn aufteilen(name: &str, inhalt: &str) -> NotizKurz {
+pub(crate) fn aufteilen(name: &str, inhalt: &str) -> NotizKurz {
     let inhalt = inhalt.trim_start_matches('\u{FEFF}').replace('\r', "");
     let inhalt = inhalt.trim_start_matches('\n').trim_end_matches(['\u{FFFD}', '\n', ' ']);
     let stamm = name.rsplit_once('.').map_or(name, |n| n.0);

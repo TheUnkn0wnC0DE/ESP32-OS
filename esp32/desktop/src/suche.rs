@@ -5,13 +5,16 @@
 //! Ohne Eingabe stehen dort die zuletzt gestarteten Programme, mit Eingabe
 //! die passenden – nach Namen in beiden Sprachen, Anfang vor Wortanfang vor
 //! Teil des Namens – und die passenden Seiten der Einstellungen (Z81). Eine
-//! Rechnung („12*3,5“) zeigt ihr Ergebnis; antippen kopiert es.
+//! Rechnung („12*3,5“) zeigt ihr Ergebnis; antippen kopiert es. Z143: ab
+//! zwei Buchstaben auch Notizen (samt Text), Termine und Dateien
+//! ([`crate::fundus`]; nicht im Stil „KolibriOS“).
 
+use crate::fundus::{Ding, Fundus};
 use crate::shell::{Anwendung, anwendungen};
 use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use kern::sprache::t;
 use kern::sys;
-use kolibri::boxlib::{EditBox, edit_box_draw, edit_box_key, edit_box_mouse};
+use kolibri::boxlib::{ED_HOCH, EditBox, edit_box_draw, edit_box_key, edit_box_mouse};
 
 /// Höhe des Suchfensters: füllt den Platz über der Bildschirmtastatur (sie
 /// sitzt solange ganz unten: 360 − 234).
@@ -38,6 +41,8 @@ pub enum Fund {
     Seite(usize),
     /// Ergebnis einer Rechnung
     Zahl(String),
+    /// Notiz, Termin oder Datei
+    Ding(Ding),
 }
 
 impl Fund {
@@ -46,6 +51,7 @@ impl Fund {
             Fund::Programm(a) => a.programm.into(),
             Fund::Seite(i) => format!(":{}", crate::einstellungen::SEITEN[*i].1),
             Fund::Zahl(z) => format!("={z}"),
+            Fund::Ding(d) => format!("#{}", d.name),
         }
     }
     fn starten(&self) {
@@ -57,6 +63,7 @@ impl Fund {
             Fund::Zahl(z) => {
                 sys::ablage_text_setzen(z);
             }
+            Fund::Ding(d) => d.oeffnen(),
         }
     }
 }
@@ -67,7 +74,7 @@ fn klein(s: &str) -> String {
 
 /// Rang eines Namens für die Suche (`None` = passt nicht): 0 Anfang,
 /// 1 Wortanfang, 2 irgendwo.
-fn rang(name: &str, q: &str) -> Option<u8> {
+pub(crate) fn rang(name: &str, q: &str) -> Option<u8> {
     let n = klein(name);
     if n.starts_with(q) {
         Some(0)
@@ -108,8 +115,9 @@ pub fn treffer(eingabe: &str, alle: &[Anwendung], zuletzt: &[String]) -> Vec<Anw
     v.into_iter().take(MAX).map(|(_, a)| a).collect()
 }
 
-/// Programme, Seiten der Einstellungen (ab zwei Buchstaben) und Rechnung.
-fn funde(eingabe: &str, alle: &[Anwendung], zuletzt: &[String]) -> Vec<Fund> {
+/// Programme, Seiten der Einstellungen (ab zwei Buchstaben), Rechnung und was
+/// sonst passt; für zwei davon bleibt immer Platz.
+fn funde(eingabe: &str, alle: &[Anwendung], zuletzt: &[String], dinge: &[Ding]) -> Vec<Fund> {
     let mut v: Vec<Fund> = rechnen(eingabe).map(|z| Fund::Zahl(crate::rechner::formatieren(z))).into_iter().collect();
     v.extend(treffer(eingabe, alle, zuletzt).into_iter().map(Fund::Programm));
     let q = klein(eingabe.trim());
@@ -119,6 +127,9 @@ fn funde(eingabe: &str, alle: &[Anwendung], zuletzt: &[String]) -> Vec<Fund> {
                 v.push(Fund::Seite(i));
             }
         }
+        let d = crate::fundus::suchen(&q, dinge, MAX);
+        v.truncate(MAX - d.len().min(2));
+        v.extend(d.into_iter().cloned().map(Fund::Ding));
     }
     v.truncate(MAX);
     v
@@ -253,6 +264,26 @@ fn liste_zeichnen(liste: &[Fund], bw: i32) {
                     ui::z_mitte(z, x + 3, y + 57, w - 6, Schrift::Klein, t("Copy", "Kopieren"), f.text2);
                 });
             }
+            Fund::Ding(d) => {
+                // auf hellem Grund wie die Seiten der Einstellungen: kein Programm
+                let was = match d.programm() {
+                    "notizen" => Zeichen::Stift,
+                    "musik" => Zeichen::Note,
+                    "bildbetrachter" => Zeichen::Bild,
+                    _ => Zeichen::Datei,
+                };
+                sys::malen(|z| {
+                    ui::z_schleier(z, (cx - 20, y + 4, 40, 40), 12, f.fuellung);
+                    if let Ok(tag) = d.pfad.parse::<i64>() {
+                        // Termin: der Tag, wie auf einem Kalenderblatt
+                        let (_, monat, tag) = kern::zeit::datum_aus_tagen(tag);
+                        ui::z_mitte(z, cx - 20, y + 24, 40, Schrift::KleinFett, &format!("{tag}.{monat}."), kern::thema::akzent_text());
+                    } else {
+                        ui::z_zeichen(z, cx, y + 24, 24, was, kern::thema::akzent_text());
+                    }
+                    ui::z_mitte(z, x + 3, y + 57, w - 6, Schrift::Klein, &d.name, f.text);
+                });
+            }
         }
         ui::ziel(TREFFER + i as u32, (x + 1, y, w - 2, HOEHE - y - 2));
     }
@@ -275,6 +306,8 @@ fn alte_liste(liste: &[Fund], bw: i32) {
                 crate::alt::treffer_zeichnen(l, crate::alt::seiten::symbol_von(s.0), t(s.2, s.3));
             }
             Fund::Zahl(s) => crate::alt::treffer_zeichnen(l, 4, s),
+            // (hier sucht der Stil „KolibriOS“ nicht)
+            Fund::Ding(d) => crate::alt::treffer_zeichnen(l, 9, &d.name),
         }
         ui::ziel(TREFFER + i as u32, l);
     }
@@ -286,11 +319,21 @@ fn einrichten(feld: &mut EditBox, bw: i32) -> i32 {
     let f = ui::farben();
     let alt = kern::thema::oldschool();
     let rand = if alt { (0x3A7AC0, 0x8A8A8A) } else { (f.flaeche, f.flaeche) };
-    (feld.left, feld.top, feld.width) = if alt { (8, 8, (bw - 140) as u32) } else { (38, 14, (bw - 152) as u32) };
+    (feld.left, feld.top, feld.width) = if alt { (8, 8, (bw - 140) as u32) } else { (30, 5, (bw - 154) as u32) };
+    // hohes Feld mit der glatten Schrift
+    feld.flags = feld.flags & !ED_HOCH | if alt { 0 } else { ED_HOCH };
     (feld.color, feld.text_color) = (f.flaeche, 0x3000_0000 | f.text);
     feld.shift_color = kern::thema::misch(f.flaeche, kern::thema::akzent(), 90);
     (feld.focus_border_color, feld.blur_border_color) = rand;
     if alt { crate::alt::SUCHE_H } else { HOEHE }
+}
+
+/// Im leeren Feld: was sich finden lässt.
+fn platzhalter(feld: &EditBox) {
+    if feld.size == 0 && !kern::thema::oldschool() {
+        let text = t("Programs, notes, appointments, files", "Programme, Notizen, Termine, Dateien");
+        ui::text(feld.left as i32 + 17, feld.top as i32 + 20, feld.width as i32 - 30, Schrift::Text, text, ui::farben().text3);
+    }
 }
 
 /// Programm „@suche“.
@@ -329,10 +372,14 @@ pub fn programm() {
     let eingabe = |feld: &EditBox, puffer: &[u8]| String::from_utf8_lossy(&puffer[..feld.size as usize]).into_owned();
     let mut zuletzt_gezeichnet: Option<String> = None;
     let mut hoehe = einrichten(&mut feld, bw);
+    let mut fundus = (!kern::thema::oldschool()).then(Fundus::laden);
     loop {
         let jetzt = eingabe(&feld, &puffer);
-        if zuletzt_gezeichnet.as_deref() != Some(jetzt.as_str()) {
-            liste = funde(&jetzt, &alle, &crate::konfig::zuletzt_benutzt());
+        // (nicht unter dem Finger: Der Tipp träfe einen anderen Treffer)
+        let mehr = sys::maus(2) == 0 && fundus.as_mut().is_some_and(Fundus::abholen);
+        let dinge = fundus.as_ref().filter(|_| !kern::thema::oldschool()).map_or(&[][..], |f| &f.dinge);
+        if mehr || zuletzt_gezeichnet.as_deref() != Some(jetzt.as_str()) {
+            liste = funde(&jetzt, &alle, &crate::konfig::zuletzt_benutzt(), dinge);
             if kern::thema::oldschool() {
                 liste.truncate(crate::alt::SUCHE_MAX);
             }
@@ -342,12 +389,15 @@ pub fn programm() {
                     sys::knopf(0, 0, (TREFFER + i) | 0x8000_0000, 0);
                 }
                 liste_zeichnen(&liste, bw);
+                platzhalter(&feld);
                 sys::neuzeichnen(2);
                 // Review Z54: gezeichnet merken (sonst bei jedem Ereignis neu)
                 zuletzt_gezeichnet = Some(jetzt.clone());
             }
         }
-        match sys::warte_ereignis() {
+        // (solange der Fundus noch liest: nachsehen, ob er fertig ist)
+        let e = if fundus.as_ref().is_some_and(Fundus::laedt) { sys::warte_ereignis_max(10) } else { sys::warte_ereignis() };
+        match e {
             1 => {
                 let f = ui::farben();
                 let h = einrichten(&mut feld, bw);
@@ -355,7 +405,7 @@ pub fn programm() {
                     // Stil gewechselt: andere Höhe und Zahl der Treffer
                     hoehe = h;
                     sys::fenster_bewegen(0, 0, bw - 1, h - 1);
-                    liste = funde(&jetzt, &alle, &crate::konfig::zuletzt_benutzt());
+                    liste = funde(&jetzt, &alle, &crate::konfig::zuletzt_benutzt(), dinge);
                     liste.truncate(if kern::thema::oldschool() { crate::alt::SUCHE_MAX } else { MAX });
                 }
                 sys::neuzeichnen(1);
@@ -365,12 +415,13 @@ pub fn programm() {
                 } else {
                     ui::grund((0, 0, bw, HOEHE));
                     sys::malen(|z| {
-                        ui::z_schleier(z, (8, 6, bw - 124, 38), 12, (f.flaeche, 256));
+                        ui::z_schleier(z, (8, 5, bw - 124, 40), 12, (f.flaeche, 256));
                         ui::z_zeichen(z, 24, 25, 16, Zeichen::Suche, f.text2);
                     });
-                    ui::knopf(K_ZU, (bw - 108, 6, 100, 38), Art::Normal, t("Close", "Schliessen"));
+                    ui::knopf(K_ZU, (bw - 108, 5, 100, 40), Art::Normal, t("Close", "Schliessen"));
                 }
                 edit_box_draw(&mut feld);
+                platzhalter(&feld);
                 liste_zeichnen(&liste, bw);
                 sys::neuzeichnen(2);
                 zuletzt_gezeichnet = Some(jetzt);
@@ -442,7 +493,7 @@ mod tests {
         let z = ["umrechner".to_string(), "uhr".to_string()];
         assert_eq!(p(treffer(" ", &alle, &z)), ["umrechner", "uhr", "rechner", "kalender"]);
         // Seiten der Einstellungen in beiden Sprachen, Rechnung zuerst
-        let s = |q: &str| funde(q, &alle, &[]).iter().map(Fund::schluessel).collect::<Vec<_>>();
+        let s = |q: &str| funde(q, &alle, &[], &[]).iter().map(Fund::schluessel).collect::<Vec<_>>();
         assert_eq!(s("speicher"), [":storage"]);
         assert_eq!(s("disp"), [":display"]);
         assert_eq!(s("2*21"), ["=42"]);

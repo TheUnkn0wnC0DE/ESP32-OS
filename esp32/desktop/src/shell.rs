@@ -554,7 +554,7 @@ struct Platz {
 }
 
 /// Welche Widgets in ihrem Stapel oben liegen (Bits wie `widgets::AN`).
-static OBEN: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static OBEN: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(0);
 /// Dieselben Bits in den Einstellungen: Nach einem Neustart (auch nach jedem
 /// Spiel) liegt wieder oben, was der Nutzer dorthin geblättert hat.
 const SCHLUESSEL_OBEN: &str = "widget_top";
@@ -1166,12 +1166,40 @@ pub fn widget_mitte(k: crate::widgets::Kachel) -> Option<(i32, i32)> {
     Some((x + kw / 2, y + kh / 2))
 }
 
+/// Z144: Tipp auf eine Taste des Musik-Widgets: an Musik oder Radio geben und
+/// warten, bis es sich zeigt (höchstens 0,4 s).
+fn musik_getippt(p: &Platz, stand: &crate::widgets::Stand) -> bool {
+    if p.art() != crate::widgets::Kachel::Musik {
+        return false;
+    }
+    let m = sys::maus(0);
+    let punkt = ((m >> 16) as i32 - p.l.0, (m & 0xFFFF) as i32 - p.l.1);
+    // (jetzt fragen: Der gezeigte Stand ist bis zu einer Sekunde alt)
+    let Some(m) = crate::insel::medien() else { return false };
+    let Some((_, knopf)) = crate::widgets::musik_taste_bei(punkt).and_then(|i| crate::insel::tasten(&m).get(i).copied()) else {
+        // daneben: das Programm zeigen, das spielt
+        return crate::leiste::nach_vorn(m.art.programm());
+    };
+    kern::fenster::knopf_druecken(m.art.programm(), knopf);
+    for _ in 0..20 {
+        sys::warten(2);
+        if crate::insel::medien() != stand.musik {
+            break;
+        }
+    }
+    true
+}
+
 /// Z50: Programm einer Widget-Kachel starten (Akku: Einstellungen, Seite Akku).
 fn widget_starten(k: crate::widgets::Kachel) {
     let (p, arg) = k.programm();
     // Zwei Fenster mit derselben Notiz: Das eine überschriebe, was im
     // anderen steht. Die laufenden zeigen sie schon (die zuletzt geöffnete).
     if k == crate::widgets::Kachel::Notiz && crate::leiste::nach_vorn(p) {
+        return;
+    }
+    // was spielt: Musik oder Radio
+    if k == crate::widgets::Kachel::Musik && crate::insel::medien().is_some_and(|m| crate::leiste::nach_vorn(m.art.programm())) {
         return;
     }
     // Notiz und Foto: genau das öffnen, was die Kachel zeigt
@@ -1386,8 +1414,10 @@ pub fn icon() {
     };
     // ein Schreiber aus einem früheren Leben des Schreibtischs endete mit ihm
     crate::konfig::schreiber_neu();
+    let mut platz = Platzwacht { naechste: sys::zeitzaehler().wrapping_add(500), gemeldet: false };
     loop {
         crate::konfig::sichern_wenn_ruhig();
+        platz.schritt();
         match sys::warte_ereignis_max(100) {
             0 => {
                 // geblättert, und seit einer Sekunde ruht es: merken
@@ -1425,6 +1455,7 @@ pub fn icon() {
                         }
                         stand = s;
                         widgets_da = zeichnen(&stand, &ordnen, &ersatz);
+                        KACHELN.fetch_add(1, R);
                     }
                 }
             }
@@ -1503,6 +1534,19 @@ pub fn icon() {
                     match if rechts { wahl(&[]) } else { Some(0) } {
                         Some(0) => {
                             let p = lage(h, &stand).plaetze(&stand).into_iter().find(|p| p.arten[0] == k);
+                            // (nach „Öffnen“ im Menü war der Finger dort)
+                            if let Some(p) = &p
+                                && !rechts
+                                && musik_getippt(p, &stand)
+                            {
+                                // gleich zeigen, nicht erst nach einer Sekunde
+                                let s = crate::widgets::stand();
+                                if s.sichtbar() == stand.sichtbar() {
+                                    kacheln_erneuern(h, &stand, &s);
+                                    stand = s;
+                                }
+                                continue;
+                            }
                             widget_starten(p.map_or(k, |p| p.art()));
                         }
                         Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
@@ -1558,6 +1602,25 @@ pub fn icon() {
     }
 }
 
+/// Z150: zählt, wie oft sich Widgets geändert haben. Offene Glasmenüs merken
+/// sich beim Öffnen, was unter ihnen liegt, samt dem Schatten rings um die
+/// Platte – ändert es sich, holen sie es neu.
+static KACHELN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Hat sich hinter dem offenen Menü ein Widget geändert, und liegt gerade
+/// kein Finger auf dem Schirm (er hielte einen Knopf, der neu entsteht)?
+pub(crate) fn dahinter_neu(stand: &mut u32) -> bool {
+    let jetzt = KACHELN.load(R);
+    *stand != jetzt && sys::maus(2) & 1 == 0 && {
+        *stand = jetzt;
+        true
+    }
+}
+
+pub(crate) fn dahinter() -> u32 {
+    KACHELN.load(R)
+}
+
 /// Z81: Nur die Widget-Kacheln neu zeichnen, deren Inhalt sich geändert hat
 /// (jede Minute die Uhr) – der übrige Schreibtisch bleibt stehen.
 fn kacheln_erneuern(h: i32, alt: &crate::widgets::Stand, neu: &crate::widgets::Stand) {
@@ -1567,6 +1630,7 @@ fn kacheln_erneuern(h: i32, alt: &crate::widgets::Stand, neu: &crate::widgets::S
             p.malen(neu, kulisse.as_deref());
         }
     }
+    KACHELN.fetch_add(1, R);
 }
 
 /// Z55: Modus „Anordnen“ verlassen (Maske wie sonst, keine Zeichenfläche).
@@ -1665,6 +1729,36 @@ pub fn meldung() {
 
 /// Systemdienste, die nach einem Absturz neu gestartet werden.
 pub const DIENSTE: [&str; 3] = ["@icon", "@taskbar", "@tastatur"];
+
+/// Z145: Ist der interne Speicher fast voll, gehen Einstellungen, Notizen
+/// und Lesezeichen verloren – das soll man erfahren, bevor es geschieht.
+struct Platzwacht {
+    /// nächster Blick (1/100 s)
+    naechste: u32,
+    gemeldet: bool,
+}
+
+/// Unter so viel freiem Platz kommt die Meldung, darüber gilt er wieder als
+/// frei (sonst meldete sie sich an der Grenze immer wieder).
+const PLATZ_KNAPP: (u64, u64) = (24 << 10, 48 << 10);
+
+impl Platzwacht {
+    /// Einmal in der Minute nachsehen.
+    fn schritt(&mut self) {
+        let jetzt = sys::zeitzaehler();
+        if (jetzt.wrapping_sub(self.naechste) as i32) < 0 {
+            return;
+        }
+        self.naechste = jetzt.wrapping_add(6000);
+        let Some((gesamt, frei)) = kern::datei::speicherplatz("/sys") else { return };
+        if gesamt == 0 || frei >= PLATZ_KNAPP.1 {
+            self.gemeldet = false;
+        } else if frei < PLATZ_KNAPP.0 && !core::mem::replace(&mut self.gemeldet, true) {
+            let text = kern::sprache::t("Storage almost full\nSettings and notes may not be saved.", "Speicher fast voll\nEinstellungen und Notizen gehen vielleicht verloren.");
+            let _ = kern::datei::starten("/sys/@notify", &format!("\"{text}\" -tqW >einstellungen storage"));
+        }
+    }
+}
 
 /// Wächter (läuft in der Anzeigeschleife, nicht als Programm – so überlebt
 /// er jeden Programmabsturz): meldet Abstürze aller Programme und startet

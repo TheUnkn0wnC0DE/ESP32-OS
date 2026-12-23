@@ -5,6 +5,7 @@
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
+use pudding_core::sprache::t;
 use spatz::math::{Vec3, floor, sqrt};
 
 pub const GX: i32 = 128;
@@ -86,21 +87,21 @@ impl Block {
 
     pub fn name(self) -> &'static str {
         match self {
-            Block::Luft => "LUFT",
-            Block::Gras => "GRAS",
-            Block::Erde => "ERDE",
-            Block::Stein => "STEIN",
+            Block::Luft => t("AIR", "LUFT"),
+            Block::Gras => t("GRASS", "GRAS"),
+            Block::Erde => t("DIRT", "ERDE"),
+            Block::Stein => t("STONE", "STEIN"),
             Block::Sand => "SAND",
-            Block::Wasser => "WASSER",
-            Block::Stamm => "BAUMSTAMM",
-            Block::Laub => "LAUB",
-            Block::Bretter => "BRETTER",
-            Block::Ziegel => "ZIEGEL",
-            Block::Glas => "GLAS",
-            Block::Schnee => "SCHNEE",
-            Block::Kies => "KIES",
-            Block::Lampe => "LAMPE",
-            Block::Fels => "URGESTEIN",
+            Block::Wasser => t("WATER", "WASSER"),
+            Block::Stamm => t("LOG", "BAUMSTAMM"),
+            Block::Laub => t("LEAVES", "LAUB"),
+            Block::Bretter => t("PLANKS", "BRETTER"),
+            Block::Ziegel => t("BRICKS", "ZIEGEL"),
+            Block::Glas => t("GLASS", "GLAS"),
+            Block::Schnee => t("SNOW", "SCHNEE"),
+            Block::Kies => t("GRAVEL", "KIES"),
+            Block::Lampe => t("LAMP", "LAMPE"),
+            Block::Fels => t("BEDROCK", "URGESTEIN"),
         }
     }
 

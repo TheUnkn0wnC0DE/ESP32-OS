@@ -455,7 +455,7 @@ pub(crate) fn widget_zeichnen(z: &mut Zeichner<'_>, art: crate::widgets::Kachel,
             gross(z, Schrift::Riesig, x0 + 68, y + 6, &format!("{p} %"), WEISS);
         }
         // gibt es im alten Stil nicht
-        Kachel::Termin | Kachel::Monat | Kachel::Notiz | Kachel::Foto => {}
+        Kachel::Termin | Kachel::Monat | Kachel::Notiz | Kachel::Foto | Kachel::Musik => {}
         Kachel::Wecker => {
             let y = y + (h - 36).max(0) / 2;
             let m = s.wecker.unwrap_or(0);

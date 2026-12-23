@@ -80,6 +80,7 @@ fn widget_name(k: Kachel) -> &'static str {
         Kachel::Monat => "month",
         Kachel::Notiz => "note",
         Kachel::Foto => "photo",
+        Kachel::Musik => "music",
     }
 }
 

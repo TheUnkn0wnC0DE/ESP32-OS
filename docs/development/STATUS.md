@@ -9,6 +9,40 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 23.12. (Nachmittag) – Musik, Notizen, Suche, Spiele auf Englisch (Z136–Z150)
+
+- Neu: Musik mit Titel, Interpret und Cover, Spulen am Balken, Titelliste
+  (Z137–Z139), Seite „Ton“ mit vier Wecktönen (Z140), Notizen auf Glas, die
+  sich selbst speichern (Z141), Zeichen in den Menüs (Z142), Suche nach
+  Notizen, Terminen und Dateien (Z143), Musik-Widget (Z144), Hinweis bei
+  fast vollem Speicher (Z145), Spiele in der Sprache des Systems (Z146).
+  Alle am Guition geprüft; Nachweise im PLAN.
+- **Fehler, der schon im Stand Z135 steckt (Z147):** Nach dem Blättern in
+  Musik, Radio oder Nachrichten gingen Schliessen und Minimieren nicht mehr.
+  Behoben im Kern. Der Waveshare hat noch den Stand Z135.
+- Dazu Namen neuer Notizen mit Zahl statt „(Copy)“ (Z148) und ein möglicher
+  Absturz durch riesige Bildbreiten aus C-Programmen (Z149).
+- Offene Menüs holen ihr Glas neu, wenn sich dahinter ein Widget ändert (Z150).
+- **Lehre:** Ein Tipp, der am Gerät nichts tut, ist erst dann ein Fehler des
+  Ablaufs, wenn es belegt ist. Beim ersten Lauf hielt ich ihn dafür; der
+  Messlauf mit der Knopfliste des Fensters zeigte den echten Fehler.
+- **Lehre:** Fotos und Autopilot laufen nach derselben Uhr, sie steht während
+  jeder Übertragung still (1,6 s). Laufzeit einer Szene = letzter Schritt
+  + 1,6 s je Foto + 6 s.
+- **Lehre:** `uebertragen.py` kennt nur Dateien, die im Git des Arbeitsbaums
+  stehen: neue Dateien vorher `git add`.
+- README: neue Bilder im heutigen Aussehen.
+- Abbilder: Waveshare 5 958 320 von 6 225 920 Byte, Guition 5 949 680 von
+  6 094 848 Byte.
+- **Testreihe zu Z136–Z150:** 64 Bit: kern 110, kolibri 37, desktop 350,
+  pudding-core 63, netsurf 80; 32 Bit: kern 110, kolibri 42, desktop 282,
+  netsurf 90. Der erste Durchgang hatte vier rote Tests: ein neues Bild im
+  Ordner, dessen Bilder zwei Tests zählen; ein altes Vergleichsbild des
+  Kontextmenüs; ein neuer Testschritt, der den Zustand für den nächsten
+  verstellte. Danach liefen die Desktop-Tests nochmals ganz; dabei war nur
+  `solitaer` rot, weil zwei Reihen gleichzeitig liefen und er eine halbe
+  Sekunde zusah. Er wartet jetzt auf den Zug und ist grün.
+
 ## 23.12. (Morgen) – Ordner, Tempotest, Tastatur, Uhr, Spiele (Z124–Z135)
 
 - Neu: Wetter und Nachrichten ohne WLAN (Z124), Ordner auf dem Desktop
@@ -29,14 +63,6 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Testwerte): Einstellungen, Speicher-Journal und Netze vorher gesichert
   (`sicherung/waveshare_20261223c`, nur lokal) und nach dem Start noch da,
   „Desktop bereit“ nach 515 ms, WLAN verbunden, kein Absturz.
-- **Nächste Runde (Z136–Z144)**, nur im lokalen Arbeitsbaum `wt_test`: Seite
-  „Ton“ mit Wecktönen, Musik mit Cover, Spulen, Titelliste, gepackte Texte,
-  Notizen auf Glas, Zeichen in den Menüs, Suche nach Notizen, Terminen und
-  Dateien, Musik-Widget. Review der Musik-Runde behoben (21
-  Befunde, siehe PLAN). Auf dem PC grün; vor dem
-  Übernehmen noch: Szenen `cover` und `musikwidget` am Guition (`PRESSE_COVER` = MP3 aus
-  `werkzeuge/test_cover.py`), Szene `pudding`, ganze Testreihe,
-  CHANGELOG und README.
 - **Lehre:** Der Autopilot speist Finger hinter dem Touch-Treiber ein. Was
   `main.rs` und `touch.rs` mit echten Fingern machen, prüft er nicht; dafür
   gibt es `Chip` in `desktop/tests/tastatur_finger.rs`.

@@ -327,7 +327,8 @@ impl Platte {
             // eine Zeile steht mittig neben dem Symbol
             let oben = (h - self.zeilen.len() as i32 * ZEILE) / 2 + ZEILE / 2;
             for (i, (s, stil)) in self.zeilen.iter().enumerate() {
-                let farbe = if i > 0 && n.titel { f.text2 } else { f.text };
+                // (auch ein Titel über zwei Zeilen bleibt ein Titel)
+                let farbe = if n.titel && !matches!(stil, Schrift::KleinFett) { f.text2 } else { f.text };
                 ui::z_text(z, links + text_x(n), oben + i as i32 * ZEILE, BREITE, *stil, s, farbe);
             }
             if self.taste > 0 {
@@ -389,6 +390,9 @@ pub fn programm() {
         sys::ende();
     }
     merken(&n);
+    if !n.eigen {
+        crate::toene::hinweis();
+    }
     // Im Stil „KolibriOS“ schliesst ein Tipp wie früher nur; allein der
     // Hinweis auf die anderen Stile führt in die Einstellungen
     if kern::thema::oldschool() && !n.ziel.starts_with("einstellungen ") {

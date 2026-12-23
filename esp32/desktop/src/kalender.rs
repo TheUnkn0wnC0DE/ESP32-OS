@@ -361,6 +361,14 @@ pub fn programm() {
     let (mut j, mut m) = heute().map_or((2026, 1), |(j, m, _)| (j, m));
     let mut termine = crate::termine::alle();
     let mut tag: Option<Tag> = None;
+    // Z143: Argument = Tag seit 1970 (Treffer der Suche)
+    if let Ok(t) = kern::argumente().trim().parse::<i64>()
+        && (0..100_000).contains(&t)
+    {
+        let d;
+        (j, m, d) = kern::zeit::datum_aus_tagen(t);
+        tag = Some(Tag { d, oben: 0, loeschen: None, meldung: None });
+    }
     // Wischen: Summe der Scrollschritte einer Bewegung, ein Wechsel je Bewegung
     let (mut wisch, mut wisch_t, mut fertig) = (0i32, 0u32, false);
     loop {

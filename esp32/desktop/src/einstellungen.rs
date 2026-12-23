@@ -40,6 +40,9 @@ pub const LAYOUT: u32 = 70;
 pub const DREHEN: u32 = 62;
 /// Z85: Glas-Insel in der Taskleiste
 pub const INSEL: u32 = 63;
+/// Z140: Weckton (Reihe `toene::NAMEN`); leise beginnen, Tasten, Mitteilungen.
+pub const WECKTON: u32 = 400;
+pub const TON: u32 = 64;
 /// Sprache: 80 Englisch, 81 Deutsch.
 pub const SPRACHE: u32 = 80;
 /// „Licht aus nach“ 90 + i, „Ruhezustand nach“ 100 + i.
@@ -57,7 +60,7 @@ pub const ZURUECKHOLEN: u32 = 166;
 pub const AUTO_SICHERN: u32 = 167;
 /// Z50: Widgets an/aus (170 + Index in `widgets::ALLE`).
 pub const WIDGET: u32 = 170;
-pub const WETTER_ORT: u32 = 178;
+pub const WETTER_ORT: u32 = 180;
 /// Z51/Z67: Always-on (185 aus, 186 Uhr, 187 Fotos), PIN, jetzt sperren.
 pub const ALWAYS_ON: u32 = 185;
 pub const PIN: u32 = 182;
@@ -319,7 +322,14 @@ fn aufbau(z: &Zustand) -> Vec<Zeile> {
         }
         Seite::Ton => {
             v.push(Zeile::Regler { name: t("Volume", "Lautstärke"), wert: konfig::LAUTSTAERKE.load(Relaxed), min: 0, max: 10, links: Zeichen::LautsprecherAus, rechts: Zeichen::Lautsprecher });
-            v.push(Zeile::Text(t("A short tone plays when you let go.", "Beim Loslassen erklingt ein kurzer Ton.").into()));
+            if thema::oldschool() {
+                v.push(Zeile::Text(t("A short tone plays when you let go.", "Beim Loslassen erklingt ein kurzer Ton.").into()));
+                return v;
+            }
+            use crate::toene::{ANSCHWELLEN, HINWEISTON, NAMEN, TASTENTON, WECKTON as TON_NR};
+            v.push(Zeile::Wahl { id: WECKTON, name: t("Alarm and timer", "Wecker und Timer"), texte: NAMEN.iter().map(|n| t(n.0, n.1).into()).collect(), gewaehlt: Some(usize::from(TON_NR.load(Relaxed))), aktiv: true });
+            let schalter = [(t("Start quietly, get louder", "Leise beginnen, lauter werden"), &ANSCHWELLEN), (t("Keyboard clicks", "Tastatur klickt"), &TASTENTON), (t("Sound for notifications", "Ton bei Mitteilungen"), &HINWEISTON)];
+            v.extend(schalter.iter().zip(TON..).map(|((name, an), id)| Zeile::Schalter { id, name, an: an.load(Relaxed) }));
         }
         Seite::Energie => energie(&mut v),
         Seite::Akku => match konfig::AKKU.load(Relaxed) {
@@ -1153,6 +1163,10 @@ fn knopf(z: &mut Zustand, k: &mut Kleinbilder, id: u32) {
         z.meldung = gespeichert(konfig::ruhe_nach_setzen(konfig::RUHE_WAHL[i]));
     } else if let Some(i) = in_reihe(ALWAYS_ON, 3) {
         always_on(z, i);
+    } else if let Some(i) = in_reihe(WECKTON, crate::toene::NAMEN.len()) {
+        z.meldung = gespeichert(konfig::weckton_setzen(i as u8));
+    } else if let Some(i) = in_reihe(TON, 3) {
+        z.meldung = gespeichert(konfig::ton_umschalten(i));
     } else if let Some(i) = in_reihe(LAYOUT, 2) {
         z.meldung = gespeichert(konfig::layout_setzen([crate::tastatur::Layout::Ch, crate::tastatur::Layout::Us][i]));
     } else if let Some(i) = in_reihe(FELD_PLUS, FELDER) {
@@ -1345,7 +1359,9 @@ pub fn programm() {
     seite_oeffnen(&mut z, &mut k, seite_von(&wunsch));
     zum_abschnitt(&mut z, abschnitt_von(&wunsch));
     // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen, Regler)
-    sys::maske(0x27);
+    // Finger nur, solange das Fenster vorn ist: Der Regler hat keinen Knopf und
+    // verstellte sich sonst unter dem Fenster davor
+    sys::maske(0x8000_0027);
     let mut wlan_zustand = kern::wlan::zustand();
     let mut zug = Zug::neu((0, 0, 0, 0));
     let mut haelt: Option<u8> = None;
@@ -1509,6 +1525,8 @@ mod tests {
             (ALWAYS_ON, 3),
             (UHRSTIL, crate::uhrstile::NAMEN.len()),
             (LAYOUT, 2),
+            (WECKTON, crate::toene::NAMEN.len()),
+            (TON, 3),
             (FELD_PLUS, FELDER),
             (FELD_MINUS, FELDER),
             (SPRACHE, 2),

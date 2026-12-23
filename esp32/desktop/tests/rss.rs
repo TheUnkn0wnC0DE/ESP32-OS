@@ -96,6 +96,9 @@ impl Finger {
         self.g.schritt(self.t, [None, None]);
         self.t += 700;
         std::thread::sleep(Duration::from_millis(250));
+        // Blättern malt nur die Liste neu: Schliessen und Minimieren bleiben
+        let n = kern::fenster::mit_welt(|w| w.slots.iter().flatten().filter(|z| z.name == "rss").filter_map(|z| z.fenster.as_ref()).map(|f| f.knoepfe.iter().filter(|k| k.system).count()).max());
+        assert_eq!(n, Some(2), "Knöpfe der Titelleiste");
     }
 }
 
@@ -210,10 +213,13 @@ fn nachrichten_per_touch() {
     f.wischen((320, 270), (320, 130));
     bis(|| !rss::zuletzt().ends_with("Text 0"), "im Text geblättert");
     foto("z59_meldung_weiter");
-    // 64 Bit: kein Browser → Meldung statt Absturz
-    f.tippen(knopf(rss::K_BROWSER));
-    bis(|| rss::meldung() == "No browser on this device", "ohne Browser eine Meldung");
-    foto("z59_ohne_browser");
+    // 64 Bit: kein Browser → Meldung statt Absturz (32 Bit hat einen, er
+    // käme als Fenster davor)
+    if cfg!(target_pointer_width = "64") {
+        f.tippen(knopf(rss::K_BROWSER));
+        bis(|| rss::meldung() == "No browser on this device", "ohne Browser eine Meldung");
+        foto("z59_ohne_browser");
+    }
     f.tippen(knopf(rss::K_ZURUECK));
     bis(|| rss::zuletzt().contains("offen None"), "zurück zur Liste");
     assert!(rss::meldung().is_empty(), "die Meldung ist weg");
