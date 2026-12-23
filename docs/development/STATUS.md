@@ -19,7 +19,14 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Alle am Guition geprüft; Nachweise im PLAN.
 - **Fehler, der schon im Stand Z135 steckt (Z147):** Nach dem Blättern in
   Musik, Radio oder Nachrichten gingen Schliessen und Minimieren nicht mehr.
-  Behoben im Kern. Der Waveshare hat noch den Stand Z135.
+  Behoben im Kern.
+- **Dauerlauf mit dem ganzen Stand (Z150) am Guition:** 40 min, 477
+  Programmstarts durch alle Stile, kein Absturz, Speicher je Runde gleich
+  (`docs/nachweise/z81/guition_dauerlauf_z150.txt`).
+- **Drittes Update auf dem Waveshare** (Stand Z150, ohne Autopilot und
+  Testwerte): vorher gesichert (`sicherung/waveshare_20261223d`, nur lokal),
+  Einstellungen und Netze nach dem Start noch da, „Desktop bereit“ nach
+  825 ms, WLAN verbunden, kein Absturz.
 - Dazu Namen neuer Notizen mit Zahl statt „(Copy)“ (Z148) und ein möglicher
   Absturz durch riesige Bildbreiten aus C-Programmen (Z149).
 - Offene Menüs holen ihr Glas neu, wenn sich dahinter ein Widget ändert (Z150).

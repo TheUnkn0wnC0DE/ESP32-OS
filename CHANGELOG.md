@@ -34,9 +34,7 @@
 - **Sounds (new):** Settings > Sound offers four alarm sounds to listen to, an alarm that starts quietly and gets louder, keyboard clicks and a sound for notifications (the last three are off at first).
 - **Menus** have symbols, and what deletes something is red. In Liquid Glass and Plain.
 - **Storage almost full (new):** a notification tells you when less than 24 KB of the internal storage is left. Tap it to open the storage page.
-- **Fixed:** after scrolling the list in Music, Internet radio or News, the close and minimise buttons did nothing until the window was redrawn.
 - **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
-- **Fixed:** when a widget changed behind the open start menu, a strip of the old text stayed next to the menu.
 - **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
 - **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.
