@@ -693,7 +693,7 @@ fn ergebnis_zeichnen(s: &Spiel, sekunden: u32, beste: u32, rekord: bool) {
 
 fn zeichnen(s: &Spiel, tisch: &mut Tisch, formen: &Formen, sekunden: u32, beste: u32, rekord: bool) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Solitaire", "Solitär")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Solitaire", "Solitär"));
     ui::seite();
     tisch.gezeigt = None;
     tisch.zeichnen(s, formen);

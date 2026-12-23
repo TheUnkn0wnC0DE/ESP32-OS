@@ -129,9 +129,10 @@ fn widgets_per_touch() {
     f.tippen(knopf_e(WIDGET + 1));
     bis(|| widgets::AN.load(Relaxed) & Kachel::Wetter.bit() == 0, "Wetter-Widget aus");
     foto("z50_einstellungen");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
-    // 1 + 4 + 8 + 16 (Termin, neu dazu) + 32 (Merker)
-    assert!(ini.contains("widgets=61"), "{ini}");
+    // 1 + 4 + 8 + 16 (Termin, neu dazu) + 32 (Merker); die Datei folgt dem
+    // Schalter kurz danach
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    bis(|| ini().contains("widgets=61"), "widgets=61 in der Datei");
     schliessen(&mut f, "Settings");
 
     // Desktop ohne Wetter-Kachel, Akku rückt nach oben
@@ -155,7 +156,30 @@ fn widgets_per_touch() {
     f.tippen(desktop::shell::widget_mitte(Kachel::Termin).unwrap());
     bis(|| offen("Calendar"), "Kalender offen");
     schliessen(&mut f, "Calendar");
+    // Z92: Monatsblatt in den Einstellungen einschalten: zwei Zeilen hoch,
+    // die Tage mit Terminen sind markiert, ein Tipp öffnet den Kalender
+    assert!(widgets::stand().monat.is_none(), "aus, bis man es einschaltet");
+    assert!(kern::datei::starten("/sys/einstellungen", "style") > 0);
+    bis(|| offen("Settings"), "Einstellungen offen");
+    std::thread::sleep(Duration::from_millis(400));
+    f.tippen(knopf_e(WIDGET + 5));
+    bis(|| widgets::AN.load(Relaxed) & Kachel::Monat.bit() != 0, "Monat an");
+    // in der Datei steht das Monatsblatt bei 64 (32 ist der Merker)
+    bis(|| ini().contains("widgets=125"), "widgets=125 in der Datei");
+    schliessen(&mut f, "Settings");
+    bis(|| desktop::shell::widget_mitte(Kachel::Monat).is_some(), "Monatsblatt");
+    assert_eq!(widgets::stand().monat, Some((heute, 1 << 19 | 1 << 20)));
+    std::thread::sleep(Duration::from_millis(1500));
+    foto("z92_monat");
+    f.tippen(desktop::shell::widget_mitte(Kachel::Monat).unwrap());
+    bis(|| offen("Calendar"), "Kalender offen");
+    schliessen(&mut f, "Calendar");
+    // nach einem Neustart gilt es weiter
+    widgets::AN.store(0, Relaxed);
+    desktop::konfig::laden();
+    assert_eq!(widgets::AN.load(Relaxed), 0x3D);
     // im Stil „KolibriOS“ gibt es sie nicht
     desktop::konfig::stil_setzen(kern::thema::OLDSCHOOL);
     bis(|| desktop::shell::widget_mitte(Kachel::Termin).is_none(), "alter Stil ohne Termin");
+    assert!(desktop::shell::widget_mitte(Kachel::Monat).is_none(), "und ohne Monatsblatt");
 }

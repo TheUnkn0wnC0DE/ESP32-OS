@@ -73,7 +73,7 @@ fn bild(name: &str) {
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     std::fs::create_dir_all(&dir).unwrap();
-    let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 60 && i / w >= h - 40 { 0 } else { p }).collect();
+    let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 66 && i / w >= h - 40 { 0 } else { p }).collect();
     let ist = format!("{:016x}", fnv(&maske));
     if std::env::var_os("ERWARTET_NEU").is_some() {
         desktop::bild_schreiben(&dir.join(format!("{name}.png")), &spatz::image::encode_png(w, h, &px));

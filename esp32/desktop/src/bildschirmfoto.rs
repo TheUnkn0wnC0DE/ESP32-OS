@@ -72,7 +72,7 @@ pub fn programm() {
     match aufnehmen() {
         Ok((pfad, n)) => {
             sys::debug_text(&format!("Screenshot: {pfad} ({n} Bytes, gelesen und geprüft)\n"));
-            melden(t("Screenshot", "Bildschirmfoto"), &format!("{}\n{pfad}", t("Saved:", "Gespeichert:")));
+            crate::notify::gespeichert(t("Screenshot", "Bildschirmfoto"), t("Screenshot saved", "Bildschirmfoto gespeichert"), &pfad);
         }
         Err(f) => {
             sys::debug_text(&format!("Screenshot: Fehler {f}\n"));

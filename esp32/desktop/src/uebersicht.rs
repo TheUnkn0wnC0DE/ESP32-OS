@@ -337,7 +337,7 @@ pub fn programm() {
                     Some((i, false)) => {
                         // nach vorn holen: unter der Übersicht, dann fahren
                         // alle an ihren Platz
-                        sys::minimieren(2, u.karten[i].slot as u32);
+                        crate::leiste::fenster_nach_vorn(u.karten[i].slot);
                         if u.karten[i].minimiert
                             && let Some(l) = vorschau::lage(u.karten[i].slot)
                         {
@@ -355,7 +355,7 @@ pub fn programm() {
         for i in schliessen {
             // wie der Tipp auf das Kreuz: das Programm schliesst selbst
             let slot = u.karten[i].slot;
-            kern::fenster::knopf_druecken_in(slot, 1);
+            crate::leiste::schliessen(slot);
             geht.push((slot, sys::zeitzaehler()));
         }
         // Fenster dazu oder weg?

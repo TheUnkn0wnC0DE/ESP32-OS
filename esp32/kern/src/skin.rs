@@ -219,6 +219,7 @@ pub fn anwenden(d: &[u8], s: i32) -> Result<(), &'static str> {
     crate::prozess::kern_abschnitt(|| {
         fenster::mit_welt(|w| {
             w.skin = skin;
+            crate::fenster::lage_neu();
             for (i, &c) in sd.farben.iter().enumerate() {
                 w.farben[i] = c;
             }

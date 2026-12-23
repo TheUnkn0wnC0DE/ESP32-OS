@@ -13,6 +13,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 use kern::sprache::t;
 use crate::ui::{self, Lage, Schrift, Zeichen};
+use crate::uhrstile;
 use kern::glas::{Kulisse, Material};
 use kern::grafik::{Puffer, Zeichner};
 use kern::sys;
@@ -187,19 +188,25 @@ pub fn knopf_mitte(id: u32) -> (i32, i32) {
     (x + kw / 2, y + kh / 2)
 }
 
+/// Mitte der Spalte mit Datum, Karte und Knöpfen: neben einer grossen Uhr
+/// rechts davon.
+fn mitte_x(w: i32) -> i32 {
+    if uhrstile::links(uhrstile::gewaehlt()) { w - 200 } else { w / 2 }
+}
+
 fn entsperren_lage(w: i32, h: i32) -> Lage {
-    (w / 2 - 110, h - 98, 220, 50)
+    (mitte_x(w) - 110, h - 98, 220, 50)
 }
 
 /// Stopp und Schlummern nebeneinander, an der Stelle der Zustandskapsel.
 fn klingel_lage(w: i32, id: u32) -> Lage {
-    (if id == K_STOPP { w / 2 - 196 } else { w / 2 + 8 }, 194, 188, 56)
+    (mitte_x(w) + if id == K_STOPP { -196 } else { 8 }, 194, 188, 56)
 }
 
 /// Karte für Musik und Radio, an der Stelle der Zustandskapsel, und ihre
 /// Tasten.
 fn medien_lage(w: i32) -> Lage {
-    (w / 2 - 190, 190, 380, 60)
+    (mitte_x(w) - 190, 190, 380, 60)
 }
 
 fn medien_taste(w: i32, i: i32) -> Lage {
@@ -409,7 +416,7 @@ fn zeichnen(z: &mut Zustand) {
             }
             None => {
                 p = Puffer::neu(w.max(1) as usize, h.max(1) as usize, 0);
-                schwarze_uhr(&mut p, w, h, &s, &zeit, &datum, termin.as_deref(), &teile);
+                schwarze_uhr(&mut p, w, h, &s, &datum, termin.as_deref(), &teile);
             }
         }
     } else {
@@ -420,7 +427,7 @@ fn zeichnen(z: &mut Zustand) {
         if z.pin.is_some() {
             pin_zeichnen(&mut m, z, w, h, k.as_ref(), &mut knoepfe);
         } else {
-            wach_zeichnen(&mut m, w, h, k.as_ref(), &zeit, &datum, termin.as_deref(), &teile, &mut knoepfe);
+            wach_zeichnen(&mut m, w, h, k.as_ref(), (&zeit, minute_des_tages(&s)), &datum, termin.as_deref(), &teile, &mut knoepfe);
         }
     }
     sys::neuzeichnen(1);
@@ -430,6 +437,10 @@ fn zeichnen(z: &mut Zustand) {
         ui::ziel(id, l);
     }
     sys::neuzeichnen(2);
+}
+
+fn minute_des_tages(s: &crate::widgets::Stand) -> Option<u32> {
+    s.minute.map(|l| (l.rem_euclid(86_400) / 60) as u32)
 }
 
 /// Z79 Bilderrahmen: Uhr klein unten links auf einem Schatten.
@@ -457,28 +468,59 @@ fn foto_uhr(p: &mut Puffer, w: i32, h: i32, s: &crate::widgets::Stand, zeit: &st
 
 /// Always-on: Grau auf Schwarz, der Block wandert jede Minute.
 #[allow(clippy::too_many_arguments)]
-fn schwarze_uhr(p: &mut Puffer, w: i32, h: i32, s: &crate::widgets::Stand, zeit: &str, datum: &str, termin: Option<&str>, teile: &[Teil]) {
-    let block_h = 66 + 62 + if termin.is_some() { 24 } else { 0 };
+fn schwarze_uhr(p: &mut Puffer, w: i32, h: i32, s: &crate::widgets::Stand, datum: &str, termin: Option<&str>, teile: &[Teil]) {
+    let uhr = uhrstile::gewaehlt();
+    // Höhe der Uhr
+    let uh = match uhr {
+        uhrstile::KRAEFTIG | uhrstile::SCHLANK => 66,
+        uhrstile::WORTE => 150,
+        _ => 2 * uhrstile::R_IMMER,
+    };
+    let block_h = uh + 62 + if termin.is_some() { 24 } else { 0 };
     let (dx, dy) = versatz(s.minute.unwrap_or(0) / 60, w / 3, h - block_h - 60);
     let (cx, y) = (w / 2 + dx, (h - block_h) / 2 + dy);
     let mut z = Zeichner::neu(p);
-    mitte(&mut z, cx, y + 32, Schrift::UhrGross, zeit, 0xA8B0BC);
-    mitte(&mut z, cx, y + 90, Schrift::Text, datum, 0x7C8694);
-    teile_zeichnen(&mut z, teile, cx - teile_breite(teile, 18) / 2, y + 116, 18, 0x7C8694, false);
+    uhrstile::zeichnen(&mut z, uhr, (cx, y + uh / 2 - 1), minute_des_tages(s), uhrstile::R_IMMER, uhrstile::Farben { text: 0xA8B0BC, blass: 0x363E4A, akzent: 0x7C8694 });
+    mitte(&mut z, cx, y + uh + 24, Schrift::Text, datum, 0x7C8694);
+    teile_zeichnen(&mut z, teile, cx - teile_breite(teile, 18) / 2, y + uh + 50, 18, 0x7C8694, false);
     if let Some(t) = termin {
         // darf nicht über den Rand, wenn der Block wandert
         let b = kern::glatt::breite(Schrift::KleinFett, t).min(w - 16);
-        ui::z_text(&mut z, (cx - b / 2).clamp(8, (w - b - 8).max(8)), y + 140, w - 16, Schrift::KleinFett, t, 0x7C8694);
+        ui::z_text(&mut z, (cx - b / 2).clamp(8, (w - b - 8).max(8)), y + uh + 74, w - 16, Schrift::KleinFett, t, 0x7C8694);
     }
 }
 
 /// Wach und gesperrt: Datum, grosse Glasziffern, Kapsel mit Termin und
 /// Zustand (klingelt der Wecker: Stopp und Schlummern), Entsperren.
 #[allow(clippy::too_many_arguments)]
-fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, zeit: &str, datum: &str, termin: Option<&str>, teile: &[Teil], knoepfe: &mut Vec<(u32, Lage)>) {
-    let cx = w / 2;
-    mitte(z, cx, 40, Schrift::Titel, datum, WEISS);
-    z_grosse_uhr(z, cx, 66, zeit, k);
+fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, (zeit, minute): (&str, Option<u32>), datum: &str, termin: Option<&str>, teile: &[Teil], knoepfe: &mut Vec<(u32, Lage)>) {
+    let cx = mitte_x(w);
+    if uhrstile::links(uhrstile::gewaehlt()) {
+        // neben der grossen Uhr: das Datum über Karte und Knopf
+        mitte(z, cx, 122, Schrift::Gross, datum, WEISS);
+    } else {
+        mitte(z, cx, 40, Schrift::Titel, datum, WEISS);
+    }
+    let uhr = uhrstile::gewaehlt();
+    if uhr == uhrstile::KRAEFTIG {
+        z_grosse_uhr(z, cx, 66, zeit, k);
+    } else {
+        let r = uhrstile::R_SPERRE;
+        let (ux, uy) = if uhrstile::links(uhr) { (28 + r, h / 2 - 8) } else { (cx, 116) };
+        let rund = matches!(uhr, uhrstile::ZEIGER | uhrstile::RING);
+        if rund {
+            z_flaeche(z, (ux - r, uy - r, 2 * r, 2 * r), r, k);
+        }
+        let farben = uhrstile::Farben { text: WEISS, blass: 0x7083AE, akzent: kern::thema::misch(kern::thema::akzent(), WEISS, 120) };
+        match zeit.split_once(':') {
+            // zwei Zeilen der grossen Glasziffern
+            Some((std, min)) if uhr == uhrstile::GESTAPELT => {
+                z_grosse_uhr(z, ux, uy - r, std, k);
+                z_grosse_uhr(z, ux, uy + 8, min, k);
+            }
+            _ => uhrstile::zeichnen(z, uhr, (ux, uy), minute, if rund { r - 10 } else { r }, farben),
+        }
+    }
     if klingelt() {
         for (id, text) in [(K_STOPP, t("Stop", "Stoppen")), (K_SCHLUMMERN, t("Snooze", "Schlummern"))] {
             let l = klingel_lage(w, id);
@@ -494,7 +536,10 @@ fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, zeit
         // Musik oder Radio: Karte mit Tasten, Zustand und Termin nach oben
         teile_zeichnen(z, teile, w - 18 - teile_breite(teile, TEILE_LUFT), 24, TEILE_LUFT, WEISS, true);
         if let Some(t) = termin {
-            ui::z_text(z, 20, 24, cx - 20 - kern::glatt::breite(Schrift::Titel, datum) / 2 - 14, Schrift::KleinFett, t, WEISS);
+            // bis zum Datum in der Mitte bzw. bis zu den Zustandsteilen
+            let bis_datum = cx - 20 - kern::glatt::breite(Schrift::Titel, datum) / 2 - 14;
+            let bis_teile = w - 18 - teile_breite(teile, TEILE_LUFT) - 20 - 24;
+            ui::z_text(z, 20, 24, bis_datum.min(bis_teile), Schrift::KleinFett, t, WEISS);
         }
         let l = medien_lage(w);
         z_flaeche(z, l, 22, k);
@@ -511,7 +556,7 @@ fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, zeit
         }
     } else {
         // eine Kapsel; mit Termin zweizeilig
-        let b = teile_breite(teile, TEILE_LUFT).max(termin.map_or(0, |t| kern::glatt::breite(Schrift::TextFett, t))).min(w - 90);
+        let b = teile_breite(teile, TEILE_LUFT).max(termin.map_or(0, |t| kern::glatt::breite(Schrift::TextFett, t))).min(w - 90).min(2 * (w - cx) - 64);
         let hoch = match (termin.is_some(), teile.is_empty()) {
             (true, false) => 62,
             (false, true) => 0,
@@ -536,7 +581,7 @@ fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, zeit
     ui::z_text(z, x0 + 28, l.1 + l.3 / 2, l.2, Schrift::TextFett, a, WEISS);
     knoepfe.push((K_ENTSPERREN, l));
     mitte(z, cx, h - 26, Schrift::Klein, t("or swipe", "oder wischen"), 0xDCE4F2);
-    ui::z_schleier(z, (cx - 60, h - 10, 120, 4), 2, (WEISS, 220));
+    ui::z_schleier(z, (w / 2 - 60, h - 10, 120, 4), 2, (WEISS, 220));
 }
 
 /// Ziffernfeld für die PIN.

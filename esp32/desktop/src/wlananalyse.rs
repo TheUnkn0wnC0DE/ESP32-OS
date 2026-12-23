@@ -186,8 +186,9 @@ fn z_raster(z: &mut Zeichner<'_>, f: &Farben, karte_h: i32, ph: i32) {
 }
 
 /// Kurve über den Spalten `x0..x1` mit der Oberkante `y(x)`: Linie 2 Punkte
-/// dick und geglättet, darunter bis `unten` leicht getönt.
-fn z_kurve(z: &mut Zeichner<'_>, (x0, x1): (i32, i32), unten: i32, y: &dyn Fn(f32) -> f32, farbe: u32) {
+/// dick und geglättet, darunter bis `unten` leicht getönt – gleichmässig oder
+/// nach unten auslaufend.
+pub(crate) fn z_kurve(z: &mut Zeichner<'_>, (x0, x1): (i32, i32), unten: i32, y: &dyn Fn(f32) -> f32, farbe: u32, auslaufend: bool) {
     let c = zu565(farbe);
     for x in x0..x1 {
         let (a, b) = (y(x as f32), y(x as f32 + 1.0));
@@ -199,7 +200,15 @@ fn z_kurve(z: &mut Zeichner<'_>, (x0, x1): (i32, i32), unten: i32, y: &dyn Fn(f3
             z.mischen565_bei(x, zeile, c, (deckung * 32.0 + 0.5) as u32);
         }
         let ab = bis.ceil() as i32;
-        z.schleier(x, ab, 1, unten - ab, farbe, 4);
+        if !auslaufend {
+            z.schleier(x, ab, 1, unten - ab, farbe, 4);
+            continue;
+        }
+        const STUFEN: i32 = 12;
+        for s in 0..STUFEN {
+            let (o, u) = (ab + (unten - ab) * s / STUFEN, ab + (unten - ab) * (s + 1) / STUFEN);
+            z.schleier(x, o, 1, u - o, farbe, (STUFEN - s) as u32);
+        }
     }
 }
 
@@ -268,7 +277,7 @@ fn kanaele_zeichnen(a: &Analyse) {
                 let t = (2.0 - (x - mitte).abs() / schritt).clamp(0.0, 1.0);
                 unten as f32 - hoch * t * t * (3.0 - 2.0 * t)
             };
-            z_kurve(z, (x_kanal(c - 2.0), x_kanal(c + 2.0) + 1), unten, &y, farbe);
+            z_kurve(z, (x_kanal(c - 2.0), x_kanal(c + 2.0) + 1), unten, &y, farbe, false);
         }
         for s in &schilder {
             ui::z_schleier(z, (s.x, s.cy - 9, s.w, 18), 9, (f.grund, 236));
@@ -470,7 +479,7 @@ fn inhalt_zeichnen(a: &Analyse) {
 
 fn zeichnen(a: &Analyse) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Wi-Fi Analyzer", "WLAN-Analyse")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Wi-Fi Analyzer", "WLAN-Analyse"));
     ui::seite();
     ui::reiter(K_REITER, REITER, &[t("Channels", "Kanäle"), t("List", "Liste"), t("History", "Verlauf"), t("Map", "Karte")], a.reiter as usize);
     if a.reiter == KARTE {
@@ -625,8 +634,8 @@ pub fn programm() {
             _ => {}
         }
         // Wischen rollt die Liste
-        let s = sys::maus(7) as i16 as i32;
-        if s != 0 && a.reiter == 1 && a.lauf.rollen(s, a.netze.len() as i32 * LISTE_ZEILE_H, LISTE.3) {
+        let s = sys::rollen().1;
+        if s != 0 && a.reiter == 1 && a.lauf.schieben(s, a.netze.len() as i32 * LISTE_ZEILE_H, LISTE.3) {
             neu_zeichnen(&a);
         }
     }

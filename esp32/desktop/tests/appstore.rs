@@ -73,7 +73,7 @@ fn bild(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     std::fs::create_dir_all(&dir).unwrap();
     // Uhr der Taskleiste ausblenden
-    let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 60 && i / w >= h - 40 { 0 } else { p }).collect();
+    let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 66 && i / w >= h - 40 { 0 } else { p }).collect();
     let ist = format!("{:016x}", fnv(&maske));
     if std::env::var_os("ERWARTET_NEU").is_some() {
         desktop::bild_schreiben(&dir.join(format!("{name}.png")), &spatz::image::encode_png(w, h, &px));
@@ -160,8 +160,8 @@ fn app_store_entfernen_und_installieren() {
     f.tippen(knopf(4));
     bis(|| !desktop::appstore::sichtbar("passwordgen"), "PasswordGen entfernt");
     bild("d3_passwordgen_entfernt");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
-    assert!(ini.contains("hidden_apps=passwordgen"), "{ini}");
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    bis(|| ini().contains("hidden_apps=passwordgen"), "in der Datei ausgeblendet");
     // „Neustart“: Zustand kommt aus den Einstellungen
     desktop::appstore::laden("");
     assert!(desktop::appstore::sichtbar("passwordgen"));

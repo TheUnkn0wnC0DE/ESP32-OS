@@ -121,7 +121,39 @@ fn symbol_entpacken(t: &[(usize, usize)], i: usize, g: u32) -> Rgba {
 /// Nur im Kern-Abschnitt sperren: am Board legt `std::Mutex` sein
 /// pthread-Objekt beim ersten Sperren im Heap des Aufrufers an – im
 /// Programm-Heap wäre es nach dem Programmende weg (Absturz 22.11.).
-static SYMBOL_CACHE: Mutex<Vec<(usize, u32, Rgba)>> = Mutex::new(Vec::new());
+static SYMBOL_CACHE: Mutex<Vec<Gemerktes>> = Mutex::new(Vec::new());
+
+/// Bild `i` in Grösse `g`, zuletzt gebraucht um `t` (Hundertstelsekunden).
+struct Gemerktes {
+    i: usize,
+    g: u32,
+    t: u32,
+    bild: Rgba,
+}
+
+/// Bild `i` in Grösse `g` im Zwischenspeicher (nur im Kern-Abschnitt oder
+/// geschützt).
+fn im_speicher<R>(i: usize, g: u32, f: impl FnOnce(&Rgba) -> R) -> Option<R> {
+    let mut c = SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let b = c.iter_mut().find(|b| b.i == i && b.g == g)?;
+    // (auch in `sys::malen`: hier keine Systemfunktion)
+    b.t = kern::zeit::hundertstel();
+    Some(f(&b.bild))
+}
+
+/// Speicher knapp (`kern::glas::SPEICHER_KNAPP`): Bilder, die seit zwei
+/// Sekunden niemand brauchte, freigeben – nach vielen Programmen liegt hier
+/// ein halbes MB, das sonst dem nächsten Fenster fehlt. Jüngere bleiben: Wer
+/// gerade zeichnet, hat sie eben bereitgelegt.
+fn symbole_raeumen() -> bool {
+    sperre_vorbereiten(&SYMBOL_CACHE);
+    kern::kern_abschnitt(|| {
+        let mut c = SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let (vorher, jetzt) = (c.len(), kern::zeit::hundertstel());
+        c.retain(|b| jetzt.wrapping_sub(b.t) < 200);
+        c.len() < vorher
+    })
+}
 
 /// Symbol `i` in Grösse `g`.
 /// Die Mutex der Standardbibliothek legt ihr Sperrobjekt beim ersten Sperren
@@ -134,9 +166,8 @@ pub(crate) fn sperre_vorbereiten<T>(m: &std::sync::Mutex<T>) {
 }
 
 pub fn symbol(i: usize, g: u32) -> Rgba {
-    let i = i.min(erzeugt::SYMBOLE_ANZAHL - 1);
     // im Stil „KolibriOS“ weicher vergrössert, deshalb ein eigener Eintrag
-    gemerkt(if kern::thema::oldschool() { i + 200_000 } else { i }, g, || symbol_eigen(i, g))
+    gemerkt(symbol_schluessel(i), g, || symbol_eigen(i, g))
 }
 
 /// Bild `i` in Grösse `g` aus dem Zwischenspeicher, sonst `erzeugen` und
@@ -156,7 +187,7 @@ pub fn gemerkt(i: usize, g: u32, erzeugen: impl FnOnce() -> Rgba) -> Rgba {
     let bytes = (g as usize + 14).pow(2).saturating_mul(4);
     let passt = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= bytes + 4096);
     let gespeichert = if passt {
-        kern::geschuetzt(|| SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, gr, _)| *k == i && *gr == g).map(|(_, _, b)| b.clone()))
+        kern::geschuetzt(|| im_speicher(i, g, Rgba::clone))
     } else {
         None
     };
@@ -171,12 +202,25 @@ pub fn gemerkt(i: usize, g: u32, erzeugen: impl FnOnce() -> Rgba) -> Rgba {
         return b;
     }
     kern::kern_abschnitt(|| {
+        let _ = kern::glas::SPEICHER_KNAPP.set(symbole_raeumen);
         let mut c = SYMBOL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if !c.iter().any(|(k, gr, _)| *k == i && *gr == g) {
-            c.push((i, g, b.clone()));
+        if !c.iter().any(|b| b.i == i && b.g == g) {
+            c.push(Gemerktes { i, g, t: kern::zeit::hundertstel(), bild: b.clone() });
         }
     });
     b
+}
+
+/// Schlüssel eines gewöhnlichen Symbols in [`gemerkt`].
+pub(crate) fn symbol_schluessel(i: usize) -> usize {
+    let i = i.min(erzeugt::SYMBOLE_ANZAHL - 1);
+    if kern::thema::oldschool() { i + 200_000 } else { i }
+}
+
+/// Bild im Zwischenspeicher ansehen, ohne es zu kopieren; None, wenn es
+/// (nicht mehr) da ist. Auch in `sys::malen` erlaubt.
+pub fn gemerktes<R>(i: usize, g: u32, f: impl FnOnce(&Rgba) -> R) -> Option<R> {
+    kern::kern_abschnitt(|| im_speicher(i, g, f))
 }
 
 /// Zwischenspeicher leeren (anderer Symbolsatz, anderes Design): die alten
@@ -321,6 +365,7 @@ pub fn starten(programm: &str) {
             sys::debug_text(&format!("Spiel starten: {id:?}"));
             crate::konfig::zuletzt_merken(p);
             let _ = crate::konfig::uhr_sichern();
+            let _ = crate::konfig::sichern();
             if let Some(h) = haken() {
                 (h.spiel)(id.als_u8());
             }
@@ -344,6 +389,7 @@ pub fn starten(programm: &str) {
         }
         "@neustart" => {
             let _ = crate::konfig::uhr_sichern();
+            let _ = crate::konfig::sichern();
             if let Some(h) = haken() {
                 (h.neustart)();
             }
@@ -466,7 +512,7 @@ impl Lage {
                 .filter_map(|&(t, c, r)| match t {
                     crate::anordnung::Teil::Widget(k) => {
                         let (x, y, w, h) = crate::anordnung::rechteck(t, c, r);
-                        Some((k, (x + (w - breite) / 2, y + 2, breite, h - 4)))
+                        Some((k, (x + (w - breite) / 2, y + KACHEL_LUFT / 2, breite, h - KACHEL_LUFT)))
                     }
                     _ => None,
                 })
@@ -474,6 +520,170 @@ impl Lage {
             }
         }
     }
+
+    /// Z110: Widgets mit denen, die dahinter liegen.
+    fn plaetze(&self, stand: &crate::widgets::Stand) -> Vec<Platz> {
+        let mut v: Vec<Platz> = self.widgets().into_iter().map(|(k, l)| Platz { l, arten: vec![k], oben: 0 }).collect();
+        if !kern::thema::oldschool() {
+            for k in stand.sichtbar() {
+                if !v.iter().any(|p| p.arten.contains(&k))
+                    && let Some(p) = v.iter_mut().rev().find(|p| p.arten[0].zeilen() == k.zeilen())
+                {
+                    p.arten.push(k);
+                }
+            }
+        }
+        let oben = OBEN.load(R);
+        for p in &mut v {
+            p.oben = p.arten.iter().position(|a| a.bit() & oben != 0).unwrap_or(0);
+        }
+        v
+    }
+}
+
+/// Z110: Platz für ein Widget auf dem Desktop. Was keinen eigenen findet,
+/// liegt hinter dem letzten gleich grossen; Wischen blättert.
+struct Platz {
+    l: ui::Lage,
+    /// das erste hat den Platz (auch beim Anordnen)
+    arten: Vec<crate::widgets::Kachel>,
+    /// zu sehen
+    oben: usize,
+}
+
+/// Welche Widgets in ihrem Stapel oben liegen (Bits wie `widgets::AN`).
+static OBEN: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+/// Dieselben Bits in den Einstellungen: Nach einem Neustart (auch nach jedem
+/// Spiel) liegt wieder oben, was der Nutzer dorthin geblättert hat.
+const SCHLUESSEL_OBEN: &str = "widget_top";
+/// Liegen irgendwo Widgets übereinander?
+pub static STAPEL_DA: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+impl Platz {
+    fn art(&self) -> crate::widgets::Kachel {
+        self.arten[self.oben]
+    }
+
+    /// Kachel zeichnen, bei einem Stapel mit Punkten am rechten Rand.
+    fn malen(&self, stand: &crate::widgets::Stand, k: Option<&kern::glas::Kulisse>) {
+        crate::widgets::malen(self.art(), self.l, stand, k);
+        sys::malen(|z| self.punkte(z));
+    }
+
+    fn punkte(&self, z: &mut kern::grafik::Zeichner<'_>) {
+        let n = self.arten.len() as i32;
+        if n < 2 {
+            return;
+        }
+        let (x, y, w, h) = self.l;
+        // der gewählte ist länglich
+        let (px, mut py) = (x + w - 10, y + (h - (n * 5 + 6 + (n - 1) * 4)) / 2);
+        let foto = self.art() == crate::widgets::Kachel::Foto;
+        let (farbe, blass) = if foto { (0xFFFFFF, 140) } else { (ui::farben().text, 90) };
+        if foto {
+            // auch auf einem weissen Bild zu sehen
+            ui::z_schleier(z, (px - 4, py - 5, 13, n * 9 + 12), 6, (0, 110));
+        }
+        for i in 0..n {
+            let (hoch, a) = if i == self.oben as i32 { (11, 230) } else { (5, blass) };
+            ui::z_schleier(z, (px, py, 5, hoch), 2, (farbe, a));
+            py += hoch + 4;
+        }
+    }
+}
+
+/// Z110: im Stapel unter (x, y) blättern: +1 = nächstes (von unten herein).
+fn stapel_blaettern(h: i32, stand: &crate::widgets::Stand, (mx, my): (i32, i32), dir: i32) {
+    let plaetze = lage(h, stand).plaetze(stand);
+    let Some(mut p) = plaetze.into_iter().find(|p| p.arten.len() > 1 && (p.l.0..p.l.0 + p.l.2).contains(&mx) && (p.l.1..p.l.1 + p.l.3).contains(&my)) else { return };
+    let alt = p.art();
+    p.oben = (p.oben as i32 + dir).rem_euclid(p.arten.len() as i32) as usize;
+    let alle = p.arten.iter().fold(0, |b, a| b | a.bit());
+    OBEN.store(OBEN.load(R) & !alle | p.art().bit(), R);
+    let kulisse = kern::glas::desktop();
+    let k = kulisse.as_deref();
+    if let Some(k) = k.filter(|_| kern::fenster::BEWEGUNG.load(R)) {
+        stapel_schieben(&p, alt, stand, k, dir);
+    }
+    sys::neuzeichnen(3);
+    p.malen(stand, k);
+    sys::neuzeichnen(2);
+    sys::debug_text(&format!("Stapel: {:?}\n", p.art()));
+}
+
+/// Die alte Kachel weicht nach oben (`dir` 1) bzw. unten, die neue folgt.
+fn stapel_schieben(p: &Platz, alt: crate::widgets::Kachel, stand: &crate::widgets::Stand, k: &kern::glas::Kulisse, dir: i32) {
+    const DAUER_MS: u64 = 240;
+    let (x, y, w, h) = p.l;
+    let bild = |art| {
+        crate::widgets::malen(art, p.l, stand, Some(k));
+        let mut px = vec![0u16; (w * h) as usize];
+        sys::malen(|z| {
+            for (j, zeile) in (y..).zip(px.chunks_exact_mut(w as usize)) {
+                z.zeile_lesen(x, j, zeile);
+            }
+        });
+        px
+    };
+    // der Bildschirm zeigt erst das fertige Fenster (12.2)
+    sys::neuzeichnen(3);
+    let bilder = [bild(alt), bild(p.art())];
+    let weg = h + crate::widgets::RAND;
+    let t0 = sys::zeit_ns();
+    sys::malbereich(Some(p.l));
+    loop {
+        let ms = (sys::zeit_ns() - t0) / 1_000_000;
+        let rest = 256 - (ms.min(DAUER_MS) * 256 / DAUER_MS) as i32;
+        // schnell los, weich an
+        let s = weg - weg * (rest * rest / 256) / 256;
+        sys::malen(|z| {
+            k.einsetzen(z, p.l, (0, 0));
+            z.bild_rund(x, y - dir * s, w, &bilder[0], crate::widgets::RUND);
+            z.bild_rund(x, y + dir * (weg - s), w, &bilder[1], crate::widgets::RUND);
+            p.punkte(z);
+        });
+        sys::neuzeichnen(2);
+        if ms >= DAUER_MS {
+            break;
+        }
+        sys::warten(1);
+        sys::neuzeichnen(3);
+    }
+    sys::malbereich(None);
+}
+
+/// Z110: ein Wisch auf dem Desktop blättert einmal, auch ein langer.
+#[derive(Default)]
+struct Wisch {
+    weg: i32,
+    nr: u32,
+    /// letzte Bewegung (1/100 s; das Mausrad kennt keine Wische)
+    zuletzt: u32,
+    fertig: bool,
+}
+
+impl Wisch {
+    /// `dy` Punkte weiter; liefert die Richtung, sobald es reicht.
+    fn dazu(&mut self, dy: i32) -> Option<i32> {
+        let (jetzt, nr) = (sys::zeitzaehler(), sys::wisch_nr());
+        if nr != self.nr || jetzt.wrapping_sub(self.zuletzt) > 60 {
+            (self.weg, self.fertig, self.nr) = (0, false, nr);
+        }
+        self.zuletzt = jetzt;
+        self.weg += dy;
+        if self.fertig || self.weg.abs() < 20 {
+            return None;
+        }
+        self.fertig = true;
+        Some(self.weg.signum())
+    }
+}
+
+/// Ereignisse des Desktops: Neuzeichnen und Knöpfe; Wischen nur, wo es
+/// Stapel gibt (nicht im Stil „KolibriOS“). Bit 31: keine Maus, solange ein
+/// anderes Fenster aktiv ist.
+fn icon_maske() -> u32 {
+    if kern::thema::oldschool() { 0x05 } else { 0x8000_0025 }
 }
 
 /// Programme mit Desktop-Symbol (in der Reihenfolge der Liste).
@@ -527,43 +737,50 @@ pub fn fuellend(b: &Rgba, w: u32, h: u32) -> Rgba {
 /// eines Hochformat-Fotos (640 × volle Höhe) sprengte den Heap von `@fotos`.
 /// Verkleinern mittelt, Vergrössern glättet.
 pub fn fuellend565(b: &Rgba, w: u32, h: u32) -> Vec<u16> {
+    let mut aus = Vec::with_capacity((w * h) as usize);
+    let mut zeile = vec![0; w as usize];
+    for y in 0..h {
+        fuellend_zeile(b, w, h, y, &mut zeile);
+        aus.extend(zeile.iter().map(|&p| kern::grafik::zu565(p)));
+    }
+    aus
+}
+
+/// Zeile `y` des Bilds, das `b` füllend auf `w` × `h` zeigt (0xRRGGBB).
+pub fn fuellend_zeile(b: &Rgba, w: u32, h: u32, y: u32, zeile: &mut [u32]) {
     let (bw, bh) = (b.w as f32, b.h as f32);
     let schritt = (bw / w as f32).min(bh / h as f32);
     let (qx, qy) = ((bw - w as f32 * schritt) / 2.0, (bh - h as f32 * schritt) / 2.0);
     let punkt = |x: i32, y: i32| b.px[y.clamp(0, b.h as i32 - 1) as usize * b.w as usize + x.clamp(0, b.w as i32 - 1) as usize];
-    let mut aus = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let (x0, y0) = (qx + x as f32 * schritt, qy + y as f32 * schritt);
-            let mut s = [0f32; 3];
-            let mut dazu = |c: u32, g: f32| {
-                for (i, s) in s.iter_mut().enumerate() {
-                    *s += (c >> (8 * i) & 255) as f32 * g;
-                }
-            };
-            if schritt > 1.0 {
-                // höchstens 6 × 6 Stützstellen im Quellfeld
-                let n = (schritt.ceil() as i32).clamp(2, 6);
-                let g = 1.0 / (n * n) as f32;
-                let f = |k: i32| (k as f32 + 0.5) / n as f32 * schritt;
-                for j in 0..n {
-                    for i in 0..n {
-                        dazu(punkt((x0 + f(i)) as i32, (y0 + f(j)) as i32), g);
-                    }
-                }
-            } else {
-                let (fx, fy) = (x0 + 0.5 * schritt - 0.5, y0 + 0.5 * schritt - 0.5);
-                let (ix, iy) = (fx.floor(), fy.floor());
-                let (ax, ay) = (fx - ix, fy - iy);
-                for (dx, dy, g) in [(0, 0, (1.0 - ax) * (1.0 - ay)), (1, 0, ax * (1.0 - ay)), (0, 1, (1.0 - ax) * ay), (1, 1, ax * ay)] {
-                    dazu(punkt(ix as i32 + dx, iy as i32 + dy), g);
+    for (x, aus) in zeile.iter_mut().enumerate().take(w as usize) {
+        let (x0, y0) = (qx + x as f32 * schritt, qy + y as f32 * schritt);
+        let mut s = [0f32; 3];
+        let mut dazu = |c: u32, g: f32| {
+            for (i, s) in s.iter_mut().enumerate() {
+                *s += (c >> (8 * i) & 255) as f32 * g;
+            }
+        };
+        if schritt > 1.0 {
+            // höchstens 6 × 6 Stützstellen im Quellfeld
+            let n = (schritt.ceil() as i32).clamp(2, 6);
+            let g = 1.0 / (n * n) as f32;
+            let f = |k: i32| (k as f32 + 0.5) / n as f32 * schritt;
+            for j in 0..n {
+                for i in 0..n {
+                    dazu(punkt((x0 + f(i)) as i32, (y0 + f(j)) as i32), g);
                 }
             }
-            let k = |i: usize| (s[i] + 0.5) as u32 & 255;
-            aus.push(kern::grafik::zu565(k(2) << 16 | k(1) << 8 | k(0)));
+        } else {
+            let (fx, fy) = (x0 + 0.5 * schritt - 0.5, y0 + 0.5 * schritt - 0.5);
+            let (ix, iy) = (fx.floor(), fy.floor());
+            let (ax, ay) = (fx - ix, fy - iy);
+            for (dx, dy, g) in [(0, 0, (1.0 - ax) * (1.0 - ay)), (1, 0, ax * (1.0 - ay)), (0, 1, (1.0 - ax) * ay), (1, 1, ax * ay)] {
+                dazu(punkt(ix as i32 + dx, iy as i32 + dy), g);
+            }
         }
+        let k = |i: usize| (s[i] + 0.5) as u32 & 255;
+        *aus = k(2) << 16 | k(1) << 8 | k(0);
     }
-    aus
 }
 
 /// Z81: mitgelieferte Hintergrundbilder: (englisch, deutsch, hell, dunkel) –
@@ -583,6 +800,7 @@ pub fn hintergrund_puffer(hg: &crate::konfig::Hintergrund, dunkel: bool, w: i32,
     use crate::konfig::{Hintergrund, VERLAEUFE};
     use kern::glas::raster565;
     let (bw, bh) = (w.max(1) as usize, h.max(1) as usize);
+    let mut eigen = None;
     let motiv = match hg {
         Hintergrund::Verlauf(i) => {
             let v = VERLAEUFE[(*i).min(VERLAEUFE.len() - 1)];
@@ -600,19 +818,26 @@ pub fn hintergrund_puffer(hg: &crate::konfig::Hintergrund, dunkel: bool, w: i32,
             }
             return p;
         }
-        Hintergrund::Bild(datei) => match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
-            Some(b) => return kern::grafik::Puffer { w: bw, h: bh, px: b.px },
-            None => {
-                sys::debug_text(&format!("Hintergrund {datei}: vorbereitetes Bild fehlt\n"));
-                0
+        Hintergrund::Bild(datei) => {
+            eigen = crate::konfig::hintergrund_jpeg();
+            if eigen.is_none() {
+                match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
+                    Some(b) => return kern::grafik::Puffer { w: bw, h: bh, px: b.px },
+                    None => sys::debug_text(&format!("Hintergrund {datei}: vorbereitetes Bild fehlt\n")),
+                }
             }
-        },
+            0
+        }
         Hintergrund::Motiv(i) => (*i).min(MOTIVE.len() - 1),
     };
-    let daten = if dunkel { MOTIVE[motiv].3 } else { MOTIVE[motiv].2 };
+    let daten = eigen.as_deref().unwrap_or(if dunkel { MOTIVE[motiv].3 } else { MOTIVE[motiv].2 });
+    // Vorschau: gleich klein entpacken (ein Viertel), das hält die Seite
+    // „Personalisieren“ nicht auf
+    let klein = (w <= 160 && h <= 90).then(|| kolibri::dekoder::verkleinert(|ab, p| { let q = daten.get(ab as usize..).unwrap_or(&[]); let n = q.len().min(p.len()); p[..n].copy_from_slice(&q[..n]); n }, 160 * 90, 1 << 20).ok().map(|v| v.bild)).flatten();
     // erst entpacken, dann den Puffer anlegen: der Dekoder braucht neben dem
     // Bild (900 KB) noch die Farbebenen (700 KB)
-    let bild = kolibri::dekoder::dekodieren(daten).ok().and_then(|(_, mut v)| v.pop());
+    let bild = klein.or_else(|| kolibri::dekoder::dekodieren(daten).ok().and_then(|(_, mut v)| v.pop()));
+    drop(eigen);
     let bild = bild.map(|b| if (b.w, b.h) == (w as u32, h as u32) { b } else { fuellend(&b, w as u32, h as u32) });
     let mut p = kern::grafik::Puffer::neu(bw, bh, if dunkel { 0x141E32 } else { 0xC4D9F2 });
     if let Some(b) = bild {
@@ -633,16 +858,31 @@ static ICON_PID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::
 /// anwenden.
 static AUSSEHEN_NEU: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
+/// Von da an, bis alle Fenster den Auftrag zum Neuzeichnen haben.
+static AUSSEHEN_LAEUFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Kommt gleich ein Neuzeichnen, weil das Aussehen eben gewechselt hat? Vorher
+/// noch im alten zu zeichnen hielte nur auf (Z115).
+pub(crate) fn aussehen_kommt() -> bool {
+    schreibtisch_da() && AUSSEHEN_LAEUFT.load(R)
+}
+
+/// Läuft der Schreibtisch? Er schreibt geänderte Einstellungen in die Datei.
+pub(crate) fn schreibtisch_da() -> bool {
+    let pid = ICON_PID.load(R);
+    pid != 0 && kern::ende_von(pid).is_none()
+}
+
 /// Geändertes Aussehen anwenden: der Schreibtisch rechnet zuerst den
 /// Hintergrund und schaltet dann um. Läuft er nicht (Tests einzelner
 /// Programme), gleich hier.
 pub fn aussehen_anwenden() {
     symbole_vergessen();
-    let pid = ICON_PID.load(R);
-    if pid != 0 && kern::ende_von(pid).is_none() {
+    if schreibtisch_da() {
         AUSSEHEN_NEU.store(true, R);
+        AUSSEHEN_LAEUFT.store(true, R);
         // sein Fenster neu zeichnen lassen: weckt ihn sofort
-        kern::fenster::neu_zeichnen(pid);
+        kern::fenster::neu_zeichnen(ICON_PID.load(R));
         return;
     }
     kern::dunkel::AN.store(crate::konfig::dunkel_soll(), R);
@@ -678,6 +918,9 @@ fn aussehen_aufbauen(alt: &mut Option<Aufbau>, ersatz: &mut Option<kern::grafik:
         if !platz() {
             kern::glas::desktop_setzen(None);
         }
+        // das alte Ersatzbild zuerst weg: Mit ihm reicht der Heap des
+        // Schreibtischs nicht für ein eigenes Bild (900 KB entpackt)
+        *ersatz = None;
         let p = hintergrund_puffer(&neu.0, neu.1, w, h);
         // im System-Heap: die Kulisse gehört allen Programmen
         let k = if platz() {
@@ -699,15 +942,46 @@ fn aussehen_aufbauen(alt: &mut Option<Aufbau>, ersatz: &mut Option<kern::grafik:
         kern::glas::desktop_setzen(k);
         sys::debug_text(&format!("Hintergrund gerechnet in {} ms\n", (sys::zeit_ns() - t0) / 1_000_000));
     }
+    crate::akzent::nachfuehren();
     kern::glatt::vorbereiten();
     kern::dunkel::AN.store(neu.1, R);
     *alt = Some(neu);
     // Titelleisten und alle Fenster neu
     kern::skin::neu_anwenden();
+    AUSSEHEN_LAEUFT.store(AUSSEHEN_NEU.load(R), R);
+}
+
+/// Vorerst nur das Hintergrundbild (siehe `davor` in `icon_main`).
+fn grund_zeichnen(w: i32, h: i32, ersatz: Option<&kern::grafik::Puffer>) {
+    sys::neuzeichnen(1);
+    sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
+    grund_malen(w, h, kern::glas::desktop().as_deref(), ersatz);
+    sys::neuzeichnen(2);
+}
+
+fn grund_malen(w: i32, h: i32, k: Option<&kern::glas::Kulisse>, ersatz: Option<&kern::grafik::Puffer>) {
+    sys::malen(|z| match k {
+        Some(k) => k.einsetzen(z, (0, 0, w, h), (0, 0)),
+        None => match ersatz {
+            Some(p) => z.puffer(p, 0, 0),
+            None => z.fuellen565(0, 0, w, h, kern::grafik::zu565(START_GRUND)),
+        },
+    });
 }
 
 /// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
 const WIDGET_KNOPF: u32 = 200;
+/// Freie Stelle des Desktops: langer Druck öffnet ihr Menü.
+const FREI: u32 = 5;
+
+/// Menü einer freien Stelle des Desktops.
+pub fn frei_menue() -> [&'static str; 4] {
+    use kern::sprache::t;
+    [t("Change wallpaper", "Hintergrund ändern"), t("Choose widgets", "Widgets wählen"), t("Arrange desktop", "Desktop anordnen"), t("Cancel", "Abbrechen")]
+}
+
+/// So viel niedriger als ihre Zellen ist eine Kachel.
+pub(crate) const KACHEL_LUFT: i32 = 4;
 
 /// Schrift auf dem Hintergrundbild: dunkel auf hellen, weiss auf dunklen
 /// Stellen.
@@ -730,13 +1004,7 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
     let k = kulisse.as_deref();
     sys::neuzeichnen(1);
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);
-    sys::malen(|z| match k {
-        Some(k) => k.einsetzen(z, (0, 0, w, h), (0, 0)),
-        None => match ersatz {
-            Some(p) => z.puffer(p, 0, 0),
-            None => z.fuellen565(0, 0, w, h, kern::grafik::zu565(START_GRUND)),
-        },
-    });
+    grund_malen(w, h, k, ersatz);
     // Z55: im Modus „Anordnen“ leere Zellen und Teile sanft hinterlegt, das
     // gezogene kräftig
     if let (Some(gezogen), Lage::Frei(a)) = (ordnen, lage) {
@@ -765,15 +1033,15 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
         if ordnen.is_none() {
             knoepfe.push((10 + i as u32, (x, y, zw, zh)));
         }
-        let s = crate::symbole::holen(a.symbol, SYM);
+        let s = crate::symbole::bereit(a.symbol, SYM);
         if alt {
-            sys::malen(|z| crate::alt::zelle_zeichnen(z, &s, a.name(), (x, y, zw, zh)));
+            sys::malen(|z| s.mit(|s| crate::alt::zelle_zeichnen(z, s, a.name(), (x, y, zw, zh))));
             continue;
         }
         let (cx, ty) = (x + zw / 2, y + 8 + SYM + 10);
         let farbe = schrift_auf(k, (x + 8, ty - 8, zw - 16, 16));
         sys::malen(|z| {
-            crate::symbole::zeichnen(z, &s, cx, y + 6 + SYM / 2, SYM, k, (0, 0), false);
+            s.mit(|s| crate::symbole::zeichnen(z, s, cx, y + 6 + SYM / 2, SYM, k, (0, 0), false));
             if farbe == 0xFFFFFF {
                 // leichter Schatten: auch über unruhigen Bildern lesbar
                 ui::z_mitte(z, x + 2, ty + 1, zw - 2, ui::Schrift::Klein, a.name(), kern::thema::misch(z.lesen(cx, ty + 9), 0, 150));
@@ -782,12 +1050,14 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
         });
     }
     // Z50/Z55: Widgets an ihrer Stelle im Raster
-    let kacheln = lage.widgets();
-    for &(art, l) in &kacheln {
-        crate::widgets::malen(art, l, stand, k);
+    let kacheln = lage.plaetze(stand);
+    STAPEL_DA.store(kacheln.iter().any(|p| p.arten.len() > 1), R);
+    for p in &kacheln {
+        p.malen(stand, k);
         if ordnen.is_none() {
-            let i = crate::widgets::ALLE.iter().position(|&a| a == art).unwrap_or(0) as u32;
-            knoepfe.push((WIDGET_KNOPF + i, l));
+            // (Kennung nach dem untersten: bleibt beim Blättern)
+            let i = crate::widgets::ALLE.iter().position(|&a| a == p.arten[0]).unwrap_or(0) as u32;
+            knoepfe.push((WIDGET_KNOPF + i, p.l));
         }
     }
     // Z55: Hinweis unten (deckt nur die Beschriftung der letzten Zeile)
@@ -802,12 +1072,17 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
             ui::z_mitte(z, l.0, l.1 + 14, b, ui::Schrift::KleinFett, t, f.text);
         });
     }
+    if ordnen.is_none() && !kern::thema::oldschool() {
+        // zuerst, also unter allem anderen
+        ui::ziel(FREI, (0, 0, w, h - LEISTE_H));
+    }
     for (id, l) in knoepfe {
         ui::ziel(id, l);
     }
     sys::zeichenflaeche_setzen(ordnen.map(|_| (0, 0, w, h - LEISTE_H)));
     sys::neuzeichnen(2);
     ICON_GEZEICHNET.store(true, core::sync::atomic::Ordering::Relaxed);
+    crate::widgets::GEZEICHNET.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     sys::debug_text(&format!("@icon: gezeichnet in {} ms\n", (sys::zeit_ns() - t0) / 1_000_000));
     !kacheln.is_empty()
 }
@@ -816,14 +1091,26 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
 /// `None` ohne Platz oder wenn sie aus ist – für Tests und den Autopiloten.
 pub fn widget_mitte(k: crate::widgets::Kachel) -> Option<(i32, i32)> {
     let (_, h) = bildschirm();
-    let (_, (x, y, kw, kh)) = lage(h, &crate::widgets::stand()).widgets().into_iter().find(|l| l.0 == k)?;
+    let stand = crate::widgets::stand();
+    let (x, y, kw, kh) = lage(h, &stand).plaetze(&stand).into_iter().find(|p| p.art() == k)?.l;
     Some((x + kw / 2, y + kh / 2))
 }
 
 /// Z50: Programm einer Widget-Kachel starten (Akku: Einstellungen, Seite Akku).
 fn widget_starten(k: crate::widgets::Kachel) {
     let (p, arg) = k.programm();
-    if arg.is_empty() || kern::datei::starten(&format!("/sys/{p}"), arg) < 0 {
+    // Zwei Fenster mit derselben Notiz: Das eine überschriebe, was im
+    // anderen steht. Die laufenden zeigen sie schon (die zuletzt geöffnete).
+    if k == crate::widgets::Kachel::Notiz && crate::leiste::nach_vorn(p) {
+        return;
+    }
+    // Notiz und Foto: genau das öffnen, was die Kachel zeigt
+    let arg = match k {
+        crate::widgets::Kachel::Notiz => crate::notizkachel::pfad().unwrap_or_default(),
+        crate::widgets::Kachel::Foto => crate::fotorahmen::kachel_pfad().unwrap_or_default(),
+        _ => arg.to_string(),
+    };
+    if arg.is_empty() || kern::datei::starten(&format!("/sys/{p}"), &arg) < 0 {
         starten(p);
     }
 }
@@ -853,7 +1140,7 @@ struct Ordnen {
 
 struct Zug {
     i: usize,
-    griff: i32,
+    griff: (i32, i32),
     ziel: (i32, i32),
     vorschau: Option<crate::anordnung::Anordnung>,
     start: (i32, i32),
@@ -897,7 +1184,7 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
             match o.a.bei(c, r) {
                 Some(i) => {
                     let (_, tc, tr) = o.a.teile[i];
-                    o.zug = Some(Zug { i, griff: c - tc, ziel: (tc, tr), vorschau: None, start: p, bewegt: false });
+                    o.zug = Some(Zug { i, griff: (c - tc, r - tr), ziel: (tc, tr), vorschau: None, start: p, bewegt: false });
                     neu_zeichnen = true;
                 }
                 None => o.leer = Some(p),
@@ -910,7 +1197,9 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
         }
         if z.bewegt {
             let (c, r) = zelle(p.0, p.1);
-            let ziel = (c - z.griff, r);
+            // (das Monatsblatt ist zwei Zeilen hoch: auch die Zeile abziehen;
+            // am Rand bleibt das Teil im Raster)
+            let ziel = crate::anordnung::im_rahmen(o.a.teile[z.i].0, c - z.griff.0, r - z.griff.1);
             if ziel != z.ziel {
                 z.ziel = ziel;
                 let mut v = o.a.clone();
@@ -955,7 +1244,8 @@ fn ordnen_lage(o: &Ordnen) -> (Lage, Option<usize>) {
 /// Desktop: Hintergrund und Symbole (unterste Ebene).
 pub fn icon() {
     let (w, h) = bildschirm();
-    sys::maske(0x05);
+    sys::maske(icon_maske());
+    let mut wisch = Wisch::default();
     let mut erst = true;
     // Z81: Hintergrund, Design und Stil, wie zuletzt aufgebaut
     let mut aufbau: Option<Aufbau> = None;
@@ -967,6 +1257,10 @@ pub fn icon() {
     let mut ordnen: Option<Ordnen> = None;
     let mut ersatz: Option<kern::grafik::Puffer> = None;
     let mut versuch = 0u32;
+    let mut davor = false;
+    let mut oben_fest = crate::konfig::widget_lesen(SCHLUESSEL_OBEN).and_then(|w| w.trim().parse().ok()).unwrap_or(0);
+    let mut oben_zuletzt = oben_fest;
+    OBEN.store(oben_fest, R);
     let zeichnen = |stand: &crate::widgets::Stand, ordnen: &Option<Ordnen>, ersatz: &Option<kern::grafik::Puffer>| -> bool {
         match ordnen {
             Some(o) => {
@@ -976,9 +1270,19 @@ pub fn icon() {
             None => icon_zeichnen(w, h, stand, &lage(h, stand), None, ersatz.as_ref()),
         }
     };
+    // ein Schreiber aus einem früheren Leben des Schreibtischs endete mit ihm
+    crate::konfig::schreiber_neu();
     loop {
+        crate::konfig::sichern_wenn_ruhig();
         match sys::warte_ereignis_max(100) {
             0 => {
+                // geblättert, und seit einer Sekunde ruht es: merken
+                let oben = OBEN.load(R);
+                if oben != oben_fest && oben == oben_zuletzt {
+                    crate::konfig::widget_speichern(SCHLUESSEL_OBEN, &oben.to_string());
+                    oben_fest = oben;
+                }
+                oben_zuletzt = oben;
                 // Z81: Design „Automatisch“ – abends dunkel, morgens hell
                 if crate::konfig::dunkel_soll() != kern::dunkel::AN.load(R) {
                     aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
@@ -997,6 +1301,7 @@ pub fn icon() {
                         let _ = crate::widgets::wetter_abruf_anstossen();
                     }
                     let s = crate::widgets::stand();
+                    crate::fotorahmen::kachel_takt(&s);
                     if s != stand {
                         // Lage gleich, nur der Inhalt anders: nur die Kacheln
                         if ordnen.is_none() && widgets_da && s.sichtbar() == stand.sichtbar() {
@@ -1014,9 +1319,26 @@ pub fn icon() {
                 // Neuzeichnen (für alle Fenster)
                 if AUSSEHEN_NEU.swap(false, R) || aufbau.is_none() {
                     aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
+                    davor = !erst;
                     if !erst {
                         continue;
                     }
+                }
+                // Z115: Liegt ein Fenster davor, wartet man auf dieses. Der
+                // Schreibtisch rechnete gleichzeitig (0,8 s statt 0,2 s) und
+                // hielt es auf: vorerst nur das Bild, die Symbole danach
+                if core::mem::take(&mut davor) && ordnen.is_none() && sys::verdeckt() {
+                    grund_zeichnen(w, h, ersatz.as_ref());
+                    for _ in 0..80 {
+                        if sys::andere_fertig() {
+                            break;
+                        }
+                        sys::warten(1);
+                    }
+                }
+                if ordnen.is_none() {
+                    // der Stil kann gewechselt haben
+                    sys::maske(icon_maske());
                 }
                 stand = crate::widgets::stand();
                 widgets_da = zeichnen(&stand, &ordnen, &ersatz);
@@ -1040,6 +1362,19 @@ pub fn icon() {
                 if ordnen.is_some() {
                     continue;
                 }
+                if id == FREI {
+                    let m = sys::maus(0);
+                    match if rechts { kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &frei_menue()) } else { None } {
+                        Some(0) => _ = crate::einstellungen::oeffnen("wallpaper"),
+                        Some(1) => _ = crate::einstellungen::oeffnen("widgets"),
+                        Some(2) => {
+                            ordnen = Some(ordnen_beginnen(&stand));
+                            widgets_da = zeichnen(&stand, &ordnen, &ersatz);
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
                 let liste = desktop_programme();
                 let wahl = |oeffnen: &str| {
                     // Langer Druck (Rechtsklick): Kontextmenü
@@ -1048,7 +1383,10 @@ pub fn icon() {
                 };
                 if let Some(&k) = id.checked_sub(WIDGET_KNOPF).and_then(|i| crate::widgets::ALLE.get(i as usize)) {
                     match if rechts { wahl(kern::sprache::t("Open", "Öffnen")) } else { Some(0) } {
-                        Some(0) => widget_starten(k),
+                        Some(0) => {
+                            let p = lage(h, &stand).plaetze(&stand).into_iter().find(|p| p.arten[0] == k);
+                            widget_starten(p.map_or(k, |p| p.art()));
+                        }
                         Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
                         _ => {}
                     }
@@ -1064,7 +1402,17 @@ pub fn icon() {
                 }
             }
             6 => {
-                let Some(o) = ordnen.as_mut() else { continue };
+                let Some(o) = ordnen.as_mut() else {
+                    let dy = sys::rollen().1;
+                    if dy != 0
+                        && widgets_da
+                        && let Some(dir) = wisch.dazu(dy)
+                    {
+                        let m = sys::maus(0);
+                        stapel_blaettern(h, &stand, ((m >> 16) as i32, (m & 0xFFFF) as i32), dir);
+                    }
+                    continue;
+                };
                 let (neu, fertig) = ordnen_maus(o);
                 if fertig {
                     ordnen = None;
@@ -1083,9 +1431,9 @@ pub fn icon() {
 /// (jede Minute die Uhr) – der übrige Schreibtisch bleibt stehen.
 fn kacheln_erneuern(h: i32, alt: &crate::widgets::Stand, neu: &crate::widgets::Stand) {
     let kulisse = kern::glas::desktop();
-    for (art, l) in lage(h, neu).widgets() {
-        if art.inhalt(alt) != art.inhalt(neu) {
-            crate::widgets::malen(art, l, neu, kulisse.as_deref());
+    for p in lage(h, neu).plaetze(neu) {
+        if p.art().inhalt(alt) != p.art().inhalt(neu) {
+            p.malen(neu, kulisse.as_deref());
         }
     }
 }
@@ -1093,7 +1441,7 @@ fn kacheln_erneuern(h: i32, alt: &crate::widgets::Stand, neu: &crate::widgets::S
 /// Z55: Modus „Anordnen“ verlassen (Maske wie sonst, keine Zeichenfläche).
 fn ordnen_beenden() {
     ORDNEN.store(false, R);
-    sys::maske(0x05);
+    sys::maske(icon_maske());
 }
 
 // ------------------------------------------------------------ @meldung
@@ -1259,7 +1607,7 @@ pub fn info() {
             1 => {
                 let f = ui::farben();
                 let alt = kern::thema::oldschool();
-                let (x, y, w, h) = if alt { crate::alt::INFO } else { (92, 18, 456, 276) };
+                let (x, y, w, h) = if alt { crate::alt::INFO } else { (92, 6, 456, 300) };
                 let titel = format!("{} {}", t("About", "Über"), name());
                 if core::mem::replace(&mut stil, alt) != alt {
                     sys::titel(&titel);
@@ -1284,10 +1632,10 @@ pub fn info() {
                 });
                 let zeilen = [(t("Device", "Gerät"), BOARD_NAME), (t("Running for", "Läuft seit"), laeuft.as_str()), (t("Running programs", "Laufende Programme"), programme.as_str()), (t("Free memory", "Freier Speicher"), rechts.as_str())];
                 for (i, (name, wert)) in zeilen.iter().enumerate() {
-                    ui::wert_zeile(0, (16, 90 + i as i32 * 24, 414, 24), name, wert, i < 3);
+                    ui::wert_zeile(0, (16, 92 + i as i32 * 26, 414, 26), name, wert, i < 3);
                 }
-                sys::malen(|z| ui::z_text(z, 16, 206, 300, ui::Schrift::Klein, t("KolibriOS parts: GPL-2.0", "KolibriOS-Teile: GPL-2.0"), f.text2));
-                ui::knopf(2, (330, 186, 104, 38), ui::Art::Haupt, "OK");
+                sys::malen(|z| ui::z_text(z, 16, 221, 300, ui::Schrift::Klein, t("KolibriOS parts: GPL-2.0", "KolibriOS-Teile: GPL-2.0"), f.text2));
+                ui::knopf(2, (326, 202, 104, 38), ui::Art::Haupt, "OK");
                 sys::neuzeichnen(2);
             }
             2 => {

@@ -168,20 +168,19 @@ fn fortsetzen(g: usize) {
 /// 10 MB frei, grösster Block 6 MB, Browser startete nicht). Reserve 6 MB:
 /// mit 4 MB blieben dem System im Dauertest nur 0,4–1,3 MB (Fensterpuffer,
 /// WLAN, Kern) – zu knapp für neue Fenster und Notzuteilungen.
-static POOL: std::sync::Mutex<Option<kern::bereichspool::Pool>> = std::sync::Mutex::new(None);
+/// Z119: Zerfällt der System-Heap trotzdem, weichen grosse Blöcke des Systems
+/// in den Pool aus (`kern::bereichspool::gross_holen`).
 const POOL_RESERVE: usize = 6 * 1024 * 1024;
 const POOL_MIN: usize = 8 * 1024 * 1024;
 /// So viel grösster freier PSRAM-Block bleibt dem System, wenn ein Bereich
 /// am Pool vorbei aus dem System-Heap kommt.
 const RUECKFALL_RESERVE: usize = 2 * 1024 * 1024;
 
-/// Stand des Pools (frei, grösstes Stück, Grösse) in KB, None ohne Pool.
-pub fn pool_stand() -> Option<(usize, usize, usize)> {
-    let g = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    g.as_ref().map(|p| {
-        let (f, b) = p.stand();
-        (f / 1024, b / 1024, POOL_GROESSE.load(core::sync::atomic::Ordering::Relaxed) / 1024)
-    })
+/// Stand des Pools (frei, grösstes Stück, Grösse, vom System belegt) in KB,
+/// None ohne Pool.
+pub fn pool_stand() -> Option<(usize, usize, usize, usize)> {
+    let (f, b, s) = kern::bereichspool::stand()?;
+    Some((f / 1024, b / 1024, POOL_GROESSE.load(core::sync::atomic::Ordering::Relaxed) / 1024, s / 1024))
 }
 static POOL_GROESSE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
@@ -191,8 +190,7 @@ static POOL_GROESSE: core::sync::atomic::AtomicUsize = core::sync::atomic::Atomi
 /// für das System). Programme, die vorher starten, kommen aus dem
 /// System-Heap.
 pub fn pool_anlegen() {
-    let mut g = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    if g.is_some() {
+    if kern::bereichspool::angelegt() {
         return;
     }
     // SAFETY: reine Abfrage.
@@ -205,19 +203,17 @@ pub fn pool_anlegen() {
     // SAFETY: Belegung im PSRAM, lebt für immer (Pool).
     let p = unsafe { sys::heap_caps_malloc(groesse, sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT) };
     if !p.is_null() {
-        *g = Some(kern::bereichspool::Pool::neu(p as usize, groesse));
+        kern::bereichspool::anlegen(p as usize, groesse);
         POOL_GROESSE.store(groesse, core::sync::atomic::Ordering::Relaxed);
         log::info!("Programm-Pool: {} KB reserviert (PSRAM-Block war {} KB)", groesse / 1024, block / 1024);
     }
 }
 
 fn holen(n: usize) -> *mut u8 {
-    let mut g = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(a) = g.as_mut().and_then(|p| p.holen(n)) {
+    if let Some(a) = kern::bereichspool::bereich_holen(n) {
         return a as *mut u8;
     }
-    let mit_pool = g.is_some();
-    drop(g);
+    let mit_pool = kern::bereichspool::angelegt();
     // Rückfall: System-Heap (Pool voll oder nicht angelegt). Mit Pool nur,
     // wenn dem System danach noch RUECKFALL_RESERVE bleibt – sonst endet der
     // Start mit „kein Speicher“ statt die Reserve für Fenster, WLAN und Kern
@@ -234,14 +230,9 @@ fn holen(n: usize) -> *mut u8 {
 }
 
 fn frei(p: *mut u8, n: usize) {
-    let mut g = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(pool) = g.as_mut()
-        && pool.enthaelt(p as usize)
-    {
-        pool.frei(p as usize, n);
+    if kern::bereichspool::bereich_frei(p as usize, n) {
         return;
     }
-    drop(g);
     // SAFETY: p aus `holen` (Rückfall).
     unsafe { sys::heap_caps_free(p.cast()) }
 }

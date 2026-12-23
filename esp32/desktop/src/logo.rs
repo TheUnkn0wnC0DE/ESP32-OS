@@ -25,6 +25,30 @@ fn darin(v: &[P], p: P) -> bool {
     })
 }
 
+/// Fläche, in der das Quadrat von `von` bis `bis` ganz liegt. `Err(())`: Eine
+/// Kante läuft hindurch, dann entscheiden die Unterpunkte; `Ok(None)`: leer.
+/// Spart am Gerät für die meisten Punkte die 36 Unterpunkte.
+fn ganz(von: P, bis: P) -> Result<Option<usize>, ()> {
+    let ecken = [von, (bis.0, von.1), (von.0, bis.1), bis];
+    for (v, ton) in &BAND {
+        let mut drin = true;
+        let mut draussen = false;
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[(i + 1) % v.len()]);
+            let n = ecken.iter().filter(|p| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0) >= 0.0).count();
+            drin &= n == 4;
+            draussen |= n == 0;
+        }
+        if drin {
+            return Ok(Some(*ton));
+        }
+        if !draussen {
+            return Err(());
+        }
+    }
+    Ok(None)
+}
+
 /// Logo mit `g` × `g` Punkten in den Tönen des Designs.
 pub fn logo(g: i32) -> Rgba {
     in_toenen(g, kern::thema::farben().dunkel)
@@ -37,6 +61,11 @@ pub fn in_toenen(g: i32, dunkel: bool) -> Rgba {
     let mut px = Vec::with_capacity((g * g) as usize);
     for y in 0..g {
         for x in 0..g {
+            let feld = |v: i32| v as f32 * k;
+            if let Ok(ton) = ganz((feld(x), feld(y)), (feld(x + 1), feld(y + 1))) {
+                px.push(ton.map_or(0, |t| 0xFF00_0000 | toene[t]));
+                continue;
+            }
             let (mut n, mut s) = (0u32, [0u32; 3]);
             for j in 0..FEIN * FEIN {
                 let fein = |v: i32, i: i32| (v as f32 + (i as f32 + 0.5) / FEIN as f32) * k;
@@ -58,6 +87,26 @@ pub fn in_toenen(g: i32, dunkel: bool) -> Rgba {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Die Abkürzung ändert keinen Punkt.
+    #[test]
+    fn ganz_wie_unterpunkte() {
+        for g in [28, 48, 72, 96] {
+            let k = 64.0 / g as f32;
+            let mut gespart = 0;
+            for i in 0..g * g {
+                let (x, y) = (i % g, i / g);
+                let Ok(ton) = ganz((x as f32 * k, y as f32 * k), ((x + 1) as f32 * k, (y + 1) as f32 * k)) else { continue };
+                gespart += 1;
+                for j in 0..FEIN * FEIN {
+                    let fein = |v: i32, i: i32| (v as f32 + (i as f32 + 0.5) / FEIN as f32) * k;
+                    let p = (fein(x, j % FEIN), fein(y, j / FEIN));
+                    assert_eq!(BAND.iter().find(|b| darin(b.0, p)).map(|b| b.1), ton, "{g}: {x},{y}");
+                }
+            }
+            assert!(gespart * 4 > g * g * 3, "{g}: {gespart}");
+        }
+    }
 
     /// Drei Töne, freie Ecken, oben und unten gleich viel (gespiegelt).
     #[test]

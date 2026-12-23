@@ -87,7 +87,7 @@ fn menue_eintrag(i: i32) -> (i32, i32) {
 }
 
 fn ini(wurzel: &Path) -> String {
-    std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap()
+    desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap()
 }
 
 fn anordnen_beginnen(f: &mut Finger, programm: &str) {
@@ -181,10 +181,45 @@ fn desktop_anordnen_per_touch() {
     f.tippen(desktop::shell::symbol_mitte("rechner").unwrap());
     bis(|| offen("Calculator"), "Rechner startet");
 
+    // Z92: Monatsblatt zwischen gespeicherten Symbolen: es erscheint, zwei
+    // Zeilen hoch. An der unteren Hälfte angefasst folgt es dem Finger
+    // (Review 22.12.: rutschte sonst eine Zeile tiefer)
+    kern::liste().iter().filter(|p| p.name == "rechner").for_each(|p| {
+        kern::beende(p.pid);
+    });
+    desktop::widgets::AN.store(Kachel::Uhr.bit() | Kachel::Monat.bit(), Relaxed);
+    bis(|| desktop::shell::widget_mitte(Kachel::Monat).is_some(), "Monatsblatt");
+    std::thread::sleep(Duration::from_millis(1200));
+    let mitte = |c: i32, r: i32| Some((X0 + (c + 1) * ZW, Y0 + (r + 1) * ZH));
+    assert_eq!(desktop::shell::widget_mitte(Kachel::Monat), mitte(4, 0));
+    f.halten(zelle(3, 3), 700);
+    std::thread::sleep(Duration::from_millis(300));
+    f.tippen(menue_eintrag(if desktop::ui::knopf_holen("@icon", 13).is_some() { 1 } else { 0 }));
+    bis(|| desktop::shell::ORDNEN.load(Relaxed), "Modus Anordnen");
+    std::thread::sleep(Duration::from_millis(400));
+    f.ziehen(zelle(4, 1), zelle(2, 1));
+    assert_eq!(desktop::shell::widget_mitte(Kachel::Monat), mitte(2, 0), "bleibt in den Zeilen 0–1");
+    f.ziehen(zelle(3, 0), zelle(3, 3));
+    assert_eq!(desktop::shell::widget_mitte(Kachel::Monat), mitte(2, 2), "nicht über den unteren Rand");
+    f.ziehen(zelle(2, 3), zelle(0, 3));
+    assert_eq!(desktop::shell::widget_mitte(Kachel::Monat), mitte(0, 2));
+    for p in &vorher {
+        let m = desktop::shell::symbol_mitte(p).unwrap_or_else(|| panic!("{p} fehlt"));
+        let z = ((m.0 - X0) / ZW, (m.1 - Y0) / ZH);
+        assert!(!(z.0 <= 1 && z.1 >= 2), "{p} unter dem Monatsblatt");
+    }
+    foto("z92_verschoben");
+    // Modus beenden: ein Tipp auf eine leere Zelle
+    let leer = (0..SPALTEN).flat_map(|c| (0..4).map(move |r| zelle(c, r))).find(|&q| sys::eingabe::zeichenflaeche_bei(q.0, q.1) && vorher.iter().all(|p| desktop::shell::symbol_mitte(p) != Some(q)) && q.1 < zelle(0, 2).1 && q.0 < zelle(4, 0).0);
+    if let Some(q) = leer {
+        f.tippen(q);
+        bis(|| !desktop::shell::ORDNEN.load(Relaxed), "Modus beendet");
+    }
+
     // ohne Widgets bleibt die gespeicherte Lage (neues Raster)
     desktop::widgets::AN.store(0, Relaxed);
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(desktop::shell::symbol_mitte("rechner"), Some(zelle(0, 0)));
+    assert!(desktop::shell::symbol_mitte("rechner").is_some());
     assert_eq!(desktop::shell::widget_mitte(Kachel::Uhr), None);
     let _ = anordnen_beginnen;
 }

@@ -1,7 +1,8 @@
 //! Z55: Desktop frei anordnen (wie bei Android).
 //!
 //! Der Desktop ist ein Raster aus [`SPALTEN`] × [`ZEILEN`] Zellen. Ein
-//! Programm-Symbol belegt eine Zelle, ein Widget zwei nebeneinander. Im
+//! Programm-Symbol belegt eine Zelle, ein Widget zwei nebeneinander (das Monatsblatt
+//! vier). Im
 //! Modus „Anordnen“ zieht man Symbole und Widgets mit dem Finger in eine
 //! andere Zelle; Symbole, die dort lagen, rücken in die nächsten freien
 //! Zellen nach. Die Lage wird in der Konfiguration gespeichert
@@ -41,6 +42,22 @@ impl Teil {
         }
     }
 
+    /// Höhe in Zellen (Monatsblatt 2).
+    pub fn hoehe(self) -> i32 {
+        match self {
+            Teil::App(_) => 1,
+            Teil::Widget(k) => k.zeilen(),
+        }
+    }
+
+    fn zellen(self, c: i32, r: i32) -> impl Iterator<Item = (i32, i32)> {
+        (r..r + self.hoehe()).flat_map(move |y| (c..c + self.breite()).map(move |x| (x, y)))
+    }
+
+    fn im_raster(self, c: i32, r: i32) -> bool {
+        c >= 0 && r >= 0 && c + self.breite() <= SPALTEN && r + self.hoehe() <= ZEILEN
+    }
+
     pub fn schluessel(self) -> String {
         match self {
             Teil::App(p) => p.to_string(),
@@ -56,6 +73,9 @@ fn widget_name(k: Kachel) -> &'static str {
         Kachel::Akku => "battery",
         Kachel::Wecker => "alarm",
         Kachel::Termin => "appointment",
+        Kachel::Monat => "month",
+        Kachel::Notiz => "note",
+        Kachel::Foto => "photo",
     }
 }
 
@@ -84,56 +104,80 @@ impl Anordnung {
     }
 
     fn belegt(&self, c: i32, r: i32, ohne: Option<usize>) -> Option<usize> {
-        self.teile.iter().enumerate().find(|(i, (t, tc, tr))| Some(*i) != ohne && *tr == r && c >= *tc && c < tc + t.breite()).map(|(i, _)| i)
+        self.teile.iter().enumerate().find(|(i, (t, tc, tr))| Some(*i) != ohne && (*tr..tr + t.hoehe()).contains(&r) && (*tc..tc + t.breite()).contains(&c)).map(|(i, _)| i)
     }
 
     fn passt(&self, t: Teil, c: i32, r: i32, ohne: Option<usize>) -> bool {
-        c >= 0 && r >= 0 && c + t.breite() <= SPALTEN && r < ZEILEN && (c..c + t.breite()).all(|x| self.belegt(x, r, ohne).is_none())
+        t.im_raster(c, r) && t.zellen(c, r).all(|(x, y)| self.belegt(x, y, ohne).is_none())
     }
 
-    /// Erste freie Lage für `t`, spaltenweise von links oben (wie früher die
-    /// Symbole).
+    /// Erste freie Lage für `t`, spaltenweise: Symbole von links oben (wie
+    /// früher), Widgets von rechts – so bleiben die Symbole, wo sie waren.
     fn frei(&self, t: Teil) -> Option<(i32, i32)> {
-        (0..SPALTEN).flat_map(|c| (0..ZEILEN).map(move |r| (c, r))).find(|&(c, r)| self.passt(t, c, r, None))
+        let spalte = |i: i32| if matches!(t, Teil::Widget(_)) { SPALTEN - 1 - i } else { i };
+        (0..SPALTEN).flat_map(|i| (0..ZEILEN).map(move |r| (spalte(i), r))).find(|&(c, r)| self.passt(t, c, r, None))
     }
 
     /// Anordnung aus den Programmen und sichtbaren Widgets: gespeicherte
     /// Lagen zuerst (wenn gültig und frei), Widgets sonst rechts
-    /// untereinander, Symbole in die freien Zellen. Passt nicht alles,
-    /// fallen Widgets weg (von hinten) – Symbole nie.
+    /// untereinander, Symbole in die freien Zellen. Symbole haben immer
+    /// Platz; ein Widget, das keinen mehr findet, fehlt in der Anordnung
+    /// (Z110: es liegt hinter einem anderen, siehe `shell`).
     pub fn berechnen(apps: &[&'static str], widgets: &[Kachel], gespeichert: &[(String, i32, i32)]) -> Anordnung {
-        let mut widgets = widgets.to_vec();
-        loop {
-            let a = Self::versuch(apps, &widgets, gespeichert);
-            if a.teile.iter().filter(|t| matches!(t.0, Teil::App(_))).count() == apps.len() || widgets.is_empty() {
-                return a;
-            }
-            widgets.pop();
+        // Findet ein eben eingeschaltetes Widget zwischen den gespeicherten
+        // Symbolen keinen Platz, rücken die, die im Weg sind (Review 22.12.:
+        // sonst war es „an“ und nirgends zu sehen)
+        let ganz = |w: &[Kachel]| [false, true].into_iter().map(|zuerst| Self::versuch(apps, w, gespeichert, zuerst)).find(|a| a.teile.len() == apps.len() + w.len());
+        if let Some(a) = ganz(widgets) {
+            return a;
         }
+        // der Reihe nach, was passt: Ein kleines füllt die Lücke, die für
+        // ein grosses nicht reicht
+        let mut beste = None;
+        let mut passend = Vec::with_capacity(widgets.len());
+        for &k in widgets {
+            passend.push(k);
+            match ganz(&passend) {
+                Some(a) => beste = Some(a),
+                None => _ = passend.pop(),
+            }
+        }
+        beste.unwrap_or_else(|| Self::versuch(apps, &[], gespeichert, true))
     }
 
-    fn versuch(apps: &[&'static str], widgets: &[Kachel], gespeichert: &[(String, i32, i32)]) -> Anordnung {
+    fn versuch(apps: &[&'static str], widgets: &[Kachel], gespeichert: &[(String, i32, i32)], widgets_zuerst: bool) -> Anordnung {
         let mut a = Anordnung { teile: Vec::new() };
         let alle: Vec<Teil> = widgets.iter().map(|&k| Teil::Widget(k)).chain(apps.iter().map(|&p| Teil::App(p))).collect();
         let mut offen = Vec::new();
-        for t in &alle {
-            match gespeichert.iter().find(|g| g.0 == t.schluessel()) {
-                Some(&(_, c, r)) if a.passt(*t, c, r, None) => a.teile.push((*t, c, r)),
-                _ => offen.push(*t),
-            }
+        let ist_widget = |t: &&Teil| matches!(t, Teil::Widget(_));
+        let mut legen = |a: &mut Anordnung, t: &Teil| match gespeichert.iter().find(|g| g.0 == t.schluessel()) {
+            Some(&(_, c, r)) if a.passt(*t, c, r, None) => a.teile.push((*t, c, r)),
+            _ => offen.push(*t),
+        };
+        alle.iter().filter(ist_widget).for_each(|t| legen(&mut a, t));
+        if !widgets_zuerst {
+            alle.iter().filter(|t| !ist_widget(t)).for_each(|t| legen(&mut a, t));
         }
         // Widgets ohne gespeicherte Lage: rechts untereinander (wie früher)
-        let mut zeile = 0;
-        for t in offen.iter().filter(|t| matches!(t, Teil::Widget(_))) {
-            while zeile < ZEILEN && !a.passt(*t, SPALTEN - 2, zeile, None) {
-                zeile += 1;
+        for t in core::mem::take(&mut offen) {
+            if !ist_widget(&&t) {
+                offen.push(t);
+                continue;
             }
-            let lage = if zeile < ZEILEN { Some((SPALTEN - 2, zeile)) } else { a.frei(*t) };
+            let lage = (0..ZEILEN).map(|r| (SPALTEN - 2, r)).find(|&(c, r)| a.passt(t, c, r, None)).or_else(|| a.frei(t));
             if let Some((c, r)) = lage {
-                a.teile.push((*t, c, r));
+                a.teile.push((t, c, r));
             }
         }
-        for t in offen.iter().filter(|t| matches!(t, Teil::App(_))) {
+        if widgets_zuerst {
+            for t in alle.iter().filter(|t| !ist_widget(t)) {
+                match gespeichert.iter().find(|g| g.0 == t.schluessel()) {
+                    Some(&(_, c, r)) if a.passt(*t, c, r, None) => a.teile.push((*t, c, r)),
+                    _ => offen.push(*t),
+                }
+            }
+        }
+        for t in &offen {
             if let Some((c, r)) = a.frei(*t) {
                 a.teile.push((*t, c, r));
             }
@@ -148,11 +192,11 @@ impl Anordnung {
         if (ac, ar) == (c, r) {
             return true;
         }
-        if c < 0 || r < 0 || c + t.breite() > SPALTEN || r >= ZEILEN {
+        if !t.im_raster(c, r) {
             return false;
         }
         // was liegt im Ziel?
-        let mut weg: Vec<usize> = (c..c + t.breite()).filter_map(|x| self.belegt(x, r, Some(i))).collect();
+        let mut weg: Vec<usize> = t.zellen(c, r).filter_map(|(x, y)| self.belegt(x, y, Some(i))).collect();
         weg.sort_unstable();
         weg.dedup();
         if weg.iter().any(|&j| matches!(self.teile[j].0, Teil::Widget(_))) {
@@ -188,9 +232,14 @@ pub fn zelle(x: i32, y: i32) -> (i32, i32) {
     (((x - X0).div_euclid(ZW)).clamp(0, SPALTEN - 1), ((y - oben()).div_euclid(ZH)).clamp(0, ZEILEN - 1))
 }
 
+/// Zelle für das Teil `t` ins Raster geschoben (Ziehen über den Rand).
+pub fn im_rahmen(t: Teil, c: i32, r: i32) -> (i32, i32) {
+    (c.clamp(0, SPALTEN - t.breite()), r.clamp(0, ZEILEN - t.hoehe()))
+}
+
 /// Rechteck (x, y, w, h) eines Teils in Zelle (`c`, `r`).
 pub fn rechteck(t: Teil, c: i32, r: i32) -> (i32, i32, i32, i32) {
-    (X0 + c * ZW, oben() + r * ZH, t.breite() * ZW, ZH)
+    (X0 + c * ZW, oben() + r * ZH, t.breite() * ZW, t.hoehe() * ZH)
 }
 
 #[cfg(test)]
@@ -242,6 +291,61 @@ mod tests {
         assert!(!a.verschieben(s, 1, 1), "auf das Widget");
         let w = a.teile.iter().position(|t| t.0 == Teil::Widget(Kachel::Uhr)).unwrap();
         assert!(!a.verschieben(w, 5, 0), "Widget ragt über den Rand");
+    }
+
+    /// Z92: Das Monatsblatt belegt zwei Zeilen – beim Setzen, Ziehen und
+    /// unter dem Finger.
+    #[test]
+    fn monatsblatt_zwei_zeilen() {
+        let mut a = Anordnung::berechnen(&APPS, &[Kachel::Uhr, Kachel::Monat, Kachel::Wetter], &[]);
+        for (k, r) in [(Kachel::Uhr, 0), (Kachel::Monat, 1), (Kachel::Wetter, 3)] {
+            assert!(a.teile.contains(&(Teil::Widget(k), 4, r)), "{k:?}: {:?}", a.teile);
+        }
+        let i = a.bei(5, 2).unwrap();
+        assert_eq!(a.teile[i].0, Teil::Widget(Kachel::Monat), "auch die untere Zeile");
+        assert_eq!(rechteck(a.teile[i].0, 4, 1).3, 2 * ZH);
+        assert!(!a.verschieben(i, 4, 3), "ragt unten heraus");
+        assert!(!a.verschieben(i, 4, 2), "auf das Wetter");
+        // auf die Symbole links: alle vier Zellen werden frei
+        assert!(a.verschieben(i, 0, 1));
+        let n = a.teile.iter().filter(|t| matches!(t.0, Teil::App(_))).count();
+        assert_eq!(n, APPS.len(), "kein Symbol verloren");
+        for (c, r) in [(0, 1), (1, 1), (0, 2), (1, 2)] {
+            assert_eq!(a.bei(c, r).map(|i| a.teile[i].0), Some(Teil::Widget(Kachel::Monat)), "{c},{r}");
+        }
+        for c in 0..SPALTEN {
+            for r in 0..ZEILEN {
+                let n = a.teile.iter().filter(|t| t.0.zellen(t.1, t.2).any(|z| z == (c, r))).count();
+                assert!(n <= 1, "Zelle {c},{r} doppelt");
+            }
+        }
+        // Review 22.12.: eingeschaltet, obwohl jede Zelle mit Symbolen belegt
+        // und die Lage gespeichert ist: sie rücken, das Blatt erscheint
+        let apps: Vec<&'static str> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o"].to_vec();
+        let vorher = Anordnung::berechnen(&apps, &[Kachel::Uhr, Kachel::Wetter, Kachel::Akku], &[]);
+        assert_eq!(vorher.teile.len(), 18);
+        let neu = Anordnung::berechnen(&apps, &[Kachel::Uhr, Kachel::Monat, Kachel::Wetter, Kachel::Akku], &lesen(&vorher.text()));
+        let hat = |k| neu.teile.iter().any(|t| t.0 == Teil::Widget(k));
+        assert!(hat(Kachel::Uhr) && hat(Kachel::Monat) && hat(Kachel::Wetter), "{:?}", neu.teile);
+        assert!(!hat(Kachel::Akku), "das hinterste weicht");
+        assert_eq!(neu.teile.iter().filter(|t| matches!(t.0, Teil::App(_))).count(), 15);
+        let geblieben = vorher.teile.iter().filter(|t| matches!(t.0, Teil::App(_)) && neu.teile.contains(t)).count();
+        assert!(geblieben >= 11, "die meisten Symbole bleiben, wo sie waren: {geblieben}");
+        assert_eq!(im_rahmen(Teil::Widget(Kachel::Monat), 5, 3), (4, 2));
+        assert_eq!(im_rahmen(Teil::App("a"), -1, 9), (0, 3));
+        // gespeichert und wieder gelesen
+        let b = Anordnung::berechnen(&APPS, &[Kachel::Uhr, Kachel::Monat, Kachel::Wetter], &lesen(&a.text()));
+        assert!(b.teile.contains(&(Teil::Widget(Kachel::Monat), 0, 1)));
+    }
+
+    /// Z110: Passt ein grosses nicht mehr, füllt ein späteres kleines den
+    /// Rest – sonst bliebe unten eine Lücke, und das Wetter läge verdeckt.
+    #[test]
+    fn kleines_widget_fuellt_die_luecke() {
+        let apps: Vec<&'static str> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"].to_vec();
+        let a = Anordnung::berechnen(&apps, &[Kachel::Uhr, Kachel::Monat, Kachel::Notiz, Kachel::Wetter, Kachel::Akku], &[]);
+        let w: Vec<Kachel> = a.teile.iter().filter_map(|t| if let Teil::Widget(k) = t.0 { Some(k) } else { None }).collect();
+        assert_eq!(w, [Kachel::Uhr, Kachel::Monat, Kachel::Wetter]);
     }
 
     #[test]

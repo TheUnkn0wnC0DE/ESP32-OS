@@ -205,7 +205,7 @@ fn ersteinrichtung_per_touch() {
     foto("p4_fertig");
     f.tippen(weiter.0, weiter.1);
     bis(|| !da("Willkommen bei ESP32-OS"), "Assistent geschlossen");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     for k in ["setup=1", "language=de", "keyboard=us", "clock="] {
         assert!(ini.contains(k), "{k} in {ini}");
     }

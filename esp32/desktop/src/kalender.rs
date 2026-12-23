@@ -254,6 +254,7 @@ fn zeichnen_tag(j: i64, m: u32, tag: &Tag, termine: &[Termin]) {
     let tage = kern::zeit::tage_aus_datum(j, m, tag.d);
     let wt = LANG[(tage + 3).rem_euclid(7) as usize];
     knopf(K_MONAT, Zeichen::Zurueck);
+    sys::zurueck_setzen(K_MONAT);
     knopf(K_NEU, Zeichen::Plus);
     let datum = format!("{}, {:02}.{m:02}.{j}", kern::sprache::t(wt.0, wt.1), tag.d);
     ui::mitte(76, KOPF_Y + KOPF_H / 2, IW - 152, Schrift::Titel, &datum, f.text);

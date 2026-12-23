@@ -180,16 +180,21 @@ pub fn einhaengen() {
     } else {
         log::warn!("Keine SD-Karte (Fehler 0x{r:x}) – /sd0/1 fehlt");
         // Entwicklung (Z78/Z79): `ESP32OS_KARTE_TEST=1` – ein Ordner im
-        // internen Speicher als Karte, mit zwei Bildern
+        // internen Speicher als Karte, mit zwei Bildern und zwei PDFs
         if option_env!("ESP32OS_KARTE_TEST").is_some() {
             for o in ["/daten/karte", "/daten/karte/ESP32-OS", "/daten/karte/ESP32-OS/Fotos"] {
                 let _ = std::fs::create_dir(o);
             }
-            let ok = [("a.jpg", &include_bytes!("../../desktop/tests/bilder/foto.jpg")[..]), ("b.jpg", include_bytes!("../../desktop/tests/bilder/progressiv.jpg"))]
-                .iter()
-                .all(|(n, d)| std::fs::write(format!("/daten/karte/ESP32-OS/Fotos/{n}"), d).is_ok());
+            let ok = [
+                ("ESP32-OS/Fotos/a.jpg", &include_bytes!("../../desktop/tests/bilder/foto.jpg")[..]),
+                ("ESP32-OS/Fotos/b.jpg", include_bytes!("../../desktop/tests/bilder/progressiv.jpg")),
+                ("bericht.pdf", include_bytes!("../../desktop/tests/pdf/bericht.pdf")),
+                ("quickstart.pdf", include_bytes!("../../desktop/tests/pdf/quickstart.pdf")),
+            ]
+            .iter()
+            .all(|(n, d)| std::fs::write(format!("/daten/karte/{n}"), d).is_ok());
             kern::datei::einhaengen("/sd0/1", "/daten/karte");
-            log::warn!("Testbuild: /daten/karte als SD-Karte (Bilder {ok})");
+            log::warn!("Testbuild: /daten/karte als SD-Karte (Dateien {ok})");
         }
     }
 }

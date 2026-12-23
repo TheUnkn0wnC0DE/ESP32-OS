@@ -484,7 +484,7 @@ fn ergebnis_zeichnen(s: &Spiel, sekunden: u32) {
 fn zeichnen(s: &Spiel, sekunden: u32, alt: &mut [Option<Bild>; 81]) {
     let geloest = s.zustand == Zustand::Geloest;
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some("Sudoku"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, "Sudoku");
     ui::seite();
     brett_zeichnen(s, alt, true);
     if geloest {

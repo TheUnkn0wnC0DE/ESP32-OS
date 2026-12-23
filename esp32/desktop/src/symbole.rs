@@ -232,6 +232,71 @@ pub fn holen_als(art: u8, i: usize, g: i32) -> Rgba {
     }
 }
 
+/// Symbol zum Zeichnen, ohne Kopie: es liegt im gemeinsamen
+/// Zwischenspeicher (18 Kopien zu 15 KB kosteten das Startmenü am Board
+/// 60 bis 120 ms).
+pub enum Merkbild {
+    Gemerkt(usize, u32),
+    /// nicht zu merken (Darstellung ohne Zwischenspeicher, kein Platz)
+    Eigen(Rgba),
+}
+
+impl Merkbild {
+    /// Bild ansehen (auch in `sys::malen`); fehlt es inzwischen, geschieht
+    /// nichts.
+    pub fn mit(&self, f: impl FnOnce(&Rgba)) {
+        match self {
+            Merkbild::Gemerkt(i, g) => {
+                crate::shell::gemerktes(*i, *g, f);
+            }
+            Merkbild::Eigen(b) => f(b),
+        }
+    }
+
+    fn neu(schluessel: Option<usize>, g: i32, holen: impl FnOnce() -> Rgba) -> Merkbild {
+        let g = g as u32;
+        let Some(i) = schluessel else { return Merkbild::Eigen(holen()) };
+        if crate::shell::gemerktes(i, g, |_| ()).is_none() {
+            let b = holen();
+            if crate::shell::gemerktes(i, g, |_| ()).is_none() {
+                return Merkbild::Eigen(b);
+            }
+        }
+        Merkbild::Gemerkt(i, g)
+    }
+}
+
+/// Wie [`holen`], ohne Kopie – vor dem Zeichnen aufrufen.
+pub fn bereit(i: usize, g: i32) -> Merkbild {
+    bereit_als(ART.load(Relaxed), i, g)
+}
+
+/// Wie [`holen_als`], ohne Kopie.
+pub fn bereit_als(art: u8, i: usize, g: i32) -> Merkbild {
+    let schluessel = match art {
+        NEU if SATZ.iter().any(|s| s.0 == i) => None,
+        AUF_GLAS | EINFARBIG if g >= 26 => None,
+        GLAS..=GLAS_BUNT => Some(glas_schluessel(art, i)),
+        _ => Some(crate::shell::symbol_schluessel(i)),
+    };
+    Merkbild::neu(schluessel, g, || holen_als(art, i, g))
+}
+
+/// Wie [`ohne_platte`], ohne Kopie.
+pub fn bereit_ohne_platte(i: usize, g: i32) -> Merkbild {
+    let schluessel = match ART.load(Relaxed) {
+        a @ GLAS..=GLAS_BUNT => Some(glas_schluessel(a, i)),
+        _ => None,
+    };
+    Merkbild::neu(schluessel, g, || ohne_platte(i, g))
+}
+
+/// Je Farbe, Design und Akzentfarbe ein eigenes Bild.
+fn glas_schluessel(art: u8, i: usize) -> usize {
+    let akzent = if art == GLAS_AKZENT { usize::from(kern::thema::AKZENT.load(Relaxed)) } else { 0 };
+    i + 1000 * (1 + usize::from(art - GLAS) + 3 * usize::from(kern::thema::farben().dunkel) + 6 * akzent)
+}
+
 /// Form der Glas-Symbole, aus dem gemeinsamen Zwischenspeicher.
 fn glas(art: u8, i: usize, g: i32) -> Rgba {
     use crate::glassymbole::Farbe;
@@ -240,10 +305,7 @@ fn glas(art: u8, i: usize, g: i32) -> Rgba {
         GLAS_AKZENT => Farbe::Akzent,
         _ => Farbe::Bunt,
     };
-    // je Farbe, Design und Akzentfarbe ein eigenes Bild
-    let akzent = if art == GLAS_AKZENT { usize::from(kern::thema::AKZENT.load(Relaxed)) } else { 0 };
-    let schluessel = i + 1000 * (1 + usize::from(art - GLAS) + 3 * usize::from(kern::thema::farben().dunkel) + 6 * akzent);
-    crate::shell::gemerkt(schluessel, g as u32, || crate::glassymbole::holen(i, g, farbe).unwrap_or_else(|| crate::shell::symbol_eigen(i, g as u32)))
+    crate::shell::gemerkt(glas_schluessel(art, i), g as u32, || crate::glassymbole::holen(i, g, farbe).unwrap_or_else(|| crate::shell::symbol_eigen(i, g as u32)))
 }
 
 /// Symbol für eine Stelle, die schon Glas ist (Taskleiste, Ordner): ohne

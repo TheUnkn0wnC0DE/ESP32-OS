@@ -296,9 +296,10 @@ pub(crate) fn wlan_liste(l: &crate::wlan::Liste, y0: i32, zeilen: usize, basis: 
     for k in 0..zeilen {
         let y = ly + k as i32 * ZH;
         let Some(n) = l.netze.get(l.erste + k) else { break };
+        let nr = (l.erste + k) as u32;
         let ist = mit.as_deref() == Some(n.ssid.as_str());
         let gemerkt = bekannt.contains(&n.ssid);
-        feld(basis + ZEILE + k as u32, (8, y, 564, ZH - 4), if ist { 0xD6E6F6 } else { 0xFFFFFF });
+        feld(basis + ZEILE + nr, (8, y, 564, ZH - 4), if ist { 0xD6E6F6 } else { 0xFFFFFF });
         let balken = i32::from(wlan::balken(n.rssi));
         for i in 0..4 {
             let h = 6 + i * 4;
@@ -313,7 +314,7 @@ pub(crate) fn wlan_liste(l: &crate::wlan::Liste, y0: i32, zeilen: usize, basis: 
             text(430, y + 11, t("saved", "gemerkt"), 0x606060);
         }
         if gemerkt {
-            knopf(basis + VERGESSEN + k as u32, (528, y + 2, 40, ZH - 8), 0xE8D0D0, "x", 0x802020);
+            knopf(basis + VERGESSEN + nr, (528, y + 2, 40, ZH - 8), 0xE8D0D0, "x", 0x802020);
         }
     }
     if l.netze.len() > zeilen {
@@ -323,7 +324,7 @@ pub(crate) fn wlan_liste(l: &crate::wlan::Liste, y0: i32, zeilen: usize, basis: 
             crate::pfeil(600, y + h / 2, hoch, DUNKEL);
         }
     }
-    if l.gesucht && l.netze.is_empty() && wlan::vorhanden() {
+    if l.gesucht && l.suche.is_none() && l.netze.is_empty() && wlan::vorhanden() {
         text(12, ly + 12, t("No networks found.", "Keine Netze gefunden."), 0x808080);
     }
 }

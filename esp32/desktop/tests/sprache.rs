@@ -81,7 +81,7 @@ fn deutsch_und_us_tastatur_aus_den_einstellungen() {
 
     // Dateimanager auf Deutsch (nur /sys eingehängt → Gerät „System“)
     kern::starte_name("dateimanager").unwrap();
-    bis(|| da("Dateien - /sys"), "Dateimanager deutsch");
+    bis(|| da("Dateien"), "Dateimanager deutsch");
     foto("p1b_de_dateimanager");
 
     // „Neuer Ordner“ → Dialog mit Bildschirmtastatur (US-Belegung)
@@ -101,7 +101,7 @@ fn deutsch_und_us_tastatur_aus_den_einstellungen() {
     let (lx, ly) = sondertaste("layout", 640);
     f.tippen(lx, oben + ly);
     bis(|| layout() == Layout::Ch, "Layout CH");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("keyboard=ch") && ini.contains("language=de"), "gespeichert: {ini}");
     // OK → Ordner „yz“ (über die US-Belegung getippt)
     f.tippen(20 + 5 + 380 + 45, 48 + 3 + 21);

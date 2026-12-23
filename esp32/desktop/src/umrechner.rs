@@ -416,7 +416,7 @@ fn tauschen_malen(z: &mut kern::grafik::Zeichner<'_>, cx: i32, cy: i32) {
 fn zeichnen(u: &Umrechner) {
     let f = ui::farben();
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Unit converter", "Umrechner")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Unit converter", "Umrechner"));
     ui::seite();
     reiter_zeichnen(u);
     for (i, l) in reiter_lagen().into_iter().enumerate() {

@@ -213,8 +213,8 @@ fn frei(ordner: &str, name: &str) -> String {
 fn groesse_text(b: u64) -> String {
     match b {
         0..1024 => format!("{b} B"),
-        1024..1_048_576 => format!("{:.1} KB", b as f64 / 1024.0),
-        _ => format!("{:.1} MB", b as f64 / 1_048_576.0),
+        1024..1_048_576 => format!("{} KB", kern::sprache::zahl(b as f64 / 1024.0, 1)),
+        _ => format!("{} MB", kern::sprache::zahl(b as f64 / 1_048_576.0, 1)),
     }
 }
 
@@ -324,6 +324,8 @@ struct Zustand {
     ungemeldet: u32,
     /// letzte empfangene Datei und wann (Hundertstel)
     letzte: (String, u32),
+    /// ihr Pfad
+    letzter_pfad: String,
 }
 
 /// Frist für den ganzen Anfragekopf (langsame Gegenstellen halten sonst
@@ -664,6 +666,7 @@ fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: 
         // vor dem eigenen Fenster steht es schon da
         z.ungemeldet += u32::from(!fenster_vorn());
         z.letzte = (name.clone(), sys::zeitzaehler());
+        z.letzter_pfad = ziel;
     } else {
         // halbe Datei nicht liegen lassen
         let _ = kern::datei::loeschen(&ziel);
@@ -695,12 +698,18 @@ fn empfangen_melden(z: &mut Zustand, sofort: bool) {
         return;
     }
     // Anführungszeichen und \\ sind im Aufruf von @notify Sonderzeichen
-    let name = crate::rss::darstellbar(&z.letzte.0).replace(['"', '\\'], "'");
+    // (und er fasst 256 Zeichen: Der Pfad dahinter muss ganz bleiben)
+    let mut name = crate::rss::darstellbar(&z.letzte.0).replace(['"', '\\'], "'");
+    if name.chars().count() > 40 {
+        name = name.chars().take(24).chain("…".chars()).chain(name.chars().skip(name.chars().count() - 15)).collect();
+    }
     let text = match n {
         1 => format!("{}\\n{name}", t("File received", "Datei empfangen")),
         _ => format!("{n} {}\\n{} {name}", t("files received", "Dateien empfangen"), t("Last:", "Zuletzt:")),
     };
-    let _ = kern::datei::starten("/sys/@notify", &format!("\"{text}\" -tD"));
+    // ein Tipp öffnet die Datei, bei mehreren (oder sehr langem Namen) ihren Ordner
+    let ziel = if n == 1 && text.len() + z.letzter_pfad.len() < 240 { z.letzter_pfad.as_str() } else { z.letzter_pfad.rsplit_once('/').map_or("", |p| &z.letzter_pfad[..p.0.len() + 1]) };
+    let _ = kern::datei::starten("/sys/@notify", &format!("\"{text}\" -tD >{ziel}"));
 }
 
 /// Adresse in zwei Teilen zum Abtippen: Rechner und Schlüssel.
@@ -805,7 +814,7 @@ fn stand_zeichnen(z: &Zustand, sd: bool) {
 
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd: bool, fehler_start: Option<&str>) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Files over Wi-Fi", "Dateien über WLAN")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Files over Wi-Fi", "Dateien über WLAN"));
     ui::seite();
     if !hindernis_zeichnen(adresse.is_some(), fehler_start) {
         adresse_zeichnen(&format!("http://{}:{port}/{schluessel}/", adresse.unwrap_or_default()), z.gross);

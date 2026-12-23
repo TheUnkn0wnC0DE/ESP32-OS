@@ -6,7 +6,7 @@
 //!   dorthin) · `tipp X Y` · `wisch X0 Y0 X1 Y1`
 //!   · `lang X Y` (Kontextmenü) · `warte MS` · `foto NAME` · `zu NAME` ·
 //!   `sprache en|de` · `widgets BITS` · `pin ZIFFERN` · `schoner 0|1` ·
-//!   `sperren` · `melden TEXT` · `wetter` (Ort und Daten, für „start wetter“)
+//!   `bewegung 0|1` (Übergänge, Klangbild) · `sperren` · `melden TEXT` · `wetter` (Ort und Daten, für „start wetter“)
 //! `Z81_BILDER`: Ordner für die Bilder; `Z81_STILE`: Buchstaben der Stile
 //! (a Glas hell, b Glas dunkel, d Schlicht hell, e KolibriOS hell,
 //! f KolibriOS dunkel), Vorgabe `abe`. `Z81_DATEN`: Ordner als SD-Karte.
@@ -97,7 +97,7 @@ fn schritt(f: &mut Finger, s: &str, stil: &str, ordner: Option<&PathBuf>) {
                     f.knoepfe.iter().find(|k| k.id == 1).map(|k| (f.x + k.x + k.w / 2, f.y + k.y + k.h / 2))
                 }),
                 "start" => {
-                    let _ = kern::datei::starten(&format!("/sys/{}", w[2]), "");
+                    let _ = kern::datei::starten(&format!("/sys/{}", w[2]), &w.get(4..).unwrap_or_default().join(" "));
                     None
                 }
                 prog => desktop::ui::knopf_holen(prog, zahl(2) as u32),
@@ -140,6 +140,15 @@ fn schritt(f: &mut Finger, s: &str, stil: &str, ordner: Option<&PathBuf>) {
             f.t += 600;
             warten(300);
         }
+        "akzent" => {
+            let _ = konfig::akzent_setzen(zahl(1) as u8);
+        }
+        "symbole" => {
+            let _ = konfig::symbole_setzen(zahl(1) as u8);
+        }
+        "bild" => {
+            let _ = konfig::hintergrund_setzen(konfig::Hintergrund::Motiv(zahl(1) as usize));
+        }
         "widgets" => {
             let _ = konfig::widgets_setzen(zahl(1) as u8);
             warten(400);
@@ -149,10 +158,13 @@ fn schritt(f: &mut Finger, s: &str, stil: &str, ordner: Option<&PathBuf>) {
             let _ = konfig::wetter_ort_setzen(&desktop::wetter::Ort { name: "Zürich, Schweiz".into(), lat: 47.3667, lon: 8.55 });
         }
         "pin" => desktop::sperre::PIN.store(desktop::sperre::pin_pruefsumme(w[1]), Relaxed),
+        "bewegung" => kern::fenster::BEWEGUNG.store(w[1] == "1", Relaxed),
         "schoner" => {
             desktop::sperre::schoner_meldung(zahl(1) != 0);
             warten(1300);
         }
+        // Uhr des Sperrbilds
+        "uhr" => desktop::uhrstile::UHR.store(zahl(1) as u8, Relaxed),
         "sperren" => {
             desktop::sperre::sperren();
             bis(|| da("@sperre"), s);
@@ -201,6 +213,7 @@ fn programm_ansehen() {
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
+    kern::datei::speicher_info_setzen(|_| Some((1024 << 20, 300 << 20)));
     kern::datei::einhaengen("/sys", &wurzel);
     kern::datei::einhaengen("/rd/1", &wurzel);
     kern::datei::einhaengen("/sd0/1", &karte);

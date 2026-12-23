@@ -194,6 +194,7 @@ fn erlaubt(name: &str) -> bool {
 /// zu viele sind. Fehler, wenn etwas da ist, sich aber nicht lesen lässt: Eine
 /// unvollständige Sicherung verdrängte sonst eine gute.
 fn quellen() -> Result<(Vec<Quelle>, usize), Fehler> {
+    let _ = konfig::sichern();
     let text = libini::inhalt(konfig::DATEI).ok_or(Fehler::Lesen)?;
     let mut s = String::new();
     for z in text.lines().filter(|z| !ist_lokal(z)) {
@@ -609,6 +610,8 @@ pub fn zurueckholen() -> Result<(usize, usize), Fehler> {
             }
         }
         let _ = crate::dateimanager::ordner_pfad_anlegen("/sys/settings");
+        // was noch wartet, zuerst: es überschriebe sonst das Zurückgeholte
+        let _ = konfig::sichern();
         if !libini::ersetzen(konfig::DATEI, |jetzt| zusammenfuehren(&text, jetzt)) {
             return Err(Fehler::Schreiben);
         }

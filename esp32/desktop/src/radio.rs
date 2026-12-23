@@ -697,6 +697,7 @@ struct Zustand {
     titel: String,
     lauf: Bildlauf,
     laut: musik::Lautregler,
+    klang: crate::klangbild::Klangbild,
     /// zuletzt gezeichnet: Sender und Titel, Zustand
     gezeigt: (String, String),
 }
@@ -822,7 +823,7 @@ fn zeichnen(z: &mut Zustand) {
 fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     sys::neuzeichnen(1);
     if alles {
-        sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(t("Internet radio", "Internetradio")));
+        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F4F4, t("Internet radio", "Internetradio"));
         ui::seite();
     } else {
         sys::malbereich(Some(LISTE));
@@ -847,7 +848,8 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     };
     ui::knopf_mit(K_NEU, NEU, neu, Some(Zeichen::Plus), t("Station", "Sender"));
     ui::knopf_mit(K_ENTFERNEN, ENTFERNEN, if z.aktuell.is_some() { Art::Normal } else { Art::Aus }, Some(Zeichen::Papierkorb), "");
-    musik::tasten([K_VORIGER, K_SPIELEN, K_NAECHSTER], if z.an { Zeichen::Stopp } else { Zeichen::Start }, !namen.is_empty() || z.an);
+    sys::malen(|m| z.klang.malen(m, musik::MITTE));
+    tasten_zeichnen(z);
     if alles {
         z.laut.zeigen(true);
         z.gezeigt = Default::default();
@@ -855,6 +857,10 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     }
     sys::malbereich(None);
     sys::neuzeichnen(2);
+}
+
+fn tasten_zeichnen(z: &Zustand) {
+    musik::tasten([K_VORIGER, K_SPIELEN, K_NAECHSTER], if z.an { Zeichen::Stopp } else { Zeichen::Start }, !z.sender.is_empty() || z.an);
 }
 
 fn stoppen(z: &mut Zustand) {
@@ -904,7 +910,7 @@ fn starten(z: &mut Zustand, i: usize) {
     stoppen(z);
     z.fehler = None;
     z.aktuell = Some(i);
-    z.lauf.zeigen(i as i32, ZEILE_H, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE));
+    z.lauf.zeigen_frei(i as i32, ZEILE_H, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE));
     if !kern::ton::belegen() {
         z.fehler = Some(t("Sound is in use by another program", "Ton ist von anderem Programm belegt").into());
         return;
@@ -966,7 +972,7 @@ pub fn programm() {
     let mut log = 0u32;
     loop {
         // Finger auf dem Regler: auch ohne Ereignis nachsehen (Loslassen)
-        let e = match (z.an, z.laut.aktiv()) {
+        let e = match (z.an || z.klang.sichtbar(), z.laut.aktiv()) {
             (true, _) => sys::warte_ereignis_max(2),
             (_, true) => sys::warte_ereignis_max(5),
             _ => sys::warte_ereignis(),
@@ -1003,14 +1009,18 @@ pub fn programm() {
                 zeichnen(&mut z);
             }
             6 => {
-                let s = sys::maus(7) as i16 as i32;
-                if s != 0 && z.lauf.rollen(s, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE)) {
+                let s = sys::rollen().1;
+                if s != 0 && z.lauf.schieben(s, z.sender.len() as i32 * ZEILE_H, musik::liste_sicht(LISTE)) {
                     zeichnen_teil(&mut z, false);
                 }
             }
             _ => {}
         }
         z.laut.schritt();
+        let spielt = z.an && z.strom.as_ref().is_some_and(|s| s.seit.is_some());
+        let mut klang = core::mem::take(&mut z.klang);
+        musik::klang_schritt(&mut klang, spielt, || tasten_zeichnen(&z));
+        z.klang = klang;
         if !z.an {
             continue;
         }

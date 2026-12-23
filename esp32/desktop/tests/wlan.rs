@@ -48,6 +48,28 @@ impl Finger {
         self.t += 600;
         std::thread::sleep(Duration::from_millis(220));
     }
+    /// Langsam ziehen und stehen lassen (ohne Schwung).
+    fn wischen(&mut self, von: (i32, i32), bis: (i32, i32)) {
+        for i in 0..=16 {
+            let p = (von.0 + (bis.0 - von.0) * i / 16, von.1 + (bis.1 - von.1) * i / 16);
+            self.g.schritt(self.t, [Some(p), None]);
+            self.t += 30;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        for _ in 0..8 {
+            self.g.schritt(self.t, [Some(bis), None]);
+            self.t += 30;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.g.schritt(self.t, [None, None]);
+        self.t += 700;
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Mitte des Knopfs, wenn er gerade im Bild ist (rollt nicht).
+fn sichtbar(id: u32) -> Option<(i32, i32)> {
+    desktop::ui::knopf_mitte("einstellungen", id)
 }
 
 fn foto(name: &str) {
@@ -84,6 +106,7 @@ fn zeile(k: i32) -> (i32, i32) {
 }
 /// Passwort-Dialog: Fenster bei x = 20, OK bei (380, 3) im Arbeitsbereich.
 const OK: (i32, i32) = (20 + 5 + 380 + 45, 48 + 3 + 21);
+const ABBRECHEN: (i32, i32) = (550, 72);
 
 fn netz(ssid: &str, rssi: i32, s: Sicherheit, ax: bool) -> Netz {
     Netz { ssid: ssid.into(), rssi, kanal: 6, sicherheit: s, ax }
@@ -177,13 +200,19 @@ fn wlan_in_den_einstellungen_per_touch() {
     std::thread::sleep(Duration::from_millis(600));
     foto("w3_verbunden");
 
-    // Blättern: fünftes Netz erscheint
-    let (x, y) = knopf(einstellungen::WLAN + desktop::wlan::RUNTER);
-    f.tippen(x, y);
-    std::thread::sleep(Duration::from_millis(300));
+    // Rollen mit dem Finger: das fünfte Netz erscheint und lässt sich antippen
+    assert!(sichtbar(einstellungen::WLAN + desktop::wlan::ZEILE + 4).is_none_or(|p| p.1 > 290), "fünftes Netz erst nach dem Rollen ganz da");
+    f.wischen((420, 260), (420, 100));
+    std::thread::sleep(Duration::from_millis(900));
+    let fuenftes = sichtbar(einstellungen::WLAN + desktop::wlan::ZEILE + 4).expect("fünftes Netz im Bild");
+    assert!(sichtbar(einstellungen::WLAN + desktop::wlan::SUCHEN).is_none(), "Kopf aus dem Bild gerollt");
     foto("w3_geblaettert");
-    let (x, y) = knopf(einstellungen::WLAN + desktop::wlan::HOCH);
-    f.tippen(x, y);
+    f.tippen(fuenftes.0, fuenftes.1);
+    bis(|| da("Password for Buero"), "Passwort-Dialog für das fünfte Netz");
+    f.tippen(ABBRECHEN.0, ABBRECHEN.1);
+    bis(|| !da("Password for Buero"), "Dialog zu");
+    f.wischen((420, 100), (420, 260));
+    std::thread::sleep(Duration::from_millis(900));
 
     // Trennen von Hand, dann gemerktes Netz ohne Dialog wieder verbinden
     let (x, y) = knopf(einstellungen::WLAN + desktop::wlan::TRENNEN);
@@ -213,10 +242,11 @@ fn wlan_in_den_einstellungen_per_touch() {
     std::thread::sleep(Duration::from_millis(400));
     foto("w3b_zeit");
     let ntp = knopf(einstellungen::NTP);
-    let ini = || std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
     f.tippen(ntp.0, ntp.1);
     bis(|| !kern::zeit::ntp_an(), "Internetzeit aus");
-    assert!(ini().contains("ntp=0"), "{}", ini());
+    // (die Datei folgt dem Schalter kurz danach)
+    bis(|| ini().contains("ntp=0"), "ntp=0 in der Datei");
     foto("w3b_zeit_aus");
     f.tippen(ntp.0, ntp.1);
     bis(|| kern::zeit::ntp_an(), "Internetzeit wieder an");

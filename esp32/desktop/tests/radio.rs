@@ -230,7 +230,7 @@ fn radio_per_touch() {
     std::fs::create_dir_all(wurzel.join("settings")).unwrap();
     let u = format!("http://127.0.0.1:{port}");
     std::fs::write(wurzel.join("settings/esp32os.ini"), format!("[system]\nsetup=1\nwidgets=0\nvolume=6\nradio=Testfunk={u}/umleitung;Mit Liste={u}/liste.m3u;AAC-Sender={u}/aac;Weg={u}/weg;Kreis={u}/kreis;Leer={u}/leer;MP2-Sender={u}/mp2\n")).unwrap();
-    let ini = || std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
@@ -328,7 +328,7 @@ fn radio_per_touch() {
     bis(|| offen("Name of the station"), "Dialog Name");
     f.tippen(DIALOG_OK);
     bis(|| radio::stand() == "127.0.0.1|spielt", "neuer Sender spielt");
-    assert!(ini().contains(&format!(";127.0.0.1={u}/sender")), "{}", ini());
+    bis(|| ini().contains(&format!(";127.0.0.1={u}/sender")), "neuer Sender gespeichert");
 
     // Fenster zu, während es spielt: Verbindung zu, Ton frei
     f.tippen({

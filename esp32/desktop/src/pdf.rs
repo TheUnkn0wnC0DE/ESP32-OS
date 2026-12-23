@@ -1415,6 +1415,8 @@ struct Schrift {
     cid_gid: Option<Vec<u16>>,
     /// Type0 mit Identity-H/V (Code = CID); andere CMaps: Systemschrift
     identitaet: bool,
+    /// Z120: Schnitt für den Ersatz, wenn das PDF keine Schrift mitbringt
+    schnitt: Schnitt,
 }
 
 impl Schrift {
@@ -1436,7 +1438,9 @@ impl Schrift {
             symbolisch: false,
             cid_gid: None,
             identitaet: false,
+            schnitt: Schnitt::default(),
         };
+        s.schnitt = Schnitt::nach_name(o.get("BaseFont").map(|v| pdf.aufloesen(v)).as_ref().and_then(Obj::name).unwrap_or(b""));
         // Type3: Breiten im Glyphenraum, umgerechnet mit /FontMatrix (sonst
         // wie alle Schriften Tausendstel der Schriftgrösse)
         if art == b"Type3" {
@@ -1610,7 +1614,11 @@ impl Schrift {
             return *self.cid_breiten.get(&c).unwrap_or(&self.standard_breite);
         }
         let w = c.checked_sub(self.erste).and_then(|i| self.breiten.get(i as usize)).copied().unwrap_or(0.0);
-        if w > 0.0 { w } else { 500.0 }
+        if w > 0.0 {
+            return w;
+        }
+        // Die 14 Standardschriften dürfen ohne /Widths stehen (Z120)
+        if self.breiten.is_empty() { self.schnitt.breite(self.kodierung[(c & 0xFF) as usize]) } else { 500.0 }
     }
 
     fn text(&self, c: u32) -> String {
@@ -1622,6 +1630,107 @@ impl Schrift {
         }
         let ch = self.kodierung[(c & 0xFF) as usize];
         if ch == '\0' { String::new() } else { ch.to_string() }
+    }
+}
+
+/// Vorschub der Zeichen 0x20–0x7E in den Standardschriften (Tausendstel der
+/// Schriftgrösse, aus den veröffentlichten Metriken).
+#[rustfmt::skip]
+const HELVETICA: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+#[rustfmt::skip]
+const HELVETICA_FETT: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
+    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+#[rustfmt::skip]
+const TIMES: [u16; 95] = [
+    250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278, 500, 500, 500,
+    500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444, 921, 722, 667, 667, 722, 611,
+    556, 722, 722, 333, 389, 722, 611, 889, 722, 722, 556, 722, 667, 556, 611, 722, 722, 944, 722,
+    722, 611, 333, 278, 333, 469, 500, 333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500,
+    278, 778, 500, 500, 500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541,
+];
+#[rustfmt::skip]
+const TIMES_FETT: [u16; 95] = [
+    250, 333, 555, 500, 500, 1000, 833, 278, 333, 333, 500, 570, 250, 333, 250, 278, 500, 500, 500,
+    500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500, 930, 722, 667, 722, 722, 667,
+    611, 778, 778, 389, 500, 778, 667, 944, 722, 778, 611, 778, 722, 556, 667, 722, 722, 1000, 722,
+    722, 667, 333, 278, 333, 581, 500, 333, 500, 556, 444, 556, 444, 333, 500, 556, 278, 333, 556,
+    278, 833, 556, 500, 556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520,
+];
+
+/// Ersatzschnitt für eine Schrift, die das PDF nur nennt (Z120).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Schnitt {
+    pub fett: bool,
+    /// feste Breite (Courier)
+    pub fest: bool,
+    /// Breiten von Times statt Helvetica
+    serifen: bool,
+}
+
+impl Schnitt {
+    fn nach_name(n: &[u8]) -> Schnitt {
+        let n = n.to_ascii_lowercase();
+        let hat = |s: &str| n.windows(s.len()).any(|w| w == s.as_bytes());
+        Schnitt {
+            fett: hat("bold") || hat("black") || hat("heavy"),
+            fest: hat("courier") || hat("mono") || hat("consol"),
+            serifen: hat("times") || hat("serif") && !hat("sans") || hat("georgia") || hat("roman"),
+        }
+    }
+    /// Vorschub eines Zeichens, wenn das PDF keinen nennt.
+    fn breite(self, c: char) -> f64 {
+        if self.fest {
+            return 600.0;
+        }
+        let t = match (self.serifen, self.fett) {
+            (false, false) => &HELVETICA,
+            (false, true) => &HELVETICA_FETT,
+            (true, false) => &TIMES,
+            (true, true) => &TIMES_FETT,
+        };
+        // Umlaute und Akzente sind so breit wie der Grundbuchstabe
+        let c = match c {
+            '\u{A0}' => ' ',
+            '\u{AD}' => '-',
+            'À'..='Å' => 'A',
+            'Ç' => 'C',
+            'È'..='Ë' => 'E',
+            'Ì'..='Ï' => 'I',
+            'Ñ' => 'N',
+            'Ò'..='Ö' | 'Ø' => 'O',
+            'Ù'..='Ü' => 'U',
+            'Ý' | 'Ÿ' => 'Y',
+            'à'..='å' => 'a',
+            'ç' => 'c',
+            'è'..='ë' => 'e',
+            'ì'..='ï' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' | 'ø' => 'o',
+            'ù'..='ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'Š' => 'S',
+            'š' => 's',
+            'Ž' => 'Z',
+            'ž' => 'z',
+            '‘' | '’' | '‚' => ',',
+            '“' | '”' | '„' => '`',
+            '…' | '—' | '™' | '‰' | 'Æ' | 'Œ' => return 1000.0,
+            '•' => return 350.0,
+            '°' => return 400.0,
+            c => c,
+        };
+        (c as usize).checked_sub(0x20).and_then(|i| t.get(i)).map_or(556.0, |&b| f64::from(b))
     }
 }
 
@@ -1821,9 +1930,39 @@ pub struct TextStueck {
     pub y: f64,
 }
 
-/// Glyphe (8×16-Bitmap, 16 Zeilen) für ein Zeichen – vom Aufrufer
-/// (Systemschrift), damit pdf.rs ohne Kern testbar bleibt.
-pub type GlyphenQuelle<'a> = &'a dyn Fn(char) -> [u8; 16];
+/// Ersatz für ein Zeichen, dessen Schrift im PDF fehlt.
+pub enum Buchstabe {
+    /// Pixelschrift: 8×16-Bitmap, 16 Zeilen, Bit 0 links
+    Pixel([u8; 16]),
+    /// Geglättete Schrift: Glyphe, Grundlinie ab Zeilenoberkante,
+    /// Schriftgrösse, für die sie gerechnet ist
+    Glatt(kern::glatt::Glyphe<'static>, i32, f32),
+}
+
+/// Buchstabe für Zeichen, Schnitt und Höhe in Bildpunkten – vom Aufrufer,
+/// damit pdf.rs ohne die Schriften des Systems testbar bleibt.
+pub type GlyphenQuelle<'a> = &'a dyn Fn(char, Schnitt, f32) -> Buchstabe;
+
+/// Z120: Buchstabe aus den Schriften des Systems: Inter (fett, wenn der Name
+/// es sagt), für Courier JetBrains Mono; im Stil „KolibriOS“ und für Zeichen,
+/// die dort fehlen, die Pixelschrift.
+pub fn systemschrift(c: char, s: Schnitt, hoehe: f32) -> Buchstabe {
+    use kern::glatt;
+    if !kern::thema::oldschool() {
+        // (Kennung, Schriftgrösse), aufsteigend; zuletzt die mit Griechisch und Kyrillisch
+        let satz: &[(u8, f32)] = match (s.fest, s.fett) {
+            (true, _) => &[(1, 40.0 / 3.0), (2, 80.0 / 3.0)],
+            (_, false) => &[(10, 13.0), (12, 15.0), (21, 18.0), (22, 24.0), (16, 34.0)],
+            (_, true) => &[(11, 13.0), (13, 15.0), (14, 17.0), (15, 24.0), (23, 34.0)],
+        };
+        let ab = satz.iter().position(|&(_, g)| g >= hoehe * 0.95).unwrap_or(satz.len() - 1);
+        let hol = |&(k, g): &(u8, f32)| glatt::glyphe(k, c as u32).map(|q| Buchstabe::Glatt(q, glatt::grund_von(k), g));
+        if let Some(b) = satz[ab..].iter().find_map(hol).or_else(|| satz[..ab].iter().rev().find_map(hol)).or_else(|| hol(&(1, 40.0 / 3.0))) {
+            return b;
+        }
+    }
+    Buchstabe::Pixel(kern::schrift::glyphe(c))
+}
 
 struct Zeichner<'a> {
     pdf: &'a Pdf,
@@ -2277,8 +2416,12 @@ impl Zeichner<'_> {
                 match s.glyphe(c).and_then(|g| s.programm.as_ref()?.umriss(g)) {
                     Some(u) => umriss_zeichnen(self.l, &u, &trm, farbe),
                     None => {
+                        let hoehe = trm.0[2].hypot(trm.0[3]) as f32;
                         for ch in zeichen.chars() {
-                            glyphe_zeichnen(self.l, (self.glyphe)(ch), &trm, breite / 1000.0, farbe);
+                            match (self.glyphe)(ch, s.schnitt, hoehe) {
+                                Buchstabe::Pixel(g) => glyphe_zeichnen(self.l, g, &trm, breite / 1000.0, farbe),
+                                Buchstabe::Glatt(g, grund, em) => glatt_zeichnen(self.l, &g, grund, em, &trm, breite / 1000.0, farbe),
+                            }
                         }
                     }
                 }
@@ -2813,6 +2956,68 @@ fn glyphe_zeichnen(l: &mut Leinwand, g: [u8; 16], trm: &M, breite: f64, farbe: u
     }
 }
 
+/// Z120: Buchstabe der geglätteten Schrift, auf die Breite gebracht, die das
+/// PDF für das Zeichen vorsieht.
+fn glatt_zeichnen(l: &mut Leinwand, g: &kern::glatt::Glyphe<'_>, grund: i32, em: f32, trm: &M, breite: f64, farbe: u32) {
+    if g.b == 0 || g.h == 0 || g.vorschub <= 0 {
+        return;
+    }
+    // Textraum je Punkt der Glyphe: waagrecht gestaucht oder gedehnt (in
+    // Grenzen, der Rest wird als Rand verteilt), senkrecht 1/em
+    let natur = f64::from(g.vorschub) / f64::from(em);
+    let dehnung = (breite / natur).clamp(0.6, 1.2);
+    let rand = (breite - natur * dehnung) / 2.0;
+    let (sx, sy) = (dehnung / f64::from(em), 1.0 / f64::from(em));
+    let (u0, u1) = (rand + f64::from(g.dx) * sx, rand + f64::from(g.dx + g.b) * sx);
+    let (v0, v1) = (f64::from(grund - g.dy) * sy, f64::from(grund - g.dy - g.h) * sy);
+    let ecken = [trm.punkt(u0, v0), trm.punkt(u1, v0), trm.punkt(u0, v1), trm.punkt(u1, v1)];
+    let (x0, x1) = (ecken.iter().map(|p| p.0).fold(f64::MAX, f64::min), ecken.iter().map(|p| p.0).fold(f64::MIN, f64::max));
+    let (y0, y1) = (ecken.iter().map(|p| p.1).fold(f64::MAX, f64::min), ecken.iter().map(|p| p.1).fold(f64::MIN, f64::max));
+    if x1 < 0.0 || y1 < 0.0 || x0 >= l.w as f64 || y0 >= l.h as f64 || x1 - x0 > 2000.0 || y1 - y0 > 2000.0 {
+        return;
+    }
+    let Some(inv) = trm.invers() else { return };
+    // Bildpunkt → Glyphe, affin in f32 (der P4 rechnet f64 in Software)
+    let [a, b, c, d, e, f] = inv.0;
+    let (ku, kv) = (1.0 / sx, 1.0 / sy);
+    let (sa, sc, se) = ((a * ku) as f32, (c * ku) as f32, ((e - u0) * ku) as f32);
+    let (ta, tc, tf) = ((-b * kv) as f32, (-d * kv) as f32, ((v0 - f) * kv) as f32);
+    let je_zeile = (g.b as usize).div_ceil(2);
+    let deckung = |s: i32, t: i32| -> f32 {
+        if s < 0 || t < 0 || s >= g.b || t >= g.h {
+            return 0.0;
+        }
+        f32::from(g.px[t as usize * je_zeile + s as usize / 2] >> (4 * (s & 1)) & 15)
+    };
+    let (r, gr, bl) = (farbe >> 16 & 255, farbe >> 8 & 255, farbe & 255);
+    let voll = (farbe >> 24) as f32 / (4.0 * 15.0);
+    for py in y0.floor().max(0.0) as usize..(y1.ceil().max(0.0) as usize + 1).min(l.h) {
+        for px in x0.floor().max(0.0) as usize..(x1.ceil().max(0.0) as usize + 1).min(l.w) {
+            // vier Proben je Bildpunkt, jede zwischen vier Punkten gemittelt
+            let mut summe = 0.0;
+            for (ox, oy) in [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                let (x, y) = (px as f32 + ox, py as f32 + oy);
+                let (s, t) = (sa * x + sc * y + se - 0.5, ta * x + tc * y + tf - 0.5);
+                let (si, ti) = (s.floor(), t.floor());
+                let (sf, tf) = (s - si, t - ti);
+                let (si, ti) = (si as i32, ti as i32);
+                if si < -1 || ti < -1 || si >= g.b || ti >= g.h {
+                    continue;
+                }
+                let oben = deckung(si, ti) * (1.0 - sf) + deckung(si + 1, ti) * sf;
+                let unten = deckung(si, ti + 1) * (1.0 - sf) + deckung(si + 1, ti + 1) * sf;
+                summe += oben * (1.0 - tf) + unten * tf;
+            }
+            let a = (summe * voll) as u32;
+            if a > 0 {
+                let d = &mut l.px[py * l.w + px];
+                let m = |q: u32, z: u32| (q * a + z * (255 - a)) / 255;
+                *d = 0xFF00_0000 | m(r, *d >> 16 & 255) << 16 | m(gr, *d >> 8 & 255) << 8 | m(bl, *d & 255);
+            }
+        }
+    }
+}
+
 /// Bild-XObject oder eingebettetes Bild als RGBA: DCT über den Dekoder,
 /// sonst Rohdaten im Farbraum (mit /Decode); Masken: ImageMask in der
 /// Füllfarbe `fuell`, /Mask als Farbschlüssel oder Maskenbild, /SMask als
@@ -3093,14 +3298,14 @@ mod tests {
         v
     }
 
-    fn voll(_: char) -> [u8; 16] {
-        [0xFF; 16]
+    fn voll(_: char, _: Schnitt, _: f32) -> Buchstabe {
+        Buchstabe::Pixel([0xFF; 16])
     }
 
     // ------------------------------------------------ Y4: eingebettete Schriften
 
-    fn leer(_: char) -> [u8; 16] {
-        [0; 16]
+    fn leer(_: char, _: Schnitt, _: f32) -> Buchstabe {
+        Buchstabe::Pixel([0; 16])
     }
 
     /// Seite 100×100: „A“ in /F1 (Grösse 100) am Ursprung; Schrift als
@@ -3603,6 +3808,43 @@ mod tests {
     fn type3_breiten_mit_fontmatrix() {
         let p = seite_mit(b"", "<< >>", &[b"<< /Type /Font /Subtype /Type3 /FontMatrix [0.01 0 0 0.01 0 0] /FirstChar 65 /LastChar 65 /Widths [50] >>".to_vec()]);
         assert_eq!(Schrift::laden(&p, &p.objekt(5)).breite(65), 500.0);
+    }
+
+    /// Z120: Standardschriften ohne /Widths haben ihre eigenen Breiten; nennt
+    /// das PDF Breiten, gelten die.
+    #[test]
+    fn standardschriften_ohne_breiten() {
+        let breite = |zusatz: &str, c: char| {
+            let p = seite_mit(b"", "<< >>", &[format!("<< /Type /Font /Subtype /Type1 {zusatz} >>").into_bytes()]);
+            // WinAnsi: für diese Zeichen gleich Latin-1
+            Schrift::laden(&p, &p.objekt(5)).breite(c as u32)
+        };
+        for (name, w, i, ae) in [("Helvetica", 944.0, 222.0, 667.0), ("Helvetica-Bold", 944.0, 278.0, 722.0), ("Times-Roman", 944.0, 278.0, 722.0), ("Times-Bold", 1000.0, 278.0, 722.0), ("Courier-Oblique", 600.0, 600.0, 600.0)] {
+            let s = format!("/BaseFont /{name}");
+            assert_eq!((breite(&s, 'W'), breite(&s, 'i'), breite(&s, 'Ä')), (w, i, ae), "{name}");
+        }
+        assert_eq!(breite("/BaseFont /Helvetica /FirstChar 87 /Widths [700]", 'W'), 700.0);
+        assert_eq!(breite("/BaseFont /Helvetica /FirstChar 87 /Widths [700]", 'i'), 500.0);
+    }
+
+    /// Z120: Der Buchstabe der geglätteten Schrift steht auf der Grundlinie,
+    /// füllt die vorgesehene Breite und bleibt in seiner Zelle.
+    #[test]
+    fn glatter_ersatz_sitzt_auf_der_grundlinie() {
+        for (groesse, breite) in [(12.0, 0.722), (40.0, 0.722), (40.0, 0.5)] {
+            let mut l = Leinwand { w: 80, h: 80, px: vec![0xFFFF_FFFF; 6400] };
+            let Buchstabe::Glatt(g, grund, em) = systemschrift('H', Schnitt::default(), groesse as f32) else { panic!("glatte Schrift") };
+            // Grundlinie bei y = 60, links bei x = 10 (Bild: y nach unten)
+            glatt_zeichnen(&mut l, &g, grund, em, &M([groesse, 0.0, 0.0, -groesse, 10.0, 60.0]), breite, 0xFF00_0000);
+            let dunkel: Vec<(usize, usize)> = (0..6400).filter(|&i| l.px[i] & 0xFF < 0x80).map(|i| (i % 80, i / 80)).collect();
+            let (x0, x1) = (dunkel.iter().map(|p| p.0).min().unwrap(), dunkel.iter().map(|p| p.0).max().unwrap());
+            let (y0, y1) = (dunkel.iter().map(|p| p.1).min().unwrap(), dunkel.iter().map(|p| p.1).max().unwrap());
+            assert!((58..=60).contains(&y1), "Grundlinie bei Grösse {groesse}: {y1}");
+            let versal = (60 - y0) as f64 / groesse;
+            assert!((0.62..0.82).contains(&versal), "Versalhöhe {versal}");
+            assert!(x0 >= 10 && (x1 as f64) < 10.0 + breite * groesse, "Zelle {x0}..{x1}");
+            assert!((x1 - x0) as f64 > breite * groesse * 0.6, "Breite {x0}..{x1}");
+        }
     }
 
     /// TIFF-Prädiktor 2 (8 Bit) und /Decode [1 0] bei JPEG.

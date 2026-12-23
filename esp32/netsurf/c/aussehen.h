@@ -54,6 +54,8 @@ enum ns_zeichen {
 bool ns_glatt(void);
 uint32_t ns_farbe(int welche); /* 0 Schrift, 1 Akzent; 0xAABBGGRR */
 bool ns_dunkel(void);
+/* Z100: Seite zurück vorhanden? (< 0: noch einmal melden) */
+void ns_zurueck_melden(int an);
 /* Zeichen der Pixelschrift 8 × 16 (Bit 7 links); false = unbekannt */
 bool ns_pixel_glyphe(uint32_t c, bool fett, uint8_t *aus);
 

@@ -287,6 +287,15 @@ impl FrameData {
         self.vollbild = Some((px as usize, w, h));
     }
 
+    /// Z95: Zeilen `y0..y1` eines fertigen Bilds ([`FrameData::vollbild565`]),
+    /// wenn es `w` breit ist und nichts darüber liegt: Die Ausgabe liest dann
+    /// ohne Umweg über einen Streifen daraus.
+    pub fn streifen_direkt(&self, y0: usize, y1: usize, w: usize) -> Option<&[u16]> {
+        let (p, bw, bh) = self.vollbild.filter(|_| self.overlay.is_empty())?;
+        // SAFETY: Vertrag von `vollbild565` (Bild bleibt gültig und unverändert).
+        (bw == w && y0 <= y1 && y1 <= bh).then(|| unsafe { core::slice::from_raw_parts((p as *const u16).add(y0 * w), (y1 - y0) * w) })
+    }
+
     /// Zeichnet die Zeilen des Streifens `t`: Himmel, 3D-Szene, HUD bzw.
     /// Menü. Nur lesend – beide Kerne zeichnen gleichzeitig.
     pub fn render_band(&self, s: &mut Scratch, t: &mut Target) {

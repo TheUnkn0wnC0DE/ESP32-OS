@@ -252,6 +252,28 @@ pub fn verkleinert(lesen: impl FnMut(u64, &mut [u8]) -> usize, max_px: u64, max_
 /// EXIF-Ausrichtung eines JPEG im Speicher (1 = normal; siehe
 /// [`verkleinert`]): Bildbetrachter wählt danach den Weg.
 pub fn jpeg_ausrichtung(d: &[u8]) -> u16 {
+    exif(d, exif_ausrichtung).unwrap_or(1)
+}
+
+/// Das kleine Vorschaubild, das Kameras und Handys in den Kopf ihrer JPEG
+/// legen (EXIF, zweites Verzeichnis; meist 160 × 120, nicht gedreht) – selbst
+/// wieder ein JPEG. `d` = Anfang der Datei.
+pub fn exif_vorschau(d: &[u8]) -> Option<&[u8]> {
+    exif(d, |seg| {
+        let t = Tiff::neu(seg)?;
+        let eins = t.u32(4)? as usize;
+        let zwei = t.u32(eins.checked_add(2 + 12 * usize::from(t.u16(eins)?))?)? as usize;
+        if zwei == 0 {
+            return None;
+        }
+        let ab = t.u32(t.eintrag(zwei, 0x0201)? + 8)? as usize;
+        let n = t.u32(t.eintrag(zwei, 0x0202)? + 8)? as usize;
+        t.d.get(ab..ab.checked_add(n)?).filter(|b| b.starts_with(&[0xFF, 0xD8]))
+    })
+}
+
+/// Erstes Ergebnis von `f` über die APP1-Segmente eines JPEG.
+fn exif<'a, T>(d: &'a [u8], f: impl Fn(&'a [u8]) -> Option<T>) -> Option<T> {
     let mut o = 2;
     while o + 4 <= d.len() && d[o] == 0xFF {
         let m = d[o + 1];
@@ -260,13 +282,13 @@ pub fn jpeg_ausrichtung(d: &[u8]) -> u16 {
             break;
         }
         if m == 0xE1
-            && let Some(v) = d.get(o + 4..o + 2 + len).and_then(exif_ausrichtung)
+            && let Some(v) = d.get(o + 4..o + 2 + len).and_then(&f)
         {
-            return v;
+            return Some(v);
         }
         o += 2 + len;
     }
-    1
+    None
 }
 
 /// Breite und Höhe aus dem Dateikopf (ohne zu dekodieren) – um zu grosse
@@ -2042,24 +2064,55 @@ fn prog_block(b: &mut JBits, blk: &mut Block, s: &ScanProg, dc: &JHuff, ac: &JHu
 /// EXIF-Ausrichtung (Tag 0x0112) aus einem APP1-Segment: 1 = normal,
 /// 3 = 180°, 6 = 90° im Uhrzeigersinn, 8 = 90° dagegen, 2/4/5/7 gespiegelt.
 fn exif_ausrichtung(seg: &[u8]) -> Option<u16> {
-    let t = seg.strip_prefix(b"Exif\0\0")?;
-    let le = match t.get(..2)? {
-        b"II" => true,
-        b"MM" => false,
-        _ => return None,
-    };
-    let u16_ = |o: usize| t.get(o..o + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
-    let u32_ = |o: usize| t.get(o..o + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
-    let ifd = u32_(4)? as usize;
-    let anzahl = usize::from(u16_(ifd)?);
-    for i in 0..anzahl.min(200) {
-        let e = ifd + 2 + 12 * i;
-        if u16_(e)? == 0x0112 {
-            let v = u16_(e + 8)?;
-            return (1..=8).contains(&v).then_some(v);
-        }
+    let t = Tiff::neu(seg)?;
+    let v = t.u16(t.eintrag(t.u32(4)? as usize, 0x0112)? + 8)?;
+    (1..=8).contains(&v).then_some(v)
+}
+
+/// Daten eines EXIF-Segments (Stellen zählen ab hier).
+struct Tiff<'a> {
+    d: &'a [u8],
+    le: bool,
+}
+
+impl<'a> Tiff<'a> {
+    fn neu(seg: &'a [u8]) -> Option<Tiff<'a>> {
+        let d = seg.strip_prefix(b"Exif\0\0")?;
+        let le = match d.get(..2)? {
+            b"II" => true,
+            b"MM" => false,
+            _ => return None,
+        };
+        Some(Tiff { d, le })
     }
-    None
+    fn u16(&self, o: usize) -> Option<u16> {
+        let b = self.d.get(o..o.checked_add(2)?)?;
+        Some(if self.le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+    }
+    fn u32(&self, o: usize) -> Option<u32> {
+        let b = self.d.get(o..o.checked_add(4)?)?;
+        Some(if self.le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) })
+    }
+    /// Stelle des Eintrags `was` im Verzeichnis bei `ifd`.
+    fn eintrag(&self, ifd: usize, was: u16) -> Option<usize> {
+        let n = usize::from(self.u16(ifd)?).min(200);
+        (0..n).map(|i| ifd + 2 + 12 * i).find(|&e| self.u16(e) == Some(was))
+    }
+}
+
+/// Bild nach der EXIF-Ausrichtung `o` drehen (siehe [`jpeg_ausrichtung`]).
+pub fn drehen(b: Rgba, o: u16) -> Rgba {
+    if !(2..=8).contains(&o) {
+        return b;
+    }
+    let (w, h) = (b.w as usize, b.h as usize);
+    let (nw, nh) = if o >= 5 { (h, w) } else { (w, h) };
+    let mut px = vec![0u32; w * h];
+    for (i, &p) in b.px.iter().enumerate().take(w * h) {
+        let (x, y) = gedreht(i % w, i / w, w, h, o);
+        px[y * nw + x] = p;
+    }
+    Rgba { w: nw as u32, h: nh as u32, px, ..b }
 }
 
 /// Zielpunkt eines Bildpunkts (x, y) eines w×h-Bildes nach der

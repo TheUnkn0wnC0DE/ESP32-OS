@@ -186,6 +186,18 @@ pub fn z_perle(z: &mut Zeichner<'_>, (x, y, w, h): Lage, r: i32, farbe: Schleier
     z_schleier(z, (x, y, w, h), r, farbe);
 }
 
+/// Gewählte Zeile einer Liste oder Seitenleiste. Auf hellem Glas eine weisse
+/// Pille wie bei den Reitern: ein dunkler Schleier sah über warmen Stellen
+/// des Hintergrunds schmutzig aus.
+pub fn z_auswahl(z: &mut Zeichner<'_>, l: Lage) {
+    let f = farben();
+    if glasig() && !f.dunkel {
+        z_perle(z, l, 11, (0xFFFFFF, 168));
+    } else {
+        z_schleier(z, l, 11, if f.dunkel || thema::oldschool() { (f.text, if f.dunkel { 36 } else { 26 }) } else { (f.fuellung.0, 46) });
+    }
+}
+
 /// Fenster aus Glas? (sonst fester Grund: Stil „Schlicht“, Klarheit „Deckend“)
 fn glasig() -> bool {
     thema::klarheit(&farben().fenster).is_some()
@@ -365,8 +377,10 @@ pub struct Seite<'a> {
 /// Seitenleiste (Glas im Glas) mit Titel und Einträgen; `oben` = gerollte
 /// Punkte. In `aus` kommt die Lage der sichtbaren Einträge; der Platz dafür
 /// muss schon belegt sein (`Vec::with_capacity(eintraege.len())`): hier, im
-/// Kern-Abschnitt, läge er im System-Heap.
-pub fn z_seitenleiste(z: &mut Zeichner<'_>, l: Lage, eintraege: &[Seite<'_>], gewaehlt: usize, oben: i32, aus: &mut Vec<(usize, Lage)>) {
+/// Kern-Abschnitt, läge er im System-Heap; ebenso `kanten` aus
+/// [`leisten_kanten`].
+#[allow(clippy::too_many_arguments)]
+pub fn z_seitenleiste(z: &mut Zeichner<'_>, l: Lage, eintraege: &[Seite<'_>], gewaehlt: usize, oben: i32, kanten: &mut Kanten, aus: &mut Vec<(usize, Lage)>) {
     let f = farben();
     let (x, y, w, h) = l;
     let schirm = (z.schirm.0 + z.ox, z.schirm.1 + z.oy);
@@ -379,13 +393,14 @@ pub fn z_seitenleiste(z: &mut Zeichner<'_>, l: Lage, eintraege: &[Seite<'_>], ge
     }
     let alt = z.clip;
     z.clip = alt.schnitt(kern::grafik::Clip { x0: x + z.ox, y0: y + z.oy + 4, x1: x + z.ox + w, y1: y + z.oy + h - 4 });
+    kanten.z_merken(z);
     for (i, e) in eintraege.iter().enumerate() {
         let zy = y + 5 + i as i32 * SEITE_ZEILE - oben;
         if zy + SEITE_ZEILE <= y || zy >= y + h {
             continue;
         }
         if i == gewaehlt {
-            z_schleier(z, (x + 5, zy, w - 10, SEITE_ZEILE), 11, (f.text, if f.dunkel { 36 } else { 26 }));
+            z_auswahl(z, (x + 5, zy, w - 10, SEITE_ZEILE));
         }
         let cy = zy + SEITE_ZEILE / 2;
         z_zeichen(z, x + 25, cy, 20, e.was, if i == gewaehlt { akzent_text() } else { f.text2 });
@@ -395,7 +410,13 @@ pub fn z_seitenleiste(z: &mut Zeichner<'_>, l: Lage, eintraege: &[Seite<'_>], ge
             aus.push((i, (x + 5, zy, w - 10, SEITE_ZEILE)));
         }
     }
+    kanten.z_malen(z);
     z.clip = alt;
+}
+
+/// Weiche Kanten für [`z_seitenleiste`] mit `n` Einträgen.
+pub fn leisten_kanten((x, y, w, h): Lage, n: usize, oben: i32) -> Kanten {
+    Kanten::neu((x + 2, y + 4, w - 4, h - 8), oben, n as i32 * SEITE_ZEILE + 2)
 }
 
 /// Höhe eines Eintrags der Seitenleiste.
@@ -427,6 +448,7 @@ pub fn dialoggrund() -> u32 {
 
 /// Ganzen Arbeitsbereich mit dem Glas des Fensters füllen (nur, wenn das
 /// nicht eben `sys::fenster` getan hat).
+#[track_caller]
 pub fn seite() {
     if sys::grund_frisch() {
         return;
@@ -436,32 +458,39 @@ pub fn seite() {
 }
 
 /// Teil des Arbeitsbereichs mit dem Glas des Fensters füllen (Neuzeichnen).
+#[track_caller]
 pub fn grund(l: Lage) {
     sys::malen(|z| kern::fenster::grund_malen(z, l, Grundart::Grund));
 }
 
+#[track_caller]
 pub fn text(x: i32, cy: i32, max: i32, stil: Stil, t: &str, farbe: u32) {
     sys::malen(|z| z_text(z, x, cy, max, stil, t, farbe));
 }
 
+#[track_caller]
 pub fn mitte(x: i32, cy: i32, b: i32, stil: Stil, t: &str, farbe: u32) {
     sys::malen(|z| z_mitte(z, x, cy, b, stil, t, farbe));
 }
 
+#[track_caller]
 pub fn rechts(x: i32, cy: i32, max: i32, stil: Stil, t: &str, farbe: u32) {
     sys::malen(|z| z_rechts(z, x, cy, max, stil, t, farbe));
 }
 
+#[track_caller]
 pub fn karte(l: Lage) {
     sys::malen(|z| z_karte(z, farben(), l));
 }
 
 /// Knopf mit Text.
+#[track_caller]
 pub fn knopf(id: u32, l: Lage, art: Art, t: &str) {
     knopf_mit(id, l, art, None, t);
 }
 
 /// Knopf mit Zeichen und Text (`t` leer: nur das Zeichen).
+#[track_caller]
 pub fn knopf_mit(id: u32, l: Lage, art: Art, was: Option<Zeichen>, t: &str) {
     sys::malen(|z| z_knopf(z, farben(), l, art, was, t));
     if art != Art::Aus {
@@ -640,6 +669,7 @@ pub fn kopf(id_zurueck: u32, titel: &str) {
         z_text(z, 58, y + h / 2, 420, Stil::Titel, titel, if thema::oldschool() { akzent_text() } else { f.text });
     });
     ziel(id_zurueck, ZURUECK);
+    sys::zurueck_setzen(id_zurueck);
 }
 
 /// Lage des Zurück-Knopfs in [`kopf`].
@@ -715,7 +745,7 @@ pub fn meldung(l: Lage, t: &str, gut: bool) {
 }
 
 /// Wischweg je Rollschritt des Kerns (Funktion 37.7, siehe `desktop::gesten`).
-pub const SCROLL_SCHRITT: i32 = 12;
+pub use kern::fenster::SCROLL_SCHRITT;
 
 /// Liste mit Bildlauf in Bildpunkten: Zeilen gleicher Höhe, der Finger
 /// schiebt den Inhalt (Rollereignisse des Kerns, mit Schwung).
@@ -728,7 +758,11 @@ pub struct Bildlauf {
 impl Bildlauf {
     /// Um `schritte` rollen (Funktion 37.7); true = hat sich bewegt.
     pub fn rollen(&mut self, schritte: i32, inhalt: i32, sicht: i32) -> bool {
-        self.setzen(self.oben + schritte * SCROLL_SCHRITT, inhalt, sicht)
+        self.schieben(schritte * SCROLL_SCHRITT, inhalt, sicht)
+    }
+    /// Um `px` Bildpunkte schieben ([`sys::rollen`]); true = hat sich bewegt.
+    pub fn schieben(&mut self, px: i32, inhalt: i32, sicht: i32) -> bool {
+        self.setzen(self.oben + px, inhalt, sicht)
     }
     pub fn setzen(&mut self, oben: i32, inhalt: i32, sicht: i32) -> bool {
         let neu = oben.clamp(0, (inhalt - sicht).max(0));
@@ -739,11 +773,82 @@ impl Bildlauf {
         let (a, b) = (i * zh, (i + 1) * zh - sicht);
         self.setzen(if self.oben > a { a } else { self.oben.max(b) }, inhalt, sicht)
     }
+    /// Wie [`Bildlauf::zeigen`], aber mit einem Stück der Nachbarzeile: Sonst
+    /// läge die Zeile halb im weichen Auslauf der Liste ([`Kanten`]), und
+    /// dass es dahinter weitergeht, sähe man nicht.
+    pub fn zeigen_frei(&mut self, i: i32, zh: i32, inhalt: i32, sicht: i32) -> bool {
+        let rand = if thema::oldschool() { 0 } else { (zh / 2).min((sicht - zh) / 2).max(0) };
+        let (a, b) = (i * zh - rand, (i + 1) * zh + rand - sicht);
+        self.setzen(if self.oben > a { a } else { self.oben.max(b) }, inhalt, sicht)
+    }
     /// Sichtbare Zeilen bei Zeilenhöhe `zh`: (Index, y relativ zur Sicht).
     pub fn zeilen(&self, n: usize, zh: i32, sicht: i32) -> impl Iterator<Item = (usize, i32)> + use<> {
         let oben = self.oben;
         let erste = (oben / zh).max(0);
         (erste..n as i32).map(move |i| (i as usize, i * zh - oben)).take_while(move |&(_, y)| y < sicht)
+    }
+}
+
+/// Weiche Kanten eines Bildlaufs: Was oben oder unten weitergeht, läuft dort
+/// aus, statt mitten in der Zeile abgeschnitten zu sein. Erst den Grund malen,
+/// dann [`Kanten::merken`], dann den Inhalt, dann [`Kanten::malen`].
+pub struct Kanten {
+    l: Lage,
+    /// Grund der beiden Streifen (leer: dort ist der Inhalt zu Ende)
+    grund: [Vec<u16>; 2],
+    /// so viele Punkte des Inhalts sind darüber und darunter verborgen
+    rest: [i32; 2],
+}
+
+/// Höhe des Auslaufs.
+const KANTE: i32 = 12;
+/// Anteil des Grunds je Reihe, von der Kante nach innen (von 32).
+const AUSLAUF: [u32; KANTE as usize] = [31, 29, 26, 22, 18, 14, 11, 8, 5, 3, 2, 1];
+
+impl Kanten {
+    /// Für die Sicht `l` auf `inhalt` Punkte ab `oben`; belegt den Platz (vor
+    /// [`sys::malen`] rufen).
+    pub fn neu(l: Lage, oben: i32, inhalt: i32) -> Kanten {
+        let rest = [oben, inhalt - oben - l.3];
+        let platz = !thema::oldschool() && l.2 > 0 && l.3 >= 4 * KANTE;
+        Kanten { l, grund: rest.map(|r| if platz && r > 0 { vec![0; (l.2 * KANTE) as usize] } else { Vec::new() }), rest }
+    }
+    /// Reihe `j` des Streifens `i`, von der Kante nach innen.
+    fn reihe(&self, i: usize, j: i32) -> i32 {
+        if i == 0 { self.l.1 + j } else { self.l.1 + self.l.3 - 1 - j }
+    }
+    pub fn z_merken(&mut self, z: &Zeichner<'_>) {
+        for i in 0..2 {
+            for j in 0..if self.grund[i].is_empty() { 0 } else { KANTE } {
+                let y = self.reihe(i, j);
+                z.zeile_lesen(self.l.0, y, &mut self.grund[i][(j * self.l.2) as usize..][..self.l.2 as usize]);
+            }
+        }
+    }
+    pub fn z_malen(&self, z: &mut Zeichner<'_>) {
+        for (i, grund) in self.grund.iter().enumerate() {
+            for (j, px) in grund.chunks_exact(self.l.2.max(1) as usize).enumerate() {
+                // gerade erst angerollt: noch schwach
+                let a = AUSLAUF[j] * self.rest[i].min(KANTE) as u32 / KANTE as u32;
+                z.zeile_mischen(self.l.0, self.reihe(i, j as i32), px, a);
+            }
+        }
+    }
+    fn noetig(&self) -> bool {
+        self.grund.iter().any(|g| !g.is_empty())
+    }
+    /// Im eigenen Fenster: den Grund merken, der jetzt dort steht.
+    pub fn merken(l: Lage, oben: i32, inhalt: i32) -> Kanten {
+        let mut k = Kanten::neu(l, oben, inhalt);
+        if k.noetig() {
+            sys::malen(|z| k.z_merken(z));
+        }
+        k
+    }
+    pub fn malen(&self) {
+        if self.noetig() {
+            sys::malen(|z| self.z_malen(z));
+        }
     }
 }
 
@@ -762,6 +867,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn weiche_kanten() {
+        use kern::grafik::Puffer;
+        const GRUND: u32 = 0x0000FF;
+        const INHALT: u32 = 0xFF0000;
+        let sicht = (4, 10, 30, 80);
+        // Spalte in der Mitte nach dem Malen: (oben gerollt, Inhalt)
+        let spalte = |oben: i32, inhalt: i32| {
+            let mut p = Puffer::neu(40, 100, GRUND);
+            let mut k = Kanten::neu(sicht, oben, inhalt);
+            k.z_merken(&Zeichner::neu(&mut p));
+            let mut z = Zeichner::neu(&mut p);
+            z.rechteck(sicht.0, sicht.1, sicht.2, sicht.3, INHALT);
+            k.z_malen(&mut z);
+            assert!((0..100).all(|y| p.px[y * 40 + 3] == zu565(GRUND)), "daneben unberührt");
+            (0..100).map(|y| p.px[y * 40 + 20]).collect::<Vec<u16>>()
+        };
+        let rot = |c: u16| c >> 11;
+        let v = spalte(40, 500);
+        assert_eq!((v[9], v[90]), (zu565(GRUND), zu565(GRUND)), "ausserhalb der Sicht");
+        assert!(rot(v[10]) <= 2 && rot(v[89]) <= 2, "aussen fast nur Grund: {} {}", rot(v[10]), rot(v[89]));
+        assert!(v[10..22].windows(2).all(|w| rot(w[0]) <= rot(w[1])), "oben gleichmässig");
+        assert!(v[78..90].windows(2).all(|w| rot(w[0]) >= rot(w[1])), "unten gleichmässig");
+        assert!(v[22..78].iter().all(|&c| c == zu565(INHALT)), "in der Mitte nur Inhalt");
+        // am Anfang und am Ende hart, denn dort geht nichts weiter
+        assert!(spalte(0, 500)[10..78].iter().all(|&c| c == zu565(INHALT)));
+        assert!(spalte(420, 500)[22..90].iter().all(|&c| c == zu565(INHALT)));
+        assert!(spalte(0, 60)[10..90].iter().all(|&c| c == zu565(INHALT)), "passt ganz hinein");
+        // gerade erst angerollt: noch schwach
+        assert!(rot(spalte(2, 500)[10]) > 20);
+    }
+
+    #[test]
     fn bildlauf() {
         let mut b = Bildlauf::default();
         // 20 Zeilen zu 42, Sicht 200
@@ -774,6 +911,11 @@ mod tests {
         assert!(b.zeigen(0, 42, 840, 200) && b.oben == 0);
         assert!(!b.zeigen(3, 42, 840, 200), "schon sichtbar");
         assert!(b.zeigen(9, 42, 840, 200) && b.oben == 220);
+        let alt = thema::STIL.swap(0, core::sync::atomic::Ordering::Relaxed);
+        assert!(b.zeigen_frei(9, 42, 840, 200) && b.oben == 241, "die nächste halb");
+        assert!(!b.zeigen_frei(7, 42, 840, 200), "ganz zu sehen, samt Stück davor");
+        assert!(b.zeigen_frei(0, 42, 840, 200) && b.oben == 0, "am Anfang bündig");
+        thema::STIL.store(alt, core::sync::atomic::Ordering::Relaxed);
         // kürzer als die Sicht: rollt nicht
         assert!(!Bildlauf::default().rollen(4, 100, 200));
     }

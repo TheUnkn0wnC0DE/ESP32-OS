@@ -443,6 +443,7 @@ static int knopf_malen(fbtk_widget_t *w, fbtk_callback_info *cbi)
 		case NS_Z_ZURUECK:
 			if (!browser_window_back_available(bw))
 				zu |= NS_ZU_AUS;
+			ns_zurueck_melden((zu & NS_ZU_AUS) == 0);
 			break;
 		case NS_Z_VOR:
 			if (!browser_window_forward_available(bw))

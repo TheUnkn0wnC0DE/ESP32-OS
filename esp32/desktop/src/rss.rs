@@ -468,7 +468,7 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     }
     sys::neuzeichnen(1);
     if alles {
-        sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F5F7, 0, Some(t("News (RSS)", "Nachrichten (RSS)")));
+        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F5F7, t("News (RSS)", "Nachrichten (RSS)"));
         ui::seite();
     } else {
         sys::malbereich(Some(SICHT));
@@ -493,7 +493,7 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
         }
     }
     // geschoben: Linie zwischen Kopf und Inhalt
-    if (if offen.is_some() { z.text.oben } else { z.lauf.oben }) > 0 {
+    if kern::thema::oldschool() && (if offen.is_some() { z.text.oben } else { z.lauf.oben }) > 0 {
         sys::malen(|m| ui::z_linie(m, ui::farben(), 8, SICHT.1, IW - 16));
     }
     // über einer Liste oder einem Text schwebt die Meldung unten
@@ -535,7 +535,10 @@ fn liste_zeichnen(z: &Zustand) {
     let liste = meldungen(z);
     let quelle = z.feeds.get(z.aktiv).map_or("", |f| f.0.as_str());
     let unten: Vec<String> = z.lauf.zeilen(liste.len(), ZEILE_H, SICHT.3).map(|(i, _)| if liste[i].datum.is_empty() { quelle.to_string() } else { format!("{quelle} · {}", liste[i].datum) }).collect();
+    let inhalt = liste.len() as i32 * ZEILE_H;
+    let mut kanten = ui::Kanten::neu(SICHT, z.lauf.oben, inhalt);
     sys::malen(|m| {
+        kanten.z_merken(m);
         for ((i, y), unten) in z.lauf.zeilen(liste.len(), ZEILE_H, SICHT.3).zip(&unten) {
             let y = SICHT.1 + y;
             let titel = if liste[i].titel.is_empty() { &liste[i].text } else { &liste[i].titel };
@@ -546,7 +549,8 @@ fn liste_zeichnen(z: &Zustand) {
                 ui::z_linie(m, f, TEXT_X, y + ZEILE_H - 1, IW - TEXT_X - 18);
             }
         }
-        ui::z_bildlauf(m, f, (IW - 8, SICHT.1 + 4, 3, SICHT.3 - 12), liste.len() as i32 * ZEILE_H, SICHT.3, z.lauf.oben);
+        kanten.z_malen(m);
+        ui::z_bildlauf(m, f, (IW - 8, SICHT.1 + 4, 3, SICHT.3 - 12), inhalt, SICHT.3, z.lauf.oben);
     });
     for (i, y) in z.lauf.zeilen(liste.len(), ZEILE_H, SICHT.3) {
         ui::ziel_in(K_MELDUNG + i as u32, (8, SICHT.1 + y, IW - 20, ZEILE_H), SICHT);
@@ -588,11 +592,13 @@ fn lesen_zeichnen(z: &Zustand, m: &Meldung, u: &Umbruch) {
     let im_browser = t("Open in browser", "Im Browser");
     let b = glatt::breite(Schrift::TextFett, im_browser) + 48;
     rund(K_ZURUECK, 30, Zeichen::Zurueck);
+    sys::zurueck_setzen(K_ZURUECK);
     sys::malen(|p| z_zeile(p, 62, KOPF_CY, IW - 8 - b - 12 - 62, Schrift::Titel, quelle, f.text));
     if !m.link.is_empty() {
         ui::knopf_mit(K_BROWSER, (IW - 8 - b, KOPF_CY - 21, b, 42), Art::Haupt, Some(Zeichen::Welt), im_browser);
     }
     let oben = z.text.oben;
+    let kanten = ui::Kanten::merken(SICHT, oben, u.hoehe());
     sys::malbereich(Some(SICHT));
     sys::malen(|p| {
         let (_, sy, _, sh) = SICHT;
@@ -617,6 +623,7 @@ fn lesen_zeichnen(z: &Zustand, m: &Meldung, u: &Umbruch) {
         for s in &u.text {
             zeile(Schrift::Text, s, f.text, TEXT_H);
         }
+        kanten.z_malen(p);
         ui::z_bildlauf(p, f, (IW - 8, sy + 4, 3, sh - 12), u.hoehe(), sh, oben);
     });
 }
@@ -760,7 +767,7 @@ pub fn programm() {
                 zeichnen(&mut z);
             }
             6 => {
-                let s = sys::maus(7) as i16 as i32;
+                let s = sys::rollen().1;
                 if s != 0 && blaettern(&mut z, s) {
                     zeichnen_teil(&mut z, false);
                 }
@@ -770,13 +777,13 @@ pub fn programm() {
     }
 }
 
-/// Liste bzw. offenen Text um `schritte` schieben; true = bewegt.
-fn blaettern(z: &mut Zustand, schritte: i32) -> bool {
+/// Liste bzw. offenen Text um `px` Punkte schieben; true = bewegt.
+fn blaettern(z: &mut Zustand, px: i32) -> bool {
     match &z.umbruch {
-        Some(u) if z.offen.is_some() => z.text.rollen(schritte, u.hoehe(), SICHT.3),
+        Some(u) if z.offen.is_some() => z.text.schieben(px, u.hoehe(), SICHT.3),
         _ => {
             let n = meldungen(z).len() as i32;
-            z.lauf.rollen(schritte, n * ZEILE_H, SICHT.3)
+            z.lauf.schieben(px, n * ZEILE_H, SICHT.3)
         }
     }
 }

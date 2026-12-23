@@ -364,9 +364,18 @@ fn leiste_zeichnen(l: &Leinwand) {
             ui::z_knopf(z, f, (x, y + 1, w, h - 4), Art::Normal, Some(was), "");
         }
     });
-    for id in [K_STIFT, K_RADIERER, K_FUELLEN, K_STAERKE, K_PALETTE, K_ZURUECK, K_SPEICHERN, K_NEU] {
-        ui::ziel(id, taste(id));
+}
+
+/// Nach einem Tipp in der Leiste: nur sie neu, die Knöpfe bleiben – die
+/// Leinwand (`bild`) nur, wenn sich dort etwas geändert hat.
+fn leiste_erneuern(l: &Leinwand, bild: bool) {
+    sys::neuzeichnen(3);
+    sys::malen(|z| kern::fenster::grund_malen(z, (0, 0, l.w, LY), kern::thema::Grundart::Grund));
+    leiste_zeichnen(l);
+    if bild {
+        leinwand_zeigen(l, 0, 0, l.w, l.h);
     }
+    sys::neuzeichnen(2);
 }
 
 /// Lage der Farbe `i` in der Leiste (gezeichnet).
@@ -432,9 +441,12 @@ fn leinwand_zeigen(l: &Leinwand, x: i32, y: i32, w: i32, h: i32) {
 
 fn zeichnen(l: &Leinwand, palette: bool) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Paint", "Malen")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Paint", "Malen"));
     ui::seite();
     leiste_zeichnen(l);
+    for id in [K_STIFT, K_RADIERER, K_FUELLEN, K_STAERKE, K_PALETTE, K_ZURUECK, K_SPEICHERN, K_NEU] {
+        ui::ziel(id, taste(id));
+    }
     leinwand_zeigen(l, 0, 0, l.w, l.h);
     sys::zeichenflaeche_setzen(Some((LX, LY, l.w, l.h)));
     for i in SCHNELL {
@@ -514,7 +526,7 @@ pub fn programm() {
                     K_SPEICHERN => match speichern(&l) {
                         Ok(p) => {
                             melden(&format!("{} {}", t("saved", "gespeichert"), p.rsplit('/').next().unwrap_or(&p)));
-                            crate::shell::melden(t("Paint", "Malen"), &format!("{}\n{p}", t("Drawing saved:", "Zeichnung gespeichert:")));
+                            crate::notify::gespeichert(t("Paint", "Malen"), t("Drawing saved", "Zeichnung gespeichert"), &p);
                         }
                         Err(e) => {
                             melden(&format!("{} {e}", t("error", "Fehler")));
@@ -528,10 +540,11 @@ pub fn programm() {
                     }
                     _ => {}
                 }
-                // Leiste neu (Auswahl, Beschriftung): ganzes Fenster, damit
-                // die Knöpfe nicht doppelt angemeldet werden
-                if id != 1 {
-                    zeichnen(&l, palette);
+                match id {
+                    // die Palette kommt oder geht: mit ihren Knöpfen
+                    _ if offen || palette => zeichnen(&l, palette),
+                    K_SPEICHERN => {}
+                    _ => leiste_erneuern(&l, matches!(id, K_ZURUECK | K_NEU)),
                 }
             }
             6 => {

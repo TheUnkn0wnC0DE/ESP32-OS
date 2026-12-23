@@ -114,4 +114,56 @@ fn mitteilungen_bleiben_in_der_liste() {
         std::thread::sleep(Duration::from_millis(50));
     }
     bis(|| da("kalender") && !da("@schnell"), "Kalender statt Schnelleinstellungen");
+
+    // Z107: Mitteilung mit Ziel – der Tipp auf den Hinweis öffnet es …
+    let mut tipp = |x: i32, y: i32| {
+        t += 1000;
+        for (d, p) in [(0, Some((x, y))), (60, Some((x, y))), (140, None), (900, None)] {
+            g.schritt(t + d, [p, None]);
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    kern::datei::starten("/sys/@notify", "\"Neues Aussehen\\nHier wählen\" -tI >einstellungen style");
+    bis(|| desktop::ui::knopf_holen("@notify", 2).is_some(), "Hinweis mit Ziel");
+    assert_eq!(UNGELESEN.load(Relaxed), 1);
+    std::thread::sleep(Duration::from_millis(400));
+    let (x, y) = desktop::ui::knopf_holen("@notify", 2).unwrap();
+    tipp(x, y);
+    bis(|| da("einstellungen") && !da("@notify"), "Einstellungen offen");
+    assert_eq!(UNGELESEN.load(Relaxed), 0, "geöffnet ist gelesen");
+    for p in kern::liste().iter().filter(|p| p.name == "einstellungen") {
+        kern::beende(p.pid);
+    }
+    bis(|| !da("einstellungen"), "Einstellungen zu");
+    // … und später auch der auf die Zeile in der Liste
+    kern::starte_name("@schnell").unwrap();
+    let id = desktop::schnell::K_MITTEILUNG + verlauf()[0].nr;
+    bis(|| desktop::ui::knopf_holen("@schnell", id).is_some(), "Zeile antippbar");
+    std::thread::sleep(Duration::from_millis(400));
+    foto("z107_liste");
+    let alt = desktop::ui::knopf_holen("@schnell", id).unwrap();
+    // inzwischen kommt eine neue: Sie steht gleich oben, die alte Zeile rückt
+    // nach unten und öffnet weiterhin das Ihre
+    kern::datei::starten("/sys/@notify", "\"Eben gekommen\" -tI >notizen");
+    bis(|| desktop::ui::knopf_mitte("@schnell", id).is_some_and(|k| k.1 > alt.1 + 20), "Zeile rückt nach unten");
+    assert_eq!(desktop::ui::knopf_mitte("@schnell", desktop::schnell::K_MITTEILUNG + verlauf()[0].nr), Some(alt), "die neue oben");
+    bis(|| UNGELESEN.load(Relaxed) == 0, "zu sehen ist gelesen");
+    bis(|| !da("@notify"), "Hinweis verschwunden");
+    let (x, y) = desktop::ui::knopf_holen("@schnell", id).unwrap();
+    tipp(x, y);
+    bis(|| da("einstellungen") && !da("@schnell"), "aus der Liste geöffnet");
+    // wegwischen schliesst, ohne zu öffnen
+    kern::datei::starten("/sys/@notify", "\"Bleibt nicht\" -dI >notizen");
+    bis(|| desktop::ui::knopf_holen("@notify", 2).is_some(), "zweiter Hinweis");
+    std::thread::sleep(Duration::from_millis(400));
+    t += 1000;
+    for i in 0..=8 {
+        g.schritt(t, [Some((520 + 12 * i, 36)), None]);
+        t += 25;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    g.schritt(t, [None, None]);
+    bis(|| !da("@notify"), "weggewischt");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!da("notizen"), "Wischen öffnet nicht");
 }

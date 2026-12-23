@@ -87,7 +87,7 @@ fn foto(name: &str) {
 }
 
 fn titel() -> String {
-    sys::fenster_liste().into_iter().find(|f| f.titel.starts_with("Files")).map(|f| f.titel).unwrap_or_default()
+    sys::fenster_liste().into_iter().find(|f| f.titel == "Files").map(|_| format!("Files - {}", desktop::dateimanager::pfad_zuletzt())).unwrap_or_default()
 }
 
 // Fenster (0, 0), Arbeitsbereich ab (5, 48)

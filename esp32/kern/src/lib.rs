@@ -28,6 +28,7 @@ pub mod fenster;
 pub mod glas;
 pub mod glatt;
 pub mod grafik;
+pub(crate) mod pinsel;
 pub mod heap;
 pub mod journal;
 pub mod netz;
@@ -60,5 +61,5 @@ pub use plattform::{Lauf, Plattform, ProzessEnde};
 pub use prozess::system_frei;
 pub use prozess::{
     Ende, Faden, ProgrammEintrag, ProzessInfo, StartFehler, Zwang, aufraeumen, beende, beende_selbst, eigene_pid, geschuetzt, zwangsbeenden,
-    argumente, bibliothek, bibliothek_setzen, eigene_tid, hw_fehler_abfangen, hw_fehler_beenden, ende_von, neue_abstuerze, starte_mit, faden_starten, init, kern_abschnitt, liste, programme, pruefe_ende, starte, starte_name,
+    argumente, bibliothek, bibliothek_setzen, eigene_tid, hw_fehler_abfangen, hw_fehler_beenden, ende_von, ins_programm, neue_abstuerze, starte_mit, faden_starten, init, kern_abschnitt, liste, programme, pruefe_ende, starte, starte_name,
 };

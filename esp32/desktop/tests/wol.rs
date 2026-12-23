@@ -87,7 +87,7 @@ fn knopf(id: u32) -> (i32, i32) {
 }
 
 fn ini(wurzel: &Path) -> String {
-    std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
+    desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
 #[test]

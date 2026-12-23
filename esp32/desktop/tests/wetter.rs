@@ -4,7 +4,7 @@
 //! feste Open-Meteo-Antworten (kein Netz im Test).
 use desktop::gesten::Gesten;
 use desktop::tastatur::{sondertaste, tastenmitte};
-use desktop::wetter::{K_ORT, K_TREFFER, K_ZURUECK};
+use desktop::wetter::{K_NAECHSTER, K_ORT, K_TAG, K_TREFFER, K_VORIGER, K_ZURUECK};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +16,25 @@ static A: KernAlloc = KernAlloc;
 static NETZ: AtomicBool = AtomicBool::new(true);
 /// Anfragen an die Ortssuche (leere Suche darf keine stellen)
 static SUCHEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Z118: Stunden für vier Tage (der fünfte kommt ohne) wie von Open-Meteo:
+/// nachmittags am wärmsten, gegen Abend Regen, nachts klar.
+fn stunden() -> String {
+    let (mut zeit, mut temp, mut code, mut regen, mut hell) = (vec![], vec![], vec![], vec![], vec![]);
+    for (tag, (min, max)) in [(1.2, 6.1), (-0.4, 5.0), (-2.0, 7.9), (-3.5, 1.0)].into_iter().enumerate() {
+        for h in 0..24 {
+            zeit.push(format!("\"2026-11-{}T{h:02}:00\"", 25 + tag));
+            let hoch: f64 = 0.5 - 0.5 * ((f64::from(h) - 3.0) / 24.0 * std::f64::consts::TAU).cos();
+            temp.push(format!("{:.1}", min + (max - min) * hoch));
+            let nass = if (13..21).contains(&h) { 90 - 15 * (17i32 - h).abs() } else { 0 };
+            regen.push(nass.to_string());
+            code.push(if nass > 40 { 61 } else if h > 9 { 2 } else { 0 }.to_string());
+            hell.push(u8::from((8..17).contains(&h)).to_string());
+        }
+    }
+    let l = |v: Vec<String>| v.join(",");
+    format!(r#""hourly":{{"time":[{}],"temperature_2m":[{}],"weather_code":[{}],"precipitation_probability":[{}],"is_day":[{}]}}"#, l(zeit), l(temp), l(code), l(regen), l(hell))
+}
 
 struct Fest;
 impl kern::abruf::Abrufer for Fest {
@@ -34,7 +53,8 @@ impl kern::abruf::Abrufer for Fest {
         }
         if url.contains("api.open-meteo.com/v1/forecast") {
             assert!(url.contains("latitude=47.3667") && url.contains("longitude=8.5500"), "Vorhersage: {url}");
-            return Ok((200, r#"{"current":{"time":"2026-11-25T14:30","temperature_2m":4.6,"relative_humidity_2m":81,"weather_code":61,"wind_speed_10m":12.3},"daily":{"time":["2026-11-25","2026-11-26","2026-11-27","2026-11-28","2026-11-29"],"weather_code":[61,3,0,71,95],"temperature_2m_max":[6.1,5.0,7.9,1.0,9.4],"temperature_2m_min":[1.2,-0.4,-2.0,-3.5,4.0]}}"#.into()));
+            assert!(url.contains("&hourly="), "mit Stunden: {url}");
+            return Ok((200, r#"{HOURLY,"current":{"time":"2026-11-25T14:30","temperature_2m":4.6,"relative_humidity_2m":81,"weather_code":61,"wind_speed_10m":12.3},"daily":{"time":["2026-11-25","2026-11-26","2026-11-27","2026-11-28","2026-11-29"],"weather_code":[61,3,0,71,95],"temperature_2m_max":[6.1,5.0,7.9,1.0,9.4],"temperature_2m_min":[1.2,-0.4,-2.0,-3.5,4.0]}}"#.replace("HOURLY", &stunden())));
         }
         Ok((404, String::new()))
     }
@@ -138,6 +158,36 @@ fn wetter_per_touch() {
     }
     let ort = desktop::konfig::wetter_ort().expect("Ort gespeichert");
     assert_eq!(ort.name, "Zürich, Schweiz");
+
+    // Z118: Tipp auf einen Tag zeigt seinen Verlauf, die Pfeile und Wischen
+    // blättern, Zurück führt in die Übersicht
+    let gibt = |id: u32| desktop::ui::knopf_mitte("wetter", id).is_some();
+    let (x, y) = knopf(K_TAG);
+    tipp(&mut g, &mut t, x, y);
+    bis(|| gibt(K_NAECHSTER), "Verlauf von heute");
+    assert!(!gibt(K_VORIGER) && !gibt(K_ORT), "heute ist der erste Tag");
+    foto("z118_verlauf");
+    let (x, y) = knopf(K_NAECHSTER);
+    tipp(&mut g, &mut t, x, y);
+    bis(|| gibt(K_VORIGER), "nächster Tag");
+    foto("z118_morgen");
+    // nach links wischen: noch einen weiter, dann ist beim vierten Schluss
+    // (für den fünften fehlen die Stunden)
+    for _ in 0..3 {
+        for i in 0..=12 {
+            g.schritt(t, [Some((500 - i * 25, 200)), None]);
+            t += 16;
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        g.schritt(t, [None, None]);
+        t += 600;
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    assert!(gibt(K_VORIGER) && !gibt(K_NAECHSTER), "beim letzten Tag mit Stunden");
+    let (x, y) = knopf(K_ZURUECK);
+    tipp(&mut g, &mut t, x, y);
+    bis(|| gibt(K_ORT), "wieder die Übersicht");
+    assert!(gibt(K_TAG + 3) && !gibt(K_TAG + 4), "nur Tage mit Stunden");
 
     // Trefferliste verlassen mit „Zurück“ (Review Q4): Knopf „Ort“, suchen,
     // Zurück → wieder die Wetteranzeige wie vorher, Ort unverändert

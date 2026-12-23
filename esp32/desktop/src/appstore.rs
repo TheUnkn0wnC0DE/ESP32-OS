@@ -171,7 +171,7 @@ impl Zustand {
 fn zeichnen(l: &mut Zustand) {
     l.symbole_laden();
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("App store", "App-Store")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("App store", "App-Store"));
     ui::seite();
     STATUS.setzen(l.status.as_ref().map_or("", |(s, _)| s.as_str()));
     if let Some((s, gut)) = &l.status {
@@ -187,6 +187,7 @@ fn liste_zeichnen(l: &mut Zustand) {
     let hoch = sicht.3;
     l.lauf.setzen(l.lauf.oben, INHALT, hoch);
     ui::grund(sicht);
+    let kanten = ui::Kanten::merken(sicht, l.lauf.oben, INHALT);
     sys::malbereich(Some(sicht));
     let zeilen: Vec<(usize, i32)> = l.lauf.zeilen(KATALOG.len(), ZEILE_H, hoch).collect();
     for &(i, y) in &zeilen {
@@ -196,6 +197,7 @@ fn liste_zeichnen(l: &mut Zustand) {
     let (oben, fuss) = (l.lauf.oben, KATALOG.len() as i32 * ZEILE_H - l.lauf.oben);
     sys::malen(|z| {
         ui::z_mitte(z, X, fuss + FUSS_H / 2, B, Schrift::Klein, t("Core system is always installed.", "Das Grundsystem ist immer installiert."), f.text2);
+        kanten.z_malen(z);
         ui::z_bildlauf(z, f, (X + B + 3, 4, 3, hoch - 8), INHALT, hoch, oben);
     });
     sys::malbereich(None);
@@ -274,7 +276,9 @@ fn fortschritt_zeichnen(l: &mut Zustand, i: usize, p: u32) {
     sys::neuzeichnen(3);
     sys::malbereich(Some(l.sicht()));
     ui::grund((X, y, B, ZEILE_H));
+    let kanten = ui::Kanten::merken(l.sicht(), l.lauf.oben, INHALT);
     zeile_zeichnen(l, i, y);
+    kanten.malen();
     sys::malbereich(None);
     sys::neuzeichnen(2);
 }
@@ -324,7 +328,7 @@ fn umschalten(l: &mut Zustand, i: usize) {
             // Zeile ganz ins Bild, dort läuft der Balken
             l.status = None;
             l.laedt = Some((i, 0));
-            l.lauf.zeigen(i as i32, ZEILE_H, INHALT, HOEHE);
+            l.lauf.zeigen_frei(i as i32, ZEILE_H, INHALT, HOEHE);
             zeichnen(l);
             STATUS.setzen(&format!("{name}: {}", t("downloading...", "wird geladen...")));
             let mut fortschritt = |p: u32| fortschritt_zeichnen(l, i, p);
@@ -372,8 +376,8 @@ pub fn programm() {
                 zeichnen(&mut l);
             }
             6 => {
-                let s = sys::maus(7) as i16 as i32;
-                if s != 0 && l.lauf.rollen(s, INHALT, l.sicht().3) {
+                let s = sys::rollen().1;
+                if s != 0 && l.lauf.schieben(s, INHALT, l.sicht().3) {
                     // Blättern bricht eine offene Rückfrage ab
                     if l.bestaetigen.take().is_some() {
                         l.status = None;

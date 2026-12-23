@@ -162,7 +162,7 @@ fn kontext_eintrag(i: u32) -> (i32, i32) {
 }
 
 fn ini(wurzel: &Path) -> String {
-    std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
+    desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn nachrichten_per_touch() {
     bis(|| offen("Name of the feed"), "Dialog Name");
     f.tippen(DIALOG_OK);
     bis(|| rss::zuletzt().starts_with("Feed 2, Meldungen 2,"), "Atom-Feed geladen");
-    assert!(ini(&wurzel).contains(";example.org=https://example.org/feed"), "{}", ini(&wurzel));
+    bis(|| ini(&wurzel).contains(";example.org=https://example.org/feed"), "neuer Feed gespeichert");
     foto("z59_atom");
     // alle Feeds entfernen: Hinweis und „Feed hinzufügen“ bleiben
     for _ in 0..3 {

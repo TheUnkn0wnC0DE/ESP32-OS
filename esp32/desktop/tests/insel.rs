@@ -217,7 +217,7 @@ fn insel_zeigt_und_bedient() {
     bis(3, || !da("@insel"), "abgeschaltet");
     std::thread::sleep(Duration::from_millis(1200));
     assert!(!da("@insel"), "bleibt aus");
-    assert!(std::fs::read_to_string(sys_dir.join("settings/esp32os.ini")).unwrap().contains("island=0"));
+    assert!(desktop::konfig::nachsehen(&sys_dir.join("settings/esp32os.ini")).unwrap().contains("island=0"));
     desktop::konfig::insel_setzen(true);
     bis(3, || sichtbar("@insel"), "wieder an");
     assert!(kern::neue_abstuerze().is_empty());

@@ -274,6 +274,8 @@ fn aendern_mit(datei_pfad: &str, erzwingen: bool, f: impl FnOnce(&str) -> Option
             }
         }
         match f(&alt) {
+            // steht schon so in der Datei selbst (nicht nur in einer Sicherung)
+            Some(neu) if neu == alt && laden_roh(datei_pfad).is_some_and(|t| t == mit_pruefsumme(&neu)) => true,
             Some(neu) => sicher_speichern(datei_pfad, &neu),
             None => false,
         }
@@ -310,20 +312,31 @@ pub fn lesen(datei_pfad: &str, sektion: &str, schluessel: &str) -> Option<String
 
 /// Wert schreiben (Datei/Sektion werden bei Bedarf angelegt).
 pub fn schreiben(datei_pfad: &str, sektion: &str, schluessel: &str, wert: &str) -> bool {
+    schreiben_alle(datei_pfad, sektion, &[(schluessel, wert)])
+}
+
+/// Mehrere Werte in einem Zug schreiben – am Gerät dauert jedes Speichern
+/// gegen eine Sekunde. Stehen alle schon so da, bleibt die Datei, wie sie ist.
+pub fn schreiben_alle(datei_pfad: &str, sektion: &str, werte: &[(&str, &str)]) -> bool {
     // Z21: Schlüssel und Sektionen, die sich nie wiederfinden liessen (mit
     // „=“, Zeilenumbruch, „]“ oder als Kommentar/Sektion beginnend), lehnt
     // es ab – sie wurden bei jedem Schreiben neu angehängt; Zeilenumbrüche im
     // Wert werden zu Leerzeichen (sonst fremde Zeilen in der Datei)
     let zeile = |t: &str| t.contains(['\r', '\n']);
-    let k = schluessel.trim();
-    if k.is_empty() || k != schluessel || k.contains(['=', ']']) || k.starts_with([';', '#', '[']) || zeile(k) {
+    let geht = |k: &str| !(k.is_empty() || k != k.trim() || k.contains(['=', ']']) || k.starts_with([';', '#', '[']) || zeile(k));
+    if !werte.iter().all(|w| geht(w.0)) {
         return false;
     }
     if sektion.trim().is_empty() || sektion.contains(']') || zeile(sektion) {
         return false;
     }
-    let wert = wert.replace(['\r', '\n'], " ");
-    aendern(datei_pfad, |text| Some(wert_setzen(text, sektion, schluessel, &wert)))
+    aendern(datei_pfad, |text| {
+        let mut neu = text.to_string();
+        for (k, wert) in werte {
+            neu = wert_setzen(&neu, sektion, k, &wert.replace(['\r', '\n'], " "));
+        }
+        Some(neu)
+    })
 }
 
 fn wert_setzen(text: &str, sektion: &str, schluessel: &str, wert: &str) -> String {

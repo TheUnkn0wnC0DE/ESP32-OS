@@ -91,7 +91,7 @@ fn paare_per_finger_gewinnen() {
         bis(|| zahl("Paare ") == paare && zahl("Zuege ") == paare, "Paar gefunden");
     }
     bis(|| zuletzt().ends_with("Gewonnen"), "gewonnen");
-    let ini = || std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
     bis(|| ini().contains("best_pairs=12"), "Bestwert gespeichert");
     bis(|| knoepfe("paare", K_NEU).len() == 2, "„Nochmal“ auf der Karte");
     std::thread::sleep(Duration::from_millis(300));

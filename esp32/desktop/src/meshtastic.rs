@@ -245,7 +245,7 @@ fn info_zeilen(z: &Zustand) -> Vec<Zeile> {
         wert(t("Modulation", "Modulation"), format!("SF {}, {} kHz, 4/{}", e.sf, e.bandbreite_hz / 1000, e.coderate)),
         wert(t("Transmit power", "Sendeleistung"), format!("{} dBm", e.leistung_dbm)),
         Zeile::Kopf(t("Traffic", "Verkehr")),
-        wert(t("Airtime last hour", "Sendezeit letzte Stunde"), format!("{:.1} % ({} 10 %)", m.sendezeit(jetzt_ms()) * 100.0, t("max", "höchstens"))),
+        wert(t("Airtime last hour", "Sendezeit letzte Stunde"), format!("{} % ({} 10 %)", kern::sprache::zahl(f64::from(m.sendezeit(jetzt_ms())) * 100.0, 1), t("max", "höchstens"))),
         wert(t("Received", "Empfangen"), m.zaehler.empfangen.to_string()),
         wert(t("Sent", "Gesendet"), m.zaehler.gesendet.to_string()),
         wert(t("Relayed", "Weitergeleitet"), m.zaehler.weitergeleitet.to_string()),
@@ -368,7 +368,7 @@ fn knoten_zeichnen(z: &Zustand, oben: i32) {
                 Some(n) => format!("{n} {}", t("hops", "Sprünge")),
                 None => "?".into(),
             };
-            let info = format!("{} · {hops} · SNR {:.1} dB", mesh::knoten_id(kn.nummer), kn.snr);
+            let info = format!("{} · {hops} · SNR {} dB", mesh::knoten_id(kn.nummer), kern::sprache::zahl(f64::from(kn.snr), 1));
             (SICHT_Y + y, kn.nummer, crate::rss::darstellbar(&kn.kurz), crate::rss::darstellbar(&kn.lang), info, vor_text(kn.zuletzt_ms, jetzt), i + 1 == knoten.len())
         })
         .collect();
@@ -412,7 +412,7 @@ fn zeichnen(z: &mut Zustand) {
     let (inhalt, hoch) = z.masse();
     z.oben = z.oben.clamp(0, (inhalt - hoch).max(0));
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some("Meshtastic (Beta)"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, "Meshtastic (Beta)");
     ui::seite();
     let zahl = |s: &str, n: usize| if n > 0 { format!("{s} ({n})") } else { s.to_string() };
     let namen = [zahl("Chat", z.mesh.nachrichten.len()), zahl(t("Nodes", "Knoten"), z.mesh.knoten.len()), "Info".to_string()];
@@ -429,12 +429,14 @@ fn zeichnen(z: &mut Zustand) {
     let sicht = (X - 4, SICHT_Y, B + 12, hoch);
     // Chat: 0 = neueste ganz unten; kurzer Verlauf beginnt oben
     let oben = if z.reiter == Reiter::Chat { (inhalt - hoch).max(0) - z.oben } else { z.oben };
+    let kanten = ui::Kanten::merken(sicht, oben, inhalt);
     sys::malbereich(Some(sicht));
     match z.reiter {
         Reiter::Chat => chat_zeichnen(z, oben),
         Reiter::Knoten => knoten_zeichnen(z, oben),
         Reiter::Info => info_zeichnen(z, oben, sicht),
     }
+    kanten.malen();
     sys::malen(|m| ui::z_bildlauf(m, f, (X + B + 4, SICHT_Y + 4, 3, hoch - 8), inhalt, hoch, oben));
     sys::malbereich(None);
     if z.reiter == Reiter::Chat {
@@ -609,8 +611,8 @@ pub fn programm() {
                 zeichnen(&mut z);
             }
             6 => {
-                let s = sys::maus(7) as i16 as i32;
-                if s != 0 && rollen(&mut z, s * ui::SCROLL_SCHRITT) {
+                let s = sys::rollen().1;
+                if s != 0 && rollen(&mut z, s) {
                     zeichnen(&mut z);
                 }
             }

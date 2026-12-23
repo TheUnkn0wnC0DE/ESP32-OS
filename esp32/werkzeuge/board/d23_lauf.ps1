@@ -36,7 +36,7 @@ function Lauf([string]$Name, [int]$Sek) {
     cmd /c "python `"$esp32\firmware\bildschirmfoto.py`" $Sek `"$z`" $Port --reset > `"$z\board_log.txt`" 2>&1"
     & python "$esp32\firmware\werkzeuge\log_schwaerzen.py" "$z\board_log.txt" | Out-Null
     $log = Get-Content "$z\board_log.txt" -Encoding UTF8
-    $abst = @($log | Select-String -Pattern 'Guru Meditation|abort\(\) was called|PANIK:|abgestürzt|Speicher voll').Count
+    $abst = @($log | Select-String -Pattern 'Guru Meditation|abort\(\) was called|PANIK:|ABSTURZ: Programm|abgestürzt|Speicher voll|zu wenig Systemspeicher|kein Start').Count
     $neu = [Math]::Max(0, @($log | Select-String -Pattern '^rst:0x').Count - 1)
     Write-Host "$Name - Abstürze $abst, Neustarts $neu"
     if ($abst -or $neu) { $script:fehler++ }

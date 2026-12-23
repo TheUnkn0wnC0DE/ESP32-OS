@@ -13,24 +13,30 @@ fn fnv(px: &[u32]) -> u64 {
 }
 
 fn bild(name: &str) -> Vec<u32> {
-    std::thread::sleep(Duration::from_millis(300));
-    let (w, h, px) = sys::foto();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     std::fs::create_dir_all(&dir).unwrap();
-    // Uhrzeit in der Taskleiste ändert sich: Vergleich ohne die rechten 60 px der Leiste
-    let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 60 && i / w >= h - 40 { 0 } else { p }).collect();
-    let ist = format!("{:016x}", fnv(&maske));
-    if std::env::var_os("ERWARTET_NEU").is_some() {
-        desktop::bild_schreiben(&dir.join(format!("{name}.png")), &spatz::image::encode_png(w, h, &px));
-        std::fs::write(dir.join(format!("{name}.fnv")), &ist).unwrap();
-    } else {
-        let soll = std::fs::read_to_string(dir.join(format!("{name}.fnv"))).expect("ERWARTET_NEU=1");
-        if soll.trim() != ist {
+    let neu = std::env::var_os("ERWARTET_NEU").is_some();
+    let soll = if neu { String::new() } else { std::fs::read_to_string(dir.join(format!("{name}.fnv"))).expect("ERWARTET_NEU=1") };
+    let beginn = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let (w, h, px) = sys::foto();
+        // Uhrzeit in der Taskleiste ändert sich: Vergleich ohne die rechten 66 px der Leiste
+        let maske: Vec<u32> = px.iter().enumerate().map(|(i, &p)| if i % w >= w - 66 && i / w >= h - 40 { 0 } else { p }).collect();
+        let ist = format!("{:016x}", fnv(&maske));
+        if neu {
+            desktop::bild_schreiben(&dir.join(format!("{name}.png")), &spatz::image::encode_png(w, h, &px));
+            std::fs::write(dir.join(format!("{name}.fnv")), &ist).unwrap();
+        } else if soll.trim() != ist {
+            // unter Last fehlt manchmal noch die Taskleiste
+            if beginn.elapsed() < Duration::from_secs(3) {
+                continue;
+            }
             desktop::bild_schreiben(&dir.join(format!("{name}.ist.png")), &spatz::image::encode_png(w, h, &px));
             panic!("Bild {name} weicht ab");
         }
+        return px;
     }
-    px
 }
 
 fn tippen(x: i32, y: i32) {

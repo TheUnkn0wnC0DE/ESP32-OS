@@ -433,7 +433,7 @@ impl Partie {
 
 fn zeichnen(s: &Spiel, p: &Partie, alt: &mut Brett) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Mine Field", "Minenfeld")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Mine Field", "Minenfeld"));
     ui::seite();
     *alt = Default::default();
     brett_zeichnen(s, alt);

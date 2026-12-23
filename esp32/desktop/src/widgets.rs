@@ -1,6 +1,7 @@
 //! Z50: Widgets auf dem Desktop – Glaskacheln (Z81) im Raster der Symbole:
 //! Uhr mit Datum, Wetter (letzter Abruf, alle 30 min neu), Akku, der
-//! nächste Wecker und der nächste Termin (Z89, nicht im Stil „KolibriOS“). `@icon` zeichnet eine Kachel neu, sobald sich ihr Inhalt
+//! nächste Wecker, der nächste Termin (Z89), das Monatsblatt (Z92), eine Notiz
+//! und ein Foto (Z103), diese vier nicht im Stil „KolibriOS“. `@icon` zeichnet eine Kachel neu, sobald sich ihr Inhalt
 //! ändert (jede Minute die Uhr). Antippen öffnet das passende Programm.
 //! Welche Kacheln sichtbar sind, steht in den Einstellungen (Personalisieren).
 
@@ -13,6 +14,8 @@ use std::sync::Mutex;
 
 /// Breite einer Kachel (zwei Zellen des Rasters).
 pub const BREITE: i32 = 196;
+/// Eckradius einer Kachel.
+pub const RUND: i32 = 22;
 /// Abstand zum Rand und zwischen den Kacheln.
 pub const RAND: i32 = 8;
 
@@ -23,9 +26,18 @@ pub enum Kachel {
     Akku,
     Wecker,
     Termin,
+    /// Z92: Monatsblatt, zwei Zeilen hoch (nicht im Stil „KolibriOS“)
+    Monat,
+    /// Z103: zuletzt benutzte Notiz, zwei Zeilen hoch
+    Notiz,
+    /// Z103: Foto von der SD-Karte, zwei Zeilen hoch
+    Foto,
 }
 
-pub const ALLE: [Kachel; 5] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin];
+pub const ALLE: [Kachel; 8] = [Kachel::Uhr, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin, Kachel::Monat, Kachel::Notiz, Kachel::Foto];
+/// Reihenfolge auf dem Desktop: Was hinten steht, fällt zuerst weg, wenn
+/// nicht alles passt – die grossen schaltet man selbst ein, also vorn.
+const ORDNUNG: [Kachel; 8] = [Kachel::Uhr, Kachel::Monat, Kachel::Notiz, Kachel::Foto, Kachel::Wetter, Kachel::Akku, Kachel::Wecker, Kachel::Termin];
 /// So viele der ersten gibt es im Stil „KolibriOS“.
 pub const ALLE_ALT: usize = 4;
 
@@ -41,7 +53,15 @@ impl Kachel {
             Kachel::Akku => t("Battery", "Akku"),
             Kachel::Wecker => t("Alarm", "Wecker"),
             Kachel::Termin => t("Next appointment", "Nächster Termin"),
+            Kachel::Monat => t("Month (large)", "Monat (gross)"),
+            Kachel::Notiz => t("Note (large)", "Notiz (gross)"),
+            Kachel::Foto => t("Photo (large)", "Foto (gross)"),
         }
+    }
+
+    /// Höhe in Zeilen des Rasters.
+    pub fn zeilen(self) -> i32 {
+        if matches!(self, Kachel::Monat | Kachel::Notiz | Kachel::Foto) { 2 } else { 1 }
     }
 
     /// Programm (und Argument), das ein Tipp auf die Kachel öffnet.
@@ -50,7 +70,9 @@ impl Kachel {
             Kachel::Uhr | Kachel::Wecker => ("uhr", ""),
             Kachel::Wetter => ("wetter", ""),
             Kachel::Akku => ("einstellungen", "battery"),
-            Kachel::Termin => ("kalender", ""),
+            Kachel::Termin | Kachel::Monat => ("kalender", ""),
+            Kachel::Notiz => ("notizen", ""),
+            Kachel::Foto => ("bildbetrachter", ""),
         }
     }
 
@@ -63,6 +85,9 @@ impl Kachel {
             // „heute“ oder „morgen“ hängt an der Uhrzeit
             Kachel::Wecker => (s.wecker.map(i64::from), wecker_tag(s).into()),
             Kachel::Termin => (None, format!("{:?}", s.termin)),
+            Kachel::Monat => (s.monat.map(|m| m.0), s.monat.map_or(String::new(), |m| m.1.to_string())),
+            Kachel::Notiz => (None, format!("{:?}", s.notiz)),
+            Kachel::Foto => (Some(i64::from(s.foto.nummer)), s.foto.leer.to_string()),
         }
     }
 }
@@ -136,12 +161,12 @@ pub fn wetter_setzen_test(temp: f64, code: u32) {
 /// Gemeinsamen Wert setzen: Kopie und Sperre im Kern-Abschnitt (System-
 /// Heap). Ein `String` aus dem Heap eines Programms (Wetter-App) zeigte
 /// nach dessen Ende in freigegebenen Speicher (Review Z51, wie `Textmerker`).
-fn setzen<T: Clone>(m: &Mutex<Option<T>>, v: Option<T>) {
+pub(crate) fn setzen<T: Clone>(m: &Mutex<Option<T>>, v: Option<T>) {
     kern::kern_abschnitt(|| *m.lock().unwrap_or_else(|e| e.into_inner()) = v.clone());
 }
 
 /// Kopie im Heap des Aufrufers (wie `konfig::hintergrund`).
-fn holen<T: Clone>(m: &Mutex<Option<T>>) -> Option<T> {
+pub(crate) fn holen<T: Clone>(m: &Mutex<Option<T>>) -> Option<T> {
     crate::shell::sperre_vorbereiten(m);
     kern::geschuetzt(|| m.lock().unwrap_or_else(|e| e.into_inner()).clone())
 }
@@ -183,6 +208,10 @@ pub struct Stand {
     pub wecker: Option<u32>,
     /// Nächster Termin heute oder morgen.
     pub termin: Option<TerminKurz>,
+    /// Monatsblatt: heute (Tage seit 1970), Tage mit Terminen (Bit 0 = der 1.)
+    pub monat: Option<(i64, u32)>,
+    pub notiz: Option<crate::notizkachel::NotizKurz>,
+    pub foto: crate::fotorahmen::KachelStand,
 }
 
 /// Termin für die Kachel.
@@ -210,6 +239,24 @@ fn termin(jetzt: i64) -> Option<TerminKurz> {
     holen(&TERMIN)
 }
 
+/// Tage mit Terminen im Monat von `heute`; die Datei wird nur an einem neuen
+/// Tag und nach jeder Änderung gelesen.
+static MONAT: AtomicU32 = AtomicU32::new(0);
+static MONAT_FUER: (AtomicU32, AtomicU32) = (AtomicU32::new(0), AtomicU32::new(u32::MAX));
+
+fn monat(heute: i64) -> (i64, u32) {
+    let fuer = (heute as u32, crate::termine::GEAENDERT.load(Relaxed));
+    if (MONAT_FUER.0.load(Relaxed), MONAT_FUER.1.load(Relaxed)) != fuer {
+        MONAT_FUER.0.store(fuer.0, Relaxed);
+        MONAT_FUER.1.store(fuer.1, Relaxed);
+        let (j, m, _) = kern::zeit::datum_aus_tagen(heute);
+        let erster = kern::zeit::tage_aus_datum(j, m, 1);
+        let bits = crate::termine::alle().iter().map(|t| t.tag - erster).filter(|d| (0..i64::from(crate::kalender::tage_im_monat(j, m))).contains(d)).fold(0, |b, d| b | 1u32 << d);
+        MONAT.store(bits, Relaxed);
+    }
+    (heute, MONAT.load(Relaxed))
+}
+
 impl Stand {
     /// Welche Kacheln zu sehen sind.
     pub fn sichtbar(&self) -> Vec<Kachel> {
@@ -223,7 +270,7 @@ pub fn stand() -> Stand {
     let w = crate::konfig::WECKER.load(Relaxed);
     let an = AN.load(Relaxed);
     let minute = (unix >= crate::konfig::UHR_GUELTIG_AB).then(|| kern::zeit::lokal(unix).div_euclid(60) * 60);
-    let mit_termin = an & Kachel::Termin.bit() != 0 && !kern::thema::oldschool();
+    let neu = |k: Kachel| an & k.bit() != 0 && !kern::thema::oldschool();
     Stand {
         an,
         minute,
@@ -231,7 +278,10 @@ pub fn stand() -> Stand {
         wetter: wetter(),
         akku: (akku <= 100).then_some(akku),
         wecker: (w & 1 << 16 != 0).then_some(w & 0xFFFF),
-        termin: minute.filter(|_| mit_termin).and_then(|m| termin(m / 60)),
+        termin: minute.filter(|_| neu(Kachel::Termin)).and_then(|m| termin(m / 60)),
+        monat: minute.filter(|_| neu(Kachel::Monat)).map(|m| monat(m.div_euclid(86_400))),
+        notiz: neu(Kachel::Notiz).then(|| crate::notizkachel::kurz(unix.div_euclid(60) as u32)).flatten(),
+        foto: if neu(Kachel::Foto) { crate::fotorahmen::kachel_stand() } else { Default::default() },
     }
 }
 
@@ -242,17 +292,20 @@ pub fn stand() -> Stand {
 pub fn kacheln(s: &Stand, y0: i32, hoehe: i32) -> Vec<(Kachel, i32, i32)> {
     let mut v = Vec::new();
     let mut y = y0;
-    for k in ALLE {
+    for k in ORDNUNG {
         let da = s.an & k.bit() != 0
             && match k {
                 Kachel::Akku => s.akku.is_some(),
                 Kachel::Wecker => s.wecker.is_some(),
                 Kachel::Termin => s.termin.is_some(),
+                Kachel::Monat => s.monat.is_some(),
+                Kachel::Notiz | Kachel::Foto => !kern::thema::oldschool(),
                 _ => true,
             };
-        if da && y + HOEHE <= y0 + hoehe {
-            v.push((k, y, HOEHE));
-            y += HOEHE + RAND;
+        let h = k.zeilen() * (HOEHE + RAND) - RAND;
+        if da && y + h <= y0 + hoehe {
+            v.push((k, y, h));
+            y += h + RAND;
         }
     }
     v
@@ -281,15 +334,48 @@ pub fn datum_text(lokal: i64) -> String {
     }
 }
 
+/// Zählt jedes Zeichnen einer Kachel und des ganzen Schreibtischs: Danach
+/// sieht auch, was unter Glas liegt, anders aus (Z122).
+pub static GEZEICHNET: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 /// Kachel `art` bei `l` ins eigene Fenster zeichnen (erst der Hintergrund,
 /// dann das Glas darüber); `k` = Hintergrundbild.
 pub fn malen(art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>) {
+    GEZEICHNET.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    // vor dem Zeichnen: das belegt Speicher
+    let foto = (art == Kachel::Foto).then(|| crate::fotorahmen::kachel_puffer(l.2, l.3)).flatten();
+    let zeilen = match &s.notiz {
+        Some(n) if art == Kachel::Notiz => kern::glatt::umbrechen(Schrift::Klein, &n.text, l.2 - 32),
+        _ => Vec::new(),
+    };
     kern::sys::malen(|z| {
         if let Some(k) = k {
             k.einsetzen(z, l, (0, 0));
         }
+        if let Some(p) = &foto {
+            return crate::einstellungen::z_bild_rund(z, p, l.0, l.1, RUND);
+        }
         zeichnen(z, art, l, s, k, (0, 0));
+        z_notiz(z, l, &zeilen);
     });
+}
+
+/// Zeilenabstand im Notiz-Widget.
+const NOTIZ_ZEILE: i32 = 17;
+
+/// Text der Notiz unter die Überschrift; was nicht mehr passt, zeigt „…“.
+fn z_notiz(z: &mut Zeichner<'_>, (x, y, w, h): ui::Lage, zeilen: &[String]) {
+    let platz = ((h - 40) / NOTIZ_ZEILE) as usize;
+    let mehr = zeilen.len() > platz;
+    // „…“ steht hinter der letzten Zeile mit Text, nicht allein
+    let n = if mehr { zeilen[..platz].iter().rposition(|s| !s.trim().is_empty()).map_or(0, |i| i + 1) } else { zeilen.len() };
+    for (i, s) in zeilen[..n].iter().enumerate() {
+        let cy = y + 41 + i as i32 * NOTIZ_ZEILE;
+        let b = ui::z_text(z, x + 16, cy, w - 32, Schrift::Klein, s, ui::farben().text);
+        if i + 1 == n && mehr {
+            ui::z_text(z, x + 17 + b.min(w - 46), cy, 14, Schrift::Klein, "…", ui::farben().text2);
+        }
+    }
 }
 
 /// Kachel zeichnen; `schirm` = Bildschirmpunkt des Zeichner-Ursprungs.
@@ -299,7 +385,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
     }
     let f = ui::farben();
     let (x, y, w, h) = l;
-    ui::z_glas(z, l, 22, &f.leiste, k, schirm, false);
+    ui::z_glas(z, l, RUND, &f.leiste, k, schirm, false);
     let (tx, oben, unten) = (x + 16, y + 17, y + h - 27);
     let platz = w - 32;
     // kleine Überschrift oben, Wert gross darunter
@@ -355,6 +441,60 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
             ui::z_text(z, tx, unten, platz, Schrift::Titel, &e.titel, f.text);
             ui::z_zeichen(z, x + w - 26, oben + 1, 20, Zeichen::Kalender, kern::thema::akzent_text());
         }
+        Kachel::Monat => {
+            let Some((heute, termine)) = s.monat else { return };
+            z_monat(z, (x + 12, y + 8, w - 24, h - 14), heute, termine);
+        }
+        // (der Text darunter: [`z_notiz`])
+        Kachel::Notiz => {
+            kopf(z, s.notiz.as_ref().map_or(t("Notes", "Notizen"), |n| n.titel.as_str()), platz - 24);
+            ui::z_zeichen(z, x + w - 24, oben + 1, 18, Zeichen::Stift, kern::thema::akzent_text());
+            if s.notiz.as_ref().is_none_or(|n| n.text.is_empty()) {
+                let hinweis = if s.notiz.is_some() { t("Empty note", "Leere Notiz") } else { t("Tap to write one", "Tippen zum Schreiben") };
+                ui::z_text(z, tx, oben + 24, platz, Schrift::Klein, hinweis, f.text2);
+            }
+        }
+        // solange kein Bild da ist
+        Kachel::Foto => {
+            ui::z_schleier(z, (x + w / 2 - 22, y + 28, 44, 44), 22, f.fuellung);
+            ui::z_zeichen(z, x + w / 2, y + 50, 22, Zeichen::Bild, f.text2);
+            let (a, b) = s.foto.text();
+            ui::z_mitte(z, x + 8, y + 92, w - 16, Schrift::KleinFett, a, f.text);
+            ui::z_mitte(z, x + 8, y + 110, w - 16, Schrift::Klein, b, f.text2);
+        }
+    }
+}
+
+/// Monatsblatt: Name, Wochentage, Tage; heute in der Akzentfarbe hinterlegt,
+/// Tage mit Terminen (Bits in `termine`) farbig, vergangene blass.
+fn z_monat(z: &mut Zeichner<'_>, (x, y, w, h): ui::Lage, heute: i64, termine: u32) {
+    let f = ui::farben();
+    let (j, m, tag) = kern::zeit::datum_aus_tagen(heute);
+    let (en, de) = crate::kalender::MONATE[(m as usize).clamp(1, 12) - 1];
+    ui::z_text(z, x + 4, y + 9, w - 8, Schrift::KleinFett, t(en, de), f.text);
+    let n = crate::kalender::tage_im_monat(j, m) as i32;
+    // Montag zuerst
+    let ab = (kern::zeit::wochentag(kern::zeit::tage_aus_datum(j, m, 1)) as i32 + 6) % 7;
+    let zeilen = (ab + n + 6) / 7;
+    let mitte = |sp: i32| x + (2 * sp + 1) * w / 14;
+    for i in 0..7usize {
+        let (we, wd) = WOCHENTAGE[(i + 1) % 7];
+        let kurz: String = t(we, wd).chars().take(1).collect();
+        ui::z_mitte(z, mitte(i as i32) - 12, y + 27, 24, Schrift::Klein, &kurz, f.text2);
+    }
+    let (oben, reihe) = (y + 36, (h - 36) / zeilen);
+    for d in 1..=n {
+        let i = ab + d - 1;
+        let (cx, cy) = (mitte(i % 7), oben + i / 7 * reihe + reihe / 2);
+        let (stil, farbe) = if d == tag as i32 {
+            z.scheibe(cx, cy, 20, kern::thema::akzent());
+            (Schrift::KleinFett, 0xFFFFFF)
+        } else if termine >> (d - 1) & 1 != 0 {
+            (Schrift::KleinFett, kern::thema::akzent_text())
+        } else {
+            (Schrift::Klein, if d < tag as i32 { f.text2 } else { f.text })
+        };
+        ui::z_mitte(z, cx - 12, cy, 24, stil, &d.to_string(), farbe);
     }
 }
 
@@ -432,7 +572,7 @@ mod tests {
 
     #[test]
     fn kacheln_je_nach_stand() {
-        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, termin: None };
+        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, termin: None, monat: None, notiz: None, foto: Default::default() };
         let k: Vec<Kachel> = kacheln(&s, 8, 400).iter().map(|k| k.0).collect();
         assert_eq!(k, [Kachel::Uhr, Kachel::Wetter], "ohne Akkumessung und Wecker");
         s.akku = Some(80);
@@ -453,7 +593,7 @@ mod tests {
     /// Neu gezeichnet wird nur, was sich geändert hat.
     #[test]
     fn inhalt_je_kachel() {
-        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), termin: None };
+        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), termin: None, monat: None, notiz: None, foto: Default::default() };
         let mut b = a.clone();
         b.minute = Some(6 * 3600 + 60);
         let anders = |x: &Stand, y: &Stand| ALLE.into_iter().filter(|k| k.inhalt(x) != k.inhalt(y)).collect::<Vec<_>>();

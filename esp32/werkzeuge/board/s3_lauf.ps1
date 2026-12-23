@@ -42,8 +42,8 @@ $muster = [ordered]@{
     'Guru Meditation (CPU-Fehler)' = 'Guru Meditation'
     'abort()'                     = 'abort\(\) was called'
     'Rust-Panik'                  = 'PANIK:'
-    'Programm abgestürzt'         = 'abgestürzt|Absturz von'
-    'Speicher voll'               = 'Speicher voll|SpeicherVoll'
+    'Programm abgestürzt'         = 'ABSTURZ: Programm|abgestürzt|Absturz von'
+    'Speicher voll'               = 'Speicher voll|SpeicherVoll|zu wenig Systemspeicher|kein Start'
     'Neustart (Boot-ROM)'         = '^rst:0x'
 }
 $zeilen = @("S3 Bildrate $Bezeichnung $(Get-Date -Format s), Port $Port")

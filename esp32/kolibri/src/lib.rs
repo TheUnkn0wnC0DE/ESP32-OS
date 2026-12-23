@@ -8,6 +8,7 @@ use kern::ProgrammEintrag;
 
 pub mod boxlib;
 pub mod dekoder;
+pub mod jpegschreiber;
 pub mod kodierer;
 pub mod konsole;
 pub mod ui;

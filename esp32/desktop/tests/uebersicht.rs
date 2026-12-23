@@ -179,7 +179,7 @@ fn uebersicht_waehlt_und_schliesst() {
     // Review 22.12.: Eine Mitteilung über der Übersicht wegtippen trifft die
     // Karte darunter nicht
     let vorn = aktiv();
-    kern::datei::starten("/sys/@notify", "'Test' -I");
+    kern::datei::starten("/sys/@notify", "'Eine Mitteilung, die bis über die Karte darunter reicht' -I");
     bis(3, || da("@notify"), "Mitteilung");
     std::thread::sleep(Duration::from_millis(500));
     let unter = (0..2).filter_map(karte_mitte).find(|&(x, _)| x > 340).unwrap();
@@ -221,7 +221,7 @@ fn uebersicht_waehlt_und_schliesst() {
     assert!(!da("@notify"), "ein Fenster: kein Hinweis");
     kern::starte_name("kalender").unwrap();
     bis(5, || da("@notify"), "Hinweis beim zweiten Fenster");
-    assert!(std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap().contains("hint_overview"));
+    assert!(desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap().contains("hint_overview"));
     bis(8, || !da("@notify"), "Hinweis geht von selbst");
     desktop::leiste::HINWEISE.store(true, std::sync::atomic::Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(1200));

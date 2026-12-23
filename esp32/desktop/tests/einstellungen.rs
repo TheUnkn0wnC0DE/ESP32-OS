@@ -54,7 +54,7 @@ fn foto(name: &str) -> Vec<u32> {
 }
 
 fn ini(wurzel: &Path) -> String {
-    std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
+    desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
 /// Knopf der Einstellungen (rollt dorthin).
@@ -122,10 +122,10 @@ fn einstellungen_per_touch_und_nach_neustart() {
     assert!(!konfig::GEDREHT.load(Relaxed));
     f.knopf(es::DREHEN);
     bis(|| konfig::GEDREHT.load(Relaxed), "gedreht");
-    assert!(ini(&wurzel).contains("rotate_180=1"));
+    bis(|| ini(&wurzel).contains("rotate_180=1"), "gedreht gespeichert");
     f.knopf(es::DREHEN);
     bis(|| !konfig::GEDREHT.load(Relaxed), "nicht gedreht");
-    assert!(ini(&wurzel).contains("rotate_180=0"));
+    bis(|| ini(&wurzel).contains("rotate_180=0"), "nicht gedreht gespeichert");
     f.knopf(es::DREHEN);
     bis(|| konfig::GEDREHT.load(Relaxed), "wieder gedreht");
     foto("p3_anzeige");
@@ -160,7 +160,7 @@ fn einstellungen_per_touch_und_nach_neustart() {
     // im Touchpad-Modus klickt Tippen am Zeiger – erst wieder aus (Zeiger
     // liegt über dem Knopf, siehe touchpad.rs), dann das Layout
     sys::eingabe::touchpad_setzen(false);
-    assert!(ini(&wurzel).contains("touchpad=1"));
+    bis(|| ini(&wurzel).contains("touchpad=1"), "Touchpad gespeichert");
     f.knopf(es::LAYOUT + 1);
     bis(|| ini(&wurzel).contains("keyboard=us"), "Layout US");
     foto("p3_touch");
@@ -182,7 +182,7 @@ fn einstellungen_per_touch_und_nach_neustart() {
     f.knopf(es::GLAS + 2);
     bis(|| ini(&wurzel).contains("glass=2"), "mattes Glas");
     f.knopf(es::AKZENT + 5);
-    bis(|| ini(&wurzel).contains("accent=5"), "Akzent Orange");
+    bis(|| ini(&wurzel).contains("accent=5"), "Akzent Rot");
     f.knopf(es::SYMBOLE + 1);
     bis(|| ini(&wurzel).contains("icons=1"), "Symbole Neu");
     foto("z81_symbole");
@@ -191,6 +191,16 @@ fn einstellungen_per_touch_und_nach_neustart() {
     // grüner Verlauf, dann Bild aus Datei (Dateidialog)
     f.knopf(es::VERLAUF + 1);
     bis(|| konfig::hintergrund() == Hintergrund::Verlauf(1), "Verlauf grün");
+    // Z94: Akzentfarbe automatisch – Grün zum grünen Verlauf, Blau zum
+    // blauen Motiv; eine feste Farbe bleibt, was immer dahinter liegt
+    let akzent = || kern::thema::AKZENTE[usize::from(kern::thema::AKZENT.load(Relaxed))].0;
+    assert_eq!(akzent(), "Red", "fest gewählt");
+    f.knopf(es::AKZENT + 9);
+    bis(|| akzent() == "Green" && ini(&wurzel).contains("accent=auto"), "Grün zum Verlauf");
+    f.knopf(es::MOTIV);
+    bis(|| akzent() == "Blue", "Blau zum Motiv");
+    f.knopf(es::VERLAUF + 1);
+    bis(|| akzent() == "Green", "wieder Grün");
     foto("p3_hintergrund");
     f.knopf(es::BILD);
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Open file"), "Dateidialog");
@@ -232,12 +242,32 @@ fn einstellungen_per_touch_und_nach_neustart() {
     println!("@icon Spitze mit Hintergrundbild: {} KB", spitze / 1024);
     assert!(spitze < 1650 * 1024, "@icon braucht mit Hintergrundbild {} KB – Reserve 1792 KB prüfen", spitze / 1024);
     // Pixel rechts oben im Desktop = vorbereitetes Hintergrundbild
-    let soll = desktop::konfig::hintergrund_lesen(640, 360).unwrap();
+    let bild = konfig::hintergrund();
+    let soll = desktop::shell::hintergrund_puffer(&bild, false, 640, 360);
     for (x, y) in [(600usize, 300usize), (420, 200), (630, 310)] {
         let s = kern::grafik::von565(soll.px[y * 640 + x]);
         assert_eq!(px[y * 640 + x], s, "Hintergrundbild bei ({x}, {y})");
     }
-    assert!(std::fs::metadata(wurzel.join("settings/wallpaper.rgb")).unwrap().len() < 120_000, "klein genug für die interne Partition");
+    // Z113: in voller Schärfe – so nah am Foto wie dessen eigene Verkleinerung
+    let foto = &desktop::bildbetrachter::laden("/sd0/1/foto.jpg").unwrap()[0];
+    let genau = desktop::shell::fuellend565(foto, 640, 360);
+    let abstand = |p: &[u16]| {
+        let k = |v: u16, i: u32| (kern::grafik::von565(v) >> (8 * i) & 255) as f64;
+        p.iter().zip(&genau).map(|(&a, &b)| (0..3).map(|i| (k(a, i) - k(b, i)).powi(2)).sum::<f64>()).sum::<f64>() / (3 * p.len()) as f64
+    };
+    println!("Hintergrund: mittlerer quadratischer Fehler {:.1}", abstand(&soll.px));
+    assert!(abstand(&soll.px) < 30.0, "unscharf: {:.1}", abstand(&soll.px));
+    let datei = wurzel.join("settings/wallpaper.rgb");
+    let n = std::fs::metadata(&datei).unwrap().len();
+    println!("Hintergrund: {n} Bytes");
+    assert!(n < 120_000, "klein genug für die interne Partition");
+    // das Rohbild halber Grösse von früher bleibt lesbar
+    let jpeg = std::fs::read(&datei).unwrap();
+    let mut roh = [320u32.to_le_bytes(), 180u32.to_le_bytes()].concat();
+    roh.extend((0..320 * 180).flat_map(|_| 0x07E0u16.to_le_bytes()));
+    std::fs::write(&datei, roh).unwrap();
+    assert!(desktop::shell::hintergrund_puffer(&bild, false, 640, 360).px.iter().all(|&p| p == 0x07E0), "Rohbild");
+    std::fs::write(&datei, jpeg).unwrap();
 
     // „Neustart“: Werte zurücksetzen und aus der ini laden
     konfig::HELLIGKEIT.store(3, Relaxed);

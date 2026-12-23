@@ -202,6 +202,7 @@ fn melden(termin: &Termin) {
     };
     let titel = termin.titel.replace('\\', "/").replace('\'', "\\'");
     let text = format!("'{}\\n{wann} {}\\n{titel}' -tI", t("Appointment", "Termin"), termin.zeit_text());
+    let text = format!("{text} >kalender");
     kern::sys::debug_text(&format!("Termin: Erinnerung {} {}", termin.zeit_text(), termin.titel));
     GEZEIGT.fetch_add(1, Relaxed);
     WACH_BIS.store(kern::sys::zeitzaehler() / 100 + 20, Relaxed);

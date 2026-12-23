@@ -47,7 +47,7 @@ pub const AUS: u32 = 90;
 pub const RUHE: u32 = 100;
 /// WLAN-Liste: Knöpfe ab 110 (siehe `wlan`).
 pub const WLAN: u32 = 110;
-/// Sichtbare Netze auf der WLAN-Seite.
+/// Sichtbare Netze auf der WLAN-Seite (Stil „KolibriOS“).
 pub const WLAN_ZEILEN: usize = 4;
 pub const UPDATE_SUCHEN: u32 = 160;
 pub const UPDATE_INSTALLIEREN: u32 = 161;
@@ -74,6 +74,8 @@ pub const SYMBOLE: u32 = 340;
 pub const MOTIV: u32 = 350;
 pub const VERLAUF: u32 = 360;
 pub const BILD: u32 = 370;
+/// Uhr auf dem Sperrbildschirm (Reihe `uhrstile::NAMEN`)
+pub const UHRSTIL: u32 = 380;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Seite {
@@ -108,11 +110,28 @@ pub const SEITEN: [(Seite, &str, &str, &str, Zeichen); 12] = [
 ];
 
 fn seite_von(name: &str) -> Seite {
-    // „wallpaper“ gibt es seit Z81 nicht mehr als eigene Seite
-    if name == "wallpaper" {
+    // Abschnitte einer Seite, siehe `abschnitt_von`
+    if abschnitt_von(name) != 0 {
         return Seite::Stil;
     }
     SEITEN.iter().find(|s| s.1 == name && !name.is_empty()).map_or(Seite::Start, |s| s.0)
+}
+
+/// Abschnitt von „Personalisieren“, zu dem die Seite gleich rollt: 1
+/// Hintergrund, 2 Widgets (0 = von vorn).
+fn abschnitt_von(name: &str) -> u32 {
+    match name {
+        "wallpaper" => 1,
+        "widgets" => 2,
+        _ => 0,
+    }
+}
+
+fn abschnitt_titel(a: u32) -> &'static str {
+    match a {
+        1 => t("Wallpaper", "Hintergrund"),
+        _ => t("Widgets on the desktop", "Widgets auf dem Desktop"),
+    }
 }
 
 /// Stelle in der Seitenleiste.
@@ -139,6 +158,8 @@ pub(crate) enum Kachelbild {
     Verlauf(usize),
     /// eigenes Bild: Zeichen mit Text
     Datei,
+    /// Uhr des Sperrbildschirms (`uhrstile`)
+    Uhr(u8),
 }
 
 enum Zeile {
@@ -154,7 +175,7 @@ enum Zeile {
     Wahl { id: u32, name: &'static str, texte: Vec<String>, gewaehlt: Option<usize>, aktiv: bool },
     /// Auswahl mit Haken, eine je Zeile
     Haken { id: u32, name: &'static str, an: bool },
-    /// Farbkreise
+    /// Farbkreise, der letzte „automatisch“
     Farben { id: u32, gewaehlt: usize },
     /// Kacheln mit Bild, `spalten` nebeneinander
     Kacheln { spalten: i32, hoch: i32, kacheln: Vec<(u32, &'static str, Kachelbild, bool)> },
@@ -167,8 +188,8 @@ enum Zeile {
     Akku(u8),
     /// Tag, Monat, Jahr, Stunde, Minute mit Pfeilen
     Uhr([i64; FELDER]),
-    /// WLAN-Liste (füllt die Seite)
-    Wlan,
+    /// WLAN-Liste (füllt mindestens die Seite), mit ihrer Höhe
+    Wlan(i32),
 }
 
 /// Linker Rand und Breite der Zeilen (rechte Seite des Fensters; im Stil
@@ -177,7 +198,7 @@ fn mass() -> (i32, i32) {
     if thema::oldschool() { (20, 590) } else { (198, 420) }
 }
 /// Seitenleiste.
-const LEISTE: Lage = (2, 0, 184, 258);
+pub(crate) const LEISTE: Lage = (2, 0, 184, 258);
 
 impl Zeile {
     fn hoehe(&self) -> i32 {
@@ -194,8 +215,8 @@ impl Zeile {
             Zeile::Geraet => 78,
             Zeile::Akku(_) => 96,
             Zeile::Uhr(_) => 128,
-            // mit dem Rand unten (6) genau so hoch wie die Sicht: kein Bildlauf
-            Zeile::Wlan => sicht_hoehe() - 6,
+            // mit dem Rand unten (6) mindestens so hoch wie die Sicht
+            Zeile::Wlan(h) => (sicht_hoehe() - 6).max(*h),
         }
     }
 }
@@ -243,7 +264,7 @@ pub(crate) fn dauer(s: u32) -> String {
 
 pub(crate) fn mb(b: u64) -> String {
     match b {
-        b if b >= 10 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
+        b if b >= 10 << 30 => format!("{} GB", kern::sprache::zahl(b as f64 / (1u64 << 30) as f64, 1)),
         b if b >= 10 << 20 => format!("{} MB", b >> 20),
         b => format!("{} KB", b >> 10),
     }
@@ -284,7 +305,9 @@ fn aufbau(z: &Zustand) -> Vec<Zeile> {
             let stil = thema::STILE[usize::from(thema::STIL.load(Relaxed)).min(2)];
             v.push(Zeile::Wert { id: seiten_knopf(Seite::Stil), name: t("Style", "Stil"), wert: t(stil.0, stil.1).into() });
         }
-        Seite::Wlan => v.push(Zeile::Wlan),
+        // steht unten eine Meldung, ist dahinter noch Platz: sonst verdeckte
+        // sie das letzte Netz
+        Seite::Wlan => v.push(Zeile::Wlan(crate::wlan::hoehe(&z.wlan) + if z.wlan.meldung.is_empty() { 0 } else { 36 })),
         Seite::Stil => personalisieren(&mut v),
         Seite::Anzeige => {
             v.push(Zeile::Regler { name: t("Brightness", "Helligkeit"), wert: konfig::HELLIGKEIT.load(Relaxed), min: 1, max: 10, links: Zeichen::Sonne, rechts: Zeichen::Sonne });
@@ -408,7 +431,11 @@ fn personalisieren(v: &mut Vec<Zeile>) {
         v.push(Zeile::Schalter { id: INSEL, name: t("Music and timer in the taskbar", "Musik und Timer in der Taskleiste"), an: crate::insel::AN.load(Relaxed) });
     }
     v.push(Zeile::Titel(t("Accent colour", "Akzentfarbe")));
-    v.push(Zeile::Farben { id: AKZENT, gewaehlt: usize::from(thema::AKZENT.load(Relaxed)) });
+    let auto = crate::akzent::automatisch();
+    v.push(Zeile::Farben { id: AKZENT, gewaehlt: if auto { thema::AKZENTE.len() } else { usize::from(thema::AKZENT.load(Relaxed)) } });
+    if auto {
+        v.push(Zeile::Text(t("Matches the wallpaper.", "Richtet sich nach dem Hintergrund.").into()));
+    }
     v.push(Zeile::Titel(t("Icons", "Symbole")));
     let art = crate::symbole::ART.load(Relaxed);
     let kacheln = crate::symbole::NAMEN.iter().enumerate().map(|(i, s)| (SYMBOLE + i as u32, t(s.0, s.1), Kachelbild::Symbole(i as u8), i == usize::from(art))).collect::<Vec<_>>();
@@ -424,8 +451,13 @@ fn personalisieren(v: &mut Vec<Zeile>) {
     }
     v.push(Zeile::Titel(t("Widgets on the desktop", "Widgets auf dem Desktop")));
     let bits = crate::widgets::AN.load(Relaxed);
-    for (i, k) in crate::widgets::ALLE.iter().enumerate() {
+    // (im Stil „KolibriOS“ gibt es nur die ersten)
+    let n = if stil == thema::OLDSCHOOL { crate::widgets::ALLE_ALT } else { crate::widgets::ALLE.len() };
+    for (i, k) in crate::widgets::ALLE[..n].iter().enumerate() {
         v.push(Zeile::Schalter { id: WIDGET + i as u32, name: k.name(), an: bits & k.bit() != 0 });
+    }
+    if stil != thema::OLDSCHOOL {
+        v.push(Zeile::Text(t("What does not fit goes behind a widget of the same size: swipe up on it to see the next one.", "Was nicht mehr passt, liegt hinter einem gleich grossen Widget: darauf nach oben wischen zeigt das nächste.").into()));
     }
     let ort = konfig::wetter_ort().map_or_else(|| t("Not chosen", "Nicht gewählt").to_string(), |o| o.name);
     v.push(Zeile::Wert { id: WETTER_ORT, name: t("Place for the weather", "Ort für das Wetter"), wert: ort });
@@ -458,6 +490,10 @@ fn energie(v: &mut Vec<Zeile>) {
         (PIN, Art::Normal, if pin { t("Remove PIN", "PIN entfernen") } else { t("Set a PIN", "PIN festlegen") }.into()),
         (JETZT_SPERREN, Art::Normal, t("Lock now", "Jetzt sperren").into()),
     ]));
+    v.push(Zeile::Titel(t("Clock on the lock screen", "Uhr auf dem Sperrbildschirm")));
+    let uhr = crate::uhrstile::gewaehlt();
+    let kacheln = crate::uhrstile::NAMEN.iter().enumerate().map(|(i, n)| (UHRSTIL + i as u32, t(n.0, n.1), Kachelbild::Uhr(i as u8), i == usize::from(uhr))).collect();
+    v.push(Zeile::Kacheln { spalten: 3, hoch: 100, kacheln });
 }
 
 // ---------------------------------------------------------------- Uhr
@@ -542,6 +578,10 @@ pub(crate) struct Kleinbilder {
     motive: Vec<kern::grafik::Puffer>,
     /// der jetzige Hintergrund (Vorschau der Stile)
     grund: Option<kern::grafik::Puffer>,
+    /// Z95: Symbole der Vorschau, je Satz drei, mit dem Aussehen, für das sie
+    /// gelten: sie bei jedem Rollschritt neu auszupacken kostete am Board so
+    /// viel wie alles Zeichnen
+    symbole: core::cell::RefCell<Vec<(u8, u32, [kolibri::dekoder::Rgba; 3])>>,
 }
 
 const KB: i32 = 128;
@@ -549,7 +589,7 @@ const KH: i32 = 72;
 
 impl Kleinbilder {
     pub(crate) fn neu() -> Kleinbilder {
-        Kleinbilder { motive: Vec::new(), grund: None }
+        Kleinbilder { motive: Vec::new(), grund: None, symbole: Default::default() }
     }
     pub(crate) fn leer(&self) -> bool {
         self.grund.is_none()
@@ -582,25 +622,44 @@ impl Kleinbilder {
     fn weg(&mut self) {
         *self = Kleinbilder::neu();
     }
-}
-
-/// Puffer mit runden Ecken einsetzen (die Ecken zeigen, was darunter war).
-fn z_bild_rund(z: &mut kern::grafik::Zeichner<'_>, p: &kern::grafik::Puffer, x: i32, y: i32, r: i32) {
-    let (w, h) = (p.w as i32, p.h as i32);
-    let r = if thema::oldschool() { 0 } else { r };
-    for j in 0..h {
-        let rand = if j < r || j >= h - r { r } else { 0 };
-        for i in 0..w {
-            let c = p.px[(j * w + i) as usize];
-            if (i < rand || i >= w - rand) && r > 0 {
-                let dx = if i < r { i } else { w - 1 - i };
-                let dy = if j < r { j } else { h - 1 - j };
-                z.mischen565_bei(x + i, y + j, c, kern::grafik::eckendeckung(dx, dy, r));
-            } else {
-                z.setzen565(x + i, y + j, c);
-            }
+    /// Symbole des Satzes `art` auspacken, wenn sie noch fehlen (vor dem
+    /// Zeichnen: das belegt Speicher).
+    fn symbole_bereit(&self, art: u8) {
+        let stand = crate::leiste::aussehen_stand();
+        let mut v = self.symbole.borrow_mut();
+        v.retain(|s| s.1 == stand);
+        if !v.iter().any(|s| s.0 == art) {
+            v.push((art, stand, [0usize, 9, 65].map(|i| crate::symbole::holen_als(art, i, 40))));
         }
     }
+}
+
+/// Puffer mit runden Ecken einsetzen (im Stil „KolibriOS“ eckig).
+pub(crate) fn z_bild_rund(z: &mut kern::grafik::Zeichner<'_>, p: &kern::grafik::Puffer, x: i32, y: i32, r: i32) {
+    z.bild_rund(x, y, p.w as i32, &p.px, if thema::oldschool() { 0 } else { r });
+}
+
+/// Farbkreis „automatisch“: alle Farben rundherum, innen die jetzige `c`.
+fn z_farbrad(z: &mut kern::grafik::Zeichner<'_>, (cx, cy): (i32, i32), r: i32, c: u32) {
+    // Achtel im Kreis (rechts, dann im Uhrzeigersinn), damit Nachbarn
+    // zusammenpassen
+    const RUND: [usize; 8] = [5, 6, 7, 1, 0, 2, 3, 4];
+    let farben = RUND.map(|i| kern::grafik::zu565(thema::akzent_von(i)));
+    for y in -r..r {
+        for x in -r..r {
+            let deckung = kern::grafik::eckendeckung(if x < 0 { x + r } else { r - 1 - x }, if y < 0 { y + r } else { r - 1 - y }, r);
+            let (qx, qy) = (2 * x + 1, 2 * y + 1);
+            let steil = qy.abs() > qx.abs();
+            let achtel = match (qx > 0, qy > 0) {
+                (true, true) => usize::from(steil),
+                (false, true) => 2 + usize::from(!steil),
+                (false, false) => 4 + usize::from(steil),
+                (true, false) => 6 + usize::from(!steil),
+            };
+            z.mischen565_bei(cx + x, cy + y, farben[achtel], deckung);
+        }
+    }
+    ui::z_schleier(z, (cx - r + 6, cy - r + 6, 2 * r - 12, 2 * r - 12), r - 6, (c, 256));
 }
 
 /// Vorschau eines Stils: ein Fenster vor dem Hintergrundbild.
@@ -693,21 +752,26 @@ fn zeile_zeichnen(z: &Zustand, k: &Kleinbilder, zeile: &Zeile, y: i32, letzte: b
             ui::reiter_in(*id, (X, y + 30, B, 40), &t, *gewaehlt, *aktiv, sicht);
         }
         Zeile::Farben { id, gewaehlt } => {
-            let schritt = B / thema::AKZENTE.len() as i32;
+            let n = thema::AKZENTE.len();
+            let schritt = B / (n as i32 + 1);
             sys::malen(|m| {
-                for i in 0..thema::AKZENTE.len() {
+                for i in 0..=n {
                     let cx = X + schritt * i as i32 + schritt / 2;
-                    let c = thema::akzent_von(i);
+                    let c = if i == n { thema::akzent() } else { thema::akzent_von(i) };
                     if i == *gewaehlt {
                         ui::z_schleier(m, (cx - 21, y + 3, 42, 42), 21, (c, 90));
                     }
-                    ui::z_schleier(m, (cx - 16, y + 8, 32, 32), 16, (c, 256));
+                    if i == n {
+                        z_farbrad(m, (cx, y + 24), 16, c);
+                    } else {
+                        ui::z_schleier(m, (cx - 16, y + 8, 32, 32), 16, (c, 256));
+                    }
                     if i == *gewaehlt {
                         ui::z_zeichen(m, cx, y + 24, 20, Zeichen::Haken, 0xFFFFFF);
                     }
                 }
             });
-            for i in 0..thema::AKZENTE.len() as i32 {
+            for i in 0..=n as i32 {
                 ui::ziel_in(id + i as u32, (X + schritt * i, y, schritt, 48), sicht);
             }
         }
@@ -756,7 +820,7 @@ fn zeile_zeichnen(z: &Zustand, k: &Kleinbilder, zeile: &Zeile, y: i32, letzte: b
         })
         .unwrap_or(()),
         Zeile::Uhr(w) => uhr_zeichnen((X, y, B), w, FELD_PLUS, FELD_MINUS, sicht),
-        Zeile::Wlan => crate::wlan::zeichnen(&z.wlan, (X, y, B, sicht_hoehe()), WLAN_ZEILEN, WLAN),
+        Zeile::Wlan(_) => crate::wlan::zeichnen(&z.wlan, (X, y, B), sicht, WLAN_ZEILEN, WLAN),
     }
 }
 
@@ -804,11 +868,10 @@ pub(crate) fn kacheln_zeichnen(k: &Kleinbilder, (x0, b0): (i32, i32), spalten: i
         }
         let bild_h = hoch - 24;
         let (bx, by) = (x + (bb - KB) / 2, ky + 2);
-        // Symbole vor dem Zeichnen holen (belegen Speicher)
-        let symbole: Vec<_> = match bild {
-            Kachelbild::Symbole(a) => [0usize, 9, 65].iter().map(|&s| crate::symbole::holen_als(*a, s, 40)).collect(),
-            _ => Vec::new(),
-        };
+        if let Kachelbild::Symbole(a) = bild {
+            k.symbole_bereit(*a);
+        }
+        let symbole = k.symbole.borrow();
         sys::malen(|m| {
             if *an {
                 ui::z_schleier(m, (bx - 4, by - 4, KB + 8, bild_h + 6), 16, (thema::akzent(), 256));
@@ -840,9 +903,15 @@ pub(crate) fn kacheln_zeichnen(k: &Kleinbilder, (x0, b0): (i32, i32), spalten: i
                     }
                     ui::z_schleier(m, l, 12, f.fuellung);
                     let schirm = (m.schirm.0 + m.ox, m.schirm.1 + m.oy);
-                    for (n, s) in symbole.iter().enumerate() {
+                    for (n, s) in symbole.iter().filter(|s| s.0 == *a).flat_map(|s| &s.2).enumerate() {
                         crate::symbole::zeichnen_als(*a, m, s, bx + 24 + n as i32 * 40, by + (bild_h - 2) / 2, 36, kulisse.as_deref(), schirm, true);
                     }
+                }
+                Kachelbild::Uhr(n) => {
+                    // Sperrbild angedeutet: dunkles Blau, zehn nach zehn
+                    m.rund_mit(bx, by, KB, bild_h - 2, kern::grafik::Ecken::rund(12), 32, &|j| kern::grafik::zu565(thema::misch(0x3D5A9C, 0x182850, j * 256 / KH)));
+                    let farben = crate::uhrstile::Farben { text: 0xFFFFFF, blass: 0x8495BC, akzent: thema::misch(thema::akzent(), 0xFFFFFF, 120) };
+                    crate::uhrstile::zeichnen(m, *n, (bx + KB / 2, by + (bild_h - 2) / 2), Some(10 * 60 + 9), 28, farben);
                 }
                 Kachelbild::Datei => {
                     if *an {
@@ -874,8 +943,7 @@ fn zeichnen(z: &mut Zustand, k: &Kleinbilder) {
         sys::neuzeichnen(2);
         return;
     }
-    let (x0, b0) = mass();
-    let (sicht, sicht_h, oberkante) = (sicht_lage(), sicht_hoehe(), oberkante());
+    let sicht_h = sicht_hoehe();
     let zeilen = aufbau(z);
     let inhalt: i32 = zeilen.iter().map(Zeile::hoehe).sum::<i32>() + 6;
     z.lauf.setzen(z.lauf.oben, inhalt, sicht_h);
@@ -890,8 +958,9 @@ fn zeichnen(z: &mut Zustand, k: &Kleinbilder) {
         crate::alt::seiten::kopf(z.seite);
     } else {
         let mut ziele = Vec::with_capacity(namen.len());
+        let mut kanten = ui::leisten_kanten(LEISTE, namen.len(), oben);
         sys::malen(|m| {
-            ui::z_seitenleiste(m, LEISTE, &namen, gewaehlt, oben, &mut ziele);
+            ui::z_seitenleiste(m, LEISTE, &namen, gewaehlt, oben, &mut kanten, &mut ziele);
             let (x, y, w, h) = LEISTE;
             ui::z_bildlauf(m, f, (x + w - 6, y + 8, 3, h - 16), namen.len() as i32 * ui::SEITE_ZEILE + 10, h, oben);
         });
@@ -899,9 +968,31 @@ fn zeichnen(z: &mut Zustand, k: &Kleinbilder) {
             ui::ziel_in(SEITE + i as u32, l, LEISTE);
         }
     }
+    zeilen_zeichnen(z, k, &zeilen, inhalt);
+    meldung_zeichnen(z);
+    sys::neuzeichnen(2);
+}
+
+/// Nur die Zeilen neu (Wischen): Leiste, Titel und Rahmen bleiben stehen.
+fn seite_rollen(z: &mut Zustand, k: &Kleinbilder, zeilen: &[Zeile], inhalt: i32) {
+    let (x, y, w, h) = sicht_lage();
+    sys::neuzeichnen(3);
+    sys::knoepfe_weg((x, y, w + 8, h));
+    ui::grund((x, y, w + 8, h));
+    zeilen_zeichnen(z, k, zeilen, inhalt);
+    meldung_zeichnen(z);
+    sys::neuzeichnen(2);
+}
+
+/// Zeilen der Seite und Bildlaufleiste auf den schon gemalten Grund.
+fn zeilen_zeichnen(z: &Zustand, k: &Kleinbilder, zeilen: &[Zeile], inhalt: i32) {
+    let f = ui::farben();
+    let (x0, b0) = mass();
+    let (sicht, sicht_h, oberkante) = (sicht_lage(), sicht_hoehe(), oberkante());
     let mut regler = None;
     let mut y = oberkante - z.lauf.oben;
     // Zeilen auf die Sicht beschneiden: halbe Zeilen oben und unten
+    let kanten = ui::Kanten::merken(sicht, z.lauf.oben, inhalt);
     sys::malbereich(Some(sicht));
     let n = zeilen.len();
     for (i, zeile) in zeilen.iter().enumerate() {
@@ -917,18 +1008,22 @@ fn zeichnen(z: &mut Zustand, k: &Kleinbilder) {
         }
         y += h;
     }
+    kanten.malen();
     sys::malbereich(None);
     let oben = z.lauf.oben;
     sys::malen(|m| ui::z_bildlauf(m, f, (x0 + b0 + 6, oberkante + 6, 3, sicht_h - 12), inhalt, sicht_h, oben));
+    sys::zeichenflaeche_setzen(regler);
+}
+
+/// Meldung unten, wenn es eine gibt; sie schwebt über der Liste.
+fn meldung_zeichnen(z: &Zustand) {
+    let (x0, b0) = mass();
     let (text, gut) = if z.seite == Seite::Wlan && z.meldung.is_empty() { (z.wlan.meldung.clone(), z.wlan.meldung_ok || z.wlan.meldung.ends_with("...")) } else { (z.meldung.clone(), z.meldung_gut) };
     if !text.is_empty() {
-        // schwebt über der Liste
-        let l = (x0, HOCH - 36, b0, 32);
-        ui::grund(l);
-        ui::meldung(l, &text, gut);
+        // bis zum Rand: unter der Meldung schaute sonst die nächste Zeile hervor
+        ui::grund((x0 - 8, HOCH - 38, b0 + 16, 38));
+        ui::meldung((x0, HOCH - 36, b0, 32), &text, gut);
     }
-    sys::zeichenflaeche_setzen(regler);
-    sys::neuzeichnen(2);
 }
 
 /// Regler unter dem Finger: gleich anwenden, erst beim Loslassen speichern.
@@ -950,7 +1045,9 @@ fn regler_ziehen(z: &mut Zustand, k: &Kleinbilder, fx: i32) -> u8 {
         sys::malbereich(Some(sicht_lage()));
         let (x, b) = mass();
         ui::grund((x - 4, y, b + 8, 80));
+        let kanten = ui::Kanten::merken(sicht_lage(), z.lauf.oben, zeilen.iter().map(Zeile::hoehe).sum::<i32>() + 6);
         zeile_zeichnen(z, k, &zeilen[0], y, true);
+        kanten.malen();
         sys::malbereich(None);
         sys::neuzeichnen(2);
     }
@@ -961,7 +1058,7 @@ fn regler_ziehen(z: &mut Zustand, k: &Kleinbilder, fx: i32) -> u8 {
 fn wlan_neu(z: &mut Zustand, k: &Kleinbilder, l: &crate::wlan::Liste) {
     let alt = core::mem::replace(
         &mut z.wlan,
-        crate::wlan::Liste { netze: l.netze.clone(), erste: l.erste, meldung: l.meldung.clone(), meldung_ok: l.meldung_ok, gesucht: l.gesucht },
+        crate::wlan::Liste { netze: l.netze.clone(), erste: l.erste, meldung: l.meldung.clone(), meldung_ok: l.meldung_ok, gesucht: l.gesucht, suche: l.suche },
     );
     zeichnen(z, k);
     z.wlan = alt;
@@ -980,7 +1077,7 @@ fn gespeichert(ok: bool) -> String {
 }
 
 /// Seite, auf die ein schon offenes Einstellungsfenster springen soll
-/// (Index + 1; 0 = keine).
+/// (Index + 1, ab Bit 8 der Abschnitt; 0 = keine).
 static WUNSCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 /// Einstellungen auf der Seite `name` öffnen. Läuft das Programm schon, kommt
@@ -989,7 +1086,7 @@ static WUNSCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::ne
 pub fn oeffnen(name: &str) -> i32 {
     let pids: Vec<u32> = kern::liste().iter().filter(|p| p.name == "einstellungen" && !p.endet).map(|p| p.pid).collect();
     if let Some(f) = sys::fenster_liste().into_iter().find(|f| pids.contains(&f.pid)) {
-        WUNSCH.store(stelle(seite_von(name)) as u32 + 1, Relaxed);
+        WUNSCH.store((stelle(seite_von(name)) as u32 + 1) | abschnitt_von(name) << 8, Relaxed);
         sys::minimieren(2, f.slot as u32);
         kern::fenster::neu_zeichnen(f.pid);
         return f.pid as i32;
@@ -1002,12 +1099,25 @@ fn seite_oeffnen(z: &mut Zustand, k: &mut Kleinbilder, s: Seite) {
     z.seite = s;
     z.lauf = Bildlauf::default();
     let n = SEITEN.len() as i32;
-    z.leiste.zeigen(stelle(s) as i32, ui::SEITE_ZEILE, n * ui::SEITE_ZEILE + 10, LEISTE.3);
+    z.leiste.zeigen_frei(stelle(s) as i32, ui::SEITE_ZEILE, n * ui::SEITE_ZEILE + 10, LEISTE.3);
     match s {
         Seite::Zeit => z.zeit = ortszeit_felder(),
         Seite::Stil => k.laden(ui::farben().dunkel),
         // Bilder nur halten, solange man sie sieht
         _ => k.weg(),
+    }
+}
+
+/// Zu einem Abschnitt der offenen Seite rollen (0 = bleibt oben).
+fn zum_abschnitt(z: &mut Zustand, a: u32) {
+    if a == 0 {
+        return;
+    }
+    let titel = abschnitt_titel(a);
+    let zeilen = aufbau(z);
+    if let Some(i) = zeilen.iter().position(|r| matches!(r, Zeile::Titel(s) if *s == titel)) {
+        // (das Zeichnen begrenzt am Ende der Seite)
+        z.lauf.oben = zeilen[..i].iter().map(Zeile::hoehe).sum();
     }
 }
 
@@ -1023,7 +1133,7 @@ fn knopf(z: &mut Zustand, k: &mut Kleinbilder, id: u32) {
         z.meldung = gespeichert(konfig::design_setzen([Design::Hell, Design::Dunkel, Design::Auto][i]));
     } else if let Some(i) = in_reihe(GLAS, 3) {
         z.meldung = gespeichert(konfig::klarheit_setzen(i as u8));
-    } else if let Some(i) = in_reihe(AKZENT, thema::AKZENTE.len()) {
+    } else if let Some(i) = in_reihe(AKZENT, thema::AKZENTE.len() + 1) {
         z.meldung = gespeichert(konfig::akzent_setzen(i as u8));
     } else if let Some(i) = in_reihe(SYMBOLE, crate::symbole::NAMEN.len()) {
         z.meldung = gespeichert(konfig::symbole_setzen(i as u8));
@@ -1033,6 +1143,8 @@ fn knopf(z: &mut Zustand, k: &mut Kleinbilder, id: u32) {
         z.meldung = gespeichert(konfig::hintergrund_setzen(Hintergrund::Verlauf(i)));
     } else if let Some(i) = in_reihe(WIDGET, crate::widgets::ALLE.len()) {
         z.meldung = gespeichert(konfig::widgets_setzen(crate::widgets::AN.load(Relaxed) ^ crate::widgets::ALLE[i].bit()));
+    } else if let Some(i) = in_reihe(UHRSTIL, crate::uhrstile::NAMEN.len()) {
+        z.meldung = gespeichert(konfig::uhrstil_setzen(i as u8));
     } else if let Some(i) = in_reihe(SPERREN, konfig::SPERREN_WAHL.len()) {
         z.meldung = gespeichert(konfig::sperren_nach_setzen(konfig::SPERREN_WAHL[i]));
     } else if let Some(i) = in_reihe(AUS, konfig::AUS_WAHL.len()) {
@@ -1120,8 +1232,7 @@ fn einzeln(z: &mut Zustand, k: &mut Kleinbilder, id: u32, frage: bool) {
             }
         }
         BILD => {
-            let start = if kern::datei::speicherplatz("/sd0/1").is_some() { "/sd0/1" } else { "/rd/1" };
-            if let Some(p) = kolibri::dialog::datei_dialog(kolibri::dialog::Modus::Oeffnen, start, "", (420, 300), (100, 6)) {
+            if let Some(p) = kolibri::dialog::datei_waehlen(kolibri::dialog::BILDER, (100, 6)) {
                 let (sw, sh) = crate::shell::bildschirm();
                 // Platz für das Foto schaffen
                 k.weg();
@@ -1230,7 +1341,9 @@ pub fn programm() {
         zurueck_frage: false,
     };
     let mut k = Kleinbilder::neu();
-    seite_oeffnen(&mut z, &mut k, seite_von(&kern::argumente()));
+    let wunsch = kern::argumente();
+    seite_oeffnen(&mut z, &mut k, seite_von(&wunsch));
+    zum_abschnitt(&mut z, abschnitt_von(&wunsch));
     // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen, Regler)
     sys::maske(0x27);
     let mut wlan_zustand = kern::wlan::zustand();
@@ -1243,24 +1356,29 @@ pub fn programm() {
     let mut zeit_gezeigt = zeitstand();
     loop {
         // schon offen und von woanders aufgerufen: Seite wechseln
-        if let Some(s) = WUNSCH.swap(0, Relaxed).checked_sub(1).and_then(|i| SEITEN.get(i as usize)) {
+        let wunsch = WUNSCH.swap(0, Relaxed);
+        if let Some(s) = (wunsch & 0xFF).checked_sub(1).and_then(|i| SEITEN.get(i as usize)) {
             seite_oeffnen(&mut z, &mut k, s.0);
+            zum_abschnitt(&mut z, wunsch >> 8);
             z.meldung.clear();
             zeichnen(&mut z, &k);
         }
         // WLAN: erstes Öffnen sucht Netze
         if z.seite == Seite::Wlan && !z.wlan.gesucht && kern::wlan::vorhanden() {
-            zeichnen(&mut z, &k);
-            let mut wl = core::mem::take(&mut z.wlan);
-            crate::wlan::suchen(&mut wl, &mut |l| wlan_neu(&mut z, &k, l));
-            z.wlan = wl;
+            crate::wlan::suchen(&mut z.wlan);
             zeichnen(&mut z, &k);
         }
         let warten = match (zug.aktiv(), z.seite == Seite::Stil && k.unvollstaendig()) {
             (true, _) => 5,
             (false, true) => 1,
+            _ if z.wlan.suche.is_some() => 10,
             _ => 50,
         };
+        // Z95: Die Suche läuft nebenher; das Ergebnis kommt an, auch wenn
+        // inzwischen eine andere Seite offen ist
+        if crate::wlan::suche_abholen(&mut z.wlan) && z.seite == Seite::Wlan {
+            zeichnen(&mut z, &k);
+        }
         match sys::warte_ereignis_max(warten) {
             0 if z.seite == Seite::Stil && k.unvollstaendig() => {
                 // Die Motive stehen weiter unten: nur neu zeichnen, wenn
@@ -1304,22 +1422,28 @@ pub fn programm() {
                 if !z.meldung.is_empty() {
                     sys::debug_text(&format!("Einstellungen: {}\n", z.meldung));
                 }
-                zeichnen(&mut z, &k);
+                // sonst gleich zweimal: jetzt und mit dem neuen Aussehen
+                if !crate::shell::aussehen_kommt() {
+                    zeichnen(&mut z, &k);
+                }
             }
             _ => {}
         }
         // Wischen: die Seite oder die Leiste, je nachdem, wo der Finger ist
-        let s = sys::maus(7) as i16 as i32;
+        let s = sys::rollen().1;
         if s != 0 {
             let x = (sys::maus(1) >> 16) as i16 as i32;
-            let inhalt = aufbau(&z).iter().map(Zeile::hoehe).sum::<i32>() + 6;
-            let bewegt = match thema::oldschool() {
-                true => z.seite == Seite::Stil && z.lauf.rollen(s, inhalt, sicht_hoehe()),
-                false if x < mass().0 - 8 => z.leiste.rollen(s, SEITEN.len() as i32 * ui::SEITE_ZEILE + 10, LEISTE.3),
-                false => z.lauf.rollen(s, inhalt, sicht_hoehe()),
-            };
-            if bewegt {
-                zeichnen(&mut z, &k);
+            let alt = thema::oldschool();
+            if !alt && x < mass().0 - 8 {
+                if z.leiste.schieben(s, SEITEN.len() as i32 * ui::SEITE_ZEILE + 10, LEISTE.3) {
+                    zeichnen(&mut z, &k);
+                }
+            } else if !alt || z.seite == Seite::Stil {
+                let zeilen = aufbau(&z);
+                let inhalt = zeilen.iter().map(Zeile::hoehe).sum::<i32>() + 6;
+                if z.lauf.schieben(s, inhalt, sicht_hoehe()) {
+                    seite_rollen(&mut z, &k, &zeilen, inhalt);
+                }
             }
         }
         // Regler (erste Zeile von Anzeige und Ton)
@@ -1350,7 +1474,7 @@ mod tests {
         for s in SEITEN {
             assert_eq!(seite_von(s.1), s.0);
         }
-        assert_eq!((seite_von("wallpaper"), seite_von("gibtsnicht")), (Seite::Stil, Seite::Start));
+        assert_eq!([seite_von("wallpaper"), seite_von("widgets"), seite_von("gibtsnicht")], [Seite::Stil, Seite::Stil, Seite::Start]);
     }
 
     #[test]
@@ -1374,7 +1498,7 @@ mod tests {
             (STIL, 3),
             (DESIGN, 3),
             (GLAS, 3),
-            (AKZENT, thema::AKZENTE.len()),
+            (AKZENT, thema::AKZENTE.len() + 1),
             (SYMBOLE, crate::symbole::NAMEN.len()),
             (MOTIV, MOTIVE.len()),
             (VERLAUF, VERLAEUFE.len()),
@@ -1383,11 +1507,14 @@ mod tests {
             (AUS, konfig::AUS_WAHL.len()),
             (RUHE, konfig::RUHE_WAHL.len()),
             (ALWAYS_ON, 3),
+            (UHRSTIL, crate::uhrstile::NAMEN.len()),
             (LAYOUT, 2),
             (FELD_PLUS, FELDER),
             (FELD_MINUS, FELDER),
             (SPRACHE, 2),
-            (WLAN, 45),
+            (WLAN, 4),
+            (WLAN + crate::wlan::ZEILE, 100),
+            (WLAN + crate::wlan::VERGESSEN, 100),
         ] {
             alle.extend(ab..ab + n as u32);
         }

@@ -144,49 +144,82 @@ pub fn kachel(z: &mut Zeichner<'_>, (cx, cy): (i32, i32), g: i32) {
     if thema::oldschool() {
         return crate::ui::z_glas(z, (x, y, g, g), 0, &f.leiste, None, (0, 0), false);
     }
-    z.schatten(x, y, g, g, r, 6, 3, if f.dunkel { 9 } else { 5 });
     if thema::STIL.load(core::sync::atomic::Ordering::Relaxed) != thema::GLAS {
         // „Schlicht“: deckende Kachel
+        z.schatten(x, y, g, g, r, 6, 3, if f.dunkel { 9 } else { 5 });
         return z.rund_rand(x, y, g, g, kern::grafik::Ecken::rund(r), if f.dunkel { f.flaeche } else { 0xFFFFFF }, thema::misch(f.grund, f.text, 40));
     }
-    crate::ui::z_schleier(z, (x, y, g, g), r, (0xFFFFFF, if f.dunkel { 14 } else { 34 }));
-    let halb = g as f32 / 2.0;
-    let r = r as f32;
+    // Z95: das Bild der Kachel einmal rechnen, dann nur noch auftragen (15
+    // Symbole auf dem Desktop, 18 im Startmenü)
+    kern::kern_abschnitt(|| {
+        let mut v = KACHELN.lock().unwrap_or_else(|e| e.into_inner());
+        let i = v.iter().position(|k| (k.0, k.1) == (g, f.dunkel)).unwrap_or_else(|| {
+            if v.len() >= 8 {
+                v.remove(0);
+            }
+            v.push((g, f.dunkel, kachel_bild(g, f.dunkel)));
+            v.len() - 1
+        });
+        let b = &v[i].2;
+        z.bild_alpha(&b.px, b.w as i32, b.h as i32, x - LUFT, y - LUFT);
+    });
+}
+
+/// Gerechnete Kacheln (Grösse, dunkel, Bild mit Schatten).
+static KACHELN: std::sync::Mutex<Vec<(i32, bool, Rgba)>> = std::sync::Mutex::new(Vec::new());
+/// Platz für den Schatten: 6 Punkte weich, 3 nach unten.
+const LUFT: i32 = 9;
+
+/// Schatten, Schleier und Lichtkante als ein Bild mit Deckung.
+fn kachel_bild(g: i32, dunkel: bool) -> Rgba {
+    let r = g * 27 / 100;
+    let (halb, rf) = (g as f32 / 2.0, r as f32);
     // Abstand der Punktmitte zur Kante, innen positiv
     let tiefe = |i: i32, j: i32| {
-        let (dx, dy) = ((i as f32 + 0.5 - halb).abs() - halb + r, (j as f32 + 0.5 - halb).abs() - halb + r);
-        r - (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() - dx.max(dy).min(0.0)
+        let (dx, dy) = ((i as f32 + 0.5 - halb).abs() - halb + rf, (j as f32 + 0.5 - halb).abs() - halb + rf);
+        rf - (dx.max(0.0) * dx.max(0.0) + dy.max(0.0) * dy.max(0.0)).sqrt() - dx.max(dy).min(0.0)
     };
     // Anteil des Punkts zwischen den Tiefen a und b
     let streifen = |t: f32, a: f32, b: f32| ((t + 0.5).min(b) - (t - 0.5).max(a)).clamp(0.0, 1.0);
-    let ecke = kern::grafik::Ecken::rund(r as i32).max();
-    for j in 0..g {
-        let gerade = j >= ecke && j < g - ecke;
-        let mut i = 0;
-        while i < g {
-            if gerade && i == 3 {
-                // zwischen den Kanten ist nichts zu tun
-                i = g - 3;
-                continue;
-            }
+    let b = g + 2 * LUFT;
+    let mut px = Vec::with_capacity((b * b) as usize);
+    for j in -LUFT..g + LUFT {
+        for i in -LUFT..g + LUFT {
+            // Schichten übereinander: Farbe (mal Deckung) und Deckung
+            let (mut farbe, mut deckung) = ([0f32; 3], 0f32);
+            let mut auf = |c: u32, a: f32| {
+                for (n, f) in farbe.iter_mut().enumerate() {
+                    *f = (c >> (16 - 8 * n) & 255) as f32 * a + *f * (1.0 - a);
+                }
+                deckung = a + deckung * (1.0 - a);
+            };
             let t = tiefe(i, j);
+            let innen = streifen(t, 0.0, f32::MAX);
+            // Schatten nur aussen
+            if innen < 0.5 {
+                let ab = tiefe(i, j - 3);
+                let s = 1.0 - (-ab).max(0.0) / 6.0;
+                if s > 0.0 {
+                    auf(0, if dunkel { 9.0 } else { 5.0 } / 32.0 * s * s);
+                }
+            }
+            auf(0xFFFFFF, if dunkel { 14.0 } else { 34.0 } / 256.0 * innen);
             if t > -0.5 && t < 3.0 {
                 let licht = ((i + j) as f32 / (g - 1) as f32 - 1.0).abs();
-                let stufen: [(f32, f32, f32, u32); 2] = if f.dunkel {
+                let stufen: [(f32, f32, f32, u32); 2] = if dunkel {
                     [(0.0, 1.0, 0.24 + 0.46 * licht, 0xE4EEFF), (1.0, 2.0, 0.05, 0xE4EEFF)]
                 } else {
                     [(0.0, 0.8, 0.30, 0x5A7096), (0.8, 2.0, 0.62 + 0.38 * licht, 0xFFFFFF)]
                 };
-                for (a, b, deckung, farbe) in stufen {
-                    let d = (streifen(t, a, b) * deckung * 32.0 + 0.5) as u32;
-                    if d > 0 {
-                        z.schleier(x + i, y + j, 1, 1, farbe, d);
-                    }
+                for (a, b, d, c) in stufen {
+                    auf(c, streifen(t, a, b) * d);
                 }
             }
-            i += 1;
+            let k = farbe.map(|f| (f / deckung.max(0.001) + 0.5).min(255.0) as u32);
+            px.push(((deckung * 255.0 + 0.5) as u32) << 24 | k[0] << 16 | k[1] << 8 | k[2]);
         }
     }
+    Rgba { w: b as u32, h: b as u32, px, delay: 0 }
 }
 
 #[cfg(test)]

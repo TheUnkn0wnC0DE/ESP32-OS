@@ -59,6 +59,8 @@ struct Zustand {
     fehler: String,
     wisch_x: i32,
     wisch_t: u32,
+    /// am Ende der Seite weitergewischt (Punkte)
+    ueber: i32,
     wisch_fertig: bool,
     /// Nach dem Blättern kurz keine weitere Wischgeste (Nachlauf, langsames
     /// Zeichnen der Seite) – wie im Bildbetrachter.
@@ -78,11 +80,6 @@ struct Zustand {
 
 /// So lange (Hundertstel) ohne Zoom-Schritt, dann wird neu gezeichnet.
 const ZOOM_RUHE: u32 = 25;
-
-/// Glyphen der Systemschrift (8×16) für `pdf`.
-fn glyphe(c: char) -> [u8; 16] {
-    kern::schrift::glyphe(c)
-}
 
 impl Zustand {
     fn seite_zeichnen(&mut self) {
@@ -105,7 +102,7 @@ impl Zustand {
         }
         let t0 = sys::zeit_ns();
         GEZEICHNET.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        match pdf::seite_zeichnen_voll(p, self.seite, skala, &glyphe) {
+        match pdf::seite_zeichnen_voll(p, self.seite, skala, &pdf::systemschrift) {
             Ok((l, texte, gekuerzt)) => {
                 sys::debug_text(&format!(
                     "PDF: Seite {}/{} {}x{} in {} ms, {} Textstücke\n",
@@ -343,13 +340,13 @@ pub fn laden(pfad: &str) -> Result<Pdf, String> {
 pub fn programm() {
     let mut pfad = kern::argumente();
     if pfad.is_empty() {
-        match kolibri::dialog::datei_dialog(kolibri::dialog::Modus::Oeffnen, "/sd0/1", "", (420, 300), (10, 10)) {
+        match kolibri::dialog::datei_waehlen(kolibri::dialog::PDF, (10, 10)) {
             Some(p) => pfad = p,
             None => sys::ende(),
         }
     }
     let name = pfad.rsplit('/').next().unwrap_or(&pfad).to_string();
-    let mut z = Zustand { name, pdf: None, seite: 0, zoom: 1.0, bild: None, vx: 0.0, vy: 0.0, fehler: String::new(), wisch_x: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, zoom_offen: 1.0, zoom_t: 0, gekuerzt: false, titel: String::new(), gezeigt: (usize::MAX, 0) };
+    let mut z = Zustand { name, pdf: None, seite: 0, zoom: 1.0, bild: None, vx: 0.0, vy: 0.0, fehler: String::new(), wisch_x: 0, wisch_t: 0, ueber: 0, wisch_fertig: false, wisch_sperre: 0, zoom_offen: 1.0, zoom_t: 0, gekuerzt: false, titel: String::new(), gezeigt: (usize::MAX, 0) };
     let t0 = sys::zeit_ns();
     match laden(&pfad) {
         Ok(p) => {
@@ -394,21 +391,25 @@ pub fn programm() {
                     z.zoom_t = sys::zeitzaehler();
                     neu = true;
                 }
-                let s = sys::maus(7);
-                let (sx, sy) = ((s >> 16) as i16 as i32, s as i16 as i32);
+                let (sx, sy) = sys::rollen();
                 if sy != 0 && z.bild.is_some() {
                     let (_, ah) = bereich();
                     let alt = z.vy;
-                    z.vy += f64::from(sy * SCROLL_SCHRITT);
+                    z.vy += f64::from(sy);
                     z.begrenzen();
                     // am Ende der Seite weiter auf die nächste bzw. vorige
                     let h = z.bild.as_ref().map_or(0.0, |b| b.h as f64);
                     if (z.vy - alt).abs() < 0.5 && h > 0.0 {
-                        if sy > 0 && z.vy >= h - f64::from(ah) - 0.5 {
+                        z.ueber += sy;
+                        if z.ueber >= SCROLL_SCHRITT && z.vy >= h - f64::from(ah) - 0.5 {
+                            z.ueber = 0;
                             z.gehe_zu(z.seite as isize + 1, false);
-                        } else if sy < 0 && z.vy <= 0.5 {
+                        } else if z.ueber <= -SCROLL_SCHRITT && z.vy <= 0.5 {
+                            z.ueber = 0;
                             z.gehe_zu(z.seite as isize - 1, true);
                         }
+                    } else {
+                        z.ueber = 0;
                     }
                     neu = true;
                 }
@@ -421,13 +422,13 @@ pub fn programm() {
                     z.wisch_t = jetzt;
                     let breit = z.bild.as_ref().is_some_and(|b| b.w as i32 > bereich().0);
                     if breit {
-                        z.vx += f64::from(sx * SCROLL_SCHRITT);
+                        z.vx += f64::from(sx);
                         z.begrenzen();
                         neu = true;
                     } else {
                         z.wisch_x += sx;
                         let gesperrt = (jetzt.wrapping_sub(z.wisch_sperre) as i32) < 0;
-                        if !z.wisch_fertig && !gesperrt && z.wisch_x.abs() >= 5 {
+                        if !z.wisch_fertig && !gesperrt && z.wisch_x.abs() >= 5 * SCROLL_SCHRITT {
                             z.wisch_fertig = true;
                             z.gehe_zu(z.seite as isize + z.wisch_x.signum() as isize, false);
                             zeichnen(&mut z);

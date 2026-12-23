@@ -137,6 +137,7 @@ pub(crate) fn leiste_zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(us
     // Fenster der Programme; schmale Einträge zeigen das Symbol statt langer
     // Titel
     let liste = crate::leiste::programmfenster(eigen);
+    crate::leiste::aufraeumen(symbole, |_| false);
     let programme = kern::liste();
     let anw = shell::anwendungen();
     let symbol_von = |pid: u32| {
@@ -454,7 +455,7 @@ pub(crate) fn widget_zeichnen(z: &mut Zeichner<'_>, art: crate::widgets::Kachel,
             gross(z, Schrift::Riesig, x0 + 68, y + 6, &format!("{p} %"), WEISS);
         }
         // gibt es im alten Stil nicht
-        Kachel::Termin => {}
+        Kachel::Termin | Kachel::Monat | Kachel::Notiz | Kachel::Foto => {}
         Kachel::Wecker => {
             let y = y + (h - 36).max(0) / 2;
             let m = s.wecker.unwrap_or(0);

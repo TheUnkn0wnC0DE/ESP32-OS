@@ -25,7 +25,7 @@ use pudding_core::app::{FrameData, Perf};
 use pudding_core::audio::Synth;
 use pudding_core::gfx::hex;
 use pudding_core::input::{Input, panel_to_raster};
-use pudding_core::present::FramePacer;
+use pudding_core::present::{FramePacer, Geaendert};
 use pudding_fw::board::{BATTERY, BUTTONS_ENABLED, I2C_PORT, I2C_SCL, I2C_SDA, LCD_H, LCD_W, PANEL_HZ};
 use pudding_fw::display::Display;
 use pudding_fw::pipeline::{Frame, FrameStats, Pipeline};
@@ -117,6 +117,16 @@ fn abbild_kennung() -> [u8; 8] {
     k.copy_from_slice(&d.app_elf_sha256[..8]);
     k
 }
+/// Z98: Glättet die Ausgabe schräge Kanten? Nur beim Verdoppeln (Waveshare),
+/// und nicht die Pixelschrift des Stils „KolibriOS“.
+fn glaettet() -> bool {
+    cfg!(not(feature = "guition")) && !kern::thema::oldschool()
+}
+/// Bis zu dieser Fläche (ein Fünftel des Bilds) sofort, sonst erst, wenn sich
+/// so lange nichts mehr bewegt hat.
+const SOFORT_GLATT: usize = 640 * 360 / 5;
+const GLAETTEN_NACH_US: i64 = 120_000;
+
 const MESSLAUF: bool = option_env!("KONSOLE_AUTOPILOT").is_some() || option_env!("KONSOLE_RUNDGANG").is_some();
 
 fn main() {
@@ -820,11 +830,19 @@ fn main() {
     let mut drawing = FrameData::new();
     let mut naechstes = FrameData::new();
     let mut stats = FrameStats::default();
-    // Geänderte Zeilen der letzten Bilder (O1): Die Anzeige hat FB_COUNT
+    // Was sich in den letzten Bildern geändert hat (O1): Die Anzeige hat FB_COUNT
     // Bildspeicher reihum – ein Speicher hält das Bild von vor FB_COUNT
     // Bildern. Ausgegeben werden nur Streifen, die sich seither geändert
     // haben (Vereinigung über die letzten FB_COUNT Bilder); None = alles.
-    let mut zeilen_verlauf: [Option<(usize, usize)>; pudding_fw::display::FB_COUNT] = [None; pudding_fw::display::FB_COUNT];
+    // Jeder Bildspeicher bekommt zuerst einmal das ganze Bild.
+    let mut ganze_bilder = pudding_fw::display::FB_COUNT;
+    // Z98: Auf dem Waveshare (×2) glättet die Ausgabe schräge Kanten – kleine
+    // Änderungen sofort; was sich gross bewegt, kommt erst hart (schnell) und
+    // wird nachgeglättet, wenn das Bild zur Ruhe kommt. `hart` = wo das noch
+    // aussteht.
+    let mut hart = Geaendert::nichts();
+    let mut bewegt_um = 0i64;
+    let mut verlauf: [Option<Geaendert>; pudding_fw::display::FB_COUNT] = [None; pudding_fw::display::FB_COUNT];
     let mut desktop_log = hw::now_us();
     log_heap("Spiel geladen");
     if slots::hier(SpielId::Konsole) {
@@ -1114,11 +1132,11 @@ fn main() {
             let m = desktop::messung_holen();
             let s = (start - desktop_log) as f32 * 1e-6;
             log::info!(
-                "Desktop: {:.1} Bilder/s neu, {:.1} übersprungen/s, Fläche {:.0} px/Bild, Compositor {:.2} ms/Bild",
+                "Desktop: {:.1} Bilder/s neu, {:.1} übersprungen/s, Fläche {:.0} px/Bild, Compositor {:.1} ms je neuem Bild",
                 m.bilder as f32 / s,
                 m.leer as f32 / s,
                 m.flaeche as f32 / m.bilder.max(1) as f32,
-                m.zeit_us as f32 / 1000.0 / (m.bilder + m.leer).max(1) as f32
+                m.zeit_us as f32 / 1000.0 / m.bilder.max(1) as f32
             );
             desktop_log = start;
         }
@@ -1137,6 +1155,18 @@ fn main() {
                 pipeline.finish();
                 let _ = disp.present_nach(rahmen.bildrate_teiler());
                 pending = false;
+            } else if hart.flaeche(640) > 0 && glaettet() && hw::now_us() - bewegt_um > GLAETTEN_NACH_US {
+                // dasselbe Bild noch einmal, wo es hart ausgegeben wurde
+                let fb = disp.acquire();
+                verlauf.rotate_right(1);
+                verlauf[0] = Some(core::mem::replace(&mut hart, Geaendert::nichts()));
+                let geaendert = verlauf.iter().try_fold(Geaendert::nichts(), |g, v| v.as_ref().map(|v| g.vereint(v)));
+                let cpu = !smooth && !hw::PIXEL_INTERN.load(Ordering::Relaxed);
+                // SAFETY: `drawing` ist noch das angezeigte Bild; es bleibt wie
+                // `fb` bis zum `join` oben unverändert.
+                unsafe { pipeline.start(&drawing, Frame { w, h, smooth, flip, fb, geaendert, cpu, glatt: true }) };
+                pending = true;
+                continue;
             }
             std::thread::sleep(std::time::Duration::from_millis(4));
             dt = pacer.period();
@@ -1178,16 +1208,20 @@ fn main() {
         let fb = disp.acquire();
         LOOP_STAGE.store(10, Ordering::Relaxed);
         let wait_us = hw::now_us() - wait_start;
-        zeilen_verlauf.rotate_right(1);
-        zeilen_verlauf[0] = rahmen.geaenderte_zeilen();
-        let zeilen = zeilen_verlauf.iter().try_fold(None::<(usize, usize)>, |acc, z| {
-            z.map(|(a, b)| Some(acc.map_or((a, b), |(c, d)| (c.min(a), d.max(b)))))
-        }).flatten();
+        verlauf.rotate_right(1);
+        verlauf[0] = if ganze_bilder > 0 { None } else { rahmen.geaendert() };
+        ganze_bilder = ganze_bilder.saturating_sub(1);
+        let geaendert = verlauf.iter().try_fold(Geaendert::nichts(), |g, v| v.as_ref().map(|v| g.vereint(v)));
         // SAFETY: `drawing` und `fb` bleiben bis zum `join` oben unverändert.
         // S3: im Desktop-Modus (Bildstreifen im PSRAM, M2) gibt die CPU aus,
         // nicht der PPA – Spiele bleiben beim PPA
         let cpu = !smooth && !hw::PIXEL_INTERN.load(Ordering::Relaxed);
-        unsafe { pipeline.start(&drawing, Frame { w, h, smooth, flip, fb, zeilen, cpu }) };
+        let glatt = glaettet() && geaendert.as_ref().is_some_and(|g| g.flaeche(w) <= SOFORT_GLATT);
+        if !glatt {
+            hart = hart.vereint(geaendert.as_ref().unwrap_or(&Geaendert::alles()));
+            bewegt_um = hw::now_us();
+        }
+        unsafe { pipeline.start(&drawing, Frame { w, h, smooth, flip, fb, geaendert, cpu, glatt }) };
         pending = true;
 
         let now = hw::now_us();

@@ -124,7 +124,7 @@ fn suche_per_touch() {
     f.tippen(treffer_mitte(0));
     bis(|| offen("Calendar"), "Kalender gestartet");
     bis(|| !offen("Search"), "Suche zu");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("recent=kalender,uhr,rechner"), "{ini}");
     f.tippen(knopf("Calendar", 1));
     bis(|| !offen("Calendar"), "Kalender zu");

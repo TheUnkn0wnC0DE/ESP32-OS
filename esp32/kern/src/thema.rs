@@ -51,7 +51,7 @@ const fn glas(ton: u32, deckung: i32, saettigung: i32, rand: i32, brechung: i32,
     Material { ton, deckung, randklar, saettigung, rand, brechung, scharf, farbig: 12, licht, glanz }
 }
 
-pub static HELL: Farben = Farben {
+const HELL_VORLAGE: Farben = Farben {
     dunkel: false,
     text: 0x101624,
     text2: 0x4C5464,
@@ -69,10 +69,15 @@ pub static HELL: Farben = Farben {
     flaeche: 0xFFFFFF,
     leiste: glas(0xFFFFFF, 46, 300, 15, 28, 243, 141, 256, 8),
     feld: glas(0xFFFFFF, 100, 340, 14, 24, 96, 90, 256, 8),
-    fenster: glas(0xFBFCFE, 112, 340, 12, 22, 218, 115, 256, 6),
+    // (ohne Glanz: das Innere hängt so nur von der Stelle auf dem Schirm ab,
+    // siehe `glas::GRUNDBILD`)
+    fenster: glas(0xFBFCFE, 112, 340, 12, 22, 218, 115, 256, 0),
     seite: glas(0xFFFFFF, 44, 340, 8, 14, 205, 51, 200, 5),
     schatten: 6,
 };
+
+/// Das helle Design mit der ersten Akzentfarbe.
+pub static HELL: Farben = HELL_VORLAGE;
 
 pub static DUNKEL: Farben = Farben {
     dunkel: true,
@@ -92,7 +97,7 @@ pub static DUNKEL: Farben = Farben {
     flaeche: 0x1C2638,
     leiste: glas(0x0B1324, 102, 333, 15, 28, 243, 128, 141, 13),
     feld: glas(0x0E172A, 158, 358, 14, 24, 96, 84, 128, 10),
-    fenster: glas(0x111A2C, 195, 384, 12, 22, 218, 102, 128, 8),
+    fenster: glas(0x111A2C, 195, 384, 12, 22, 218, 102, 128, 0),
     seite: glas(0x1A2540, 102, 410, 8, 14, 205, 51, 128, 10),
     schatten: 12,
 };
@@ -115,7 +120,7 @@ pub static ALT_HELL: Farben = Farben {
     grund: 0xF0F0F0,
     flaeche: 0xFFFFFF,
     schatten: 0,
-    ..HELL
+    ..HELL_VORLAGE
 };
 
 pub static ALT_DUNKEL: Farben = Farben {
@@ -192,10 +197,26 @@ pub const AKZENTE: [(&str, &str, u32, u32); 9] = [
     ("Graphite", "Graphit", 0x4E5868, 0x66718A),
 ];
 
+/// Das helle Design je Akzentfarbe: Knöpfe und Felder tragen einen Hauch
+/// davon. Reines Grau sah über warmen Stellen des Hintergrunds bräunlich aus.
+static HELL_JE: [Farben; AKZENTE.len()] = {
+    let mut aus = [HELL_VORLAGE; AKZENTE.len()];
+    let mut i = 0;
+    while i < aus.len() {
+        let a = AKZENTE[i].2;
+        // Mittel aus Akzentfarbe und Schiefergrau, je Kanal
+        const GRAU: u32 = 0x5E6680;
+        let ton = (a >> 1 & 0x7F_7F7F) + (GRAU >> 1 & 0x7F_7F7F);
+        aus[i].fuellung = (ton, 34);
+        i += 1;
+    }
+    aus
+};
+
 /// Farben des eingestellten Designs.
 pub fn farben() -> &'static Farben {
     match (crate::dunkel::AN.load(Relaxed), oldschool()) {
-        (false, false) => &HELL,
+        (false, false) => &HELL_JE[usize::from(AKZENT.load(Relaxed)).min(AKZENTE.len() - 1)],
         (true, false) => &DUNKEL,
         (false, true) => &ALT_HELL,
         (true, true) => &ALT_DUNKEL,

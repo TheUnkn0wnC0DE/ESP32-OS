@@ -6,6 +6,8 @@
 //!   Finger nach oben = Inhalt nach unten, wie das Mausrad).
 //!   Mit Schwung losgelassen rollt eine Liste aus (Z81; nicht im Stil
 //!   „KolibriOS“); ein Tipp hält sie an.
+//! * Vom linken Rand hereinwischen = eine Ebene zurück, wo das Programm es
+//!   anbietet (Z100; nicht im Stil „KolibriOS“).
 //! * Halten 300–600 ms, dann bewegen = Ziehen mit gedrückter linker Taste
 //!   (Schieberegler, Markieren).
 //! * Titelleiste ziehen = Fenster verschieben; Doppeltipp auf die
@@ -30,6 +32,8 @@ pub const DOPPEL_MS: u64 = 450;
 pub const SCHWELLE: i32 = 8;
 /// Wischweg je Scrollschritt (logische px).
 pub use kolibri::ui::SCROLL_SCHRITT;
+/// So nah am linken Rand beginnt das Zurückwischen.
+pub const RAND: i32 = 14;
 /// So lange bleibt die Taste bei Tippen/Halten gedrückt (wie ein Mausklick;
 /// Programme fragen den Zustand mit 37.2 ab).
 pub const KLICK_MS: u64 = 80;
@@ -38,7 +42,9 @@ pub const KLICK_MS: u64 = 80;
 enum Zustand {
     Frei,
     Unklar { start: (i32, i32), t0: u64 },
-    Wischen { letzt: (i32, i32), rest: (i32, i32) },
+    Wischen { letzt: (i32, i32) },
+    /// Z100: vom linken Rand herein, `weg` bisher
+    Rand { start: (i32, i32), weg: i32 },
     Ziehen { letzt: (i32, i32) },
     Kopf { slot: usize, start: (i32, i32), letzt: (i32, i32), bewegt: bool },
     Gehalten,
@@ -147,11 +153,10 @@ impl Gesten {
         let weg = |v: f32, r: f32| r + v * SCHWUNG_TAU * (1.0 - ab);
         l.rest = (weg(l.v.0, l.rest.0), weg(l.v.1, l.rest.1));
         l.v = (l.v.0 * ab, l.v.1 * ab);
-        let s = SCROLL_SCHRITT as f32;
-        let (sx, sy) = ((l.rest.0 / s) as i32, (l.rest.1 / s) as i32);
+        let (sx, sy) = (l.rest.0 as i32, l.rest.1 as i32);
         if sx != 0 || sy != 0 {
-            eingabe::scroll(-sx, -sy);
-            l.rest = (l.rest.0 - sx as f32 * s, l.rest.1 - sy as f32 * s);
+            eingabe::scroll_px(-sx, -sy, false);
+            l.rest = (l.rest.0 - sx as f32, l.rest.1 - sy as f32);
         }
         self.lauf = (l.v.0.abs().max(l.v.1.abs()) > 0.03).then_some(l);
     }
@@ -184,7 +189,7 @@ impl Gesten {
                 // Weiterwischen geht
                 self.lauf = None;
                 self.tempo = (0.0, 0.0);
-                self.zustand = Wischen { letzt: q, rest: (0, 0) };
+                self.zustand = Wischen { letzt: q };
                 self.bewegt_ab = t;
                 return;
             } else {
@@ -204,6 +209,10 @@ impl Gesten {
                 }
                 Ziehen { letzt } => {
                     eingabe::maus(letzt.0, letzt.1, 0);
+                    self.zustand = Zwei { letzter: d };
+                }
+                Rand { .. } => {
+                    eingabe::zurueck_zeigen(None);
                     self.zustand = Zwei { letzter: d };
                 }
                 _ => self.zustand = Zwei { letzter: d },
@@ -232,11 +241,16 @@ impl Gesten {
             (Unklar { start, t0 }, Some(q)) => {
                 let el = t.saturating_sub(t0);
                 if abstand(start, q) > SCHWELLE {
-                    if el < TIPP_MS {
+                    let (dx, dy) = (q.0 - start.0, (q.1 - start.1).abs());
+                    if el < TIPP_MS && start.0 < RAND && dx > 2 * dy && eingabe::zurueck_da() {
+                        eingabe::zurueck_zeigen(Some((start.1, dx)));
+                        Rand { start, weg: dx }
+                    } else if el < TIPP_MS {
                         let dt = el.max(1) as f32;
                         self.tempo = ((q.0 - start.0) as f32 / dt, (q.1 - start.1) as f32 / dt);
                         self.bewegt_ab = t;
-                        self.wischen(start, (0, 0), q)
+                        eingabe::scroll_px(start.0 - q.0, start.1 - q.1, true);
+                        Wischen { letzt: q }
                     } else {
                         eingabe::maus(start.0, start.1, 1);
                         eingabe::maus(q.0, q.1, 1);
@@ -252,10 +266,16 @@ impl Gesten {
             }
             (Unklar { start, .. }, None) => {
                 eingabe::maus(start.0, start.1, 1);
-                self.offen = Some((t + KLICK_MS, start));
+                if eingabe::knopf_gedrueckt() {
+                    // Z95: ein Knopf gilt sofort – er zählt beim Loslassen,
+                    // und die gehaltene Taste sieht niemand an
+                    eingabe::maus(start.0, start.1, 0);
+                } else {
+                    self.offen = Some((t + KLICK_MS, start));
+                }
                 Frei
             }
-            (Wischen { letzt, rest }, Some(q)) => {
+            (Wischen { letzt }, Some(q)) => {
                 // Tempo glätten; ohne Bewegung klingt es ab
                 let dt = t.saturating_sub(self.bewegt_ab);
                 if q != letzt || dt > 60 {
@@ -265,7 +285,10 @@ impl Gesten {
                     self.tempo = (self.tempo.0 + (v.0 - self.tempo.0) * g, self.tempo.1 + (v.1 - self.tempo.1) * g);
                     self.bewegt_ab = t;
                 }
-                self.wischen(letzt, rest, q)
+                if q != letzt {
+                    eingabe::scroll_px(letzt.0 - q.0, letzt.1 - q.1, false);
+                }
+                Wischen { letzt: q }
             }
             (Wischen { .. }, None) => {
                 // nur die Hauptrichtung, und nur, wenn der Finger bis zuletzt
@@ -278,6 +301,18 @@ impl Gesten {
                 if rollt && schnell >= SCHWUNG_AB && t.saturating_sub(self.bewegt_ab) <= 60 {
                     let k = (SCHWUNG_MAX / schnell).min(1.0);
                     self.lauf = Some(Lauf { v: (v.0 * k, v.1 * k), rest: (0.0, 0.0), t });
+                }
+                Frei
+            }
+            (Rand { start, .. }, Some(q)) => {
+                let weg = (q.0 - start.0).max(0);
+                eingabe::zurueck_zeigen(Some((start.1, weg)));
+                Rand { start, weg }
+            }
+            (Rand { weg, .. }, None) => {
+                eingabe::zurueck_zeigen(None);
+                if weg >= kern::fenster::ZURUECK_WEG {
+                    eingabe::zurueck();
                 }
                 Frei
             }
@@ -386,14 +421,5 @@ impl Gesten {
             (Tp::Gehalten | Tp::Zwei { .. }, None) => Tp::Frei,
             (Tp::Zwei { .. }, Some(_)) => Tp::Gehalten,
         };
-    }
-
-    fn wischen(&self, letzt: (i32, i32), rest: (i32, i32), q: (i32, i32)) -> Zustand {
-        let (dx, dy) = (q.0 - letzt.0 + rest.0, q.1 - letzt.1 + rest.1);
-        let (sx, sy) = (-dx / SCROLL_SCHRITT, -dy / SCROLL_SCHRITT);
-        if sx != 0 || sy != 0 {
-            eingabe::scroll(sx, sy);
-        }
-        Zustand::Wischen { letzt: q, rest: (dx + sx * SCROLL_SCHRITT, dy + sy * SCROLL_SCHRITT) }
     }
 }

@@ -126,7 +126,7 @@ struct Zustand {
 
 fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some("Wake-on-LAN"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, "Wake-on-LAN");
     ui::seite();
     ui::knopf_mit(K_NEU, NEU, Art::Haupt, Some(Zeichen::Plus), t("New device", "Neues Gerät"));
     if let Some((m, gut)) = &z.meldung {
@@ -257,8 +257,8 @@ pub fn programm() {
             _ => {}
         }
         // Wischen rollt die Liste
-        let s = sys::maus(7) as i16 as i32;
-        if s != 0 && z.lauf.rollen(s, z.geraete.len() as i32 * ZEILE_H, LISTE.3) {
+        let s = sys::rollen().1;
+        if s != 0 && z.lauf.schieben(s, z.geraete.len() as i32 * ZEILE_H, LISTE.3) {
             zeichnen(&z);
         }
     }

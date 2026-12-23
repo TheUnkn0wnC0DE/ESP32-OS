@@ -61,7 +61,7 @@ fn e(id: u32) -> (i32, i32) {
 }
 
 fn ini(w: &Path) -> String {
-    std::fs::read_to_string(w.join("settings/esp32os.ini")).unwrap_or_default()
+    desktop::konfig::nachsehen(&w.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! Schnelleinstellungen (`@schnell`, Z81): Tipp auf WLAN oder Akku in der
-//! Taskleiste. Glaskacheln über dem, was gerade zu sehen ist: WLAN, dunkles
-//! Design, Sperren, Ruhe und zwei senkrechte Regler für Helligkeit und
-//! Lautstärke. Links daneben die letzten Mitteilungen (Z90), wenn es welche
-//! gibt.
+//! Taskleiste. Auf einer Glasplatte (Z117, wie das Startmenü; vorher schien
+//! zwischen den Kacheln die Schrift der Widgets durch): WLAN, dunkles Design,
+//! Sperren, Ruhe und zwei senkrechte Regler für Helligkeit und Lautstärke.
+//! Links daneben die letzten Mitteilungen (Z90), wenn es welche gibt.
 
 use crate::konfig::{self, Design};
 use crate::shell::starten;
@@ -14,30 +14,35 @@ use kern::sys;
 /// Kantenlänge einer Kachel und Abstand.
 const U: i32 = 50;
 const L: i32 = 8;
-/// Fenster auf dem Bildschirm (rechts unten über der Taskleiste) mit Rand für
-/// die Schatten.
-const RAND: i32 = 10;
+/// Fenster auf dem Bildschirm (rechts unten über der Taskleiste): Rand für
+/// den Schatten der Platte und in ihr bis zu den Kacheln.
+const SCHATTEN: i32 = 4;
+const RAND: i32 = SCHATTEN + 10;
+const RADIUS: i32 = 26;
 const FW: i32 = 4 * U + 3 * L + 2 * RAND;
 const FH: i32 = 3 * U + 2 * L + 2 * RAND;
 const FX: i32 = 640 - FW;
 const FY: i32 = 314 - FH;
+const PLATTE: Lage = (SCHATTEN, SCHATTEN, FW - 2 * SCHATTEN, FH - 2 * SCHATTEN);
 
 const K_WLAN: u32 = 2;
 const K_DESIGN: u32 = 3;
 const K_SPERREN: u32 = 4;
 const K_RUHE: u32 = 5;
 pub const K_LEEREN: u32 = 6;
+/// Mitteilung mit Ziel: K_MITTEILUNG + ihre Nummer (`Eintrag::nr`).
+pub const K_MITTEILUNG: u32 = 20;
 
 /// Karte mit den Mitteilungen: Breite, Kopf, Höhe einer Zeile.
 const LISTE_B: i32 = 330;
 const LISTE_KOPF: i32 = 36;
-const LISTE_ZEILE: i32 = 43;
+const LISTE_ZEILE: i32 = 49;
 /// So viele passen hinein.
 const LISTE_N: usize = 3;
-const LISTE: Lage = (RAND, RAND, LISTE_B, 3 * U + 2 * L);
+const LISTE: Lage = (SCHATTEN, SCHATTEN, LISTE_B, PLATTE.3);
 /// Mit der Karte ist das Fenster um so viel breiter; die Kacheln rücken im
 /// Fenster nach rechts und bleiben auf dem Bildschirm, wo sie sind.
-const MIT_LISTE: i32 = LISTE_B + L;
+const MIT_LISTE: i32 = LISTE_B + 6;
 
 /// Lage der Kachel in Spalte `s`, Zeile `z`, `b` Spalten breit, `h` Zeilen hoch.
 const fn kachel(s: i32, z: i32, b: i32, h: i32) -> Lage {
@@ -85,11 +90,9 @@ fn wann(zeit: i64) -> String {
 }
 
 /// `liste` = die sichtbaren, `stelle` = „2–4 von 7“, wenn es mehr gibt.
-fn liste_malen(z: &mut kern::grafik::Zeichner<'_>, liste: &[crate::notify::Eintrag], zeiten: &[String], stelle: &str, k: Option<&kern::glas::Kulisse>) {
+fn liste_malen(z: &mut kern::grafik::Zeichner<'_>, liste: &[crate::notify::Eintrag], zeiten: &[String], stelle: &str) {
     let f = ui::farben();
     let (x, y, w, h) = LISTE;
-    // Rand weich: gespiegelte Namen der Symbole sähen wie ein Fehler aus
-    ui::z_glas(z, LISTE, 22, &kern::glas::Material { scharf: 0, ..f.leiste }, k, (FX - MIT_LISTE, FY), true);
     let titel = t("Notifications", "Mitteilungen");
     let b = ui::z_text(z, x + 16, y + LISTE_KOPF / 2 + 2, 200, Schrift::KleinFett, titel, f.text2);
     if liste.is_empty() {
@@ -112,25 +115,32 @@ fn liste_malen(z: &mut kern::grafik::Zeichner<'_>, liste: &[crate::notify::Eintr
             ui::z_text(z, x + 52, cy, platz - zb - 8, Schrift::KleinFett, &e.titel, f.text);
         } else {
             ui::z_text(z, x + 52, cy - 8, platz - zb - 8, Schrift::KleinFett, &e.titel, f.text);
-            ui::z_text(z, x + 52, cy + 9, platz, Schrift::Klein, &e.text, f.text2);
+            let pfeil = if e.ziel.is_empty() { 0 } else { 16 };
+            ui::z_text(z, x + 52, cy + 9, platz - pfeil, Schrift::Klein, &e.text, f.text2);
+            if pfeil > 0 {
+                ui::z_zeichen(z, x + w - 21, cy + 9, 14, Zeichen::Vor, f.text2);
+            }
         }
     }
 }
 
-fn regler(z: &mut kern::grafik::Zeichner<'_>, l: Lage, v: u8, was: Zeichen, k: Option<&kern::glas::Kulisse>) {
+fn regler(z: &mut kern::grafik::Zeichner<'_>, l: Lage, v: u8, was: Zeichen) {
     let f = ui::farben();
     let (x, y, w, h) = l;
-    ui::z_glas(z, l, w / 2, &f.leiste, k, (FX, FY), true);
-    // Füllung von unten, in der Form der Kapsel beschnitten
+    ui::z_schleier(z, l, w / 2, f.bahn);
+    // Füllung von unten, in der Form der Kapsel beschnitten. Weiss hebt sich
+    // nur auf Glas ab; auf einer hellen Platte trägt sie die Akzentfarbe
+    let glas = kern::thema::STIL.load(Relaxed) == kern::thema::GLAS;
     let hoch = (h * i32::from(v) + 5) / 10;
     if hoch > 0 {
         let alt = z.clip;
         z.clip = alt.schnitt(kern::grafik::Clip { x0: 0, y0: y + h - hoch, x1: z.ox + FW, y1: FH });
-        ui::z_schleier(z, (x + 1, y + 1, w - 2, h - 2), w / 2 - 1, (0xFFFFFF, if f.dunkel { 226 } else { 236 }));
+        ui::z_schleier(z, l, w / 2, if glas { (0xFFFFFF, if f.dunkel { 226 } else { 246 }) } else { (kern::thema::akzent(), 256) });
         z.clip = alt;
     }
-    // Zeichen unten: dunkel auf der Füllung, sonst in der Schriftfarbe
-    ui::z_zeichen(z, x + w / 2, y + h - 25, 24, was, if hoch > 32 { 0x101624 } else { f.text });
+    // Zeichen unten: auf der Füllung in deren Gegenfarbe
+    let farbe = if hoch <= 32 { f.text } else if glas { 0x101624 } else { 0xFFFFFF };
+    ui::z_zeichen(z, x + w / 2, y + h - 25, 24, was, farbe);
 }
 
 /// `dx` = Breite der Karte links (0 oder [`MIT_LISTE`]), `oben` = erste
@@ -152,12 +162,16 @@ fn zeichnen(k: Option<&kern::glas::Kulisse>, dx: i32, oben: usize) {
             Some(k) => k.einsetzen(z, (0, 0, fw, FH), (fx, FY)),
             None => z.fuellen565(0, 0, fw, FH, kern::grafik::zu565(f.grund)),
         }
+        // Rand weich: gespiegelte Schrift darin sähe wie ein Fehler aus
+        let glas = kern::glas::Material { scharf: 0, ..f.feld };
         if dx > 0 {
-            liste_malen(z, &liste, &zeiten, &stelle, k);
+            ui::z_glas(z, LISTE, RADIUS, &glas, k, (fx, FY), true);
+            liste_malen(z, &liste, &zeiten, &stelle);
         }
         z.ox += dx;
+        ui::z_glas(z, PLATTE, RADIUS, &glas, k, (FX, FY), true);
         for l in [WLAN, DESIGN, SPERREN, RUHE] {
-            ui::z_glas(z, l, U / 2, &f.leiste, k, (FX, FY), true);
+            ui::z_perle(z, l, U / 2, f.perle);
         }
         let (x, y, w, h) = WLAN;
         let cy = y + h / 2;
@@ -179,12 +193,17 @@ fn zeichnen(k: Option<&kern::glas::Kulisse>, dx: i32, oben: usize) {
     });
     sys::malen(|z| {
         z.ox += dx;
-        regler(z, HELL, konfig::HELLIGKEIT.load(Relaxed), Zeichen::Sonne, k);
+        regler(z, HELL, konfig::HELLIGKEIT.load(Relaxed), Zeichen::Sonne);
         let v = konfig::LAUTSTAERKE.load(Relaxed);
-        regler(z, TON, v, if v == 0 { Zeichen::LautsprecherAus } else { Zeichen::Lautsprecher }, k);
+        regler(z, TON, v, if v == 0 { Zeichen::LautsprecherAus } else { Zeichen::Lautsprecher });
     });
     for (id, l) in [(K_WLAN, WLAN), (K_DESIGN, DESIGN), (K_SPERREN, SPERREN), (K_RUHE, RUHE)] {
         ui::ziel(id, (l.0 + dx, l.1, l.2, l.3));
+    }
+    for (i, e) in liste.iter().enumerate() {
+        if !e.ziel.is_empty() {
+            ui::ziel(K_MITTEILUNG + e.nr, (LISTE.0 + 6, LISTE.1 + LISTE_KOPF + i as i32 * LISTE_ZEILE + 1, LISTE.2 - 12, LISTE_ZEILE - 2));
+        }
     }
     if !liste.is_empty() {
         ui::ziel(K_LEEREN, (LISTE.0 + LISTE.2 - 46, LISTE.1, 44, LISTE_KOPF + 4));
@@ -207,17 +226,32 @@ pub fn programm() {
     sys::maske(0x27);
     let dx = if crate::notify::verlauf().is_empty() { 0 } else { MIT_LISTE };
     crate::notify::UNGELESEN.store(0, Relaxed);
-    let k = sys::unterlage(FX - dx, FY, FW + dx, FH, 12);
+    let holen = || sys::unterlage(FX - dx, FY, FW + dx, FH, 18);
+    let mut k = holen();
+    // Z117: Wechselt das Aussehen (die Kachel „Dunkel“), gilt das Bild von
+    // unten nicht mehr: erst über dem neuen Hintergrundbild zeichnen, und
+    // sobald alles andere fertig ist, das Bild neu holen
+    let mut aussehen = crate::leiste::aussehen_stand();
+    let mut veraltet = false;
+    let bild = |k: &Option<kern::glas::Kulisse>, veraltet: bool, oben: usize| {
+        if veraltet { zeichnen(kern::glas::desktop().as_deref(), dx, oben) } else { zeichnen(k.as_ref(), dx, oben) }
+    };
     let mut zug = Zug::neu((REGLER.0 + dx, REGLER.1, REGLER.2, REGLER.3));
     // welchen Regler der Finger hält (true = Helligkeit) und der letzte Wert
     let mut haelt: Option<(bool, u8)> = None;
     let mut gezeigt = false;
     let mut oben = 0;
-    let mut stand = (ui::farben().dunkel, crate::leiste::wlan_stand());
+    // (die Nummer zählt nur, wenn die Liste zu sehen ist)
+    let stand_jetzt = || (ui::farben().dunkel, crate::leiste::wlan_stand(), if dx > 0 { crate::notify::NUMMER.load(Relaxed) } else { 0 });
+    let mut stand = stand_jetzt();
     loop {
         match sys::warte_ereignis_max(10) {
             1 => {
-                zeichnen(k.as_ref(), dx, oben);
+                if core::mem::replace(&mut aussehen, crate::leiste::aussehen_stand()) != aussehen {
+                    k = None;
+                    veraltet = true;
+                }
+                bild(&k, veraltet, oben);
                 gezeigt = true;
             }
             2 => {
@@ -236,7 +270,13 @@ pub fn programm() {
                 }
                 K_LEEREN => {
                     crate::notify::verlauf_leeren();
-                    zeichnen(k.as_ref(), dx, oben);
+                    bild(&k, veraltet, oben);
+                }
+                id if id >= K_MITTEILUNG => {
+                    if let Some(e) = crate::notify::verlauf().iter().find(|e| e.nr == id - K_MITTEILUNG) {
+                        crate::notify::ziel_oeffnen(&e.ziel);
+                        return;
+                    }
                 }
                 K_SPERREN => return starten("@sperren"),
                 K_RUHE => return starten("@ruhe"),
@@ -252,7 +292,7 @@ pub fn programm() {
             let neu = (oben as i32 + s.signum()).clamp(0, hoechstens) as usize;
             if neu != oben {
                 oben = neu;
-                zeichnen(k.as_ref(), dx, oben);
+                bild(&k, veraltet, oben);
             }
         }
         let tasten = sys::maus(3);
@@ -264,7 +304,7 @@ pub fn programm() {
                     // gleich anwenden, erst beim Loslassen speichern
                     if hell { &konfig::HELLIGKEIT } else { &konfig::LAUTSTAERKE }.store(v, Relaxed);
                     haelt = Some((hell, v));
-                    zeichnen(k.as_ref(), dx, oben);
+                    bild(&k, veraltet, oben);
                 }
             }
             Zugbild::Los => {
@@ -286,11 +326,23 @@ pub fn programm() {
                 return;
             }
         }
-        // Design umgeschaltet oder WLAN-Stand anders: neu zeichnen
-        let jetzt = (ui::farben().dunkel, crate::leiste::wlan_stand());
+        if veraltet && !crate::shell::aussehen_kommt() && sys::andere_fertig() {
+            veraltet = false;
+            k = holen();
+            bild(&k, veraltet, oben);
+        }
+        // Design umgeschaltet, WLAN-Stand anders, neue Mitteilung: neu zeichnen
+        let jetzt = stand_jetzt();
         if gezeigt && jetzt != stand {
+            if jetzt.2 != stand.2 {
+                crate::notify::UNGELESEN.store(0, Relaxed);
+            }
+            // (fürs Design kommt ein Neuzeichnen-Ereignis)
+            let nur_design = (jetzt.1, jetzt.2) == (stand.1, stand.2);
             stand = jetzt;
-            zeichnen(k.as_ref(), dx, oben);
+            if !nur_design {
+                bild(&k, veraltet, oben);
+            }
         }
     }
 }

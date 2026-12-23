@@ -1,7 +1,12 @@
+BERICHTIGUNG (23.12.2026): Diese Datei meldete „Abstürze: 0“. Das war falsch: Das Suchmuster der
+Auswertung passte nicht zum Protokoll. Nachgezählt endeten im 36-min-Lauf 15 Programme mit vollem
+Speicher (Einstellungen 8, Taskleiste 6, Rechner 1), im 16-min-Lauf 8 (Einstellungen 3, Taskleiste 3,
+Kalender 1, Rechner 1). Das System selbst startete nie neu. Behoben in Z112.
+
 Dauerlauf neue Oberfläche, Guition, 22.12.2026, 36 min (stabil_lauf.ps1 mit stil_dauer.py)
 Fünf Aussehen (Liquid Glass hell/dunkel, Schlicht, KolibriOS hell/dunkel) reihum, je Runde alle Programme,
 dazu Timer in der Glas-Insel, Karte, App-Übersicht, alle schliessen, Mitteilung.
-Programmstarts: 418   Abstürze: 0   Runden: 10
+Programmstarts: 418   Neustarts des Systems: 0   Programmabstürze: siehe Berichtigung   Runden: 10
 
   t=0s  intern frei 284 KB  PSRAM frei 26299 KB  Kern-System 449 KB
 EXTREM: runde 0 stil 0 0
@@ -89,7 +94,7 @@ EXTREM: runde 9 stil 2 1
 
 
 Zweiter Lauf nach dem Review (Mitteilungen über allen Fenstern, Menü-Symbole vorab, Menü reihenweise), 16 min
-Programmstarts: 173   Abstürze: 0   Runden: 5
+Programmstarts: 173   Neustarts des Systems: 0   Programmabstürze: siehe Berichtigung   Runden: 5
   t=0s  intern frei 283 KB  PSRAM frei 26304 KB  Kern-System 449 KB
 EXTREM: runde 0 stil 0 0
   t=20s  intern frei 202 KB  PSRAM frei 2881 KB  Kern-System 4001 KB

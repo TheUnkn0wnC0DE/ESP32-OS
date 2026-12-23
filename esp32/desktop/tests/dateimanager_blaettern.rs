@@ -38,7 +38,7 @@ fn folge(g: &mut Gesten, t0: &mut u64, schritte: &[(u64, [Option<(i32, i32)>; 2]
 }
 
 fn titel() -> String {
-    sys::fenster_liste().into_iter().find(|f| f.titel.starts_with("Files")).map(|f| f.titel).unwrap_or_default()
+    sys::fenster_liste().into_iter().find(|f| f.titel == "Files").map(|_| format!("Files - {}", desktop::dateimanager::pfad_zuletzt())).unwrap_or_default()
 }
 
 /// Bild, sobald es sich 150 ms nicht mehr ändert; das Teilbild aus den

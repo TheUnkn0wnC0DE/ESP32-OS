@@ -135,7 +135,7 @@ fn minenfeld_tippen_und_fahnen() {
     let (x, y) = knopf(K_STUFE);
     druecken(&mut g, &mut t, AX + x, AY + y, 80);
     bis(|| zuletzt().contains("Bereit") && zahl("Fahnen ") == 0, "neues Spiel");
-    bis(|| std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default().contains("minefield_level=1"), "Stufe gespeichert");
+    bis(|| desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default().contains("minefield_level=1"), "Stufe gespeichert");
     spielen(&mut g, &mut t, SCHWER);
     foto("minenfeld.png");
     eprintln!("Minenfeld: {}", zuletzt());

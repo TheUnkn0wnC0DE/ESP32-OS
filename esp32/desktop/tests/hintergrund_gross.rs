@@ -37,9 +37,10 @@ fn hintergrund_aus_12mp_foto_im_heap_der_einstellungen() {
     }
     let (w, h, gespeichert) = ERGEBNIS.get().unwrap().clone().expect("Foto geladen");
     eprintln!("Heap {heap_kb} KB: 12-MP-Foto als {w}x{h} geladen, Hintergrund gespeichert: {gespeichert}");
-    // hochkant (EXIF 6), verkleinert, Hintergrund vorbereitet
-    assert!(h > w && w >= 378, "{w}x{h}");
+    // hochkant (EXIF 6), verkleinert, aber breiter als der Schirm: nichts
+    // muss vergrössert werden
+    assert!(h > w && w >= 640, "{w}x{h}");
     assert!(gespeichert);
-    assert!(desktop::konfig::hintergrund_lesen(640, 360).is_some());
+    assert!(desktop::konfig::hintergrund_jpeg().is_some());
     std::fs::remove_dir_all(&wurzel).ok();
 }

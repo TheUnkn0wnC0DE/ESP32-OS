@@ -50,6 +50,9 @@ pub struct EditBox {
     pub char_width: u32,
 }
 
+/// Schrift der hohen Felder.
+const STIL: kern::glatt::Stil = kern::glatt::Stil::Text;
+
 fn klein(text_color: u32) -> bool {
     text_color & 0x3000_0000 == 0
 }
@@ -123,6 +126,20 @@ impl EditBox {
     }
     fn zeichen(&self) -> Vec<char> {
         self.dekodiere(self.bytes())
+    }
+    /// Zeichen, wie sie zu sehen sind (Passwort verdeckt), ihre Breiten, und
+    /// ob in der glatten Schrift (Z97): hohe Felder der eigenen Oberfläche,
+    /// solange sie jedes Zeichen kennt. Felder der C-Programme behalten die
+    /// Schrift, die das Programm verlangt.
+    fn sichtbar(&self) -> (Vec<char>, Vec<i32>, bool) {
+        let mut z = self.zeichen();
+        let glatt = self.flags & ED_HOCH != 0 && !kern::thema::oldschool() && z.iter().all(|&c| kern::glatt::kennt(STIL, c));
+        if self.flags & ED_PASS != 0 {
+            z.fill(if glatt && kern::glatt::kennt(STIL, '•') { '•' } else { '*' });
+        }
+        let breite = |c: char| if glatt { kern::glatt::breite(STIL, c.encode_utf8(&mut [0; 4])) } else { self.char_width as i32 };
+        let b = z.iter().map(|&c| breite(c)).collect();
+        (z, b, glatt)
     }
     fn zeichen_pos(&self) -> usize {
         self.dekodiere(&self.bytes()[..(self.pos as usize).min(self.size as usize)]).len()
@@ -223,18 +240,17 @@ pub fn edit_box_draw(ed: &mut EditBox) {
     let fokus = ed.flags & (ED_FOCUS | ED_ALWAYS_FOCUS) != 0;
     let innen = ed.innen();
     feld_malen((x, y, w, h), if ed.flags & ED_DISABLED != 0 { 0xCACACA } else { ed.color }, if fokus { ed.focus_border_color } else { ed.blur_border_color });
-    let cw = ed.char_width as i32;
-    let platz = ((w - 2 * innen) / cw).max(1) as usize;
-    let zeichen: Vec<char> = if ed.flags & ED_PASS != 0 { vec!['*'; ed.zeichen().len()] } else { ed.zeichen() };
-    let zp = ed.zeichen_pos();
-    let mut off = ed.offset as usize;
-    if zp < off {
-        off = zp;
-    }
-    if zp > off + platz {
-        off = zp - platz;
+    let platz = w - 2 * innen;
+    let (zeichen, breiten, glatt) = ed.sichtbar();
+    let weite = |a: usize, b: usize| breiten[a.min(b)..b].iter().sum::<i32>();
+    let zp = ed.zeichen_pos().min(zeichen.len());
+    // so weit nach links geschoben, dass der Cursor zu sehen ist
+    let mut off = (ed.offset as usize).min(zp);
+    while weite(off, zp) > platz && off < zp {
+        off += 1;
     }
     ed.offset = off as u32;
+    let bis = (off..zeichen.len()).find(|&i| weite(off, i + 1) > platz).unwrap_or(zeichen.len());
     let ty = y + (h - if klein(ed.text_color) { 9 } else { 16 }) / 2;
     // Auswahl
     if ed.shift != ed.shift_old && fokus {
@@ -242,13 +258,18 @@ pub fn edit_box_draw(ed: &mut EditBox) {
         // Z21: in der Kodierung des Feldes (cp866-Felder zählten sonst falsch)
         let za = ed.dekodiere(&ed.bytes()[..a.min(ed.size as usize)]).len();
         let zb = ed.dekodiere(&ed.bytes()[..b.min(ed.size as usize)]).len();
-        let (va, vb) = (za.max(off), zb.min(off + platz));
+        let (va, vb) = (za.max(off), zb.min(bis));
         if vb > va {
-            rect(x + innen + (va - off) as i32 * cw, ty - 1, (vb - va) as i32 * cw, 18.min(h - 4), ed.shift_color);
+            rect(x + innen + weite(off, va), ty - 1, weite(va, vb), 18.min(h - 4), ed.shift_color);
         }
     }
-    let sichtbar: String = zeichen.iter().skip(off).take(platz).collect();
-    text_feld(x + innen, ty, &sichtbar, ed.text_color);
+    let text: String = zeichen[off..bis].iter().collect();
+    if glatt {
+        let farbe = kern::thema::umrechnen(ed.text_color & 0xFF_FFFF, sys::farbwelt());
+        sys::malen(|z| kern::glatt::zeichnen(z, STIL, x + innen, y + h / 2 - kern::glatt::grundlinie(STIL) + kern::glatt::versal(STIL) / 2, &text, farbe));
+    } else {
+        text_feld(x + innen, ty, &text, ed.text_color);
+    }
     if fokus && ed.flags & ED_DISABLED == 0 {
         // Auch ein von Anfang an fokussiertes Feld meldet sich (Bildschirmtastatur),
         // samt Lage, damit die Tastatur es nicht verdeckt.
@@ -256,9 +277,13 @@ pub fn edit_box_draw(ed: &mut EditBox) {
             sys::textfeld_fokus(true);
             sys::textfeld_lage(x, y, w, h);
         }
-        let cx = x + innen + (zp - off) as i32 * cw;
+        let cx = x + innen + weite(off, zp);
         let hoch = (h - 4).min(22);
-        rect(cx, y + (h - hoch) / 2, 1, hoch, ed.text_color & 0xFF_FFFF);
+        if glatt {
+            sys::malen(|z| z.fuellen565(cx, y + (h - hoch) / 2, 2, hoch, kern::grafik::zu565(kern::thema::akzent())));
+        } else {
+            rect(cx, y + (h - hoch) / 2, 1, hoch, ed.text_color & 0xFF_FFFF);
+        }
         ed.cl_curs_x = cx as u32;
         ed.cl_curs_y = (y + 2) as u32;
     }
@@ -344,8 +369,14 @@ pub fn edit_box_mouse(ed: &mut EditBox) {
     }
     if links {
         if drin {
-            let z = (((mx - x - ed.innen()) + ed.char_width as i32 / 2) / ed.char_width as i32).max(0) as usize + ed.offset as usize;
-            let z = z.min(ed.zeichen().len());
+            // vor oder nach dem Zeichen, je nach getroffener Hälfte
+            let (_, breiten, _) = ed.sichtbar();
+            let mut px = mx - x - ed.innen();
+            let mut z = (ed.offset as usize).min(breiten.len());
+            while z < breiten.len() && px >= breiten[z] - breiten[z] / 2 {
+                px -= breiten[z];
+                z += 1;
+            }
             let p = ed.byte_pos(z);
             if ed.flags & ED_MOUSE_ON == 0 {
                 // Druck beginnt: Cursor setzen, Auswahl leeren

@@ -147,6 +147,13 @@ if ($o_ziel) {
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
     [Environment]::GetEnvironmentVariable('Path', 'User') + ';C:\Program Files\LLVM\bin'
 $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
+# Bauprofil nur aus Cargo.toml: Stehen in der Umgebung noch die Werte für
+# schnelle Zwischenbauten der Tests (opt-level 1), entstünde still eine
+# Firmware, deren Bildausgabe 2,5-mal so lange braucht (22.12.).
+Get-ChildItem Env: | Where-Object { $_.Name -like 'CARGO_PROFILE_*' -or $_.Name -eq 'RUSTFLAGS' } | ForEach-Object {
+    Write-Warning "$($_.Name)=$($_.Value) gilt für die Firmware nicht"
+    Remove-Item "Env:$($_.Name)"
+}
 # Jedes Board baut in einen eigenen Ordner (nie das Abbild des anderen)
 $eo = if ($Board -eq 'guition') { 'C:\eo_guition' } else { 'C:\eo' }
 $groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }

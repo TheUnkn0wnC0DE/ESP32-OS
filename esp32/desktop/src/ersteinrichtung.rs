@@ -65,6 +65,8 @@ struct Zustand {
     zeit_geaendert: bool,
     logo: kolibri::dekoder::Rgba,
     wl: crate::wlan::Liste,
+    /// Bildlauf der Netze
+    lauf: ui::Bildlauf,
     bilder: Kleinbilder,
     meldung: String,
 }
@@ -91,6 +93,23 @@ fn wahl(id: u32, (y, h): (i32, i32), name: &str, unter: &str, an: bool) {
         ui::z_haken(z, f, X + B - 26, y + h / 2, an);
     });
     ui::ziel(id, l);
+}
+
+/// Sicht auf die Netze (Schritt WLAN).
+const NETZE: Lage = (12, 0, 610, FUSS - 4);
+
+fn netze_zeichnen(lauf: &ui::Bildlauf, wl: &crate::wlan::Liste) {
+    let inhalt = crate::wlan::hoehe(wl);
+    // nach einer neuen Suche können es weniger sein
+    let oben = lauf.oben.min((inhalt - NETZE.3).max(0));
+    let kanten = ui::Kanten::merken(NETZE, oben, inhalt);
+    sys::malbereich(Some(NETZE));
+    crate::wlan::zeichnen(wl, (20, -oben, 590), NETZE, WLAN_ZEILEN, WLAN);
+    kanten.malen();
+    sys::malbereich(None);
+    if !thema::oldschool() {
+        sys::malen(|m| ui::z_bildlauf(m, ui::farben(), (616, 6, 3, NETZE.3 - 12), inhalt, NETZE.3, oben));
+    }
 }
 
 fn zeichnen(z: &Zustand) {
@@ -134,7 +153,7 @@ fn zeichnen_mit(z: &Zustand, wl: &crate::wlan::Liste) {
             wahl(LAYOUT + 1, (122, 50), "US", "QWERTY", l == Layout::Us);
         }
         Schritt::Wlan => {
-            crate::wlan::zeichnen(wl, (20, 0, 596, FUSS), WLAN_ZEILEN, WLAN);
+            netze_zeichnen(&z.lauf, wl);
             meldung = (&wl.meldung, wl.meldung_ok || wl.meldung.ends_with("..."));
         }
         Schritt::Uhr => {
@@ -149,10 +168,16 @@ fn zeichnen_mit(z: &Zustand, wl: &crate::wlan::Liste) {
             } else {
                 (Zeichen::Hoch, t("Swipe up from the taskbar", "Von der Taskleiste nach oben wischen"), t("shows all open windows", "zeigt alle offenen Fenster"))
             };
+            // (Personalisieren stand schon bei „Wie soll es aussehen?“)
+            let dritter = if thema::oldschool() {
+                (Zeichen::Palette, t("Settings, Personalise", "Einstellungen, Personalisieren"), t("style, colours, icons, wallpaper", "Stil, Farben, Symbole, Hintergrund"))
+            } else {
+                (Zeichen::Zurueck, t("Swipe in from the left edge", "Vom linken Rand nach innen wischen"), t("goes back", "geht zurück"))
+            };
             let tipps = [
                 (Zeichen::Maus, t("Touch and hold", "Länger halten"), t("opens a menu, like a right click", "öffnet ein Menü, wie ein Rechtsklick")),
                 zweiter,
-                (Zeichen::Palette, t("Settings, Personalise", "Einstellungen, Personalisieren"), t("style, colours, icons, wallpaper", "Stil, Farben, Symbole, Hintergrund")),
+                dritter,
             ];
             sys::malen(|m| {
                 for (i, (was, a, b)) in tipps.iter().enumerate() {
@@ -186,6 +211,7 @@ fn zeichnen_mit(z: &Zustand, wl: &crate::wlan::Liste) {
     }
     if z.schritt > 0 {
         ui::knopf_mit(ZURUECK, ZURUECK_LAGE, Art::Normal, Some(Zeichen::Zurueck), t("Back", "Zurück"));
+        sys::zurueck_setzen(ZURUECK);
     }
     let w = match SCHRITTE[z.schritt] {
         Schritt::Fertig => t("Finish", "Fertig"),
@@ -205,24 +231,39 @@ pub fn programm() {
         zeit_geaendert: false,
         logo: crate::shell::logo(64),
         wl: Default::default(),
+        lauf: Default::default(),
         bilder: Kleinbilder::neu(),
         meldung: String::new(),
     };
     let mut wlan_zustand = kern::wlan::zustand();
     let mut dunkel = ui::farben().dunkel;
-    sys::maske(0x07);
+    // Neuzeichnen, Tasten, Knöpfe, Maus (Rollen)
+    sys::maske(0x27);
     loop {
         // WLAN-Schritt: beim ersten Mal Netze suchen, danach den Zustand
         // alle 0,5 s prüfen
         let im_wlan = SCHRITTE[z.schritt] == Schritt::Wlan;
         if im_wlan && !z.wl.gesucht && kern::wlan::vorhanden() {
-            zeichnen(&z);
-            let mut wl = core::mem::take(&mut z.wl);
-            crate::wlan::suchen(&mut wl, &mut |l| zeichnen_mit(&z, l));
-            z.wl = wl;
+            crate::wlan::suchen(&mut z.wl);
             zeichnen(&z);
         }
-        let e = if im_wlan { sys::warte_ereignis_max(50) } else { sys::warte_ereignis() };
+        if crate::wlan::suche_abholen(&mut z.wl) && im_wlan {
+            zeichnen(&z);
+        }
+        let e = match (im_wlan, z.wl.suche.is_some()) {
+            (_, true) => sys::warte_ereignis_max(10),
+            (true, false) => sys::warte_ereignis_max(50),
+            (false, false) => sys::warte_ereignis(),
+        };
+        let s = sys::rollen().1;
+        if s != 0 && im_wlan && !thema::oldschool() && z.lauf.schieben(s, crate::wlan::hoehe(&z.wl), NETZE.3) {
+            let (x, y, w, h) = NETZE;
+            sys::neuzeichnen(3);
+            sys::knoepfe_weg(NETZE);
+            ui::grund((x, y, w + 8, h));
+            netze_zeichnen(&z.lauf, &z.wl);
+            sys::neuzeichnen(2);
+        }
         match e {
             0 if im_wlan => {
                 let neu = kern::wlan::zustand();
@@ -320,7 +361,9 @@ pub fn programm() {
                     Schritt::Aussehen if z.bilder.leer() => z.bilder.laden_erstes(dunkel),
                     _ => {}
                 }
-                zeichnen(&z);
+                if !crate::shell::aussehen_kommt() {
+                    zeichnen(&z);
+                }
             }
             _ => {}
         }

@@ -628,7 +628,7 @@ fn beantworten(v: &mut Verbindung, kopf: &str, schluessel: &str, w: usize, h: us
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, gast: Option<&Gast>, fehler: Option<&str>) {
     sys::neuzeichnen(1);
     let titel = if gast.is_some() { t("Remote control - connected", "Fernbedienung - verbunden") } else { t("Remote control", "Fernbedienung") };
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(titel));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, titel);
     // der Titel aus `fenster` gilt nur beim Öffnen
     sys::titel(titel);
     ui::seite();

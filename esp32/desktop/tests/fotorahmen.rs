@@ -129,7 +129,7 @@ fn bilderrahmen() {
     bis(|| sperre::MODUS.load(Relaxed) == 3, "Always-on: Uhr");
     f.tippen(knopf(2));
     bis(fotorahmen::an, "Always-on: Fotos");
-    assert!(std::fs::read_to_string(intern.join("settings/esp32os.ini")).unwrap().contains("lock=7"));
+    assert!(desktop::konfig::nachsehen(&intern.join("settings/esp32os.ini")).unwrap().contains("lock=7"));
     foto("z79_einstellung");
 
     // Ohne Bilder: Always-on-Uhr auf Schwarz, Licht auf Stufe 1

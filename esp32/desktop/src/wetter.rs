@@ -7,6 +7,9 @@
 //! ohne WLAN. Abruf über `kern::abruf` (Board: HTTPS wie das Update).
 //! Z42: unter den Knöpfen steht, von wann die Messung ist („Stand 14:30“,
 //! Ortszeit des Orts aus `current.time`).
+//! Z118: Tipp auf einen Tag zeigt seinen Verlauf: Temperatur als Kurve,
+//! Regenwahrscheinlichkeit, alle drei Stunden ein Symbol. Blättern mit den
+//! Pfeilen oder durch Wischen. Nicht im Stil „KolibriOS“.
 
 use kern::sprache::t;
 use kern::sys;
@@ -19,6 +22,10 @@ pub const K_ORT: u32 = 2;
 pub const K_NEU: u32 = 3;
 pub const K_ZURUECK: u32 = 4;
 pub const K_TREFFER: u32 = 10;
+/// Tag der Vorschau: K_TAG + Stelle; in seinem Verlauf voriger und nächster.
+pub const K_TAG: u32 = 30;
+pub const K_VORIGER: u32 = 40;
+pub const K_NAECHSTER: u32 = 41;
 
 // ------------------------------------------------------------ JSON (klein)
 
@@ -199,6 +206,17 @@ pub struct Wetter {
     pub stand: Option<String>,
 }
 
+/// Eine Stunde der Vorhersage (Z118).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stunde {
+    pub h: u8,
+    pub temp: f32,
+    pub code: u8,
+    /// Regenwahrscheinlichkeit in Prozent
+    pub regen: u8,
+    pub hell: bool,
+}
+
 /// Prozent-Kodierung für die Suche.
 fn kodiert(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'-' || b == b'.' { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -213,6 +231,11 @@ pub fn wetter_url(o: &Ort) -> String {
         "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5",
         o.lat, o.lon
     )
+}
+
+/// Dasselbe mit den Stunden (die Kachel auf dem Desktop braucht sie nicht).
+pub fn stunden_url(o: &Ort) -> String {
+    wetter_url(o) + "&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
 }
 
 /// Treffer der Ortssuche („Name, Region, Land“).
@@ -241,7 +264,28 @@ pub fn orte_lesen(s: &str) -> Option<Vec<Ort>> {
 
 /// Antwort der Vorhersage lesen.
 pub fn wetter_lesen(s: &str) -> Option<Wetter> {
-    let j = json(s)?;
+    wetter_aus(&json(s)?)
+}
+
+/// Die Stunden des Tages `datum` („JJJJ-MM-TT“); fehlt etwas darin, entfällt
+/// die Stunde.
+pub fn stunden_aus(j: &J, datum: &str) -> Vec<Stunde> {
+    let Some(h) = j.feld("hourly") else { return Vec::new() };
+    let liste = |k: &str| h.feld(k).map_or(&[][..], J::liste);
+    let (zeit, temp, code, regen, hell) = (liste("time"), liste("temperature_2m"), liste("weather_code"), liste("precipitation_probability"), liste("is_day"));
+    let zahl = |v: &[J], i: usize| v.get(i).and_then(J::zahl);
+    zeit.iter()
+        .enumerate()
+        .filter_map(|(i, z)| {
+            let (tag, uhr) = z.text()?.split_once('T')?;
+            let h = uhr.get(..2)?.parse().ok().filter(|h| *h < 24)?;
+            (tag == datum).then_some(())?;
+            Some(Stunde { h, temp: zahl(temp, i)? as f32, code: zahl(code, i)? as u8, regen: zahl(regen, i).unwrap_or(0.0).clamp(0.0, 100.0) as u8, hell: zahl(hell, i) != Some(0.0) })
+        })
+        .collect()
+}
+
+fn wetter_aus(j: &J) -> Option<Wetter> {
     let c = j.feld("current")?;
     let d = j.feld("daily")?;
     // `null` bleibt als None an seiner Stelle (gefiltert rutschten die
@@ -307,6 +351,11 @@ pub fn art_text(code: u32) -> &'static str {
 
 /// Wochentag (0 = Montag) aus „JJJJ-MM-TT“.
 pub fn wochentag(datum: &str) -> Option<usize> {
+    Some((tage_aus(datum)? + 3).rem_euclid(7) as usize)
+}
+
+/// Tage seit 1970 aus „JJJJ-MM-TT“.
+fn tage_aus(datum: &str) -> Option<i64> {
     let mut t = datum.split('-').map(|x| x.parse::<i64>().ok());
     let (j, m, d) = (t.next()??, t.next()??, t.next()??);
     // Tage seit 1970-01-01 (Donnerstag)
@@ -315,8 +364,7 @@ pub fn wochentag(datum: &str) -> Option<usize> {
     let yoe = j2 - era * 400;
     let doy = (153 * m2 + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let tage = era * 146_097 + doe - 719_468;
-    Some(((tage + 3).rem_euclid(7)) as usize)
+    Some(era * 146_097 + doe - 719_468)
 }
 
 fn tagname(i: usize) -> &'static str {
@@ -401,8 +449,8 @@ pub fn z_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code
     // Wolke: dunklere Unterseite, helle Oberseite (im dunklen Design gedämpft)
     let wolke = |z: &mut kern::grafik::Zeichner<'_>, dy: i32, trueb: bool| {
         let (unten, oben) = match (f.dunkel, trueb) {
-            // auf weissen Karten (Stil „Schlicht“) muss sie zu sehen sein
-            (false, false) => (0xA6B9D2, 0xD6E1EF),
+            // auf weissen Karten und hellem Glas muss sie zu sehen sein
+            (false, false) => (0x8E9FB8, 0xC6D1DF),
             (false, true) => (0x8D9AAD, 0xB9C4D3),
             (true, false) => (0x9FB0C8, 0xE6EDF7),
             (true, true) => (0x66748A, 0x93A1B6),
@@ -461,6 +509,109 @@ struct Zustand {
     meldung: Option<String>,
     /// Ortssuche: Treffer zum Antippen
     treffer: Vec<Ort>,
+    /// Z118: Stunden je Tag (wie `Wetter::tage`) und der gezeigte Tag
+    stunden: Vec<Vec<Stunde>>,
+    tag: Option<usize>,
+}
+
+impl Zustand {
+    /// Gibt es den Verlauf dieses Tages?
+    fn hat_verlauf(&self, i: usize) -> bool {
+        self.stunden.get(i).is_some_and(|s| s.len() > 3) && self.wetter.as_ref().is_some_and(|w| i < w.tage.len().min(5))
+    }
+    /// Zum nächsten (1) oder vorigen (−1) Tag; false, wenn es keinen gibt.
+    fn blaettern(&mut self, um: i32) -> bool {
+        let Some(neu) = self.tag.and_then(|t| t.checked_add_signed(um as isize)).filter(|i| self.hat_verlauf(*i)) else { return false };
+        self.tag = Some(neu);
+        sys::uebergang(-24 * um);
+        true
+    }
+}
+
+/// Glatter Verlauf durch die Werte (Catmull-Rom); `t` zählt in Werten.
+fn dazwischen(v: &[Stunde], t: f32) -> f32 {
+    let t = t.clamp(0.0, (v.len() - 1) as f32);
+    let i = (t as usize).min(v.len() - 1);
+    let u = t - i as f32;
+    let w = |d: i32| v[(i as i32 + d).clamp(0, v.len() as i32 - 1) as usize].temp;
+    let (a, b, c, d) = (w(-1), w(0), w(1), w(2));
+    0.5 * (2.0 * b + (c - a) * u + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u + (3.0 * b - a - 3.0 * c + d) * u * u * u)
+}
+
+/// Kurve im Verlauf: links, Breite, höchster und tiefster Punkt; darunter die
+/// Balken für den Regen auf ihrer Grundlinie.
+const VX: i32 = 36;
+const VB: i32 = 518;
+const VOBEN: i32 = 118;
+const VUNTEN: i32 = 164;
+const REGEN_H: i32 = 26;
+const REGEN_Y: i32 = 222;
+
+/// Z118: Verlauf eines Tages.
+fn verlauf_zeichnen(z: &Zustand, tag: usize) {
+    use crate::ui::{self, Schrift, Zeichen};
+    let (Some(wt), Some(st)) = (&z.wetter, z.stunden.get(tag)) else { return };
+    let f = ui::farben();
+    let w = FW - 10;
+    let d = &wt.tage[tag];
+    let titel = tage_aus(&d.datum).map_or_else(String::new, |t| crate::widgets::datum_text(t * 86_400));
+    ui::kopf(K_ZURUECK, &titel);
+    let (kalt, warm) = st.iter().fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s.temp), b.max(s.temp)));
+    let spanne = (warm - kalt).max(3.0);
+    let x_von = |h: f32| VX as f32 + h * VB as f32 / 23.0;
+    // Stelle in der Liste zu einem x: die Stunden fehlen höchstens am Rand
+    let erste = f32::from(st[0].h);
+    let hoehe = |t: f32| VUNTEN as f32 - (dazwischen(st, t) - kalt) / spanne * (VUNTEN - VOBEN) as f32;
+    let y_bei = |x: f32| hoehe((x - VX as f32) * 23.0 / VB as f32 - erste);
+    let jetzt = (tag == 0).then(|| wt.stand.as_ref()).flatten().and_then(|s| Some(s.get(..2)?.parse::<f32>().ok()? + s.get(3..5)?.parse::<f32>().ok()? / 60.0));
+    let kurz = format!("{}, {} / {}", art_text(d.code), temp(d.min), temp(d.max));
+    sys::malen(|m| {
+        ui::z_rechts(m, if tag > 0 { w - 104 } else { w - 60 }, 24, 190, Schrift::Klein, &kurz, f.text2);
+        for (x, was, da) in [(w - 74, Zeichen::Zurueck, tag > 0), (w - 30, Zeichen::Vor, z.hat_verlauf(tag + 1))] {
+            if da {
+                ui::z_rund(m, f, x, 24, 17, was);
+            }
+        }
+        ui::z_karte(m, f, (10, 50, w - 20, 200));
+    });
+    sys::malen(|m| {
+        // Regen als Balken; die höchste Wahrscheinlichkeit steht darüber
+        m.schleier(VX - 8, REGEN_Y, VB + 16, 1, f.text2, 10);
+        for s in st.iter().filter(|s| s.regen > 0) {
+            let (x, h) = (x_von(f32::from(s.h)) as i32, (i32::from(s.regen) * REGEN_H / 100).max(2));
+            ui::z_schleier(m, (x - 6, REGEN_Y - h, 12, h), 3, (0x3A8DF0, 200));
+        }
+        let (von, bis) = (x_von(erste) as i32, x_von(f32::from(st[st.len() - 1].h)) as i32);
+        crate::wlananalyse::z_kurve(m, (von, bis), REGEN_Y - REGEN_H - 4, &y_bei, 0xF0A030, true);
+        if let Some(h) = jetzt {
+            let x = x_von(h.min(23.0));
+            m.schleier(x as i32, 92, 1, REGEN_Y - 92, f.text2, 14);
+            m.scheibe(x as i32, y_bei(x) as i32, 12, 0xFFFFFF);
+            m.scheibe(x as i32, y_bei(x) as i32, 8, kern::thema::akzent());
+        }
+    });
+    sys::malen(|m| {
+        for (i, s) in st.iter().enumerate().filter(|(_, s)| s.h % 3 == 0) {
+            let x = x_von(f32::from(s.h)) as i32;
+            match art(s.code.into()) {
+                Art::Klar if !s.hell => ui::z_zeichen(m, x, 72, 20, Zeichen::Mond, f.text2),
+                Art::Wolkig if !s.hell => z_symbol(m, x - 15, 57, 30, 3),
+                _ => z_symbol(m, x - 15, 57, 30, s.code.into()),
+            }
+            ui::z_mitte(m, x - 25, hoehe(i as f32) as i32 - 14, 50, Schrift::KleinFett, &temp(s.temp.into()), f.text);
+            ui::z_mitte(m, x - 25, 236, 50, Schrift::Klein, &format!("{:02}:00", s.h), f.text2);
+        }
+        if let Some(s) = st.iter().max_by_key(|s| s.regen).filter(|s| s.regen >= 20) {
+            let x = (x_von(f32::from(s.h)) as i32).clamp(VX + 14, VX + VB - 14);
+            ui::z_mitte(m, x - 30, REGEN_Y - REGEN_H * i32::from(s.regen) / 100 - 9, 60, Schrift::Klein, &format!("{} %", s.regen), f.text2);
+        }
+    });
+    if tag > 0 {
+        ui::ziel(K_VORIGER, (w - 96, 2, 44, 44));
+    }
+    if z.hat_verlauf(tag + 1) {
+        ui::ziel(K_NAECHSTER, (w - 52, 2, 44, 44));
+    }
 }
 
 fn temp(v: f64) -> String {
@@ -506,7 +657,7 @@ fn zeichnen(z: &Zustand) {
     use crate::ui::{self, Art as Knopf, Schrift, Zeichen};
     let f = ui::farben();
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | ui::fenstergrund(0xEEF2F7), 0, Some(t("Weather", "Wetter")));
+    sys::fenster_fuellend((FX, FY, FW, FH), ui::fenstergrund(0xEEF2F7), t("Weather", "Wetter"));
     ui::seite();
     let w = FW - 10;
     if !z.treffer.is_empty() {
@@ -520,6 +671,11 @@ fn zeichnen(z: &Zustand) {
     }
     if kern::thema::oldschool() {
         alt_zeichnen(z, w);
+        sys::neuzeichnen(2);
+        return;
+    }
+    if let Some(tag) = z.tag.filter(|i| z.hat_verlauf(*i)) {
+        verlauf_zeichnen(z, tag);
         sys::neuzeichnen(2);
         return;
     }
@@ -557,7 +713,11 @@ fn zeichnen(z: &Zustand) {
             for (i, tag) in tage.iter().enumerate() {
                 let x = 10 + i as i32 * sw;
                 let name = if i == 0 { t("Today", "Heute") } else { wochentag(&tag.datum).map_or("", tagname) };
-                ui::z_mitte(m, x, 150, sw, if i == 0 { Schrift::KleinFett } else { Schrift::Klein }, name, if i == 0 { f.text } else { f.text2 });
+                let (stil, farbe) = if i == 0 { (Schrift::KleinFett, f.text) } else { (Schrift::Klein, f.text2) };
+                ui::z_mitte(m, x, 150, sw, stil, name, farbe);
+                if z.hat_verlauf(i) {
+                    ui::z_zeichen(m, x + sw / 2 + kern::glatt::breite(stil, name) / 2 + 9, 150, 12, Zeichen::Vor, f.text2);
+                }
                 z_symbol(m, x + (sw - 44) / 2, 158, 44, tag.code);
                 let (min, max) = (temp(tag.min), temp(tag.max));
                 ui::z_text(m, x + 12, 218, 40, Schrift::Klein, &min, f.text2);
@@ -569,6 +729,9 @@ fn zeichnen(z: &Zustand) {
                 ui::z_schleier(m, (bx + a, 234, (e - a).max(6), 5), 2, (0xF0A030, 256));
             }
         });
+        for i in (0..tage.len()).filter(|i| z.hat_verlauf(*i)) {
+            ui::ziel(K_TAG + i as u32, (10 + i as i32 * sw + 2, 138, sw - 4, 110));
+        }
     } else if z.meldung.is_none() {
         sys::malen(|m| {
             z_symbol(m, w / 2 - 40, 84, 80, 2);
@@ -600,10 +763,11 @@ fn laden(z: &mut Zustand) {
     let Some(o) = z.ort.clone() else { return };
     z.meldung = Some(t("Loading ...", "Lade ...").to_string());
     zeichnen(z);
-    match kern::abruf::text(&wetter_url(&o)) {
-        Ok((200, s)) => match wetter_lesen(&s) {
-            Some(w) => {
+    match kern::abruf::text(&stunden_url(&o)) {
+        Ok((200, s)) => match json(&s).and_then(|j| wetter_aus(&j).map(|w| (w, j))) {
+            Some((w, j)) => {
                 crate::widgets::wetter_merken(&w);
+                z.stunden = w.tage.iter().map(|t| stunden_aus(&j, &t.datum)).collect();
                 z.wetter = Some(w);
                 z.meldung = None;
             }
@@ -670,7 +834,9 @@ fn ort_aus_argument(a: &str) -> Option<Ort> {
 /// [`ort_aus_argument`], sonst der Ort aus den Einstellungen).
 pub fn programm() {
     let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), ..Default::default() };
-    sys::maske(0x07);
+    sys::maske(0x27);
+    // Wischen im Verlauf: ein Tag je Bewegung
+    let (mut wisch, mut wisch_t, mut fertig) = (0i32, 0u32, false);
     zeichnen(&z);
     if kern::argumente().trim() == "ort" || z.ort.is_none() {
         // erste Suche ohne gespeicherten Ort abgebrochen: nichts anzuzeigen,
@@ -699,7 +865,20 @@ pub fn programm() {
                         zeichnen(&z);
                     }
                     K_ZURUECK => {
+                        if z.treffer.is_empty() && z.tag.take().is_some() {
+                            sys::uebergang(24);
+                        }
                         z.treffer.clear();
+                        zeichnen(&z);
+                    }
+                    K_VORIGER | K_NAECHSTER => {
+                        if z.blaettern(if id == K_VORIGER { -1 } else { 1 }) {
+                            zeichnen(&z);
+                        }
+                    }
+                    i if (K_TAG..K_TAG + 5).contains(&i) && z.hat_verlauf((i - K_TAG) as usize) => {
+                        z.tag = Some((i - K_TAG) as usize);
+                        sys::uebergang(-24);
                         zeichnen(&z);
                     }
                     i if i >= K_TREFFER && ((i - K_TREFFER) as usize) < z.treffer.len() => {
@@ -708,10 +887,29 @@ pub fn programm() {
                         crate::konfig::wetter_ort_setzen(&o);
                         z.ort = Some(o);
                         z.wetter = None;
+                        z.stunden.clear();
                         laden(&mut z);
                         zeichnen(&z);
                     }
                     _ => {}
+                }
+            }
+            6 => {
+                let s = sys::maus(7);
+                let (sx, sy) = ((s >> 16) as i16 as i32, s as i16 as i32);
+                if z.tag.is_none() || !z.treffer.is_empty() || sx == 0 || sx.abs() < sy.abs() {
+                    continue;
+                }
+                let jetzt = sys::zeitzaehler();
+                if jetzt.wrapping_sub(core::mem::replace(&mut wisch_t, jetzt)) > 30 {
+                    (wisch, fertig) = (0, false);
+                }
+                wisch += sx;
+                if !fertig && wisch.abs() >= 5 {
+                    fertig = true;
+                    if z.blaettern(wisch.signum()) {
+                        zeichnen(&z);
+                    }
                 }
             }
             _ => {}
@@ -731,6 +929,25 @@ mod tests {
         for a in ["", "ort", "zeigen:", "zeigen:91:0:X", "zeigen:0:181:X", "zeigen:1:2:", "zeigen:a:2:X", "1:2:X"] {
             assert!(ort_aus_argument(a).is_none(), "{a}");
         }
+    }
+
+    /// Z118: Stunden eines Tages, auch mit Lücken; die Kurve geht durch die
+    /// Werte.
+    #[test]
+    fn stunden_eines_tages() {
+        let j = json(
+            r#"{"hourly":{"time":["2026-11-25T22:00","2026-11-25T23:00","2026-11-26T00:00","2026-11-26T01:00","2026-11-26T02:00"],"temperature_2m":[3.0,2.5,2.0,null,1.0],"weather_code":[0,1,61,61,3],"precipitation_probability":[0,5,80,90,null],"is_day":[0,0,0,0,1]}}"#,
+        )
+        .unwrap();
+        let v = stunden_aus(&j, "2026-11-26");
+        assert_eq!(v, [Stunde { h: 0, temp: 2.0, code: 61, regen: 80, hell: false }, Stunde { h: 2, temp: 1.0, code: 3, regen: 0, hell: true }]);
+        assert_eq!(stunden_aus(&j, "2026-11-25").len(), 2);
+        assert!(stunden_aus(&j, "2026-11-27").is_empty() && stunden_aus(&J::Null, "2026-11-25").is_empty());
+        let v: Vec<Stunde> = [1.0f32, 4.0, 2.0].iter().map(|&temp| Stunde { h: 0, temp, code: 0, regen: 0, hell: true }).collect();
+        assert_eq!([0.0, 1.0, 2.0, 9.0, -1.0].map(|t| dazwischen(&v, t)), [1.0, 4.0, 2.0, 2.0, 1.0]);
+        assert!((2.0..4.0).contains(&dazwischen(&v, 0.5)));
+        let o = Ort { name: "Bern".into(), lat: 46.948, lon: 7.4474 };
+        assert!(stunden_url(&o).starts_with(&wetter_url(&o)));
     }
 
     #[test]

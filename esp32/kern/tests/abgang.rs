@@ -3,6 +3,7 @@
 //! beiden Puffern genau das Bild ohne Animation, und der Speicher ist frei.
 
 use kern::fenster::{self, BEWEGUNG};
+use kern::grafik::{Clip, Puffer};
 use kern::sys::{self, Schirm};
 use kern::{KernAlloc, ProgrammEintrag, thema};
 use std::sync::atomic::Ordering::SeqCst;
@@ -49,6 +50,13 @@ fn verlauf(schirm: &mut Schirm, ms: u64) -> Vec<u32> {
     let (t, mut v) = (Instant::now(), Vec::new());
     while t.elapsed() < Duration::from_millis(ms) {
         if let Some(i) = schirm.aktualisieren() {
+            // Z123: in Streifen genau dasselbe wie am Stück
+            let (mut ganz, mut streifen) = (Puffer::neu(640, 360, 1), Puffer::neu(640, 360, 2));
+            fenster::mit_welt(|w| {
+                w.komponieren(&mut ganz);
+                w.komponieren_streifen(&mut streifen, Clip { x0: 0, y0: 0, x1: 640, y1: 360 });
+            });
+            assert!(ganz.px == streifen.px, "Streifen passen nicht zusammen");
             let c = kern::grafik::von565(schirm.puffer[i].px[100 * 640 + 250]);
             if v.last() != Some(&c) {
                 v.push(c);

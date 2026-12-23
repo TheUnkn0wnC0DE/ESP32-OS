@@ -4,7 +4,7 @@
 //! speichern und die PNG-Datei zurücklesen.
 
 use desktop::gesten::Gesten;
-use desktop::malen::{FX, FY, K_FARBE, K_FUELLEN, K_NEU, K_PALETTE, K_RADIERER, K_SPEICHERN, K_STAERKE, K_STIFT, K_ZURUECK, LX, LY, zuletzt};
+use desktop::malen::{FX, FY, K_FARBE, K_FUELLEN, K_NEU, K_PALETTE, K_RADIERER, K_SPEICHERN, K_STAERKE, K_STIFT, K_ZURUECK, LX, LY, STAERKEN, zuletzt};
 use kern::{KernAlloc, sys};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -90,6 +90,24 @@ fn malen_strich_und_speichern() {
     assert!(nah(AX + LX + 250, y0 + 20, 0xFFFFFF), "neben dem Strich weiss");
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/erwartet");
     desktop::bild_schreiben(&dir.join("malen.png"), &spatz::image::encode_png(w, h, &px));
+    // Nur die Leiste neu gezeichnet: dasselbe Bild wie das ganze Fenster
+    // neu (Palette auf und wieder zu)
+    knopf(&mut g, &mut t, K_STAERKE);
+    std::thread::sleep(Duration::from_millis(300));
+    let teil = sys::foto().2;
+    knopf(&mut g, &mut t, K_PALETTE);
+    std::thread::sleep(Duration::from_millis(300));
+    let offen = sys::foto().2;
+    knopf(&mut g, &mut t, K_PALETTE);
+    std::thread::sleep(Duration::from_millis(300));
+    let ganz = sys::foto().2;
+    // (nur der Inhalt: der gemerkte Rahmen weicht um eine Farbstufe ab)
+    let anders = |a: &[u32]| (AY..AY + LY + desktop::malen::LH).flat_map(|y| (AX..AX + desktop::malen::LW).map(move |x| (x, y))).filter(|(x, y)| a[(y * w as i32 + x) as usize] != ganz[(y * w as i32 + x) as usize]).count();
+    assert!(anders(&offen) > 1000, "Palette war zu sehen");
+    assert_eq!(anders(&teil), 0, "Leiste allein anders als das ganze Fenster");
+    for _ in 1..STAERKEN.len() {
+        knopf(&mut g, &mut t, K_STAERKE);
+    }
     // Strich über den unteren Rand hinaus (Loslassen über der Taskleiste,
     // kommt bei Malen nicht an – Review 18.12.)
     knopf(&mut g, &mut t, K_FARBE + 5);

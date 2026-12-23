@@ -341,7 +341,7 @@ fn fernbedienung() {
         kern::fenster::mit_welt(|w| {
             let mut r = 1u32;
             for f in w.slots.iter_mut().flatten().filter_map(|f| f.fenster.as_mut()) {
-                for p in f.buf.px.iter_mut() {
+                for p in f.bild().px.iter_mut() {
                     r ^= r << 13;
                     r ^= r >> 17;
                     r ^= r << 5;

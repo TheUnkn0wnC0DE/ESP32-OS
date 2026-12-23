@@ -918,10 +918,16 @@ fn figurbild(typ: i8, g: i32) -> Figurbild {
     // Randstärke in Bildpunkten
     let rand = (1.05 / mass).max(1.0);
     for y in 0..g {
+        let mut weiter = 0;
         for x in 0..g {
+            if x < weiter {
+                continue;
+            }
             let (fx, fy) = ((x as f32 + 0.5) * mass, (y as f32 + 0.5) * mass);
             let d = abstand_aller(form.umriss, fx, fy) / mass;
             if d >= rand + 0.5 {
+                // so weit nach rechts ist sicher auch noch nichts
+                weiter = x + 1 + (d - rand - 0.5) as i32;
                 continue;
             }
             let voll = |v: f32| v.clamp(0.0, 1.0);
@@ -1233,7 +1239,7 @@ fn umwandlung_zeichnen(z: &Zustand) {
 
 fn zeichnen(z: &Zustand) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Chess", "Schach")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Chess", "Schach"));
     ui::seite();
     rand_zeichnen(z);
     brett_zeichnen(z);
@@ -1568,6 +1574,15 @@ mod tests {
                 }
             }
             assert!((0..6).all(|a| (0..a).all(|b| alle[a].lagen[1] != alle[b].lagen[1])));
+            // beim Überspringen leerer Punkte ging keiner verloren
+            let mass = 30.0 / g as f32;
+            for (form, b) in FORMEN.iter().zip(&alle) {
+                for p in 0..g * g {
+                    let d = abstand_aller(form.umriss, ((p % g) as f32 + 0.5) * mass, ((p / g) as f32 + 0.5) * mass) / mass;
+                    let soll = ((0.5 - d + (1.05 / mass).max(1.0)).clamp(0.0, 1.0) * 15.0 + 0.5) as u8;
+                    assert_eq!(b.lagen[0][(p / g) as usize * zb + (p % g) as usize / 2] >> (4 * (p % g & 1)) & 15, soll);
+                }
+            }
         }
     }
 

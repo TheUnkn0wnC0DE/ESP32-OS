@@ -1,8 +1,8 @@
 //! ESP32-OS (Z86): Verkleinerte Bilder anderer Fenster im eigenen Fenster –
-//! für die App-Übersicht. Nichts wird kopiert: gezeichnet wird unter der
-//! Kernsperre direkt aus dem Puffer des anderen Fensters.
+//! für die App-Übersicht. Nichts wird kopiert: gezeichnet wird direkt aus dem
+//! Bild des anderen Fensters, gesperrt ist dabei nur dieses und das eigene.
 
-use crate::fenster::Welt;
+use crate::fenster::Bild as Fensterbild;
 use crate::grafik::{Puffer, Zeichner, eckendeckung, mischen565};
 
 type Lage = (i32, i32, i32, i32);
@@ -19,28 +19,41 @@ pub struct Bild {
 }
 
 /// Zeichnet andere Fenster ([`malen`]).
-pub struct Fenstermaler<'a> {
-    welt: &'a Welt,
+pub struct Fenstermaler {
+    /// Slot, Bild und Luft um den Umriss aller anderen Fenster
+    bilder: Vec<(usize, Fensterbild, i32)>,
 }
 
-impl Fenstermaler<'_> {
+impl Fenstermaler {
     pub fn bild(&self, z: &mut Zeichner<'_>, b: Bild) {
-        let Some(f) = self.welt.slots.get(b.slot).and_then(|f| f.as_ref()).and_then(|f| f.fenster.as_ref()).filter(|f| !f.buf.px.is_empty()) else { return };
-        let luft = f.umriss(self.welt.w).luft;
-        verkleinert(z, &f.buf, luft, b);
+        let Some((_, bild, luft)) = self.bilder.iter().find(|f| f.0 == b.slot) else { return };
+        let q = bild.lock().unwrap_or_else(|e| e.into_inner());
+        if !q.px.is_empty() {
+            verkleinert(z, &q, *luft, b);
+        }
     }
 }
 
 /// Zeichnen wie [`crate::sys::malen`], dazu die Bilder der anderen Fenster.
-pub fn malen<R>(f: impl FnOnce(&mut Zeichner<'_>, &Fenstermaler<'_>) -> R) -> Option<R> {
-    crate::sys::mit_eigenem(|w, s| {
-        let eigen = w.slots[s].as_mut()?.fenster.as_mut()?;
-        // solange fehlt der eigene Puffer – die Welt ist gesperrt, niemand
-        // sieht das
-        let mut buf = std::mem::replace(&mut eigen.buf, Puffer { w: 0, h: 0, px: Vec::new() });
-        let r = f(&mut Zeichner::neu(&mut buf), &Fenstermaler { welt: w });
-        w.slots[s].as_mut()?.fenster.as_mut()?.buf = buf;
-        w.markiere_fenster(s);
+pub fn malen<R>(f: impl FnOnce(&mut Zeichner<'_>, &Fenstermaler) -> R) -> Option<R> {
+    crate::pinsel::weg();
+    crate::prozess::kern_abschnitt(|| {
+        let (eigen, maler) = crate::sys::mit_eigenem(|w, s| {
+            let schirm = w.w;
+            let andere = w.slots.iter().enumerate().filter(|&(i, _)| i != s);
+            let bilder = andere.filter_map(|(i, f)| f.as_ref()?.fenster.as_ref().map(|f| (i, f.buf.clone(), f.umriss(schirm).luft))).collect();
+            Some((w.slots[s].as_ref()?.fenster.as_ref()?.buf.clone(), Fenstermaler { bilder }))
+        })?;
+        // (Welt frei; niemand sonst hält zwei Bilder zugleich)
+        let r = f(&mut Zeichner::neu(&mut eigen.lock().unwrap_or_else(|e| e.into_inner())), &maler);
+        crate::sys::mit_eigenem(|w, s| {
+            w.markiere_fenster(s);
+            w.rahmen_nachholen(s);
+            // Wurde eines der anderen inzwischen aktiv, kam sein Rahmen nicht
+            // an das gesperrte Bild; sein Programm zeichnet vielleicht nie
+            (0..w.slots.len()).for_each(|i| w.rahmen_nachholen(i));
+            Some(())
+        });
         Some(r)
     })
 }

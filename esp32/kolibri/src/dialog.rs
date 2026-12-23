@@ -31,7 +31,22 @@ const KNOPF_RUNTER: u32 = 5;
 pub const KNOPF_ELTERN: u32 = 6;
 pub const KNOPF_EINTRAG: u32 = 100;
 
-fn eintraege(pfad: &str) -> Vec<(String, bool)> {
+/// Endungen von Bildern und PDF-Dateien für [`datei_waehlen`].
+pub const BILDER: &[&str] = &["jpg", "jpeg", "png", "gif", "bmp"];
+pub const PDF: &[&str] = &["pdf"];
+
+/// Ordner und Dateien mit einer der `endungen` (leer: alle); dazu, ob
+/// deshalb etwas fehlt.
+fn eintraege(pfad: &str, endungen: &[&str]) -> (Vec<(String, bool)>, bool) {
+    let mut v = alle_eintraege(pfad);
+    let n = v.len();
+    let passt = |name: &str| name.rsplit_once('.').is_some_and(|(_, e)| endungen.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    v.retain(|(name, ordner)| *ordner || endungen.is_empty() || passt(name));
+    let fehlt = v.len() < n;
+    (v, fehlt)
+}
+
+fn alle_eintraege(pfad: &str) -> Vec<(String, bool)> {
     let mut v = Vec::new();
     let mut start = 0;
     loop {
@@ -66,6 +81,20 @@ fn ordnername(pfad: &str) -> &str {
     }
 }
 
+/// Weg bis zum Ordner, ohne ihn selbst: „SD-Karte / Fotos“; leer beim
+/// Laufwerk. Andere Orte zeigen ihren Pfad.
+pub fn weg_dorthin(pfad: &str) -> String {
+    let p = pfad.trim_matches('/');
+    let Some((geraet, rest)) = ["sd0/1", "rd/1"].iter().find_map(|g| p.strip_prefix(g).map(|r| (*g, r.trim_matches('/')))) else {
+        return if p.contains('/') { pfad.to_string() } else { String::new() };
+    };
+    match rest.rsplit_once('/') {
+        _ if rest.is_empty() => String::new(),
+        Some((davor, _)) => format!("{} / {}", ordnername(geraet), davor.replace('/', " / ")),
+        None => ordnername(geraet).to_string(),
+    }
+}
+
 fn eltern(p: &str) -> String {
     let t = datei::normalisieren(p, "/");
     format!("/{}", t[..t.len().saturating_sub(1)].join("/"))
@@ -86,6 +115,18 @@ pub fn zeichen_von(name: &str, ordner: bool) -> Zeichen {
 /// Datei-Dialog (blockiert, bis gewählt oder abgebrochen). Liefert den
 /// vollständigen KolibriOS-Pfad.
 pub fn datei_dialog(modus: Modus, start: &str, name: &str, groesse: (u32, u32), lage: (u32, u32)) -> Option<String> {
+    dialog(modus, start, name, groesse, lage, &[])
+}
+
+/// Datei mit einer der `endungen` wählen – ab der SD-Karte, ohne Karte ab dem
+/// internen Speicher. `lage`: Ecke im Stil „KolibriOS“; dort stehen wie früher
+/// alle Dateien in der Liste.
+pub fn datei_waehlen(endungen: &'static [&'static str], lage: (u32, u32)) -> Option<String> {
+    let start = if datei::speicherplatz("/sd0/1").is_some() { "/sd0/1" } else { "/rd/1" };
+    dialog(Modus::Oeffnen, start, "", (420, 300), lage, if kern::thema::oldschool() { &[] } else { endungen })
+}
+
+fn dialog(modus: Modus, start: &str, name: &str, groesse: (u32, u32), lage: (u32, u32), endungen: &'static [&'static str]) -> Option<String> {
     let ergebnis: Arc<Mutex<Option<Option<String>>>> = Arc::new(Mutex::new(None));
     let e2 = ergebnis.clone();
     let start = if start.is_empty() { "/sys".to_string() } else { start.to_string() };
@@ -93,7 +134,8 @@ pub fn datei_dialog(modus: Modus, start: &str, name: &str, groesse: (u32, u32), 
     let tid = sys::faden(
         128,
         Box::new(move || {
-            let r = dialog_lauf(modus, start, name, groesse, lage);
+            sys::rueckfrage();
+            let r = dialog_lauf(modus, start, name, groesse, lage, endungen);
             *e2.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
         }),
     );
@@ -108,8 +150,28 @@ pub fn datei_dialog(modus: Modus, start: &str, name: &str, groesse: (u32, u32), 
     }
 }
 
-fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32), lage: (u32, u32)) -> Option<String> {
-    let (w, h) = (groesse.0.max(300) as i32, groesse.1.max(240) as i32);
+/// Farben eines Eingabefelds nach dem Design von jetzt (es kann wechseln,
+/// solange der Dialog offen ist).
+pub fn feldfarben(feld: &mut EditBox) {
+    let (f, akzent) = (ui::farben(), kern::thema::akzent());
+    feld.color = f.flaeche;
+    feld.shift_color = kern::thema::misch(f.flaeche, akzent, 90);
+    feld.focus_border_color = akzent;
+    feld.blur_border_color = f.text3;
+    // 0x30: UTF-8 (Z21; cp866 machte Umlaute im Namen zu Ersatzzeichen)
+    feld.text_color = 0x3000_0000 | f.text;
+}
+
+fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32), lage: (u32, u32), endungen: &[&str]) -> Option<String> {
+    let (mut w, mut h) = (groesse.0.max(300) as i32, groesse.1.max(240) as i32);
+    let mut lage = (lage.0 as i32, lage.1 as i32);
+    if !kern::thema::oldschool() {
+        // mitten auf der Arbeitsfläche, mit Platz für lange Namen
+        let (x, y) = sys::stil(5, 0, 0, &mut []);
+        let (l, r, o, u) = ((x >> 16) as i32, (x & 0xFFFF) as i32, (y >> 16) as i32, (y & 0xFFFF) as i32);
+        (w, h) = (w.max(480).min(r - l + 1), h.max(304).min(u - o + 1));
+        lage = (l + (r - l + 1 - w) / 2, o + (u - o + 1 - h) / 2);
+    }
     let titel = match modus {
         Modus::Oeffnen => kern::sprache::t("Open file", "Datei öffnen"),
         Modus::Speichern => kern::sprache::t("Save file", "Datei speichern"),
@@ -120,11 +182,12 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         width: (w - 20) as u32,
         left: 5,
         top: 0,
-        color: ui::farben().flaeche,
-        shift_color: kern::thema::misch(ui::farben().flaeche, kern::thema::akzent(), 90),
-        focus_border_color: kern::thema::akzent(),
-        blur_border_color: ui::farben().text3,
-        text_color: 0x3000_0000 | ui::farben().text, // Z21: UTF-8 (cp866 machte Umlaute im Namen zu Ersatzzeichen)
+        // (die Farben vor jedem Zeichnen, siehe `feldfarben`)
+        color: 0,
+        shift_color: 0,
+        focus_border_color: 0,
+        blur_border_color: 0,
+        text_color: 0,
         max: 255,
         text: namenpuffer.as_mut_ptr(),
         mouse_variable: core::ptr::null_mut(),
@@ -142,7 +205,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
     crate::boxlib::edit_box_set_text(&mut feld, name.as_bytes());
     // eigene Farben für das Eingabefeld (schon passend zum Design)
     sys::hell_bleiben();
-    let mut liste = eintraege(&pfad);
+    let (mut liste, mut fehlt) = eintraege(&pfad, endungen);
     let mut lauf = Bildlauf::default();
     sys::maske(0x27);
     loop {
@@ -160,10 +223,11 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         // früher ganze Zeilen, daneben die Knöpfe zum Blättern
         let zeilen = ((hoch - 4 - ALT_ZEILE - fuss) / ALT_ZEILE).max(1);
         let sicht: Lage = if alt { (4, 4 + ALT_ZEILE, b - 50, zeilen * ALT_ZEILE) } else { (6, 46, b - 12, hoch - 46 - fuss) };
-        let zeichnen = |liste: &[(String, bool)], lauf: Bildlauf, pfad: &str, feld: &mut EditBox| {
+        let zeichnen = |liste: &[(String, bool)], fehlt: bool, lauf: Bildlauf, pfad: &str, feld: &mut EditBox| {
             let f = ui::farben();
+            feldfarben(feld);
             sys::neuzeichnen(1);
-            sys::fenster(lage.0 << 16 | (w - 1) as u32, lage.1 << 16 | (h - 1) as u32, 0x33 << 24 | ui::dialoggrund(), 0, Some(titel));
+            sys::fenster((lage.0 as u32) << 16 | (w - 1) as u32, (lage.1 as u32) << 16 | (h - 1) as u32, 0x33 << 24 | ui::dialoggrund(), 0, Some(titel));
             if alt {
                 alt_zeichnen(liste, lauf, pfad, sicht, b);
                 if speichern {
@@ -181,13 +245,16 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
             ui::seite();
             let oberst = eltern(pfad) == pfad || pfad.len() <= 1;
             ui::knopf_mit(KNOPF_ELTERN, (6, 2, 44, 38), if oberst { Art::Aus } else { Art::Normal }, Some(Zeichen::Zurueck), "");
+            sys::zurueck_setzen(if oberst { 0 } else { KNOPF_ELTERN });
             // das Ende des Pfads ist das Wichtige
-            let name = ordnername(pfad);
-            ui::text(60, 13, b - 70, Schrift::TextFett, name, f.text);
-            ui::text(60, 31, b - 70, Schrift::Klein, pfad, f.text2);
+            let (name, weg) = (ordnername(pfad), weg_dorthin(pfad));
+            ui::text(60, if weg.is_empty() { 21 } else { 13 }, b - 70, Schrift::TextFett, name, f.text);
+            ui::text(60, 31, b - 70, Schrift::Klein, &weg, f.text2);
+            let kanten = ui::Kanten::merken(sicht, lauf.oben, liste.len() as i32 * ZEILE);
             sys::malbereich(Some(sicht));
             for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
                 let (n, ordner) = &liste[i];
+                let n = &kern::glatt::kuerzen_mitte(Schrift::Text, n, b - 80);
                 let y = sicht.1 + y;
                 sys::malen(|z| {
                     ui::z_zeichen(z, 24, y + ZEILE / 2, 20, zeichen_von(n, *ordner), if *ordner { kern::thema::akzent_text() } else { f.text2 });
@@ -198,12 +265,14 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     ui::z_linie(z, f, 46, y + ZEILE - 1, b - 64);
                 });
             }
+            kanten.malen();
             sys::malbereich(None);
             for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
                 ui::ziel_in(KNOPF_EINTRAG + i as u32, (sicht.0, sicht.1 + y, sicht.2 - 8, ZEILE - 1), sicht);
             }
             if liste.is_empty() {
-                ui::mitte(6, sicht.1 + sicht.3 / 2, b - 12, Schrift::Text, sp("Empty folder", "Leerer Ordner"), f.text2);
+                let text = if fehlt { sp("No matching files here", "Keine passenden Dateien hier") } else { sp("Empty folder", "Leerer Ordner") };
+                ui::mitte(6, sicht.1 + sicht.3 / 2, b - 12, Schrift::Text, text, f.text2);
             }
             sys::malen(|z| ui::z_bildlauf(z, f, (b - 9, sicht.1 + 4, 4, sicht.3 - 8), liste.len() as i32 * ZEILE, sicht.3, lauf.oben));
             if modus == Modus::Speichern {
@@ -222,7 +291,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
             sys::neuzeichnen(2);
         };
         match sys::warte_ereignis() {
-            1 => zeichnen(&liste, lauf, &pfad, &mut feld),
+            1 => zeichnen(&liste, fehlt, lauf, &pfad, &mut feld),
             2 => {
                 let k = sys::taste();
                 if modus == Modus::Speichern {
@@ -233,12 +302,12 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                 if modus == Modus::Speichern {
                     edit_box_mouse(&mut feld);
                 }
-                let s = sys::maus(7) as i16 as i32;
-                let inhalt = liste.len() as i32 * zeile_h;
                 // im Stil „KolibriOS“ zeilenweise
-                let bewegt = if alt { lauf.setzen((lauf.oben / ALT_ZEILE + s.signum() * 3) * ALT_ZEILE, inhalt, sicht.3) } else { lauf.rollen(s, inhalt, sicht.3) };
+                let s = if alt { sys::maus(7) as i16 as i32 } else { sys::rollen().1 };
+                let inhalt = liste.len() as i32 * zeile_h;
+                let bewegt = if alt { lauf.setzen((lauf.oben / ALT_ZEILE + s.signum() * 3) * ALT_ZEILE, inhalt, sicht.3) } else { lauf.schieben(s, inhalt, sicht.3) };
                 if s != 0 && bewegt {
-                    zeichnen(&liste, lauf, &pfad, &mut feld);
+                    zeichnen(&liste, fehlt, lauf, &pfad, &mut feld);
                 }
             }
             3 => {
@@ -259,7 +328,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     }
                     KNOPF_ELTERN => {
                         pfad = eltern(&pfad);
-                        liste = eintraege(&pfad);
+                        (liste, fehlt) = eintraege(&pfad, endungen);
                         lauf = Bildlauf::default();
                     }
                     id if id >= KNOPF_EINTRAG => {
@@ -267,7 +336,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                             let ganz = format!("{}/{}", pfad.trim_end_matches('/'), n);
                             if ordner {
                                 pfad = ganz;
-                                liste = eintraege(&pfad);
+                                (liste, fehlt) = eintraege(&pfad, endungen);
                                 lauf = Bildlauf::default();
                             } else if modus == Modus::Oeffnen {
                                 return Some(ganz);
@@ -278,7 +347,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     }
                     _ => {}
                 }
-                zeichnen(&liste, lauf, &pfad, &mut feld);
+                zeichnen(&liste, fehlt, lauf, &pfad, &mut feld);
             }
             _ => {}
         }
@@ -460,7 +529,12 @@ fn farben() -> Vec<u32> {
 pub fn farb_dialog(lage: (u32, u32)) -> Option<u32> {
     let ergebnis: Arc<Mutex<Option<Option<u32>>>> = Arc::new(Mutex::new(None));
     let e2 = ergebnis.clone();
-    if sys::faden(64, Box::new(move || *e2.lock().unwrap_or_else(|e| e.into_inner()) = Some(farb_lauf(lage)))) < 0 {
+    let lauf = move || {
+        sys::rueckfrage();
+        let r = farb_lauf(lage);
+        *e2.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    };
+    if sys::faden(64, Box::new(lauf)) < 0 {
         return None;
     }
     loop {
@@ -620,5 +694,38 @@ mod c {
             }
             None => d.status = 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weg_statt_geraetepfad() {
+        assert_eq!(weg_dorthin("/sd0/1"), "");
+        assert_eq!(weg_dorthin("/sys"), "");
+        assert_eq!(weg_dorthin("/sd0/1/Fotos"), sp("SD card", "SD-Karte"));
+        assert_eq!(weg_dorthin("/rd/1/a/b/c"), format!("{} / a / b", sp("Internal", "Intern")));
+        // unbekannte Geräte zeigen ihren Pfad
+        assert_eq!(weg_dorthin("/hd0/1/x"), "/hd0/1/x");
+    }
+
+    #[test]
+    fn nur_passende_dateien() {
+        let d = std::env::temp_dir().join(format!("dialogfilter_{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Ordner")).unwrap();
+        for n in ["a.JPG", "b.txt", "c.png", "ohne"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        datei::einhaengen("sys", &d);
+        let namen = |e: &[&str]| {
+            let (v, fehlt) = eintraege("/sys", e);
+            (v.into_iter().map(|(n, _)| n).collect::<Vec<_>>().join(" "), fehlt)
+        };
+        assert_eq!(namen(&[]), ("Ordner a.JPG b.txt c.png ohne".to_string(), false));
+        assert_eq!(namen(BILDER), ("Ordner a.JPG c.png".to_string(), true));
+        assert_eq!(namen(PDF), ("Ordner".to_string(), true));
+        let _ = std::fs::remove_dir_all(d);
     }
 }

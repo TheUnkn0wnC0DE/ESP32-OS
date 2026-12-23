@@ -89,6 +89,22 @@ pub extern "C" fn ns_aussehen_stand() -> u32 {
     teile.iter().fold(1, |h: u32, t| h.wrapping_mul(31).wrapping_add(*t)) | 1 << 31
 }
 
+/// Z100: Knopf-Kennung fürs Wischen vom linken Rand (Ereignis 3 in
+/// c/flaeche_esp32os.c tippt dann auf „Zurück“ der Werkzeugleiste).
+const K_ZURUECK: u32 = 90;
+static ZURUECK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Gibt es eine Seite zurück? `an` < 0: noch einmal melden (nach 12.1 ist es
+/// vergessen).
+#[unsafe(no_mangle)]
+pub extern "C" fn ns_zurueck_melden(an: i32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    if an >= 0 {
+        ZURUECK.store(an > 0, Relaxed);
+    }
+    kern::sys::zurueck_setzen(if ZURUECK.load(Relaxed) { K_ZURUECK } else { 0 });
+}
+
 /// Dunkles Design (für die eigenen Seiten des Browsers)?
 #[unsafe(no_mangle)]
 pub extern "C" fn ns_dunkel() -> bool {

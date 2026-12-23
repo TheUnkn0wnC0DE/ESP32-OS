@@ -111,13 +111,49 @@ pub(crate) fn programmfenster(eigen: u32) -> Vec<kern::fenster::FensterInfo> {
     let mut liste: Vec<_> =
         sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@') && !dienste.contains(&f.pid)).collect();
     liste.sort_by_key(|f| (f.pid, f.tid));
+    // Z116: Rückfragen und Dialoge sind Fenster desselben Programms – ein
+    // Eintrag genügt (im Stil „KolibriOS“ wie dort je Fenster einer)
+    if !kern::thema::oldschool() {
+        liste.dedup_by(|b, a| {
+            let gleich = a.pid == b.pid;
+            if gleich {
+                a.aktiv |= b.aktiv;
+                a.minimiert &= b.minimiert;
+            }
+            gleich
+        });
+    }
     liste
+}
+
+/// Die Fenster, für die der Eintrag von `slot` steht, das unterste zuerst.
+fn zusammen(slot: usize) -> Vec<kern::fenster::FensterInfo> {
+    let mut alle = sys::fenster_liste();
+    let Some(pid) = alle.iter().find(|f| f.slot == slot).map(|f| f.pid) else { return Vec::new() };
+    alle.retain(|f| if kern::thema::oldschool() { f.slot == slot } else { f.pid == pid && f.ebene == 0 });
+    alle.sort_by_key(|f| f.tid);
+    alle
+}
+
+/// Das Programm mit dem Fenster `slot` nach vorne holen, samt Rückfrage.
+pub(crate) fn fenster_nach_vorn(slot: usize) {
+    zusammen(slot).iter().for_each(|f| _ = sys::minimieren(2, f.slot as u32));
+}
+
+/// Das Programm mit dem Fenster `slot` schliessen: eine offene Rückfrage
+/// zuerst, sonst bemerkte es den Druck erst nach ihr.
+pub(crate) fn schliessen(slot: usize) {
+    zusammen(slot).iter().rev().for_each(|f| _ = kern::fenster::knopf_druecken_in(f.slot, 1));
 }
 
 /// Symbol des Programms `pid`.
 pub(crate) fn symbol_von(pid: u32) -> usize {
     let programme = kern::liste();
-    let name = programme.iter().find(|p| p.pid == pid).map_or("", |p| p.name);
+    symbol_des(programme.iter().find(|p| p.pid == pid).map_or("", |p| p.name))
+}
+
+/// Symbol des Programms `name`.
+pub(crate) fn symbol_des(name: &str) -> usize {
     let anw: Vec<Anwendung> = shell::anwendungen();
     anw.iter().find(|a| a.programm == name).map_or_else(|| ohne_eintrag(name), |a| a.symbol)
 }
@@ -134,10 +170,19 @@ fn ohne_eintrag(name: &str) -> usize {
     }
 }
 
+/// Gemerkte Symbole begrenzen: Sind es viele, bleiben nur die `noetig`en.
+/// Dauerprobe 23.12.: Die Leiste hob das Symbol jedes je geöffneten Programms
+/// auf; nach etwa 35 verschiedenen war ihr Heap voll, und sie stürzte ab.
+pub(crate) fn aufraeumen(symbole: &mut Vec<(usize, Rgba)>, noetig: impl Fn(usize) -> bool) {
+    if symbole.len() > 12 {
+        symbole.retain(|(i, _)| noetig(*i));
+    }
+}
+
 /// Zeichnet die Leiste; liefert alle Fenster der Liste und die Slots der
 /// Fenster ohne eigenen Eintrag (hinter „+N“).
 /// `symbole`: schon vergrösserte Programmsymbole (Index, Bild) im Heap der
-/// Taskleiste – höchstens eines je Programm.
+/// Taskleiste, siehe [`aufraeumen`].
 fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel: bool) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
     if kern::thema::oldschool() {
         return crate::alt::leiste_zeichnen(w, y0, eigen, symbole);
@@ -147,14 +192,6 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
     let k = k.as_deref();
     let schirm = (0, y0);
     let liste = programmfenster(eigen);
-    let mut bild = |i: usize| match symbole.iter().position(|(n, _)| *n == i) {
-        Some(p) => p,
-        None => {
-            // Startknopf: Logo von ESP32-OS (LOGO, im dunklen Design LOGO + 1)
-            symbole.push((i, if i >= LOGO { shell::logo(SYMBOL as u32) } else { crate::symbole::ohne_platte(i, SYMBOL) }));
-            symbole.len() - 1
-        }
-    };
     let akku = crate::konfig::AKKU.load(Relaxed);
     let wlan = wlan_stand();
     let r = rechts(w, akku <= 100, wlan != 0);
@@ -167,8 +204,18 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
     // Z85: dazwischen steht die Glas-Insel
     let links = KAPSEL_X + if felder > 0 { felder as i32 * FELD + 10 } else { 0 };
     crate::insel::FREI.store((links as u32) << 16 | (r.x - 6) as u32, Relaxed);
+    let mut eintraege: Vec<usize> = liste.iter().take(sichtbar).map(|f| symbol_von(f.pid)).collect();
+    aufraeumen(symbole, |i| i >= LOGO || eintraege.contains(&i));
+    let mut bild = |i: usize| match symbole.iter().position(|(n, _)| *n == i) {
+        Some(p) => p,
+        None => {
+            // Startknopf: Logo von ESP32-OS (LOGO, im dunklen Design LOGO + 1)
+            symbole.push((i, if i >= LOGO { shell::logo(SYMBOL as u32) } else { crate::symbole::ohne_platte(i, SYMBOL) }));
+            symbole.len() - 1
+        }
+    };
     let start = bild(LOGO + usize::from(f.dunkel));
-    let eintraege: Vec<usize> = liste.iter().take(sichtbar).map(|f| bild(symbol_von(f.pid))).collect();
+    eintraege.iter_mut().for_each(|e| *e = bild(*e));
     let bcd = |v: u32| (v >> 4) * 10 + (v & 15);
     let zeit = sys::uhrzeit();
     let uhr = format!("{:02}:{:02}", bcd(zeit & 0xFF), bcd(zeit >> 8 & 0xFF));
@@ -270,6 +317,33 @@ fn hinweis_uebersicht(fenster: usize) {
     let _ = kern::datei::starten("/sys/@notify", &format!("'{text}' -I"));
 }
 
+/// Z100: Sobald es zum ersten Mal irgendwo zurückgeht, einmal sagen, dass das
+/// auch der Finger vom Rand her kann.
+fn hinweis_zurueck() {
+    const SCHLUESSEL: &str = "hint_back";
+    if !HINWEISE.load(Relaxed) || !sys::eingabe::zurueck_da() || crate::konfig::widget_lesen(SCHLUESSEL).is_some() {
+        return;
+    }
+    // (höchstens ein Hinweis je Start)
+    HINWEISE.store(false, Relaxed);
+    crate::konfig::widget_speichern(SCHLUESSEL, "1");
+    let text = kern::sprache::t("Swipe in from the left edge to go back.", "Vom linken Rand nach innen wischen geht zurück.");
+    let _ = kern::datei::starten("/sys/@notify", &format!("'{text}' -I"));
+}
+
+/// Z110: Liegen zum ersten Mal Widgets übereinander, einmal sagen, wie man
+/// blättert (sonst sähe es aus, als fehlte eines).
+fn hinweis_stapel() {
+    const SCHLUESSEL: &str = "hint_stack";
+    if !HINWEISE.load(Relaxed) || !crate::shell::STAPEL_DA.load(Relaxed) || crate::konfig::widget_lesen(SCHLUESSEL).is_some() {
+        return;
+    }
+    HINWEISE.store(false, Relaxed);
+    crate::konfig::widget_speichern(SCHLUESSEL, "1");
+    let text = kern::sprache::t("Swipe up on the widget with the dots to see the next one.", "Auf dem Widget mit den Punkten nach oben wischen zeigt das nächste.");
+    let _ = kern::datei::starten("/sys/@notify", &format!("'{text}' -I"));
+}
+
 /// Wer von einer Fassung ohne Stile kommt, behält „KolibriOS“ – und erfährt
 /// einmal, dass es andere gibt. (Neu eingerichtet: dort wählt man ihn.)
 fn hinweis_stile() {
@@ -281,7 +355,7 @@ fn hinweis_stile() {
     crate::konfig::widget_speichern(SCHLUESSEL, "1");
     // bleibt, bis man darauf tippt
     let text = kern::sprache::t("New: Liquid Glass and Plain. Choose your look in Settings, Personalise.", "Neu: Liquid Glass und Schlicht. Aussehen wählen unter Einstellungen, Personalisieren.");
-    let _ = kern::datei::starten("/sys/@notify", &format!("'{text}' -dI"));
+    let _ = kern::datei::starten("/sys/@notify", &format!("'{text}' -dI >einstellungen style"));
 }
 
 /// Rollschritte auf der Leiste (Ereignis 6) zu einem Wisch nach oben
@@ -317,12 +391,32 @@ pub fn taskbar() {
     let mut symbole: Vec<(usize, Rgba)> = Vec::new();
     // Symbole des Startmenüs, die noch auszupacken sind
     let mut vorrat = Vec::new();
+    let (mut glas_fehlt, mut rahmen_teil) = (false, 0);
     // Wischen auf der Leiste: Summe der Rollschritte und wann zuletzt
     let mut wisch = (0, 0u32);
+    // Z122: Startmenü in Ruhe vorzeichnen
+    let mut ruhe = crate::startmenue::Ruhe::default();
     // S1: Änderungen der Fensterliste sofort (Ereignis statt Abfrage)
     sys::fensterliste_beobachten();
     loop {
-        let e = sys::warte_ereignis_max(if vorrat.is_empty() { 50 } else { 3 });
+        let e = sys::warte_ereignis_max(match (vorrat.is_empty() && !glas_fehlt, ruhe.gleich()) {
+            (false, _) => 3,
+            (_, true) => 10,
+            _ => 50,
+        });
+        if e == 0 && glas_fehlt {
+            // Glas der Fenster vorrechnen: das nächste öffnet dann schneller
+            if !kern::glas::vorrechnen(24) {
+                // danach der Rahmen, Teil für Teil, und die Seitenleisten der
+                // beiden meistbenutzten Programme
+                glas_fehlt = kern::fenster::rahmen_vorrechnen(rahmen_teil) || rahmen_teil < 10;
+                if let Some(l) = [crate::einstellungen::LEISTE, crate::dateimanager::SEITE].get(rahmen_teil.wrapping_sub(8)) {
+                    kern::fenster::flaeche_vorrechnen(*l, 16, &ui::farben().seite);
+                }
+                rahmen_teil += 1;
+            }
+            continue;
+        }
         if e == 0
             && let Some(v) = vorrat.pop()
         {
@@ -336,6 +430,8 @@ pub fn taskbar() {
         // Z78: Sicherung auf die SD-Karte (startet nur ein Programm)
         crate::sicherung::automatisch();
         hinweis_uebersicht(liste.len());
+        hinweis_zurueck();
+        hinweis_stapel();
         // Z85: Glas-Insel starten, wenn im Hintergrund etwas läuft
         let insel = crate::insel::pflegen();
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
@@ -349,6 +445,7 @@ pub fn taskbar() {
             aussehen_stand(),
             (insel, crate::notify::UNGELESEN.load(Relaxed) != 0),
         );
+        ruhe.pruefen(&stand.1, stand.2);
         match e {
             1 => {
                 let m = kern::fenster::LISTE_GEAENDERT_MS.swap(0, Relaxed);
@@ -361,6 +458,8 @@ pub fn taskbar() {
                 }
                 if stand.2 != letzte.2 {
                     symbole.clear();
+                    glas_fehlt = !kern::thema::oldschool();
+                    rahmen_teil = 0;
                     vorrat = if kern::thema::oldschool() { Vec::new() } else { crate::startmenue::vorrat() };
                 }
                 (liste, verdeckt) = zeichnen(w, y0, eigen, &mut symbole, insel);
@@ -411,10 +510,14 @@ pub fn taskbar() {
                     id if id >= KNOPF_FENSTER => {
                         // aktiv → minimieren, sonst nach vorne – nach dem
                         // Stand von jetzt, nicht dem der letzten Zeichnung
-                        if liste.iter().any(|f| f.slot as u32 == id - KNOPF_FENSTER)
-                            && let Some(f) = sys::fenster_liste().into_iter().find(|f| f.slot as u32 == id - KNOPF_FENSTER)
-                        {
-                            sys::minimieren(if f.aktiv && !f.minimiert { 0 } else { 2 }, f.slot as u32);
+                        let slot = (id - KNOPF_FENSTER) as usize;
+                        if liste.iter().any(|f| f.slot == slot) {
+                            let alle = zusammen(slot);
+                            if alle.iter().any(|f| f.aktiv && !f.minimiert) {
+                                alle.iter().rev().for_each(|f| _ = sys::minimieren(0, f.slot as u32));
+                            } else {
+                                fenster_nach_vorn(slot);
+                            }
                         }
                     }
                     _ => {}

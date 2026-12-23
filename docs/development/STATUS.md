@@ -1,6 +1,6 @@
 # STATUS – ESP32-OS
 
-Stand: 22.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
+Stand: 23.12.2026 (neuester Eintrag direkt unten) – **Gesamtauftrag 24.11.** (ersetzt den vom 23.11.
 nachts): Teil A erledigt (v1.0.2 veröffentlicht), Teil B Browser, Teil C
 v1.1 (Konsole, WLAN 6, Standby), Teil D Vorsprung (Absturzschutz,
 Dateimanager, Shell, Medienplayer, App-Store); nach B, C, D je eine
@@ -8,6 +8,35 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 24.11.“ und Abschnitte I–L.
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
+
+## 23.12. (Nacht) – Tempo und Oberfläche (Z91–Z123)
+
+- Anlass (Nutzer 22.12.): „es fühlt sich sehr laggy an“. Ursachen und
+  Messwerte stehen bei Z95 im PLAN, der Wechsel des Aussehens bei Z115. Dazu
+  Oberfläche: Z91–Z94, Z96–Z111, Z113, Z114, Z116–Z118, Z120–Z123.
+- **Berichtigung:** „0 Abstürze“ in den Dauerläufen vom 22.12. (Z81) stimmte
+  nicht. Die Auswertung kannte die Zeile „ABSTURZ: Programm …“ nicht; 23
+  Programme waren mit vollem Speicher beendet worden (das System selbst lief
+  durch). Ursachen und Korrekturen: Z112 und Z119. Die Auswertung zählt sie
+  jetzt. Die Läufe für Release 1.3 sind nachgeprüft: dort stimmt die Null.
+- Waveshare: 23.12., 0:58 gesichert (`sicherung/waveshare_20261223a`) und mit
+  dem getesteten Stand bis Z101 bespielt; Einstellungen und WLAN erhalten.
+  Z102–Z119 fehlen dort noch.
+- Arbeitsbaum: `wt_z78` (nur lokal, losgelöst) ist die Quelle; der Hauptbaum
+  bekommt sie übertragen. Offen ist nur der Blick des Nutzers auf Z98
+  (Waveshare).
+- Dauerlauf mit dem ganzen Stand (Z91–Z123) am Guition: 40 min, 475
+  Programmstarts, kein Absturz, Speicher je Runde gleich
+  (`docs/nachweise/z81/guition_dauerlauf_z123.txt`).
+- **Lehre:** Umgebungsvariablen der Test-Shell (`CARGO_PROFILE_RELEASE_*`)
+  machen aus einem Firmware-Bau einen langsamen; Messwerte solcher Läufe
+  zählen nicht. `bauen_flashen.ps1` entfernt sie jetzt selbst.
+- **Lehre:** Die Schalter der Widgets schalten um und bleiben gespeichert:
+  Eine Szene, die sie antippt, wirkt beim zweiten Lauf umgekehrt. Dafür gibt
+  es jetzt den Autopilot-Befehl `!widgets BITS`.
+- **Lehre:** Die Autopilot-Befehle `!stil`, `!bild` und `!widgets` laufen in
+  der Hauptschleife und halten sie beim Schreiben an. Tempo nur mit echten
+  Tipps messen (`!knopf`, Szene `stil_tipp`).
 
 ## 22.12. (Mittag) – Release 1.3
 

@@ -121,7 +121,7 @@ fn dunkles_design_per_touch() {
     let dunkel = helligkeit("Settings");
     assert!(hell > 150 && dunkel < 90, "Einstellungen hell {hell}, dunkel {dunkel}");
     foto("z53_einstellungen");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("dark=1"), "{ini}");
     f.tippen(knopf("Settings", 1));
     bis(|| !offen("Settings"), "Einstellungen zu");
@@ -174,6 +174,6 @@ fn dunkles_design_per_touch() {
     std::thread::sleep(Duration::from_millis(600));
     let wieder = helligkeit("Settings");
     assert!(wieder > 150, "wieder hell: {wieder}");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("dark=0"), "{ini}");
 }

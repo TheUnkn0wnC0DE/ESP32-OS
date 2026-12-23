@@ -77,9 +77,9 @@ fn unterschied(a: &Puffer, b: &Puffer) -> Option<Clip> {
 /// Letzter beendeter Übergang: Stufen << 16 | ms (ruckelt es am Gerät?).
 pub static MESSUNG: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
-const SCHLIESSEN_NS: u64 = 130_000_000;
-const WECHSEL_NS: u64 = 120_000_000;
-const VORHANG_NS: u64 = 220_000_000;
+const SCHLIESSEN_NS: u64 = 100_000_000;
+const WECHSEL_NS: u64 = 80_000_000;
+const VORHANG_NS: u64 = 180_000_000;
 /// So lange wartet ein Übergang höchstens auf das neue Bild.
 const GEDULD_NS: u64 = 700_000_000;
 /// So viel System-Heap bleibt neben einem Bild frei; sonst ohne Übergang.
@@ -89,6 +89,16 @@ const HOECHSTENS: usize = 3;
 
 /// Ein Tipp gilt so lange als Anlass für einen Übergang.
 pub(crate) const ANLASS_NS: u64 = 500_000_000;
+
+/// Ab dieser Fläche genügen Viertelstufen (Z123): Mehr als drei Bilder zeigt
+/// das Gerät in der Zeit ohnehin nicht, und Viertel sind viel schneller
+/// gemischt ([`crate::grafik::mischen_zeile`]).
+const GROSS: i64 = 100_000;
+
+/// Deckung `anteil` (0–32) für die Fläche `r`.
+pub(crate) fn stufe(anteil: i32, r: Clip) -> i32 {
+    if r.flaeche() < GROSS { anteil } else { (anteil + 4) & !7 }
+}
 
 fn an() -> bool {
     BEWEGUNG.load(Relaxed) && !crate::thema::oldschool()
@@ -152,9 +162,7 @@ impl Abgang {
             } else if a >= 32 {
                 ziel.copy_from_slice(quelle);
             } else {
-                for (p, q) in ziel.iter_mut().zip(quelle) {
-                    *p = mischen565(*p, *q, a);
-                }
+                crate::grafik::mischen_zeile(ziel, quelle, a);
             }
         }
     }
@@ -216,6 +224,7 @@ impl Welt {
             return;
         }
         let umriss = f.umriss(self.w);
+        let buf = core::mem::replace(&mut *f.bild(), Puffer { w: 0, h: 0, px: Vec::new() });
         self.abgang_dazu(Abgang {
             x: f.x,
             y: f.y,
@@ -230,7 +239,7 @@ impl Welt {
             anteil: 32,
             stufen: 0,
             nur: None,
-            buf: f.buf,
+            buf,
         });
     }
 
@@ -244,7 +253,7 @@ impl Welt {
         let Some(fz) = self.slots.get(s).and_then(|f| f.as_ref()).filter(|f| f.name != "@insel") else { return };
         let Some(f) = fz.fenster.as_ref().filter(|f| !f.minimiert) else { return };
         let Some(weg) = Self::abgang_art(&fz.name, f.stil) else { return };
-        let Some(buf) = kopie(&f.buf) else { return };
+        let Some(buf) = kopie(&f.bild()) else { return };
         let a = Abgang {
             x: f.x,
             y: f.y,
@@ -283,7 +292,7 @@ impl Welt {
         if self.abgaenge.iter().any(|a| a.ueber == Some(s) && a.seit.is_none()) {
             return;
         }
-        let Some(buf) = kopie(&f.buf) else { return };
+        let Some(buf) = kopie(&f.bild()) else { return };
         let a = Abgang {
             x: f.x,
             y: f.y,
@@ -309,11 +318,16 @@ impl Welt {
         self.abgang_dazu(a);
     }
 
+    /// Steht ein Vorhang noch und wartet auf die Fenster dahinter?
+    pub(crate) fn vorhang_wartet(&self) -> bool {
+        self.abgaenge.iter().any(|a| a.warten == Warten::Alle && a.seit.is_none())
+    }
+
     /// Stil, Design oder Hintergrund wechseln gleich: der jetzige Bildschirm
     /// bleibt stehen, bis alle Fenster neu gezeichnet sind. Im Stil
     /// „KolibriOS“ nicht – nur beim Wechsel des Stils selbst (`stilwechsel`).
     pub(crate) fn abgang_vorhang(&mut self, stilwechsel: bool) {
-        if !BEWEGUNG.load(Relaxed) || crate::thema::oldschool() && !stilwechsel || self.abgaenge.iter().any(|a| a.warten == Warten::Alle && a.seit.is_none()) {
+        if !BEWEGUNG.load(Relaxed) || crate::thema::oldschool() && !stilwechsel || self.vorhang_wartet() {
             return;
         }
         let bytes = (self.w * self.h) as usize * 2;
@@ -358,7 +372,10 @@ impl Welt {
                     // kurz warten: die Ereignisse kommen erst nach und nach
                     Warten::Alle => jetzt.saturating_sub(a.angelegt) > 120_000_000 && !self.slots.iter().flatten().any(|f| f.fenster.as_ref().is_some_and(|w| !w.minimiert) && zeichnet(f)),
                 };
-            let seit = a.seit.or(bereit.then_some(jetzt));
+            // Das alte Bild steht schon so auf dem Schirm: gleich mit einem
+            // Stück Weg beginnen, statt es noch einmal ganz zu zeigen (Z123;
+            // so viel, dass auch in Viertelstufen schon die erste gilt)
+            let seit = a.seit.or(bereit.then_some(jetzt.saturating_sub(a.dauer * 3 / 16)));
             let Some(seit) = seit else {
                 i += 1;
                 continue;
@@ -369,7 +386,7 @@ impl Welt {
                 && a.weg == (0, 0)
                 && let Some(f) = a.ueber.and_then(|s| self.slots.get(s)).and_then(|f| f.as_ref()).and_then(|f| f.fenster.as_ref()).filter(|f| (f.x, f.y) == (a.x, a.y))
             {
-                let nur = unterschied(&a.buf, &f.buf);
+                let nur = unterschied(&a.buf, &f.bild());
                 // ab jetzt steht darunter das fertige neue Bild
                 let alt = a.huelle();
                 self.markiere(alt);
@@ -390,7 +407,7 @@ impl Welt {
                 self.markiere(r);
                 continue;
             }
-            let anteil = 32 - (t * 32 / a.dauer) as i32;
+            let anteil = stufe(32 - (t * 32 / a.dauer) as i32, r);
             if a.seit.is_none() || anteil != a.anteil {
                 let a = &mut self.abgaenge[i];
                 (a.seit, a.anteil, a.stufen) = (Some(seit), anteil, a.stufen + 1);
@@ -412,6 +429,18 @@ impl Welt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Der erste Schritt zeigt schon etwas vom neuen Bild, auch auf grossen
+    /// Flächen; bis zum Ende gibt es jede Viertelstufe.
+    #[test]
+    fn stufen() {
+        let (klein, gross) = (Clip { x0: 0, y0: 0, x1: 100, y1: 100 }, Clip { x0: 0, y0: 0, x1: 640, y1: 360 });
+        assert_eq!([0, 7, 26, 32].map(|a| stufe(a, klein)), [0, 7, 26, 32]);
+        assert_eq!(stufe(32 - 32 * 3 / 16, gross), 24);
+        let mut alle: Vec<i32> = (0..=32).map(|a| stufe(a, gross)).collect();
+        alle.dedup();
+        assert_eq!(alle, [0, 8, 16, 24, 32]);
+    }
 
     #[test]
     fn unterschied_ist_das_kleinste_rechteck() {

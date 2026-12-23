@@ -257,6 +257,6 @@ fn sichern_und_zurueckholen() {
 
 /// Zeile `schluessel=…` der gespeicherten Einstellungen.
 fn konfig_zeile(intern: &Path, schluessel: &str) -> Option<String> {
-    let t = std::fs::read_to_string(intern.join("settings/esp32os.ini")).ok()?;
+    let t = desktop::konfig::nachsehen(&intern.join("settings/esp32os.ini")).ok()?;
     t.lines().find(|z| z.starts_with(&format!("{schluessel}="))).map(String::from)
 }

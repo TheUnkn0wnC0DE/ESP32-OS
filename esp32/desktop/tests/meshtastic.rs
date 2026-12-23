@@ -209,7 +209,7 @@ fn meshtastic_per_touch() {
     f.tippen(DIALOG_OK);
     bis(|| offen("Short name (max. 4 characters)"), "Dialog Kurzname");
     f.tippen(DIALOG_OK);
-    bis(|| std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap().contains("mesh=a0123456;zuerich;zuer"), "gespeichert");
+    bis(|| desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap().contains("mesh=a0123456;zuerich;zuer"), "gespeichert");
     bis(|| aether.lock().unwrap().gesendet.len() > vorher, "neue Knoteninfo");
     let neu = aether.lock().unwrap().gesendet.last().unwrap().daten.clone();
     let (_, d) = mesh::paket_lesen(&STANDARD_SCHLUESSEL, 8, &neu).unwrap();

@@ -105,8 +105,9 @@ fn uhr_wecker_und_timer() {
     f.knopf(uhr::K_MINUTE_PLUS);
     f.knopf(uhr::K_WECKER_AN);
     bis(10, || desktop::konfig::WECKER.load(Relaxed) == 7 * 60 | 1 << 16, "Wecker 07:00 an");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
-    assert!(ini.contains("alarm=07:00") && ini.contains("alarm_on=1"), "gespeichert: {ini}");
+    // (der Wert gilt schon, bevor er in der Datei steht)
+    let ini = || desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default();
+    bis(10, || ini().contains("alarm=07:00") && ini().contains("alarm_on=1"), "gespeichert");
     assert_eq!(anzeige_zuletzt(), "07:00");
     foto("a3_wecker");
 

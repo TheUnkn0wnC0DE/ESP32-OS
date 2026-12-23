@@ -108,7 +108,7 @@ impl Finger {
 }
 
 fn ini(wurzel: &Path) -> String {
-    std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap_or_default()
+    desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap_or_default()
 }
 
 #[test]
@@ -268,6 +268,20 @@ fn kolibrios_per_touch_und_zurueck() {
     f.tippen(sperre::knopf_mitte(sperre::OK));
     bis(|| !sperre::GESPERRT.load(Relaxed), "entsperrt");
     warten(500);
+
+    // wie früher: langer Druck auf eine freie Stelle öffnet kein Menü, der
+    // Tipp auf einen Hinweis schliesst ihn nur
+    let fenster_zahl = || sys::fenster_liste().len();
+    let vorher = fenster_zahl();
+    f.halten((330, 290), 700);
+    assert_eq!(fenster_zahl(), vorher, "kein Menü auf der freien Stelle");
+    kern::datei::starten("/sys/@notify", "\"Bild gespeichert\" -dI >notizen");
+    bis(|| fenster("@notify").is_some(), "Hinweis");
+    warten(400);
+    f.tippen((500, 30));
+    bis(|| fenster("@notify").is_none(), "Hinweis zu");
+    warten(300);
+    assert!(fenster("notizen").is_none(), "öffnet nichts");
 
     // Zurück auf Glas, während ein Programm offen ist
     f.menue("", "rechner");

@@ -5003,8 +5003,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
     IDNA-Tabellen (40 → 5 KB) dichter gepackt.
   - Nachweis: alle Tests (787 ok, FEHLER=0), rund 240 erneuerte
     Erwartungsbilder einzeln angesehen; Guition 36 + 16 min durch alle fünf
-    Aussehen und alle Programme, 591 Programmstarts, 0 Abstürze, Speicher
-    stabil (`docs/nachweise/z81/guition_dauerlauf.txt`); Fotos vom Gerät
+    Aussehen und alle Programme, 591 Programmstarts, kein Neustart
+    (`docs/nachweise/z81/guition_dauerlauf.txt`). **Berichtigung 23.12.:**
+    Hier stand „0 Abstürze“, das war falsch. Die Auswertung suchte
+    „abgestürzt“, im Protokoll steht „ABSTURZ: Programm …“: In den beiden
+    Läufen endeten 23 Programme mit vollem Speicher (Einstellungen 11,
+    Taskleiste 9, Rechner 2, Kalender 1) – behoben in Z112. Fotos vom Gerät
     `docs/nachweise/z81/guition_stile.jpg`. Umfang: Waveshare 5.932.800 B,
     Guition 5.928.112 B (97,3 % seines Platzes).
   - Übergänge (Nutzer 22.12.: „animationen hatt es keine oder ?“,
@@ -5049,6 +5053,349 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   ein Punkt bei der Uhr zeigt Ungelesenes (`notify.rs`, `schnell.rs`).
   Test `desktop/tests/mitteilungen.rs`. Nachweis Board: Meldung und Punkt
   bei der Uhr (dieselben Dateien).
+- [x] **Z91 Uhren für den Sperrbildschirm** – sechs zur Wahl (Sperre &
+  Energie): Kräftig (wie bisher), Schlank, Zeiger, Ring, Gestapelt, In
+  Worten; auch in der Always-on-Anzeige. Die runden und gestapelten stehen
+  gross links, Datum, Karte und Knopf rechts daneben
+  (`desktop/src/uhrstile.rs`, ini `lock_clock`). Test `uhrstile.rs`.
+  Nachweis Board: `docs/nachweise/z81/guition_uhren_monatsblatt.jpg`
+  (Auswahl, Zeiger, Ring, Gestapelt, In Worten; 0 Abstürze).
+- [x] **Z92 Monatsblatt als Widget** – zwei Zeilen hoch, heute hinterlegt,
+  Tage mit Terminen farbig, Tipp öffnet den Kalender; aus, bis man es
+  einschaltet (`widgets.rs`, `anordnung.rs`). Test `widgets.rs`,
+  `monatsblatt_zwei_zeilen`. Nachweis Board: dieselbe Datei (einschalten,
+  Desktop, Tipp öffnet den Kalender).
+- [x] **Z93 Platz auf dem Guition** – das Abbild füllte 97,3 % seines
+  Platzes. Versucht: Desktop-Programme mit `opt-level = "z"` (−250 KB) –
+  verworfen, das Auspacken der Symbole dauerte 598 statt 323 ms. Stattdessen
+  steht der gemeinsame Teil der Zeichenaufrufe nur noch einmal im Abbild
+  (`mit_fenster_dyn`, `mit_faden_dyn`, `malen_dyn` in `kern/src/sys.rs`).
+  Nachweis: 5.813.088 B = 95,4 % mit Z91–Z95 und den Messhilfen.
+- [x] **Z94 Akzentfarbe automatisch** – die der neun festen Farben, die am
+  besten zum Hintergrund passt, auch zum eigenen Bild
+  (`desktop/src/akzent.rs`, ini `accent=auto`); Vorgabe in den neuen
+  Stilen, solange niemand eine Farbe gewählt hat. Tests `farbe_zum_bild`,
+  `motive`, `einstellungen.rs`. Nachweis Board:
+  `docs/nachweise/z81/guition_akzent.jpg` (drei Bilder, hell und dunkel).
+- [x] **Z95 Tempo** (Nutzer 22.12.: „es fühlt sich sehr laggy an, kannst
+  du das noch optimieren?“) – gemessen am Guition mit der Szene `bedienen`
+  und neu `oeffnen` (Autopilot `!zeiten`: Dauer je Fenster, je Zeile im
+  Quelltext, und wer auf wen wartet).
+  - Ursachen: Jeder Rollschritt zeichnete das ganze Fenster in Sprüngen von
+    12 Punkten; jeder Tipp Titelleiste und Taskleiste; ein Tipp wartete
+    80 ms aufs Loslassen; Glas und Symbole entstanden jedes Mal neu; und
+    solange ein Programm zeichnete, war die ganze Fensterwelt gesperrt –
+    Bild und Finger standen still.
+  - Behoben: Rollen punktgenau und nur im rollenden Teil (`sys::rollen`),
+    Fensterglas, Glasflächen, Fensterrahmen, Symbole und Startmenü fertig
+    gemerkt (`kern/src/glas.rs`), kürzere Übergänge. Jedes Fensterbild hat
+    seine eigene Sperre (`Fenster::buf`): `malen` und das Anlegen eines
+    Fensters laufen ohne die der Welt. Die Netzsuche läuft nebenher, die
+    Einstellungen bleiben bedienbar. Ausgegeben werden nur die geänderten
+    Spalten jedes Streifens (`present::Geaendert`), vorher die ganze Breite.
+  - Messfalle: Drei Läufe waren mit den Testeinstellungen der Shell
+    (`CARGO_PROFILE_RELEASE_OPT_LEVEL=1`) gebaut, die Bildausgabe brauchte
+    30 statt 12 ms; ihre Werte zählen nicht. `bauen_flashen.ps1` entfernt
+    diese Variablen jetzt selbst.
+  - Tests: `kern/tests/eigene_sperre.rs` (mit der alten Sperre wartete der
+    Finger 397 ms, jetzt nicht mehr), `desktop/tests/wlan_suche.rs`,
+    `game/tests/cpu_drehen.rs` (nur geänderte Spalten = ganzes Bild).
+  - Review-Subagent über den Diff: keine gegenseitige Blockade, keine
+    vertauschte Reihenfolge der Sperren, keine Bildfehler; zehn kleinere
+    Befunde, alle behoben (Raster der Pixelschrift in Notizen, Speicher der
+    Netzsuche, aufgeschobene Titelleiste in der App-Übersicht, verdecktes
+    Klangbild, Kante der runden Marke, Schreibmarke bei Fernbedienung,
+    verlorener Bereich des Pinsels, Leeren der Verzögerung, Semaphor,
+    Glasspeicher frei, bevor ein Programm abgelehnt wird).
+  - Nachweis Guition (je Schritt im Mittel, vorher → jetzt): Einstellungen
+    rollen 164 → 28 ms, Seite wechseln 151 → 20 ms, Rechnertaste 68 → 1 ms,
+    Startmenü wieder öffnen rund 380 → 65–71 ms, Dateiliste rollen 21 →
+    5–9 ms, Einstellungen öffnen 363 → 97 ms, Dateien öffnen 332 → 150 ms.
+    Nur die eigene Sperre je Fenster: Bild wartet zusammen 2383 → 665 ms,
+    längster Stillstand 69 → 35 ms; ein ganz neues Bild 15,7 → 13,6 ms.
+    0 Abstürze in allen Läufen. Das erste (kalte) Öffnen eines Programms
+    dauert weiter 125–140 ms.
+  - Nachtrag 23.12.: Malen zeichnete bei jedem Tipp auf Farbe oder Werkzeug
+    das ganze Fenster samt Bild neu; jetzt nur die Leiste, 243 → 4 ms.
+    Farbbilder werden zeilenweise statt punktweise gemalt
+    (`grafik::Zeichner::bild`).
+- [x] **Z96 Klangbild** – in Musik und Radio laufen Wellen vom Startknopf
+  nach aussen, aus dem echten Ton: `kern::ton::lauschen` liest, was gleich
+  gespielt wird, 1024 Werte, schnelle Fourier-Transformation, 12 Bänder von
+  60 Hz bis 9 kHz, höchstens 25 Bilder je Sekunde und nur, solange man das
+  Fenster sieht (`desktop/src/klangbild.rs`). In der Glas-Insel bewegt sich
+  statt der Note die Marke. Aus, wenn Animationen aus sind, und im Stil
+  „KolibriOS“. Test `ton_im_richtigen_band`. Nachweis Board:
+  `docs/nachweise/z81/guition_klangbild.jpg` (Radio, Insel, Karte).
+- [x] **Z97 Schreiben in glatter Schrift** – Notizen: glatte Schrift,
+  Umbruch an Wortgrenzen, ein Tipp setzt die Schreibmarke dorthin (vorher
+  stand sie immer am Ende), Wischen rollt lange Texte (vorher ging das gar
+  nicht) (`desktop/src/textsatz.rs`). Suche, Namen und Passwörter ebenso
+  (`boxlib.rs`, hohe Felder); ein Passwort verrät auch seine Breite nicht.
+  Zeichen, die die glatte Schrift nicht hat (Kyrillisch), und der Stil
+  „KolibriOS“ behalten die Pixelschrift. Tests `umbruch_und_stelle`,
+  `feld_glatt.rs`, `notizen.rs`. Nachweis Board: Notiz über die
+  Bildschirmtastatur getippt und gespeichert
+  (`docs/nachweise/z81/guition_schreiben_zurueck_menue.jpg`).
+- [ ] **Z98 Waveshare: geglättetes Verdoppeln** – das Bild (640 × 360) kam
+  hart verdoppelt aufs Panel (1280 × 720), Schrift und Rundungen treppig.
+  `present::drehen_verdoppelt_glatt` mischt nur schräge Kanten, gerade
+  Kanten und Flächen bleiben scharf; im Stil „KolibriOS“ wie bisher. Test
+  `glatt_verdoppelt`. Nachweis: Zeit je halbes Bild gemessen, hart 9,1 ms,
+  glatt 19,6 ms auf einem Kern (beide Kerne teilen sich das Bild, und nur
+  geänderte Streifen werden gerechnet), nach einer schnelleren Kantensuche
+  18,8 ms bei gleichem Ergebnis. Auf dem Waveshare seit 23.12.;
+  Bild am Gerät: der Nutzer sieht es sich an.
+- [x] **Z99 Aussehen, Kleinigkeiten** – gewählte Zeilen als helle Pille wie
+  bei den Reitern (der dunkle Schleier wirkte über warmen Stellen des
+  Hintergrunds schmutzig), Knöpfe mit einem Hauch der Akzentfarbe statt
+  Grau (`thema::HELL_JE`); Dateien: lesbarer Weg („SD-Karte / ESP32-OS“)
+  statt des Pfads im Titel, Einträge im gewählten Symbolsatz.
+- [x] **Z100 Zurück-Geste** – vom linken Rand hereinwischen führt eine Ebene
+  zurück wie bei Android: Eine Glasblase folgt dem Finger und wird blau,
+  sobald Loslassen etwas auslöst (`gesten.rs`, `fenster::ZURUECK_WEG`,
+  `sys::zurueck_setzen`). In Dateien, Dialogen, Nachrichten, Wetter,
+  Kalender, Startmenü, Ersteinrichtung und im Browser; ganz vorn schliesst
+  sie nichts. Einmaliger Hinweis und ein Tipp in der Ersteinrichtung. Nicht
+  im Stil „KolibriOS“. Tests `zurueck.rs`, `browser_zurueck.rs` (der echte
+  Browser: Link antippen, zurückwischen, die vorige Seite steht wieder da;
+  ohne Verlauf geschieht nichts). Nachweis Board: Dateien, vom Rand zurück
+  aus „Zeichnungen“, samt einmaligem Hinweis (dieselbe Datei wie Z97).
+- [x] **Z101 Weiche Kanten beim Rollen** – was oben oder unten weitergeht,
+  läuft über 12 Punkte in den Grund aus, statt mitten in der Zeile
+  abgeschnitten zu sein (`ui::Kanten`): Einstellungen samt Seitenleiste,
+  Dateien, App-Store, Musik, Radio, Nachrichten, Notizen, Meshtastic,
+  Dateidialog. Dazu endet die Lichtbrechung der Titelleiste am Fensterrand
+  nicht mehr mit einer Stufe (`fenster::kopf_auslauf`). Test
+  `weiche_kanten`. Nachweis Board: Einstellungen und Seitenleiste in
+  `docs/nachweise/z81/guition_akzent.jpg`.
+- [x] **Z102 Grosse Fenster füllen den Schirm** – zehn Programme waren 600
+  oder 620 von 640 Punkten breit, daneben standen Reste der
+  Desktop-Beschriftung. Jetzt füllt das Fenster die Arbeitsfläche, der Inhalt
+  bleibt an seiner Stelle (`sys::fenster_fuellend`, Innenrand im Kern); der
+  vorgerechnete Rahmen passt damit für alle. Im Stil „KolibriOS“ wie bisher.
+  Danach auch zehn weitere (Spiele, Malen, Umrechner, Task-Manager, Dateien
+  über WLAN, Fernbedienung). Nachweis Board: Malen und Sudoku in
+  `docs/nachweise/z81/guition_schreiben_zurueck_menue.jpg`.
+- [x] **Z103 Notiz und Foto als Widget** – zwei grosse Kacheln: Die eine
+  zeigt den Anfang der zuletzt benutzten Notiz (`notizkachel.rs`), die
+  andere ein Foto, alle zehn Minuten ein neues (`fotorahmen.rs`, eigener
+  kurzer Dienst `@fotokachel`; auch aus dem internen Speicher und
+  „Zeichnungen“). Ein Tipp öffnet genau diese Notiz oder dieses Bild. Aus,
+  bis man sie einschaltet; nicht im Stil „KolibriOS“. Test
+  `notiz_foto_widget.rs` (alles per Touch). Nachweis Board: beide Kacheln
+  in `docs/nachweise/z81/guition_stapel_galerie.jpg`.
+- [x] **Z104 Menü auf freier Stelle** – langer Druck auf eine freie Stelle
+  des Desktops tat nichts; jetzt: Hintergrund ändern, Widgets wählen (beide
+  rollen in den Einstellungen gleich zur richtigen Stelle), Desktop
+  anordnen. Test `desktop_menue.rs` (per Touch). Nachweis Board: Menü und
+  „Widgets wählen“ (dieselbe Datei wie Z97).
+- [x] **Z105 Task-Manager** – neu gestaltet: Symbol und Name wie im
+  Startmenü, Speicher als Balken, Liste rollt unter dem Finger, das Ende
+  eines Programms steht als Satz da (`taskmanager.rs`). Im Stil „KolibriOS“
+  wie bisher. Test `taskmanager.rs`.
+- [x] **Z106 Dateidialog und Info-Fenster** – der Dialog steht mittig auf
+  der Arbeitsfläche, nennt den Ort in Worten („SD-Karte / Fotos“) und zeigt
+  nur passende Dateien (Bilder, PDF); ohne Karte beginnt er im internen
+  Speicher (`kolibri/src/dialog.rs`). Tests `weg_statt_geraetepfad`,
+  `nur_passende_dateien`, `shell.rs`.
+- [x] **Z107 Hinweise** – die Meldung ist so breit wie ihr Text, wächst aus
+  dem Zeichen auf, trägt „Öffnen“, wo es etwas zu öffnen gibt (empfangene
+  Dateien, Bildschirmfoto, Zeichnung, Termin), und lässt sich zur Seite
+  wegwischen; auch die Liste in den Schnelleinstellungen öffnet das Ziel.
+  „Zeichnung gespeichert“ ist kein Fenster mit OK mehr (`notify.rs`,
+  `schnell.rs`). Tests `mitteilungen.rs`, `bildschirmfoto.rs`,
+  `dateiserver.rs`. Nachweis Board: Szene `kacheln`, 11 Fotos, 0 Abstürze –
+  die Meldung verdeckt die folgenden Programme nicht mehr.
+- [x] **Z108 Lange Dateinamen** – in der Mitte gekürzt
+  („Zeichnung_2026-…38-46.png“): Der unterscheidende Teil bleibt lesbar
+  (`glatt::kuerzen_mitte`, Dateien und Dateidialog). Test `kuerzen_mitte`.
+- [x] **Z109 Galerie** – der Bildbetrachter ohne Datei zeigte nur einen
+  Dateidialog. Jetzt: Vorschaubilder aus allen üblichen Ordnern (Fotos,
+  Kamera, Zeichnungen, Bildschirmfotos), die neusten zuerst; Tipp öffnet,
+  Blättern geht durch die ganze Galerie, der Knopf mit den vier Kacheln und
+  die Zurück-Geste führen an dieselbe Stelle zurück (`galerie.rs`). Ein
+  eigener Faden sucht und lädt, zuerst das Sichtbare; Handyfotos bringen ihr
+  kleines Bild im EXIF-Kopf mit (`dekoder::exif_vorschau`). Die Vorschau
+  liegt an einem Stück (48 Bilder, 1,3 MB) und schrumpft, solange ein Bild
+  offen ist. Im Stil „KolibriOS“ bleibt der Dialog. Tests `galerie.rs` (per
+  Touch, mit kaputter Datei und ohne Bilder), `exif_vorschau.rs`
+  (beschädigte Köpfe, alle acht Lagen). Nachweis Board: Szene `stapel`
+  zweimal, 19 Fotos, 0 Abstürze (dieselbe Datei wie Z103); offen nach
+  162 ms, Rollen 15 ms je Schritt, Bild öffnen 71 ms.
+- [x] **Z110 Widget-Stapel** – die Spalte fasst vier Zeilen; ein Widget, das
+  keinen Platz fand, war „an“ und nirgends zu sehen. Jetzt liegt es hinter
+  dem letzten gleich grossen: Punkte am Rand, Wischen nach oben oder unten
+  blättert (je Wisch eines, im Kreis), ein Tipp öffnet, was oben liegt
+  (`shell.rs`, `anordnung.rs`; `sys::wisch_nr`). Ausserdem füllt ein kleines
+  Widget die Lücke, die für ein grosses nicht reicht. Satz in den
+  Einstellungen und einmaliger Hinweis. Im Stil „KolibriOS“ wie bisher.
+  Tests `widget_stapel.rs` (per Touch), `kleines_widget_fuellt_die_luecke`.
+  Nachweis Board: Monat → Notiz → Foto geblättert (dieselbe Datei wie Z103),
+  4 ms je Bild. Auf Fotos stehen die Punkte auf einer dunklen Pille.
+- [x] **Z111 Vorschaubilder in „Dateien“** – vor Fotos, Zeichnungen und
+  Bildschirmfotos steht in der Liste ein kleines Bild statt des Zeichens
+  (`kleinbild.rs`, gemeinsam mit der Galerie; geladen wird im Hintergrund, nur
+  was zu sehen ist). Im Stil „KolibriOS“ wie bisher. Test
+  `dateien_vorschau.rs` (auch: gleich grosse, neuere Datei bekommt ein neues
+  Bild). Dazu merkt sich der Widget-Stapel über einen Neustart, was oben
+  liegt (`widget_top`, Test `widget_stapel.rs`).
+  Nachweis Board (Guition 23.12., Szene `bilder`): kleine Bilder in der
+  Liste, „Dateien“ offen nach 103 ms, Rollen 9 ms je Bild; Foto
+  `docs/nachweise/z81/guition_bilder_menue.jpg`.
+- [x] **Z112 Speicher im Dauerbetrieb** – Fund des Dauerlaufs vom 23.12.: Nach
+  rund 35 verschiedenen Programmen stürzte die Taskleiste ab und startete neu
+  (sie hob jedes Programmsymbol auf), und neben drei offenen Fenstern bekam
+  „Einstellungen“ oft keines mehr. Jetzt behält die Leiste höchstens zwölf
+  Symbole, und fehlt Speicher für ein Fenster oder einen Start, weichen
+  zuerst das fertige Glas und dann die gemerkten Symbole
+  (`kern::glas::speicher_schaffen`). Tests `speicher_dauer.rs` (ohne die
+  Korrektur 163 statt 38 KB), `kern/tests/speicher_knapp.rs`. Alle
+  Auswertungen der Board-Läufe zählen jetzt auch „ABSTURZ: Programm …“,
+  „zu wenig Systemspeicher“ und „kein Start“. Nachweis: Dauerlauf bei Z119.
+- [x] **Z113 Eigenes Hintergrundbild in voller Schärfe** – gespeichert wurde
+  ein Rohbild in halber Auflösung (115 KB), auf dem Schirm sah das weich aus.
+  Jetzt liegt es als JPEG in Schirmgrösse da (eigener kleiner Schreiber,
+  `kolibri/src/jpegschreiber.rs`, das Testfoto 14 KB), und Handyfotos
+  werden halb so stark verkleinert. Ein altes Rohbild bleibt lesbar. Tests
+  `jpegschreiber`, `einstellungen.rs`, `hintergrund_gross.rs`. Nachweis
+  Board: dasselbe Foto, viertes Bild (Hintergrund aus dem Bildbetrachter).
+- [x] **Z114 Menü zum Bild** – im Bildbetrachter oben rechts auf dem Bild ein
+  Knopf mit drei Punkten: „Als Hintergrund“ (gleich übernommen, Glas und
+  Akzentfarbe ziehen mit) und „Löschen“ (Rückfrage, Papierkorb, das nächste
+  Bild rückt nach, die Galerie stimmt danach). Ein kaputtes Bild lässt sich
+  nur löschen. Nicht im Stil „KolibriOS“. Test `bild_menue.rs` (per Touch).
+  Nachweis Board: dasselbe Foto (Menü, neuer Hintergrund, Rückfrage, danach
+  „1 von 13“ und der Hinweis).
+- [x] **Z115 Einstellungen wirken sofort** – jeder Schalter schrieb gleich in
+  den Flash, und das Programm wartete darauf (rund 0,6 s je Wert; ein
+  Stilwechsel schreibt fünf Werte).
+  Jetzt gilt eine Änderung sofort, geschrieben wird gesammelt, sobald 1,2 s
+  Ruhe ist, spätestens nach 8 s, und vor Neustart, Spielstart und Sicherung
+  (`konfig.rs`: `sichern_wenn_ruhig`, `sichern`). Wechselt das Aussehen,
+  zeichnet zuerst das Fenster vorn und danach der verdeckte Schreibtisch, und
+  hinter dem Vorhang setzt die Anzeige nichts mehr zusammen. Nachweis Board
+  (Guition 23.12., Szene `stil_tipp`, Tipp bis zum fertigen Bild, vorher →
+  nachher): zu „KolibriOS“ 4,6 → 0,5 s, zu Liquid Glass rund 5,0 → 0,7 s, zu
+  Dunkel 1,6–1,8 → 0,7 s, zu Hell rund 1,1 → 0,7 s. Geschrieben wird
+  einmal (rund 0,6 s, im Hintergrund, ohne Ruckler). Tests
+  `einstellungen_sammeln.rs`, `vorne_zuerst.rs`.
+  Bekannt: Geht der Strom in den ersten Sekunden nach einer Änderung weg,
+  gilt nach dem Start die alte Einstellung (die Datei selbst bleibt heil).
+- [x] **Z116 Ein Eintrag je Programm** – eine Rückfrage („Löschen?“) stand als
+  zweites Fenster in Taskleiste und Übersicht. Jetzt hat ein Programm einen
+  Eintrag; Antippen minimiert und holt beide Fenster, Wegwischen in der
+  Übersicht schliesst erst die Rückfrage, dann das Programm. Rückfragen haben
+  keinen Knopf zum Minimieren mehr (er liess das Programm dahinter ohne
+  Antwort stehen). Im Stil „KolibriOS“ wie bisher. Test
+  `taskleiste_dialog.rs`. Nachweis am Guition 23.12., Szene `frage`: ein
+  Eintrag, Tipp neben die Rückfrage ändert nichts, Verkleinern und Zurück
+  nehmen beide mit, Schliessen beantwortet zuerst die Rückfrage
+  (`docs/nachweise/z81/guition_frage_schnell_wetter.jpg`).
+- [x] **Z117 Schnelleinstellungen auf einer Glasplatte** – Kacheln und Regler
+  schwebten einzeln über dem Schreibtisch und waren über Widgets oder einem
+  Fenster schlecht zu lesen. Jetzt liegen sie auf einer Platte wie die
+  Mitteilungen daneben. Behoben: Nach dem Wechsel auf „Dunkel“ blieb ein
+  heller Rand stehen. Listen, die zu einem Eintrag springen
+  (Einstellungen, Store, Musik, Radio), zeigen vom Nachbarn ein Stück, statt
+  den gewählten am Rand auszublenden. Schieberegler tragen jetzt die gewählte
+  Akzentfarbe. Test `schnell_platte.rs`. Nachweis: selbes Foto.
+- [x] **Z118 Wetter: Verlauf eines Tages** – Tipp auf einen Tag der Vorschau:
+  Temperatur als Kurve mit den Werten, Regenwahrscheinlichkeit als Balken,
+  alle drei Stunden ein Symbol (nachts der Mond), heute ein Punkt bei jetzt.
+  Blättern mit den Pfeilen oder durch Wischen. Die Stunden kommen mit
+  derselben Abfrage von Open-Meteo. Nicht im Stil „KolibriOS“. Test
+  `wetter.rs` (per Touch, auch ein Tag ohne Stunden). Nachweis am Guition
+  23.12., Szene `verlauf` mit echten Werten: Tipp, Pfeil, Wischen (selbes
+  Foto); eine Seite in 32 ms gezeichnet.
+- [x] **Z119 Zerstückelter Speicher sperrt nichts mehr** – Fund des zweiten
+  Dauerlaufs vom 23.12. (Guition, acht Minuten): 2,6 MB frei, aber in
+  Stücken bis 488 KB; ab da lehnte das System jeden Start ab („kein Start“),
+  bis zum Neustart. Gleichzeitig standen im Bereich für Programme 14 MB leer.
+  Jetzt weichen grosse Blöcke des Systems (Fensterbilder, Glas) dorthin aus,
+  sobald sein eigener Speicher knapp oder zerstückelt ist, und kommen beim
+  Schliessen zurück (`kern::bereichspool::gross_holen`, `kern/src/alloc.rs`).
+  Test `kern/tests/gross_im_pool.rs` mit den Werten aus dem Lauf (ohne die
+  Korrektur kein Start), auch mit acht Fäden zugleich. Nachweis: Dauerlauf
+  am Guition 23.12., 40 min, 475 Programmstarts in allen fünf Aussehen: kein
+  Absturz, kein „Speicher voll“, kein abgelehnter Start, Speicher am Ende jeder
+  Runde wieder gleich (`docs/nachweise/z81/guition_dauerlauf_z119.txt`).
+  Derselbe Lauf mit Z120–Z123 am gleichen Tag: wieder 475 Starts, kein Absturz
+  (`docs/nachweise/z81/guition_dauerlauf_z123.txt`).
+- [x] **Z120 PDF: Text ohne eigene Schrift** – Rechnungen und Formulare nennen
+  oft nur „Helvetica“ oder „Times“, ohne die Schrift mitzuliefern. Dieser
+  Text erschien in der Pixelschrift, und fehlten auch die Breiten, war jeder
+  Buchstabe gleich breit. Jetzt zeichnet der Betrachter ihn mit der glatten
+  Systemschrift (fett, wenn der Name es sagt; Courier mit fester Breite) auf
+  die Breiten der 14 Standardschriften. Am PC mit MuPDF verglichen: die
+  Zeilen enden an derselben Stelle. Im Stil „KolibriOS“ bleibt die
+  Pixelschrift, die Breiten stimmen auch dort. Tests in `pdf.rs`,
+  `pdfbetrachter.rs`. Nachweis am Guition 23.12., Szene `pdf_wlan`, zwei
+  PDFs ohne eigene Schrift (`docs/nachweise/z81/guition_pdf_schrift.jpg`).
+- [x] **Z121 WLAN-Liste rollt** – die Netze standen auf Seiten mit
+  zwei Pfeilen; jetzt rollt die Liste unter dem Finger wie alle anderen, in
+  den Einstellungen und bei der Ersteinrichtung. Bekannte Netze stehen nach
+  einer Suche oben, eine Meldung deckt keine halbe Zeile mehr an. Im
+  Startmenü stehen lange Namen in zwei Zeilen, statt mit „…“ zu enden. Im
+  Stil „KolibriOS“ bleiben die Pfeile. Tests `wlan.rs`,
+  `ersteinrichtung.rs`, `wlan_suche.rs` (mit dem Finger gerollt, fünftes Netz
+  gewählt), `wol.rs`. Am Guition 23.12. geprüft: Seite, Suche und
+  Zustandszeile. Das Rollen selbst nur am PC mit eingespielten Berührungen:
+  Am Standort findet das Gerät ein einziges Netz.
+- [x] **Z122 Startmenü liegt bereit** – das fertige Bild des Menüs (Z95) passte
+  nur bis zur nächsten Minute, weil die Uhr des Schreibtischs unter dem Glas
+  liegt: Im Alltag rechnete es fast jedes Öffnen neu, am Guition 190–415 ms.
+  Jetzt zeichnet ein kurzer Dienst (`@menubild`) es vor, sobald 0,4 s lang
+  nichts geschieht und sich darunter etwas geändert hat (Schreibtisch mit
+  Uhr, Fenster, Aussehen, ein Tipp); nicht gesperrt, nicht bei dunklem
+  Bildschirm, nicht wenn der Speicher knapp ist, und ein Tipp bricht es ab.
+  Test `menue_vorab.rs`: Bild Punkt für Punkt gleich dem selbst gezeichneten,
+  auch nach der Minute, über einem Fenster und nach dem Wechsel auf dunkel.
+  Nachweis am Guition 23.12., Szene `tempo`: erstes Öffnen nach dem Start
+  und nach anderen Programmen 30–64 ms (vorher 190–415 ms). Öffnet man es
+  schneller, als das Vorzeichnen braucht, zeichnet es wie bisher selbst.
+- [x] **Z123 Übergänge flüssiger** – ein Übergang über den ganzen Schirm
+  zeigte am Guition nur drei Bilder in 99 ms. Jeder Punkt wurde dabei in zwei
+  Durchgängen aus dem langsamen Speicher geholt (Fenster einsetzen, altes
+  Bild darüber mischen). Jetzt in Streifen, die in den Zwischenspeicher
+  passen, zwei Punkte in einem Zug, grosse Flächen in Viertelstufen (ohne
+  Multiplikation); und er beginnt gleich mit der ersten Stufe, statt das alte
+  Bild noch einmal ganz zu zeigen. Tests: Streifen und ganzes Bild stimmen
+  überein (`kern/tests/abgang.rs`), Mischen wie Punkt für Punkt
+  (`grafik.rs`). Am Guition 23.12.: Mischen einer Fensterfläche (640 × 312)
+  10–12 ms statt rund 17 ms, Fenster erscheinen in 112–129 ms (vorher
+  157–181 ms), Seitenwechsel 80–102 ms (vorher 99–125 ms). Schneller geht es
+  dort kaum: Die Ausgabe eines ganzen Bilds braucht selbst rund 26 ms.
+  Nebenbei: Eingabefelder folgen dem Design, wenn es bei offenem Dialog
+  wechselt, und die Zustandszeile des WLAN kürzt an den Kommas.
+- Viertes Review (23.12., Subagent, Z111–Z119): sieben Befunde, alle im Code
+  nachgeprüft und behoben, vor der Auslieferung. (1, 2) Schwer: Ein Programm
+  mit vollem Speicher konnte enden, während es eine Sperre des Systems hielt
+  (Symbolspeicher, Einstellungen) – danach wartete alles auf sie. Jetzt endet
+  es erst nach dem Kern-Abschnitt; `kern/tests/ende_im_kern.rs` schlägt mit
+  dem alten Code fehl. (3) Beim Wechsel des Hintergrunds lag das alte
+  Ersatzbild noch im Speicher, während das neue entpackt wurde. (4)
+  Zwischenspeicher im Pool wichen einem Programm nicht, dem dort der Platz
+  fehlte. (5) Ein Start rechnete den Block als frei, den das Programm selbst
+  bekam; zu 4 und 5 `kern/tests/start_im_pool.rs` (schlägt mit dem alten Code
+  fehl). (6) Ein Tipp neben eine Rückfrage legte das Programm über sie,
+  Verkleinern liess sie allein stehen: Sie bleibt jetzt vorn, Tipps daneben
+  gelten nicht, Schliessen beantwortet zuerst sie
+  (`taskleiste_dialog.rs`). (7) Einstellungen wurden bei dauernder Bedienung
+  erst spät gesichert, und nach einem Neustart des Schreibtischs gar nicht im
+  Hintergrund.
+- Drittes Review (23.12., Subagent, Z99–Z110): zehn Befunde, alle im Code
+  nachgeprüft und behoben. Schwer: Nach dem Rollen in Galerie und
+  Task-Manager waren ×, Verkleinern und „Beenden“ tot (12.1 nimmt alle Knöpfe
+  weg; jetzt nur die des gerollten Teils) – die neuen Tests schlagen mit dem
+  alten Code fehl. Dazu: Foto-Widget prüft den System-Heap und fragt ohne
+  Bilder immer seltener nach; ein halb geladenes Vorschaubild gilt nicht als
+  fertig; in der Liste der Mitteilungen öffnet eine Zeile immer das Ihre, und
+  eine neue erscheint gleich; der Tipp aufs Notiz-Widget holt offene Notizen
+  nach vorn, statt ein zweites Fenster auf dieselbe Datei zu öffnen; im Stil
+  „KolibriOS“ wieder wie früher: kein Menü auf freier Stelle, Tipp auf einen
+  Hinweis schliesst nur, Dateidialog zeigt alles; lange Dateinamen in der
+  Mitteilung gekürzt.
 - Review Z85–Z88 (22.12., Subagent): elf Befunde, alle behoben – u. a. lief
   die Pille leer, solange das Programm vorn war; ein Tipp auf die
   Taskleiste verdeckte sie; die Übersicht bemerkte „Start“ nicht.

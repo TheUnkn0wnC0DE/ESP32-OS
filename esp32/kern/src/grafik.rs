@@ -316,6 +316,16 @@ impl Zeichner<'_> {
                 Some(z) => z,
                 None => return,
             };
+            // Farbbilder (Malen, C-Programme): die Zeile am Stück
+            let n = bpp as usize / 8;
+            if n >= 3 {
+                let ziel = (r.y0 + yy - ya) as usize * self.p.w + r.x0 as usize;
+                let quelle = z[xa as usize * n..xe as usize * n].chunks_exact(n);
+                for (p, q) in self.p.px[ziel..].iter_mut().zip(quelle) {
+                    *p = zu565(u32::from(q[2]) << 16 | u32::from(q[1]) << 8 | u32::from(q[0]));
+                }
+                continue;
+            }
             for xx in xa..xe {
                 let xu = xx as usize;
                 let c = match bpp {
@@ -332,9 +342,7 @@ impl Zeichner<'_> {
                         let (r, g, b) = (v >> 10 & 31, v >> 5 & 31, v & 31);
                         (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2)
                     }
-                    16 => von565(u16::from_le_bytes([z[2 * xu], z[2 * xu + 1]])),
-                    24 => u32::from(z[3 * xu + 2]) << 16 | u32::from(z[3 * xu + 1]) << 8 | u32::from(z[3 * xu]),
-                    _ => u32::from(z[4 * xu + 2]) << 16 | u32::from(z[4 * xu + 1]) << 8 | u32::from(z[4 * xu]),
+                    _ => von565(u16::from_le_bytes([z[2 * xu], z[2 * xu + 1]])),
                 };
                 if let Some(i) = self.index(x + xx, y + yy) {
                     self.p.px[i] = zu565(c);
@@ -437,6 +445,68 @@ pub fn mischen565(u: u16, f: u16, a: u32) -> u16 {
     let (u, f) = (breit(u), breit(f));
     let m = u.wrapping_add(f.wrapping_sub(u).wrapping_mul(a) >> 5) & 0x07E0_F81F;
     (m | m >> 16) as u16
+}
+
+/// Eine Zeile: `a` von 32 Teilen `quelle` über `ziel`. Z123: zwei Punkte in
+/// einem Zug. Viertel kommen ohne Multiplikation aus (drei Mittelwerte statt
+/// rund zwanzig Rechenschritten) und dürfen dafür um eine Farbstufe
+/// abweichen; alles andere ist je Punkt genau [`mischen565`].
+pub fn mischen_zeile(ziel: &mut [u16], quelle: &[u16], a: u32) {
+    // Mittelwert je Farbanteil: das unterste Bit jedes Anteils fällt weg
+    let mitte = |a: u32, b: u32| (a & b).wrapping_add(((a ^ b) & 0xF7DE_F7DE) >> 1);
+    match a {
+        0 => {}
+        8 => zeile(ziel, quelle, |u, f| mitte(mitte(u, f), u)),
+        16 => zeile(ziel, quelle, mitte),
+        24 => zeile(ziel, quelle, |u, f| mitte(mitte(u, f), f)),
+        32.. => {
+            let n = ziel.len().min(quelle.len());
+            ziel[..n].copy_from_slice(&quelle[..n]);
+        }
+        _ => zeile(ziel, quelle, |u, f| mischen_paar(u, f, a)),
+    }
+}
+
+/// [`mischen565`] für zwei Punkte: Die sechs Farbanteile liegen abwechselnd in
+/// zwei Hälften mit Platz für das Produkt.
+#[inline(always)]
+fn mischen_paar(u: u32, f: u32, a: u32) -> u32 {
+    const M1: u32 = 0x07E0_F81F;
+    const M2: u32 = 0xF81F_07E0;
+    let (u1, f1) = (u & M1, f & M1);
+    let (u2, f2) = ((u & M2) >> 5, (f & M2) >> 5);
+    let m1 = u1.wrapping_add(f1.wrapping_sub(u1).wrapping_mul(a) >> 5) & M1;
+    let m2 = (u2 << 5).wrapping_add(f2.wrapping_sub(u2).wrapping_mul(a)) & M2;
+    m1 | m2
+}
+
+/// `paar(ziel, quelle)` auf je zwei Punkte zugleich anwenden, einzelne am Rand
+/// doppelt belegt.
+#[inline(always)]
+fn zeile(ziel: &mut [u16], quelle: &[u16], paar: impl Fn(u32, u32) -> u32) {
+    let n = ziel.len().min(quelle.len());
+    let (ziel, quelle) = (&mut ziel[..n], &quelle[..n]);
+    // SAFETY: Zwei u16 nebeneinander sind immer ein gültiges u32.
+    let (kopf, mitte, ende) = unsafe { ziel.align_to_mut::<u32>() };
+    let (qk, rest) = quelle.split_at(kopf.len());
+    let (qm, qe) = rest.split_at(mitte.len() * 2);
+    for (p, q) in kopf.iter_mut().zip(qk).chain(ende.iter_mut().zip(qe)) {
+        *p = paar(u32::from(*p), u32::from(*q)) as u16;
+    }
+    // SAFETY: wie oben
+    match unsafe { qm.align_to::<u32>() } {
+        ([], q, []) => {
+            for (p, q) in mitte.iter_mut().zip(q) {
+                *p = paar(*p, *q);
+            }
+        }
+        // die Quelle beginnt um einen Punkt versetzt
+        _ => {
+            for (p, q) in mitte.iter_mut().zip(qm.chunks_exact(2)) {
+                *p = paar(*p, u32::from(q[0]) | u32::from(q[1]) << 16);
+            }
+        }
+    }
 }
 
 /// Radien der vier Ecken: oben links, oben rechts, unten rechts, unten links.
@@ -610,6 +680,66 @@ impl Zeichner<'_> {
         self.rund(x + 1, y + 1, w - 2, h - 2, e.kleiner(1), flaeche);
     }
 
+    /// Reihe ab (x, y) lesen; was nicht zu sehen ist, bleibt in `aus` stehen.
+    pub fn zeile_lesen(&self, x: i32, y: i32, aus: &mut [u16]) {
+        let s = self.sichtbar(x, y, aus.len() as i32, 1);
+        if !s.leer() {
+            let (ab, q) = ((s.x0 - self.ox - x) as usize, s.y0 as usize * self.p.w + s.x0 as usize);
+            let n = (s.x1 - s.x0) as usize;
+            aus[ab..ab + n].copy_from_slice(&self.p.px[q..q + n]);
+        }
+    }
+
+    /// Reihe `px` ab (x, y) mit `a`/32 Deckung über das legen, was dort steht.
+    pub fn zeile_mischen(&mut self, x: i32, y: i32, px: &[u16], a: u32) {
+        let s = self.sichtbar(x, y, px.len() as i32, 1);
+        if s.leer() || a == 0 {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let (ab, ziel) = ((s.x0 - self.ox - x) as usize, s.y0 as usize * self.p.w + s.x0 as usize);
+        let n = (s.x1 - s.x0) as usize;
+        for (p, &c) in self.p.px[ziel..ziel + n].iter_mut().zip(&px[ab..ab + n]) {
+            if *p != c {
+                *p = mischen565(*p, c, a.min(32));
+            }
+        }
+    }
+
+    /// Reihe fertiger Bildpunkte ab (x, y).
+    pub fn zeile565(&mut self, x: i32, y: i32, px: &[u16]) {
+        let s = self.sichtbar(x, y, px.len() as i32, 1);
+        if s.leer() {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let ab = (s.x0 - self.ox - x) as usize;
+        let ziel = s.y0 as usize * self.p.w + s.x0 as usize;
+        let n = (s.x1 - s.x0) as usize;
+        self.p.px[ziel..ziel + n].copy_from_slice(&px[ab..ab + n]);
+    }
+
+    /// Bild `px` (`w` breit) an (x, y), Ecken mit Radius `r` geglättet.
+    pub fn bild_rund(&mut self, x: i32, y: i32, w: i32, px: &[u16], r: i32) {
+        if w <= 0 {
+            return;
+        }
+        let h = px.len() as i32 / w;
+        for (j, zeile) in (0..h).zip(px.chunks_exact(w as usize)) {
+            let dy = j.min(h - 1 - j);
+            if dy >= r {
+                self.zeile565(x, y + j, zeile);
+                continue;
+            }
+            // zwischen den Ecken am Stück
+            let ecke = r.min(w / 2);
+            self.zeile565(x + ecke, y + j, &zeile[ecke as usize..(w - ecke) as usize]);
+            for i in (0..ecke).chain(w - ecke..w) {
+                self.mischen565_bei(x + i, y + j, zeile[i as usize], eckendeckung(i.min(w - 1 - i), dy, r));
+            }
+        }
+    }
+
     /// Bild mit Alpha (0xAARRGGBB, `b` breit) über den Grund mischen.
     pub fn bild_alpha(&mut self, px: &[u32], b: i32, h: i32, x: i32, y: i32) {
         let r = self.sichtbar(x, y, b, h);
@@ -628,9 +758,12 @@ impl Zeichner<'_> {
                     255 => ziel[xx as usize] = zu565(c),
                     a => {
                         // in voller Tiefe mischen: feine Kanten der Symbole
+                        // (Rot und Blau zusammen; a auf 256 gestreckt)
                         let u = von565(ziel[xx as usize]);
-                        let k = |s: u32| ((c >> s & 255) * a + (u >> s & 255) * (255 - a) + 127) / 255 << s;
-                        ziel[xx as usize] = zu565(k(16) | k(8) | k(0));
+                        let a = a + (a >> 7);
+                        let rb = ((c & 0xFF_00FF) * a + (u & 0xFF_00FF) * (256 - a) + 0x80_0080) >> 8 & 0xFF_00FF;
+                        let g = ((c & 0xFF00) * a + (u & 0xFF00) * (256 - a) + 0x8000) >> 8 & 0xFF00;
+                        ziel[xx as usize] = zu565(rb | g);
                     }
                 }
             }
@@ -743,6 +876,33 @@ impl Zeichner<'_> {
 mod tests {
     use super::*;
 
+    /// Z123: Zwei Punkte in einem Zug ergeben genau dasselbe wie einzeln, bei
+    /// jeder Deckung, Länge und Lage im Speicher; Viertel bis auf eine Stufe.
+    #[test]
+    fn zeile_mischt_wie_einzeln() {
+        let mut z = 0x1234_5678u32;
+        let mut wuerfel = || {
+            z = z.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (z >> 13) as u16
+        };
+        let rand = [0, 0xFFFF, 0xF800, 0x07E0, 0x001F, 0x0821];
+        let mut werte = |n: usize| (0..n).map(|i| if i % 5 == 0 { rand[wuerfel() as usize % 6] } else { wuerfel() }).collect::<Vec<u16>>();
+        for a in 0..=32 {
+            for (von, versatz, n) in [(0, 0, 64), (1, 1, 61), (0, 1, 62), (1, 0, 63), (2, 3, 1), (1, 2, 2), (0, 0, 0)] {
+                let (alt, quelle) = (werte(80), werte(80));
+                let mut neu = alt.clone();
+                mischen_zeile(&mut neu[von..von + n], &quelle[versatz..versatz + n], a);
+                for i in 0..80 {
+                    let soll = if (von..von + n).contains(&i) { mischen565(alt[i], quelle[i - von + versatz], a) } else { alt[i] };
+                    let teile = |c: u16| [c >> 11, c >> 5 & 63, c & 31].map(i32::from);
+                    let ab = teile(neu[i]).iter().zip(teile(soll)).map(|(a, b)| (a - b).abs()).max().unwrap();
+                    let darf = i32::from(matches!(a, 8 | 16 | 24));
+                    assert!(ab <= darf, "a {a}, Stelle {i}, ab {von}/{versatz}, {n} Punkte: {:04X} statt {soll:04X}", neu[i]);
+                }
+            }
+        }
+    }
+
     /// Schatten Punkt für Punkt, wie er gemeint ist.
     impl Zeichner<'_> {
         #[allow(clippy::too_many_arguments)]
@@ -831,6 +991,25 @@ mod tests {
             }
         }
         assert_eq!(beruehrt, Clip { x0: 1, y0: 2, x1: 4, y1: 4 });
+        // 24 und 32 bpp: dieselbe Lage und derselbe Beschnitt
+        for n in [3usize, 4] {
+            let data: Vec<u8> = (0..h as usize * (w as usize * n + extra)).map(|i| (i * 37 + 11) as u8).collect();
+            let mut p = Puffer::neu(8, 6, 0);
+            let mut z = Zeichner::neu(&mut p);
+            (z.ox, z.oy) = (1, 1);
+            z.clip = Clip { x0: 1, y0: 1, x1: 8, y1: 4 };
+            z.bild(&data, w, h, -2, 1, 8 * n as u32, &[], extra as i32);
+            assert_eq!(z.beruehrt, beruehrt);
+            for py in 0..6i32 {
+                for px in 0..8i32 {
+                    let (bx, by) = (px - 1 + 2, py - 1 - 1);
+                    let innen = (1..8).contains(&px) && (1..4).contains(&py) && (0..w).contains(&bx) && (0..h).contains(&by);
+                    let o = if innen { by as usize * (w as usize * n + extra) + n * bx as usize } else { 0 };
+                    let soll = if innen { u32::from(data[o + 2]) << 16 | u32::from(data[o + 1]) << 8 | u32::from(data[o]) } else { 0 };
+                    assert_eq!(p.px[py as usize * 8 + px as usize], zu565(soll), "{n} Byte: Bildpunkt {px},{py}");
+                }
+            }
+        }
         // zu wenig Daten: endet an der ersten unvollständigen Zeile
         let mut p = Puffer::neu(4, 4, 0);
         let mut z = Zeichner::neu(&mut p);

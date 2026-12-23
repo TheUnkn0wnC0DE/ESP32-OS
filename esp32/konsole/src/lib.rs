@@ -116,11 +116,10 @@ pub trait Spiel {
     fn unveraendert(&self) -> bool {
         false
     }
-    /// Zeilen (von, bis ausschliesslich), in denen sich das zuletzt
-    /// vorbereitete Bild gegenüber dem vorigen geändert hat; None = alles
-    /// (Standard). Die Firmware gibt dann nur Streifen in diesen Zeilen neu
-    /// aus (O1: Scrollen im Browser).
-    fn geaenderte_zeilen(&self) -> Option<(usize, usize)> {
+    /// Wo sich das zuletzt vorbereitete Bild gegenüber dem vorigen geändert
+    /// hat; None = alles (Standard). Die Firmware gibt dann nur das neu aus
+    /// (O1: Scrollen im Browser; Z95: auch nur die Spalten).
+    fn geaendert(&self) -> Option<pudding_core::present::Geaendert> {
         None
     }
 }
@@ -269,13 +268,13 @@ impl Rahmen {
         self.spiel.unveraendert()
     }
 
-    /// Siehe [`Spiel::geaenderte_zeilen`]; zeichnet der Rahmen selbst etwas
+    /// Siehe [`Spiel::geaendert`]; zeichnet der Rahmen selbst etwas
     /// darüber (Home-Taste, FPS), ändert sich das Bild auch dort → alles.
-    pub fn geaenderte_zeilen(&self) -> Option<(usize, usize)> {
+    pub fn geaendert(&self) -> Option<pudding_core::present::Geaendert> {
         if !self.spiel.eigene_home_taste() || !self.spiel.eigene_fps() {
             return None;
         }
-        self.spiel.geaenderte_zeilen()
+        self.spiel.geaendert()
     }
 }
 

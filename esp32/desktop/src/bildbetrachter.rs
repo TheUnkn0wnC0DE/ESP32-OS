@@ -12,7 +12,8 @@
 //! Z40: Die Diashow zeigt alle 5 s das nächste Bild des Ordners, am Ende
 //! wieder von vorn, bis zum zweiten Tippen; Blättern von Hand beginnt die
 //! 5 s neu.
-//! Parameter: Pfad des Bildes (vom Dateimanager); ohne Parameter Dateidialog.
+//! Parameter: Pfad des Bildes (vom Dateimanager); ohne Parameter die Galerie
+//! (Z109, [`crate::galerie`]), im Stil „KolibriOS“ der Dateidialog.
 
 use crate::dateimanager::{lesen as ordner_lesen, programm_fuer};
 use crate::gesten::SCROLL_SCHRITT;
@@ -59,6 +60,10 @@ pub const K_ZURUECK: u32 = 2;
 pub const K_WEITER: u32 = 3;
 pub const K_FIT: u32 = 4;
 pub const K_DIAS: u32 = 5;
+/// Z109: zurück zur Galerie
+pub const K_GALERIE: u32 = 6;
+/// Z114: Menü zum Bild (als Hintergrund, löschen)
+pub const K_MENUE: u32 = 7;
 /// Z40: Diashow – Zeit je Bild (1/100 s)
 pub const DIAS_HUNDERTSTEL: u32 = 500;
 
@@ -78,8 +83,10 @@ struct Ansicht {
 }
 
 struct Zustand {
-    ordner: String,
+    /// Pfade, zwischen denen man blättert
     dateien: Vec<String>,
+    /// aus der Galerie geöffnet: Knopf zurück
+    galerie: bool,
     i: usize,
     ansicht: Option<Ansicht>,
     fehler: String,
@@ -108,9 +115,11 @@ fn fit(w: u32, h: u32) -> f32 {
 }
 
 /// Datei lesen und dekodieren; Fehlertext bei Problemen (Hintergrundbild
-/// der Einstellungen).
+/// der Einstellungen, Bilderrahmen). Danach entsteht höchstens noch ein Bild
+/// in Schirmgrösse (450 KB):
+/// 1 MB Reserve reicht, ein Handyfoto bleibt so doppelt so fein.
 pub fn laden(pfad: &str) -> Result<Vec<Rgba>, String> {
-    laden_mit_original(pfad).map(|(v, _)| v)
+    laden_mit(pfad, 1024 * 1024).map(|(v, _)| v)
 }
 
 fn fehlertext(e: dekoder::Fehler) -> String {
@@ -127,6 +136,12 @@ fn fehlertext(e: dekoder::Fehler) -> String {
 /// gelesen und beim Dekodieren so weit verkleinert, wie der freie Speicher
 /// verlangt.
 pub fn laden_mit_original(pfad: &str) -> Result<(Vec<Rgba>, Option<Original>), String> {
+    laden_mit(pfad, 1536 * 1024)
+}
+
+/// Wie [`laden_mit_original`]; verkleinertes Dekodieren lässt `reserve` Bytes
+/// des Programmspeichers frei.
+fn laden_mit(pfad: &str, reserve: u64) -> Result<(Vec<Rgba>, Option<Original>), String> {
     let mut info = [0u8; 40];
     if datei::info(pfad, &mut info) != datei::OK {
         return Err(t("File not found", "Datei nicht gefunden").to_string());
@@ -165,11 +180,11 @@ pub fn laden_mit_original(pfad: &str) -> Result<(Vec<Rgba>, Option<Original>), S
         let (w, h) = dekoder::masse(&kopf).unwrap_or((0, 0));
         return Err(format!("{w}×{h}: {}", fehlertext(dekoder::Fehler::ZuGross)));
     }
-    // Verkleinert: Dekodieren darf den freien Speicher bis auf 1,5 MB
-    // nutzen (danach braucht die Ansicht ihre geglättete Kopie). Ergebnis
+    // Verkleinert: Dekodieren darf den freien Speicher bis auf die Reserve
+    // nutzen (die Ansicht braucht danach ihre geglättete Kopie). Ergebnis
     // und Ebenen liegen je am Stück: der Bedarf muss auch in den grössten
     // freien Block passen (zerstückelter Heap).
-    let frei = sys::programm_speicher_frei().map_or(64 << 20, |f| f as u64).saturating_sub(1536 * 1024);
+    let frei = sys::programm_speicher_frei().map_or(64 << 20, |f| f as u64).saturating_sub(reserve);
     let frei = frei.min(sys::programm_speicher_groesster_block().map_or(u64::MAX, |g| (g as u64).saturating_sub(64 * 1024)));
     let max_px = MAX_PIXEL.min(frei / 4);
     let v = dekoder::verkleinert(lesen, max_px, frei).map_err(fehlertext)?;
@@ -182,14 +197,18 @@ pub fn laden_mit_original(pfad: &str) -> Result<(Vec<Rgba>, Option<Original>), S
 }
 
 impl Zustand {
+    /// Dateiname des gezeigten Bilds
+    fn name(&self) -> &str {
+        self.dateien.get(self.i).map_or("", |p| p.rsplit('/').next().unwrap_or(p))
+    }
+
     fn oeffnen(&mut self) {
         self.ansicht = None;
         self.fehler.clear();
-        let Some(name) = self.dateien.get(self.i).cloned() else {
+        let Some(pfad) = self.dateien.get(self.i).cloned() else {
             self.fehler = t("No images", "Keine Bilder").to_string();
             return;
         };
-        let pfad = format!("{}/{}", self.ordner.trim_end_matches('/'), name);
         let t0 = sys::zeit_ns();
         match laden_mit_original(&pfad) {
             Ok((bilder, original)) => {
@@ -435,7 +454,7 @@ fn masse(a: &Ansicht) -> (u32, u32, i32) {
 }
 
 fn titel(z: &Zustand) -> String {
-    let name = z.dateien.get(z.i).map_or("", String::as_str);
+    let name = z.name();
     let mut t = format!("{} - {name}", t("Image Viewer", "Bildbetrachter"));
     if let Some(a) = &z.ansicht {
         let (w, h, _) = masse(a);
@@ -450,13 +469,86 @@ fn bild_zeichnen(z: &Zustand) {
         None if z.fehler.is_empty() => hinweis_zeichnen(bereich(), Zeichen::Bild, t("Loading...", "Lädt...")),
         None => hinweis_zeichnen(bereich(), Zeichen::Bild, &z.fehler),
     }
+    auf_dem_bild(z);
+}
+
+/// Knöpfe auf dem Bild: oben links vier Kacheln, zurück zur Galerie; oben
+/// rechts das Menü zum Bild (nicht im Stil „KolibriOS“).
+const GALERIE: Lage = (8, 8, 40, 40);
+
+fn menue_lage() -> Lage {
+    (bereich().0 - 48, 8, 40, 40)
+}
+
+fn hat_menue(z: &Zustand) -> bool {
+    !z.dateien.is_empty() && !kern::thema::oldschool()
+}
+
+fn auf_dem_bild(z: &Zustand) {
+    let f = ui::farben();
+    let (galerie, menue) = (z.galerie, hat_menue(z).then(menue_lage));
+    // auf jedem Bild zu sehen: dunkler Rand unter der hellen Fläche
+    let platte = |z: &mut kern::grafik::Zeichner<'_>, l: Lage| {
+        ui::z_schleier(z, (l.0 - 1, l.1 - 1, l.2 + 2, l.3 + 2), 21, (0, 60));
+        ui::z_schleier(z, l, 20, (if f.dunkel { 0x20242C } else { 0xFFFFFF }, 224));
+    };
+    sys::malen(|z| {
+        if galerie {
+            platte(z, GALERIE);
+            for (u, v) in [(0, 0), (9, 0), (0, 9), (9, 9)] {
+                ui::z_schleier(z, (GALERIE.0 + 12 + u, GALERIE.1 + 12 + v, 7, 7), 2, (f.text, 256));
+            }
+        }
+        if let Some(l) = menue {
+            platte(z, l);
+            for u in [0, 7, 14] {
+                ui::z_schleier(z, (l.0 + 11 + u, l.1 + 18, 4, 4), 2, (f.text, 256));
+            }
+        }
+    });
+}
+
+/// Menü zum Bild. false: kein Bild mehr übrig.
+fn menue(z: &mut Zustand, geloescht: &mut bool) -> bool {
+    let Some(pfad) = z.dateien.get(z.i).cloned() else { return true };
+    let m = sys::maus(0);
+    // ein kaputtes Bild lässt sich nur löschen
+    let ohne = usize::from(z.ansicht.is_none());
+    let namen = [t("Set as wallpaper", "Als Hintergrund"), t("Delete", "Löschen")];
+    match crate::shell::kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &namen[ohne..]).map(|i| i + ohne) {
+        Some(0) => {
+            let Some(b) = z.ansicht.as_ref().and_then(|a| a.bilder.first()) else { return true };
+            let (w, h) = crate::shell::bildschirm();
+            if crate::konfig::hintergrund_vorbereiten(b, w as u32, h as u32) && crate::konfig::hintergrund_setzen(crate::konfig::Hintergrund::Bild(pfad)) {
+                crate::notify::erledigt(t("Wallpaper changed", "Hintergrund geändert"), "einstellungen style");
+            } else {
+                crate::notify::erledigt(t("Could not be saved", "Nicht gespeichert"), "");
+            }
+        }
+        Some(1) => match crate::dateimanager::loeschen_fragen(&pfad, z.name(), false) {
+            Some(Ok(satz)) => {
+                crate::notify::erledigt(&satz, "");
+                *geloescht = true;
+                z.dateien.remove(z.i);
+                if z.dateien.is_empty() {
+                    return false;
+                }
+                z.i = z.i.min(z.dateien.len() - 1);
+                z.oeffnen();
+            }
+            Some(Err(satz)) => crate::notify::erledigt(&satz, ""),
+            None => {}
+        },
+        _ => {}
+    }
+    true
 }
 
 /// Bild und Massstab; `z.titel` bleibt.
 fn ansicht_zeichnen(z: &Zustand) {
     let t0 = sys::zeit_ns();
     bild_zeichnen(z);
-    let name = z.dateien.get(z.i).map_or("", String::as_str);
+    let name = z.name();
     let mut s = format!("{}/{}", z.i + 1, z.dateien.len());
     if let Some(a) = &z.ansicht {
         let (w, h, p) = masse(a);
@@ -483,6 +575,14 @@ fn zeichnen(z: &mut Zustand) {
     werkzeug(aw, K_ZURUECK, W_ZURUECK, Ok(Zeichen::Zurueck), blaettern);
     stelle_zeichnen(aw, z.i + 1, z.dateien.len(), false);
     werkzeug(aw, K_WEITER, W_WEITER, Ok(Zeichen::Vor), blaettern);
+    if z.galerie {
+        ui::ziel(K_GALERIE, (0, 0, 54, 54));
+        // auch mit dem Wisch vom Rand (Z100)
+        sys::zurueck_setzen(K_GALERIE);
+    }
+    if hat_menue(z) {
+        ui::ziel(K_MENUE, (aw - 54, 0, 54, 54));
+    }
     z.fit_knopf = z.ansicht.as_ref().is_some_and(Ansicht::ist_fit);
     werkzeug(aw, K_FIT, W_OBEN, if z.fit_knopf { Err("1:1") } else { Ok(Zeichen::Vollbild) }, if z.ansicht.is_some() { Art::Normal } else { Art::Aus });
     // Z40: Diashow (läuft: in der Akzentfarbe)
@@ -506,40 +606,66 @@ fn bild_neu(z: &mut Zustand) {
     sys::neuzeichnen(2);
 }
 
-/// Bilder (nach Endung) im Ordner, sortiert wie im Dateimanager.
-fn bilder_im_ordner(ordner: &str) -> Vec<String> {
-    ordner_lesen(ordner)
+/// Bilder (nach Endung) im selben Ordner, sortiert wie im Dateimanager, und
+/// die Stelle von `pfad` darin.
+fn nachbarn(pfad: &str) -> (Vec<String>, usize) {
+    let ordner = pfad.rsplit_once('/').map_or("", |p| p.0);
+    let mut v: Vec<String> = ordner_lesen(if ordner.is_empty() { "/" } else { ordner })
         .unwrap_or_default()
         .into_iter()
         .filter(|e| !e.ordner && programm_fuer(&e.name) == Some("bildbetrachter"))
-        .map(|e| e.name)
-        .collect()
+        .map(|e| format!("{ordner}/{}", e.name))
+        .collect();
+    let i = v.iter().position(|d| d.eq_ignore_ascii_case(pfad)).unwrap_or_else(|| {
+        v.insert(0, pfad.to_string());
+        0
+    });
+    (v, i)
 }
 
 /// Programm „bildbetrachter“ (Parameter: Bildpfad).
 pub fn programm() {
-    let mut pfad = kern::argumente();
-    if pfad.is_empty() {
-        match kolibri::dialog::datei_dialog(kolibri::dialog::Modus::Oeffnen, "/sd0/1", "", (420, 300), (10, 10)) {
-            Some(p) => pfad = p,
-            None => sys::ende(),
+    let pfad = kern::argumente();
+    if !pfad.is_empty() || kern::thema::oldschool() {
+        let pfad = if pfad.is_empty() { kolibri::dialog::datei_waehlen(kolibri::dialog::BILDER, (10, 10)) } else { Some(pfad) };
+        if let Some(p) = pfad {
+            let (v, i) = nachbarn(&p);
+            ansehen(v, i, false, &mut false);
         }
+        return;
     }
-    let (ordner, name) = match pfad.rsplit_once('/') {
-        Some((o, n)) => (if o.is_empty() { "/".to_string() } else { o.to_string() }, n.to_string()),
-        None => ("/".to_string(), pfad.clone()),
-    };
-    let mut dateien = bilder_im_ordner(&ordner);
-    let i = match dateien.iter().position(|d| d.eq_ignore_ascii_case(&name)) {
-        Some(i) => i,
-        None => {
-            dateien.insert(0, name);
-            0
+    let mut g = crate::galerie::Galerie::neu();
+    while let Some(wahl) = g.waehlen() {
+        g.ruhen();
+        sys::uebergang(-20);
+        let ((v, i), eigene) = match wahl {
+            Ok(i) => ((g.bilder(), i), true),
+            Err(p) => (nachbarn(&p), false),
+        };
+        let mut geloescht = false;
+        let stelle = ansehen(v, i, true, &mut geloescht);
+        if geloescht && stelle.is_some() {
+            // die Bilder neu suchen, an derselben Stelle weiter
+            g = g.neu_suchen();
         }
-    };
-    let mut z = Zustand { ordner, dateien, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, dias: None, titel: String::new(), fit_knopf: false };
+        match stelle {
+            Some(i) if eigene => g.zeigen(i),
+            Some(_) => {}
+            None => return,
+        }
+        sys::uebergang(20);
+    }
+}
+
+/// Bilder ansehen, ab `i`. Liefert die Stelle, an der es zurück zur Galerie
+/// geht, oder `None`, wenn das Fenster zugeht. `geloescht`: Dateien sind weg.
+fn ansehen(dateien: Vec<String>, i: usize, galerie: bool, geloescht: &mut bool) -> Option<usize> {
+    let mut z = Zustand { dateien, galerie, i, ansicht: None, fehler: String::new(), wisch: 0, wisch_t: 0, wisch_fertig: false, wisch_sperre: 0, dias: None, titel: String::new(), fit_knopf: false };
     z.oeffnen();
     sys::maske(0x27);
+    if galerie {
+        zeichnen(&mut z);
+    }
     loop {
         // GIF-Animation: nächstes Einzelbild nach seiner Anzeigedauer
         let gif = z.ansicht.as_ref().filter(|a| a.bilder.len() > 1).map(|a| a.bilder[a.bild].delay.max(2));
@@ -557,7 +683,7 @@ pub fn programm() {
             0 if z.dias.is_some_and(|t0| sys::zeitzaehler().wrapping_sub(t0) >= DIAS_HUNDERTSTEL) => {
                 if z.dateien.len() > 1 {
                     z.blaettern(1);
-                    sys::debug_text(&format!("BV: Diashow → {}", z.dateien[z.i]));
+                    sys::debug_text(&format!("BV: Diashow → {}", z.name()));
                     zeichnen(&mut z);
                 } else {
                     z.dias = Some(sys::zeitzaehler());
@@ -570,13 +696,21 @@ pub fn programm() {
                     a.bild = (a.bild + 1) % a.bilder.len();
                     sys::neuzeichnen(3);
                     a.malen(false);
+                    auf_dem_bild(&z);
                     sys::neuzeichnen(2);
                 }
             }
             1 => zeichnen(&mut z),
             3 => {
                 match sys::knopf_id() >> 8 {
-                    1 => sys::ende(),
+                    1 => return None,
+                    K_GALERIE => return Some(z.i),
+                    K_MENUE => {
+                        z.dias = None;
+                        if !menue(&mut z, geloescht) {
+                            return galerie.then_some(0);
+                        }
+                    }
                     K_ZURUECK => z.blaettern(-1),
                     K_WEITER => z.blaettern(1),
                     K_DIAS => {
@@ -607,8 +741,7 @@ pub fn programm() {
                     a.zoomen(zf as f32 / 1000.0, mx as f32, my as f32);
                     neu = true;
                 }
-                let s = sys::maus(7);
-                let (sx, sy) = ((s >> 16) as i16 as i32, s as i16 as i32);
+                let (sx, sy) = sys::rollen();
                 if sx != 0 || sy != 0 {
                     let jetzt = sys::zeitzaehler();
                     if jetzt.wrapping_sub(z.wisch_t) > 30 {
@@ -618,15 +751,15 @@ pub fn programm() {
                     z.wisch_t = jetzt;
                     match z.ansicht.as_mut() {
                         Some(a) if a.kann_schwenken() => {
-                            a.vx += (sx * SCROLL_SCHRITT) as f32 / a.s;
-                            a.vy += (sy * SCROLL_SCHRITT) as f32 / a.s;
+                            a.vx += sx as f32 / a.s;
+                            a.vy += sy as f32 / a.s;
                             a.begrenzen();
                             neu = true;
                         }
                         _ => {
                             z.wisch += sx;
                             let gesperrt = (jetzt.wrapping_sub(z.wisch_sperre) as i32) < 0;
-                            if !z.wisch_fertig && !gesperrt && z.wisch.abs() >= 5 {
+                            if !z.wisch_fertig && !gesperrt && z.wisch.abs() >= 5 * SCROLL_SCHRITT {
                                 z.wisch_fertig = true;
                                 z.blaettern(z.wisch.signum());
                                 zeichnen(&mut z);

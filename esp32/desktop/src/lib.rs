@@ -12,12 +12,16 @@ pub mod einstellungen;
 pub mod ersteinrichtung;
 /// Z79: Always-on mit Fotos von der SD-Karte
 pub mod fotorahmen;
+pub mod galerie;
 pub mod gesten;
 pub mod insel;
 pub mod kalender;
+pub mod kleinbild;
 pub mod malen;
 pub mod glassymbole;
 pub mod logo;
+pub mod klangbild;
+pub mod textsatz;
 pub mod konfig;
 pub mod midi;
 pub mod minenfeld;
@@ -25,6 +29,7 @@ pub mod ogg;
 pub mod appstore;
 pub mod musik;
 pub mod notizen;
+pub mod notizkachel;
 pub mod paare;
 pub mod fern;
 pub mod qr;
@@ -39,6 +44,7 @@ pub mod symbole;
 pub use kolibri::ui;
 pub mod leiste;
 /// Stil „KolibriOS“: die Oberfläche wie vor Z81
+pub mod akzent;
 pub mod alt;
 pub mod startmenue;
 pub mod schnell;
@@ -65,6 +71,7 @@ pub mod sudoku;
 pub mod tastatur;
 pub mod uebersicht;
 pub mod uhr;
+pub mod uhrstile;
 pub mod vier;
 pub mod wetter;
 pub mod widgets;
@@ -336,7 +343,7 @@ impl Desktop {
     ///
     /// Extremtest (06.12.): `ms:!befehl text` – `!pruef n` (Prüfpunkt:
     /// offene Programme ins Log), `!foto n` (Bildschirmfoto Nummer n),
-    /// `!start programm parameter`, `!stil stil design`, `!messen`, `!wlan aus|an`, `!log text`, `!ls ordner`,
+    /// `!start programm parameter`, `!stil stil design`, `!bild motiv`, `!zeiten text`, `!messen`, `!wlan aus|an`, `!log text`, `!ls ordner`,
     /// `!weiter`
     /// (Wiederaufsetzpunkt nach einem Spiel).
     pub fn autopilot(&mut self, skript: &str) {
@@ -486,6 +493,18 @@ impl Desktop {
                 let _ = konfig::design_setzen(if d.trim() == "1" { konfig::Design::Dunkel } else { konfig::Design::Hell });
                 kern::sys::debug_text(&format!("Autopilot: Stil {arg} (gespeichert {ok})"));
             }
+            // Übergänge an (1) oder aus (0), nur bis zum Neustart
+            "bewegung" => kern::fenster::BEWEGUNG.store(arg.trim() == "1", Relaxed),
+            // Z110: Widgets auf dem Desktop (Bits wie `widgets::AN`), gespeichert
+            "widgets" => {
+                let ok = konfig::widgets_setzen(arg.trim().parse().unwrap_or(0));
+                kern::sys::debug_text(&format!("Autopilot: Widgets {arg} (gespeichert {ok})"));
+            }
+            // Hintergrund (Stelle in `shell::MOTIVE`), gespeichert
+            "bild" => {
+                let ok = konfig::hintergrund_setzen(konfig::Hintergrund::Motiv(arg.trim().parse().unwrap_or(0)));
+                kern::sys::debug_text(&format!("Autopilot: Bild {arg} (gespeichert {ok})"));
+            }
             "start" => {
                 let (prog, param) = arg.split_once(' ').unwrap_or((arg, ""));
                 let r = kern::datei::starten(&format!("/sys/{prog}"), param);
@@ -513,6 +532,21 @@ impl Desktop {
             }
             // Z81: Zeiten der Bausteine einer Glasoberfläche ins Log
             "messen" => messung::glas(),
+            // Wie lange zeichnen die Fenster, wie lange braucht ein Tipp?
+            // Der erste Aufruf schaltet ein, jeder weitere meldet und leert
+            "zeiten" => {
+                if kern::fenster::MESSEN.swap(true, Relaxed) {
+                    for z in kern::fenster::zeiten_nehmen() {
+                        kern::sys::debug_text(&format!("ZEIT {arg} {z}"));
+                    }
+                    for z in kern::fenster::gewartet_nehmen() {
+                        kern::sys::debug_text(&format!("WARTET {arg} {z}"));
+                    }
+                    for z in kern::sys::profil_nehmen() {
+                        kern::sys::debug_text(&format!("PROFIL {arg} {z}"));
+                    }
+                }
+            }
             "log" => kern::sys::debug_text(&format!("EXTREM: {arg}")),
             // Inhalt eines Ordners (Ergebnis der Datei-Szenarien)
             "ls" => {
@@ -748,8 +782,13 @@ impl Spiel for Desktop {
         self.unveraendert
     }
 
-    fn geaenderte_zeilen(&self) -> Option<(usize, usize)> {
-        self.schirm.letzte_zeilen
+    fn geaendert(&self) -> Option<pudding_core::present::Geaendert> {
+        let mut g = pudding_core::present::Geaendert::nichts();
+        // Z98: Das geglättete Verdoppeln (Waveshare) zieht den Rand mit: ein
+        // geänderter Punkt wirkt auf seine Nachbarn
+        let rand = i32::from(!cfg!(feature = "guition"));
+        self.schirm.letzte_bereiche.iter().for_each(|r| g.dazu(r.x0 - rand, r.y0 - rand, r.x1 + rand, r.y1 + rand));
+        Some(g)
     }
 }
 
@@ -799,6 +838,34 @@ pub mod messung {
             crate::ui::z_text(&mut Zeichner::neu(&mut p), 20, 200, 600, crate::ui::Schrift::Text, "Einstellungen Personalisieren Hintergrund", f.text);
         });
         zeit("Weichzeichnen", &mut || drop(core::hint::black_box(kern::glas::Kulisse::neu(Puffer { w: p.w, h: p.h, px: p.px.clone() }, 0, 0, 18))));
+        // Z98: Ausgabe des Waveshare (×2, gedreht) auf einem Kern, linke Hälfte
+        // des Bildschirms: hart und mit geglätteten Schrägen
+        let (bw, bh) = (320usize, 312usize);
+        let halb: Vec<u16> = p.px.chunks_exact(p.w).flat_map(|z| &z[..bw]).copied().collect();
+        let mut fb: Vec<u32> = Vec::new();
+        if fb.try_reserve_exact(2 * bw * bh).is_ok() {
+            fb.resize(2 * bw * bh, 0);
+            use pudding_core::present::{drehen_verdoppelt, drehen_verdoppelt_glatt};
+            let streifen = |y0: usize| (y0, &halb[y0 * bw..(y0 + 8) * bw]);
+            // SAFETY: fb hat 2·bh × 2·bw Pixel, u32-ausgerichtet.
+            zeit("halb x2 hart", &mut || (0..bh).step_by(8).map(streifen).for_each(|(y0, s)| unsafe { drehen_verdoppelt(s, bw, 8, (0, bw), fb.as_mut_ptr().cast(), y0, 2 * bh, false) }));
+            // SAFETY: wie oben.
+            zeit("halb x2 glatt", &mut || (0..bh).step_by(8).for_each(|y0| unsafe { drehen_verdoppelt_glatt(&halb, bw, 8, (0, bw), fb.as_mut_ptr().cast(), y0, 2 * bh, false) }));
+        }
+        // Z123: Was ein Übergang kostet: Fenster einsetzen, altes Bild darüber
+        // mischen – am Stück und in Streifen
+        let (mut ziel, alt) = (Puffer::neu(w as usize, h as usize, 0), Puffer::neu(w as usize, h as usize, 0x1234));
+        let n = w as usize;
+        let mischen = kern::grafik::mischen_zeile;
+        zeit("Kopie", &mut || core::hint::black_box(&mut ziel).px.copy_from_slice(&p.px));
+        for a in [11, 8, 16] {
+            zeit(&format!("Übergang {a}/32"), &mut || {
+                for ((d, q), o) in ziel.px.chunks_mut(n * 24).zip(p.px.chunks(n * 24)).zip(alt.px.chunks(n * 24)) {
+                    d.copy_from_slice(q);
+                    mischen(d, o, a);
+                }
+            });
+        }
         sys::debug_text(&aus);
     }
 
@@ -830,7 +897,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 50] = [
+const SHELL: [kern::ProgrammEintrag; 52] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -844,6 +911,8 @@ const SHELL: [kern::ProgrammEintrag; 50] = [
     eintrag!("@taskbar", leiste::taskbar, 256),
     // Z81: Bild unter dem Glas (560 × 312 × 2 = 350 KB), Symbole einzeln
     eintrag!("@menu", startmenue::menu, 640),
+    // Z122: zeichnet dessen Bild vor (dasselbe ohne Fenster)
+    eintrag!("@menubild", startmenue::vorzeichnen, 640),
     eintrag!("info", shell::info, 256),
     eintrag!("dateimanager", dateimanager::programm, 1024),
     // 8 MB: startet neben Dateimanager und Diensten (O4; mit 12 MB blieb
@@ -901,6 +970,8 @@ const SHELL: [kern::ProgrammEintrag; 50] = [
     // Z79: lädt ein Foto für den Bilderrahmen und endet (das Laden lässt
     // 1,5 MB frei, das fertige Bild braucht 0,5 MB)
     eintrag!("@fotos", fotorahmen::programm, 6144),
+    // Z103: Foto-Widget, ebenso
+    eintrag!("@fotokachel", fotorahmen::programm_kachel, 6144),
     eintrag!("@suche", suche::programm, 256),
     // Z58: Wake-on-LAN
     eintrag!("wol", wol::programm, 256),

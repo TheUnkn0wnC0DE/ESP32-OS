@@ -378,6 +378,11 @@ fn pixelzeichen(text: &str) -> impl Iterator<Item = u32> + '_ {
     })
 }
 
+/// Hat der Schnitt `stil` ein eigenes Zeichen für `c`?
+pub fn kennt(stil: Stil, c: char) -> bool {
+    daten().and_then(|d| d.schrift(stil as u8).and_then(|k| d.glyphe(k, c as u32))).is_some()
+}
+
 /// Breite eines Textes in Bildpunkten.
 pub fn breite(stil: Stil, text: &str) -> i32 {
     if let Some(k) = pixel(stil) {
@@ -464,6 +469,34 @@ pub fn zeichnen_gekuerzt(z: &mut Zeichner<'_>, stil: Stil, x: i32, y: i32, text:
     b + zeichnen(z, stil, x + b, y, "…", farbe)
 }
 
+/// Dateinamen auf `max` Bildpunkte kürzen, mit „…“ in der Mitte: Nummer und
+/// Endung am Schluss sagen oft mehr als der gemeinsame Anfang.
+pub fn kuerzen_mitte(stil: Stil, text: &str, max: i32) -> String {
+    if breite(stil, text) <= max {
+        return text.to_string();
+    }
+    let platz = max - breite(stil, "…");
+    let b = |c: char| breite(stil, c.encode_utf8(&mut [0; 4]));
+    // zwei Fünftel für das Ende
+    let (mut rest, mut hinten) = (platz * 2 / 5, text.len());
+    for (i, c) in text.char_indices().rev() {
+        rest -= b(c);
+        if rest < 0 {
+            break;
+        }
+        hinten = i;
+    }
+    let (mut rest, mut vorn) = (platz - breite(stil, &text[hinten..]), 0);
+    for (i, c) in text.char_indices() {
+        rest -= b(c);
+        if rest < 0 || i >= hinten {
+            break;
+        }
+        vorn = i + c.len_utf8();
+    }
+    format!("{}…{}", text[..vorn].trim_end(), text[hinten..].trim_start())
+}
+
 /// Text auf `max` Bildpunkte kürzen, mit „…“ am Ende.
 pub fn kuerzen(stil: Stil, text: &str, max: i32) -> String {
     if breite(stil, text) <= max {
@@ -533,6 +566,15 @@ mod tests {
         assert_eq!(kuerzen(Stil::Text, "Einstellungen", b), "Einstellungen");
         let k = kuerzen(Stil::Text, "Einstellungen", b - 1);
         assert!(k.ends_with('…') && breite(Stil::Text, &k) < b, "{k}");
+        // Dateinamen: das Ende bleibt
+        let name = "Zeichnung_2026-12-23_00-38-46.png";
+        assert_eq!(kuerzen_mitte(Stil::Text, name, 400), name);
+        for max in (40..230).step_by(7) {
+            let k = kuerzen_mitte(Stil::Text, name, max);
+            assert!(breite(Stil::Text, &k) <= max && k.contains('…') && k.starts_with('Z'), "{max}: {k}");
+            assert!(max < 90 || k.ends_with(".png"), "{max}: {k}");
+        }
+        assert!(kuerzen_mitte(Stil::Text, "ÄÖÜäöüßéèÄÖÜäöüßéè", 60).contains('…'));
         let z = umbrechen(Stil::Klein, "Bildschirm um 180 Grad drehen\nzweiter Absatz", 90);
         assert!(z.len() >= 3 && z.iter().all(|z| breite(Stil::Klein, z) <= 90), "{z:?}");
         assert_eq!(z.join(" "), "Bildschirm um 180 Grad drehen zweiter Absatz");

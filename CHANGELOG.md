@@ -3,17 +3,39 @@
 ## Unreleased
 
 - **New look, your choice:** Settings > Personalise has three styles. *KolibriOS* is the look you know, with the hummingbird, and stays the default. *Liquid Glass* is new: clear glass panels that bend and blur the wallpaper behind them, smooth fonts, round controls. *Plain* is the same layout without transparency. Light, dark or automatic in all three.
-- **Personalise:** nine accent colours, five new wallpapers (each light and dark), gradients or your own picture, glass clarity from clear to solid, and seven icon sets: classic, new, on glass, single colour, and clear glass tiles in dark, accent or many colours.
+- **Personalise:** nine accent colours, or automatic: buttons, switches and icons then match the wallpaper, your own picture too; five new wallpapers (each light and dark), gradients or your own picture, glass clarity from clear to solid, and seven icon sets: classic, new, on glass, single colour, and clear glass tiles in dark, accent or many colours.
 - **New start menu, taskbar and quick settings** in the new styles: a grid of all programs with folders, search on top; a floating taskbar; Wi-Fi, dark mode, lock, brightness and volume one tap away.
 - **All programs redrawn:** larger touch targets, lists that scroll with momentum, clearer empty states and messages. This includes Settings, Files, Notes, Calendar, Clock, Weather, Music, Radio, News, Paint, the viewers, the network tools, all games, the on-screen keyboard and the KolibriOS C programs.
 - **Animations:** in Liquid Glass and Plain, windows fade in and out, pages and switches cross-fade, folders and months slide a little, and changing the style, theme or wallpaper fades the whole screen. Half-drawn pages are never visible. Switch it off in Settings > Personalise.
 - **Glass island (new):** music, radio, a running timer or a file transfer in the background shows as a small pill in the taskbar. Tap it: it grows into a card with pause, next, stop. Not in the style KolibriOS.
 - **App overview (new):** swipe up from the taskbar to see all open windows side by side. Tap one to bring it to the front, swipe it up or tap the cross to close it, or close all at once.
-- **Lock screen:** shows the playing title with previous, pause and next.
-- **Widget (new):** the next appointment of today or tomorrow on the desktop; tap it to open the calendar.
-- **Notifications:** they no longer vanish for good: the quick settings list the last 20, with a dot at the clock while something is unread. They now stay in front of all windows, and several files received one after the other make one notification.
+- **Lock screen:** shows the playing title with previous, pause and next. Six clocks to choose from: bold, light, hands, a ring of minutes, stacked digits, or the time in words (English and German). The always-on display shows the same one. Settings > Lock & power.
+- **Widgets (new):** the next appointment of today or tomorrow, and a month sheet with today and the days with appointments marked (off by default). Tap either to open the calendar. Two large ones show the start of your last note and a photo that changes every ten minutes (also off by default).
+- **Widget stacks (new):** widgets that do not fit lie behind one of the same size. Dots show how many; swipe up or down on it to see the next one. The one you chose is still on top after a restart.
+- **Pictures (new):** the Image Viewer opens with a gallery: thumbnails of your photos, drawings and screenshots, newest first. Tap one, browse through all of them, and go back to where you were. The three dots on a picture set it as wallpaper or delete it.
+- **Desktop menu (new):** press and hold a free spot of the desktop to change the wallpaper, choose widgets or arrange the desktop.
+- **Notifications:** they no longer vanish for good: the quick settings list the last 20, with a dot at the clock while something is unread. They now stay in front of all windows, and several files received one after the other make one notification. Tap one to open what it is about (a received file, a drawing, a screenshot, an appointment), or swipe it away.
 - **Wi-Fi analyzer, map (new):** draw the walls of your home with your finger, walk around and tap where you stand; the map colours in where the signal is good or weak. Saved on the device.
 - **Guition:** the picture is scaled smoothly in the new styles, so text and thin lines are even.
+- **Faster:** lists and settings scroll pixel by pixel and several times quicker, buttons react without the short pause after a tap, and the start menu opens at once: its picture is drawn in advance while nothing else happens. Windows and pages fade more smoothly. The picture and your finger no longer wait while a program draws its window. Settings stay usable while searching for Wi-Fi networks.
+- **Settings react at once:** a tap takes effect immediately and is saved a moment later in the background. Changing the style, or light and dark, takes well under a second.
+- **Weather, day by day (new):** tap a day of the forecast to see its temperature curve, chance of rain and the sky every three hours. Swipe to the next day.
+- **Quick settings** sit on one glass panel and stay readable over widgets and windows.
+- **One taskbar entry per program:** a question such as "Delete?" no longer adds a second entry to the taskbar and the app overview, and it stays in front of its program until you answer it.
+- **Wi-Fi list:** swipe through all networks instead of paging with arrows, in Settings and in the first-run setup. Known networks come first.
+- **Start menu:** long program names use two lines instead of being cut off.
+- **Music and radio move:** waves run outwards from the play button, computed from the real sound. The glass island shows them too while music plays in the background. Off when animations are off.
+- **Notes:** smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Search, name and password fields use the smooth font as well.
+- **Waveshare:** diagonal edges are smoothed when the picture is doubled to 1280 x 720, so text and round corners lose their steps.
+- **Files:** shows where you are in plain words, and the list uses the chosen icon set. Long names are shortened in the middle. The open dialog lists only files that fit (pictures, PDF).
+- **Thumbnails in Files (new):** pictures show a small preview in the list, in the styles Liquid Glass and Plain.
+- **Your own wallpaper is sharp:** it was stored at half the resolution and looked soft; now it is kept at full screen size and takes less space.
+- **Long sessions:** when memory is short, caches of icons and glass make room first, so another window still opens next to several others. Fragmented memory no longer keeps programs from starting after hours of use.
+- **PDF viewer:** text without an embedded font (common in invoices and forms) is drawn in the smooth system font, bold where the file says so, with the right letter spacing.
+- **Task manager:** icons and names as in the start menu, memory as bars.
+- **Paint:** choosing a colour or tool answers at once.
+- **Swipe back (new):** in Liquid Glass and Plain, swipe in from the left edge to go one level back: in Files, dialogs, News, Weather, Calendar, the start menu and the browser. A small bubble follows your finger and turns blue once letting go will do it.
+- **Calmer lists:** in Liquid Glass and Plain, content fades out softly where a list continues, and large windows now fill the whole screen.
 - **Browser:** new toolbar (back, forward, reload, address, bookmark star, tabs, menu), slim scroll bars, smooth text, a new start page and shorter error messages.
 - **Mine Field:** new level *Easy* (the default, unless you already have a best time); the old board is *Hard*.
 

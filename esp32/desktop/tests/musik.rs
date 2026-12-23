@@ -114,7 +114,7 @@ fn musik_spielt_pause_weiter_naechster() {
     std::fs::write(sys_dir.join("settings/esp32os.ini"), "[system]\nsetup=1\n").unwrap();
     let musik_dir = sd.join("ESP32-OS/Musik");
     std::fs::create_dir_all(&musik_dir).unwrap();
-    let ini = || std::fs::read_to_string(sys_dir.join("settings/esp32os.ini")).unwrap_or_default();
+    let ini = || desktop::konfig::nachsehen(&sys_dir.join("settings/esp32os.ini")).unwrap_or_default();
     let daten = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/daten");
     for n in ["Testton 1.mp3", "Testton 2.mp3"] {
         std::fs::copy(daten.join(n), musik_dir.join(n)).unwrap();
@@ -140,7 +140,7 @@ fn musik_spielt_pause_weiter_naechster() {
     // Titel 1 antippen: Ton ~382 Hz kommt an
     f.knopf(musik::K_TITEL);
     bis(10, || zustand().0 == "Testton 1.mp3" && zustand().1, "Titel 1 spielt");
-    std::thread::sleep(Duration::from_millis(350));
+    std::thread::sleep(Duration::from_millis(250));
     let (rms, hz) = messen(&m, 250);
     assert!(rms > 1000.0 && (340.0..430.0).contains(&hz), "Titel 1: RMS {rms:.0}, {hz:.0} Hz");
     bis(10, || zustand().2 >= 1, "Position 0:01");

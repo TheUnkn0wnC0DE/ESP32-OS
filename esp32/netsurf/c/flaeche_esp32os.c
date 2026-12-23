@@ -89,6 +89,7 @@ static void arbeitsflaeche(int *x, int *y, int *w, int *h)
 }
 
 extern void ns_aussehen_pruefen(void); /* c/aussehen.c (Z83) */
+extern void ns_zurueck_melden(int an);  /* src/aussehen.rs (Z100) */
 
 static void fenster_zeichnen(nsfb_t *nsfb)
 {
@@ -96,6 +97,7 @@ static void fenster_zeichnen(nsfb_t *nsfb)
 	_ksys_create_window((uint32_t)fx, (uint32_t)fy, (uint32_t)fw, (uint32_t)fh, TITEL, 0xFFFFFF, STIL);
 	if (nsfb->ptr != NULL)
 		ksys_draw_bitmap_palette(nsfb->ptr, 0, 0, nsfb->width, nsfb->height, 16, NULL, 0);
+	ns_zurueck_melden(-1);
 	_ksys_end_draw();
 }
 
@@ -307,6 +309,10 @@ void ns_zoom_holen(uint32_t *faktor, int *x, int *y);
 static int takt_scroll;
 static int wisch_neu; /* Scrollschritte seit dem letzten takt() */
 #endif
+
+/* Mitte des Knopfs „Zurück“ in der Werkzeugleiste */
+#define NS_ZURUECK_X 22
+#define NS_ZURUECK_Y 20
 
 static void maus(void)
 {
@@ -608,14 +614,22 @@ static bool e_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 		}
 		break;
 	}
-	case KSYS_EVENT_BUTTON:
-		if (_ksys_get_button() == 1 && !zu) {
+	case KSYS_EVENT_BUTTON: {
+		uint32_t id = _ksys_get_button();
+		if (id == 90) {
+			/* Z100: vom Rand gewischt – auf „Zurück“ tippen */
+			bewegung(NS_ZURUECK_X, NS_ZURUECK_Y);
+			einreihen(NSFB_EVENT_KEY_DOWN, NSFB_KEY_MOUSE_1);
+			einreihen(NSFB_EVENT_KEY_UP, NSFB_KEY_MOUSE_1);
+		}
+		if (id == 1 && !zu) {
 			zu = true; /* Schliessen-Knopf */
 			ns_ende_schritt(NULL);
 			/* Fenster gleich weg: das Sichern danach dauert (bis 4,7 s) */
 			ns_fenster_entfernen();
 		}
 		break;
+	}
 	case KSYS_EVENT_MOUSE:
 		maus();
 		break;

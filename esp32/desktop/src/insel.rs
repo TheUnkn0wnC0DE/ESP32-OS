@@ -8,6 +8,7 @@
 //! im Stil „KolibriOS“.
 
 use crate::shell::{LEISTE_H, bildschirm, starten};
+use crate::klangbild::Klangbild;
 use crate::ui::{self, Lage, Schrift, Zeichen};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use kern::glas::Kulisse;
@@ -216,18 +217,28 @@ fn zeichen(a: &Taetigkeit) -> Zeichen {
     }
 }
 
-/// Runde Marke mit dem Zeichen der Tätigkeit, mittig um (cx, cy).
-fn marke(z: &mut Zeichner<'_>, cx: i32, cy: i32, d: i32, a: &Taetigkeit) {
+/// Kommt aus dieser Tätigkeit gerade Ton?
+fn klingt(a: &Taetigkeit) -> bool {
+    a.laeuft && matches!(a.art, Art::Musik | Art::Radio)
+}
+
+/// Runde Marke mit dem Zeichen der Tätigkeit, mittig um (cx, cy); läuft Ton,
+/// bewegt sich dort das Klangbild (Z96).
+fn marke(z: &mut Zeichner<'_>, cx: i32, cy: i32, d: i32, a: &Taetigkeit, klang: &Klangbild) {
     let f = ui::farben();
     if a.laeuft {
         z.scheibe(cx, cy, d, kern::thema::akzent());
     } else {
         ui::z_schleier(z, (cx - d / 2, cy - d / 2, d, d), d / 2, f.fuellung);
     }
-    ui::z_zeichen(z, cx, cy, d * 5 / 8, zeichen(a), if a.laeuft { 0xFFFFFF } else { f.text });
+    if klingt(a) && klang.sichtbar() {
+        klang.balken(z, cx, cy, d);
+    } else {
+        ui::z_zeichen(z, cx, cy, d * 5 / 8, zeichen(a), if a.laeuft { 0xFFFFFF } else { f.text });
+    }
 }
 
-fn pille_malen(z: &mut Zeichner<'_>, x: i32, y: i32, w: i32, alle: &[Taetigkeit]) {
+fn pille_malen(z: &mut Zeichner<'_>, x: i32, y: i32, w: i32, alle: &[Taetigkeit], klang: &Klangbild) {
     let Some(a) = alle.first() else { return };
     let f = ui::farben();
     let cy = y + PILLE_H / 2;
@@ -239,12 +250,12 @@ fn pille_malen(z: &mut Zeichner<'_>, x: i32, y: i32, w: i32, alle: &[Taetigkeit]
         ui::z_schleier(z, (x + 1, y + 1, w - 2, PILLE_H - 2), PILLE_H / 2 - 1, (kern::thema::akzent(), if f.dunkel { 90 } else { 56 }));
         z.clip = alt;
     }
-    marke(z, x + PILLE_H / 2, cy, 30, a);
+    marke(z, x + PILLE_H / 2, cy, 30, a, klang);
     if w > PILLE_H {
         // läuft noch etwas: kleine Marke am rechten Ende
         let ende = match alle.get(1).filter(|_| w >= PILLE_TEXT + 24) {
             Some(b) => {
-                marke(z, x + w - 18, cy, 22, b);
+                marke(z, x + w - 18, cy, 22, b, klang);
                 w - 34
             }
             None => w - 14,
@@ -273,8 +284,25 @@ pub fn dienst() {
     let mut versteckt = false;
     let mut karte_seit = 0;
     let mut wisch = (0, 0u32);
+    let mut klang = Klangbild::default();
+    let mut runde = 0u32;
     loop {
-        let e = sys::warte_ereignis_max(if KARTE.load(Relaxed) { 3 } else { 20 });
+        // Ton in der vorderen Marke: sie bewegt sich, der Rest wird seltener
+        // angesehen
+        let ton = !versteckt && gezeigt.as_ref().is_some_and(|(_, a, _)| klingt(&a[0]));
+        let e = sys::warte_ereignis_max(if KARTE.load(Relaxed) { 3 } else if ton && Klangbild::an() { 7 } else { 20 });
+        // (beim ersten Mal steht dort noch die Note)
+        let da = klang.sichtbar();
+        if e == 0 && ton && klang.schritt(true) {
+            sys::neuzeichnen(3);
+            let (cx, cy) = (4 + PILLE_H / 2, OBEN + PILLE_H / 2);
+            sys::malen(|z| if da { klang.balken_weiter(z, cx, cy, 30) } else { gezeigt.iter().for_each(|(_, a, _)| marke(z, cx, cy, 30, &a[0], &klang)) });
+            sys::neuzeichnen(2);
+            runde += 1;
+            if runde % 3 != 0 {
+                continue;
+            }
+        }
         let auf = match e {
             3 => sys::knopf_id() >> 8 == K_OEFFNEN,
             6 if crate::leiste::nach_oben_gewischt(&mut wisch) => {
@@ -342,7 +370,7 @@ pub fn dienst() {
                 None => z.fuellen565(0, 0, fw, LEISTE_H, kern::grafik::zu565(f.grund)),
             }
             ui::z_glas(z, (4, OBEN, w, PILLE_H), PILLE_H / 2, &f.leiste, k, (x - 4, y0), true);
-            pille_malen(z, 4, OBEN, w, &alle);
+            pille_malen(z, 4, OBEN, w, &alle, &klang);
         });
         drop(k);
         ui::ziel(K_OEFFNEN, (4, OBEN, w, PILLE_H));
@@ -439,7 +467,13 @@ impl Karte {
         }
     }
 
-    fn zeichnen(&self, alle: &[Taetigkeit]) {
+    /// Marke der Zeile `i`.
+    fn marke(&self, z: &mut Zeichner<'_>, n: usize, i: usize, a: &Taetigkeit, klang: &Klangbild) {
+        let (px, py, _, _) = self.platte(n);
+        marke(z, px + 34, py + LUFT + i as i32 * ZEILE_H + ZEILE_H / 2, 40, a, klang);
+    }
+
+    fn zeichnen(&self, alle: &[Taetigkeit], klang: &Klangbild) {
         // (vorher: beim Malen ist die Fensterwelt gesperrt)
         let platte = self.platte(alle.len());
         let (px, py, _, _) = platte;
@@ -455,7 +489,7 @@ impl Karte {
                 if i > 0 {
                     ui::z_linie(z, f, px + 20, y, KB - 40);
                 }
-                marke(z, px + 34, y + ZEILE_H / 2, 40, a);
+                self.marke(z, alle.len(), i, a, klang);
                 let (tx, platz) = (px + 64, KB - 64 - 20 - breit);
                 let oben = if a.anteil.is_some() { 20 } else { 24 };
                 ui::z_text(z, tx, y + oben, platz, Schrift::TextFett, &a.titel, f.text);
@@ -501,7 +535,8 @@ pub fn karte() {
     sys::malen(|z| k.glas(z, k.pille));
     sys::neuzeichnen(2);
     k.wachsen(alle.len(), true);
-    k.zeichnen(&alle);
+    let mut klang = Klangbild::default();
+    k.zeichnen(&alle, &klang);
     let zu = |n: usize| {
         k.wachsen(n, false);
         // die Pille zeigt sich an derselben Stelle, dann geht die Karte
@@ -510,7 +545,18 @@ pub fn karte() {
     };
     loop {
         let mut neu = false;
-        match sys::warte_ereignis_max(10) {
+        let ton = alle.iter().position(klingt);
+        let da = klang.sichtbar();
+        if let Some(i) = ton
+            && klang.schritt(true)
+        {
+            sys::neuzeichnen(3);
+            let (px, py, _, _) = k.platte(alle.len());
+            let (cx, cy) = (px + 34, py + LUFT + i as i32 * ZEILE_H + ZEILE_H / 2);
+            sys::malen(|z| if da { klang.balken_weiter(z, cx, cy, 40) } else { k.marke(z, alle.len(), i, &alle[i], &klang) });
+            sys::neuzeichnen(2);
+        }
+        match sys::warte_ereignis_max(if ton.is_some() && Klangbild::an() { 6 } else { 10 }) {
             1 => neu = true,
             3 => {
                 let id = sys::knopf_id() >> 8;
@@ -553,7 +599,7 @@ pub fn karte() {
         jetzt.truncate(platz);
         if neu || jetzt != alle {
             alle = jetzt;
-            k.zeichnen(&alle);
+            k.zeichnen(&alle, &klang);
         }
     }
 }

@@ -40,6 +40,8 @@ pub(crate) const RW: i32 = 354;
 pub(crate) const STREIFEN: Lage = (RX, 78, RW, 32);
 /// Mitte der runden Tasten: y; x und Halbmesser von voriger, Start, nächster
 const TASTEN_Y: i32 = 154;
+/// Reihe der Tasten; dahinter das Klangbild (Z96).
+pub(crate) const MITTE: Lage = (RX, TASTEN_Y - 38, RW, 76);
 const START: (i32, i32) = (RX + RW / 2, 32);
 const NEBEN: (i32, i32) = (78, 26);
 /// Lautstärkeregler: Fläche für den Finger.
@@ -597,6 +599,7 @@ struct Zustand {
     wdh: u8,
     /// Zeitzähler beim Start des Titels (kurz gelaufen → nicht wiederholen)
     gestartet: u32,
+    klang: crate::klangbild::Klangbild,
 }
 
 impl Zustand {
@@ -644,6 +647,7 @@ pub(crate) fn liste_zeichnen<'a>(l: Lage, lauf: &Bildlauf, n: usize, name: &dyn 
     let (x, y, w, h) = l;
     let sicht = liste_sicht(l);
     ui::grund(l);
+    let mut kanten = ui::Kanten::neu((x + 2, y + 5, w - 4, sicht), lauf.oben, n as i32 * ZEILE_H);
     sys::malen(|m| {
         let schirm = (m.schirm.0 + m.ox, m.schirm.1 + m.oy);
         if k.is_none() || kern::thema::klarheit(&f.seite).is_none() {
@@ -653,12 +657,13 @@ pub(crate) fn liste_zeichnen<'a>(l: Lage, lauf: &Bildlauf, n: usize, name: &dyn 
         }
         let alt = m.clip;
         m.clip = alt.schnitt(Clip { x0: x + m.ox, y0: y + 5 + m.oy, x1: x + w + m.ox, y1: y + 5 + sicht + m.oy });
+        kanten.z_merken(m);
         for (i, zy) in lauf.zeilen(n, ZEILE_H, sicht) {
             let zy = y + 5 + zy;
             let cy = zy + ZEILE_H / 2;
             match gewaehlt.filter(|g| g.0 == i) {
                 Some((_, was)) => {
-                    ui::z_schleier(m, (x + 5, zy, w - 10, ZEILE_H), 11, (f.text, if f.dunkel { 36 } else { 26 }));
+                    ui::z_auswahl(m, (x + 5, zy, w - 10, ZEILE_H));
                     crate::rss::z_zeile(m, x + 16, cy, w - 54, Schrift::TextFett, name(i), f.text);
                     ui::z_zeichen(m, x + w - 22, cy, 16, was, if was == Zeichen::Warnung { f.orange } else { kern::thema::akzent_text() });
                 }
@@ -667,6 +672,7 @@ pub(crate) fn liste_zeichnen<'a>(l: Lage, lauf: &Bildlauf, n: usize, name: &dyn 
                 }
             }
         }
+        kanten.z_malen(m);
         m.clip = alt;
         ui::z_bildlauf(m, f, (x + w - 5, y + 12, 3, h - 24), n as i32 * ZEILE_H, sicht, lauf.oben);
     });
@@ -741,6 +747,17 @@ pub(crate) fn tasten(ids: [u32; 3], start: Zeichen, an: bool) {
     taste(ids[0], (START.0 - NEBEN.0, TASTEN_Y, NEBEN.1), art(Art::Hell), Zeichen::Voriger);
     taste(ids[1], (START.0, TASTEN_Y, START.1), art(Art::Haupt), start);
     taste(ids[2], (START.0 + NEBEN.0, TASTEN_Y, NEBEN.1), art(Art::Hell), Zeichen::Naechster);
+}
+
+/// Klangbild weiterführen und mit den Tasten davor neu zeichnen.
+pub(crate) fn klang_schritt(k: &mut crate::klangbild::Klangbild, spielt: bool, davor: impl FnOnce()) {
+    if k.schritt(spielt) {
+        sys::neuzeichnen(3);
+        ui::grund(MITTE);
+        sys::malen(|m| k.malen(m, MITTE));
+        davor();
+        sys::neuzeichnen(2);
+    }
 }
 
 /// Lautstärkeregler unter den Tasten: der Finger zieht, gespeichert wird beim
@@ -820,7 +837,7 @@ fn zeichnen(z: &mut Zustand) {
 fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     sys::neuzeichnen(1);
     if alles {
-        sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF4F4F4, 0, Some(t("Music", "Musik")));
+        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F4F4, t("Music", "Musik"));
         ui::seite();
     } else {
         sys::malbereich(Some(LISTE));
@@ -838,6 +855,7 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
         liste_zeichnen(LISTE, &z.lauf, titel.len(), &|i| ohne_endung(&titel[i]), z.aktuell.map(|i| (i, was)));
         liste_ziele(LISTE, &z.lauf, titel.len(), K_TITEL);
         titel_zeichnen(z);
+        sys::malen(|m| z.klang.malen(m, MITTE));
         tasten_zeichnen(z);
     } else {
         leer_zeichnen(z);
@@ -982,7 +1000,7 @@ fn starten(z: &mut Zustand, i: usize) {
         }
     }
     // gewählten Titel sichtbar halten
-    z.lauf.zeigen(i as i32, ZEILE_H, z.titel.len() as i32 * ZEILE_H, liste_sicht(LISTE));
+    z.lauf.zeigen_frei(i as i32, ZEILE_H, z.titel.len() as i32 * ZEILE_H, liste_sicht(LISTE));
 }
 
 /// Programm „musik“.
@@ -999,7 +1017,7 @@ pub fn programm() {
         (arg.clone(), None)
     };
     let titel = titel_lesen(&ordner);
-    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, lauf: Bildlauf::default(), laut: Lautregler::default(), zufall: None, wdh: 0, gestartet: 0 };
+    let mut z = Zustand { ordner, titel, aktuell: None, wiedergabe: None, spielt: false, meldung: None, ton_ok: kern::ton::belegen(), gezeigt: None, lauf: Bildlauf::default(), laut: Lautregler::default(), zufall: None, wdh: 0, gestartet: 0, klang: Default::default() };
     if !z.ton_ok {
         z.meldung = Some(kern::sprache::t("Sound is in use by another program", "Ton ist von anderem Programm belegt").into());
     }
@@ -1016,7 +1034,8 @@ pub fn programm() {
     let mut log_s = 0u32;
     loop {
         // Finger auf dem Regler: auch ohne Ereignis nachsehen (Loslassen)
-        let e = match (z.spielt, z.laut.aktiv()) {
+        // (das Klangbild klingt nach dem Anhalten noch aus)
+        let e = match (z.spielt || z.klang.sichtbar(), z.laut.aktiv()) {
             (true, _) => sys::warte_ereignis_max(2),
             (_, true) => sys::warte_ereignis_max(5),
             _ => sys::warte_ereignis(),
@@ -1093,14 +1112,19 @@ pub fn programm() {
             }
             6 => {
                 // Wischen über der Liste schiebt sie: nur sie neu zeichnen
-                let s = sys::maus(7) as i16 as i32;
-                if s != 0 && z.lauf.rollen(s, z.titel.len() as i32 * ZEILE_H, liste_sicht(LISTE)) {
+                let s = sys::rollen().1;
+                if s != 0 && z.lauf.schieben(s, z.titel.len() as i32 * ZEILE_H, liste_sicht(LISTE)) {
                     zeichnen_teil(&mut z, false);
                 }
             }
             _ => {}
         }
         z.laut.schritt();
+        if !z.titel.is_empty() {
+            let mut klang = core::mem::take(&mut z.klang);
+            klang_schritt(&mut klang, z.spielt, || tasten_zeichnen(&z));
+            z.klang = klang;
+        }
         // Ton nachfüllen
         if z.spielt
             && let Some(w) = z.wiedergabe.as_mut()

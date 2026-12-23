@@ -122,7 +122,7 @@ fn sperrbildschirm_per_touch() {
     f.tippen(desktop::ui::knopf_holen("einstellungen", ALWAYS_ON + 1).expect("Always-on: Uhr"));
     bis(|| sperre::MODUS.load(Relaxed) == sperre::SPERRE_AN | sperre::ALWAYS_ON, "Always-on an");
     foto("z51_einstellungen");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("lock=3"), "{ini}");
     f.tippen(knopf("Settings", 1));
     bis(|| !offen("Settings"), "Einstellungen zu");
@@ -204,7 +204,7 @@ fn sperrbildschirm_per_touch() {
     }
     f.tippen(sperre::knopf_mitte(sperre::OK));
     bis(frei, "entsperrt mit PIN");
-    let ini = std::fs::read_to_string(wurzel.join("settings/esp32os.ini")).unwrap();
+    let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(!ini.contains("2580"), "PIN nie im Klartext: {ini}");
     assert!(ini.contains(&format!("pin={:08x}", sperre::pin_pruefsumme("2580"))), "{ini}");
 

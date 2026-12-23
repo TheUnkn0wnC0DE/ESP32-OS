@@ -442,7 +442,7 @@ fn inhalt_zeichnen(w: &Werkzeug, knoepfe: bool) {
 
 fn zeichnen(w: &Werkzeug) {
     sys::neuzeichnen(1);
-    sys::fenster((FX as u32) << 16 | (FW - 1) as u32, (FY as u32) << 16 | (FH - 1) as u32, 0x33 << 24 | 0xF0F0F0, 0, Some(t("Network tools", "Netzwerk-Werkzeuge")));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Network tools", "Netzwerk-Werkzeuge"));
     ui::seite();
     let f = ui::farben();
     ui::reiter(K_REITER, REITER, &["Info", "Ping", t("Devices", "Geräte"), "Ports"], w.reiter as usize);
@@ -689,8 +689,8 @@ pub fn programm() {
             _ => {}
         }
         // Wischen rollt die Geräteliste
-        let s = sys::maus(7) as i16 as i32;
-        if s != 0 && w.reiter == 2 && w.lauf.rollen(s, w.geraete.len() as i32 * ZEILE_H, inhalt(&w).3) {
+        let s = sys::rollen().1;
+        if s != 0 && w.reiter == 2 && w.lauf.schieben(s, w.geraete.len() as i32 * ZEILE_H, inhalt(&w).3) {
             zeichnen(&w);
         }
     }
