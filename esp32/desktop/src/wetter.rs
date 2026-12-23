@@ -10,6 +10,8 @@
 //! Z118: Tipp auf einen Tag zeigt seinen Verlauf: Temperatur als Kurve,
 //! Regenwahrscheinlichkeit, alle drei Stunden ein Symbol. Blättern mit den
 //! Pfeilen oder durch Wischen. Nicht im Stil „KolibriOS“.
+//! Z124: Beim Öffnen steht gleich der letzte Stand da, während der neue
+//! lädt; ohne WLAN führt ein Knopf zum Einrichten, danach lädt es von selbst.
 
 use kern::sprache::t;
 use kern::sys;
@@ -21,6 +23,9 @@ const FH: i32 = 308;
 pub const K_ORT: u32 = 2;
 pub const K_NEU: u32 = 3;
 pub const K_ZURUECK: u32 = 4;
+/// „WLAN einrichten“ und „Neu laden“ in der leeren Anzeige (Z124)
+pub const K_WLAN: u32 = 5;
+pub const K_NOCHMAL: u32 = 6;
 pub const K_TREFFER: u32 = 10;
 /// Tag der Vorschau: K_TAG + Stelle; in seinem Verlauf voriger und nächster.
 pub const K_TAG: u32 = 30;
@@ -204,6 +209,8 @@ pub struct Wetter {
     pub tage: Vec<Tag>,
     /// Z42: Zeit der Messung „HH:MM“ (Ortszeit), falls geliefert
     pub stand: Option<String>,
+    /// Z128: dort ist es gerade dunkel
+    pub nacht: bool,
 }
 
 /// Eine Stunde der Vorhersage (Z118).
@@ -228,7 +235,7 @@ pub fn such_url(name: &str) -> String {
 
 pub fn wetter_url(o: &Ort) -> String {
     format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5",
+        "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5",
         o.lat, o.lon
     )
 }
@@ -306,6 +313,7 @@ fn wetter_aus(j: &J) -> Option<Wetter> {
         feuchte: c.feld("relative_humidity_2m").and_then(J::zahl).unwrap_or(0.0),
         tage,
         stand: c.feld("time").and_then(J::text).and_then(|t| t.split_once('T')).map(|(_, z)| z.chars().take(5).collect()).filter(|z: &String| z.len() == 5),
+        nacht: c.feld("is_day").and_then(J::zahl) == Some(0.0),
     })
 }
 
@@ -367,7 +375,8 @@ fn tage_aus(datum: &str) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
-fn tagname(i: usize) -> &'static str {
+/// Kurzer Wochentag, 0 = Montag.
+pub(crate) fn tagname(i: usize) -> &'static str {
     const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const DE: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
     t(EN[i % 7], DE[i % 7])
@@ -422,14 +431,45 @@ fn altes_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code
     }
 }
 
+/// Farben der Wettersymbole je Grund.
+pub(crate) struct Farbsatz {
+    /// Wolke: Schattenseite und Oberseite; dieselbe bei Regen und Gewitter
+    wolke: (u32, u32),
+    trueb: (u32, u32),
+    /// Regen und Schnee, Nebel, Mond
+    pub nass: u32,
+    pub nebel: u32,
+    pub mond: u32,
+}
+
+impl Farbsatz {
+    pub fn wolke(&self, trueb: bool) -> (u32, u32) {
+        if trueb { self.trueb } else { self.wolke }
+    }
+    /// Passend zum Design.
+    pub fn jetzt() -> &'static Farbsatz {
+        if kern::thema::farben().dunkel { &AUF_DUNKEL } else { &AUF_HELL }
+    }
+}
+
+/// Auf weissen Karten und hellem Glas muss die Wolke zu sehen sein.
+static AUF_HELL: Farbsatz = Farbsatz { wolke: (0x8E9FB8, 0xC6D1DF), trueb: (0x8D9AAD, 0xB9C4D3), nass: 0x2C6FDA, nebel: kern::thema::HELL.text2, mond: 0xF6B73C };
+pub(crate) static AUF_DUNKEL: Farbsatz = Farbsatz { wolke: (0x9FB0C8, 0xE6EDF7), trueb: (0x66748A, 0x93A1B6), nass: 0x7DB4FF, nebel: kern::thema::DUNKEL.text2, mond: 0xFFCB57 };
+/// Klein auf Fotos und Glas (Sperrbildschirm): fast weiss.
+pub(crate) static AUF_BILD: Farbsatz = Farbsatz { wolke: (0xC4D2E8, 0xFFFFFF), trueb: (0xAFC0DA, 0xEEF3FB), nass: 0xD3E6FF, nebel: 0xFFFFFF, mond: 0xFFD87A };
+
 /// Z81: Wettersymbol mit glatten Kanten, `g` Punkte gross, linke obere Ecke
 /// bei (x, y): Sonne, weisse Wolke mit Schattenseite, Regen, Schnee, Blitz.
 pub fn z_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code: u32) {
+    z_symbol_mit(z, (x, y, g), code, Farbsatz::jetzt());
+}
+
+/// Dasselbe mit den Farben `f`.
+pub(crate) fn z_symbol_mit(z: &mut kern::grafik::Zeichner<'_>, (x, y, g): (i32, i32, i32), code: u32, f: &Farbsatz) {
     if kern::thema::oldschool() {
         return altes_symbol(z, x, y, g, code);
     }
     use kern::grafik::Ecken;
-    let f = kern::thema::farben();
     // Lagen im 64er Raster
     let p = |v: i32| (v * g + 32) / 64;
     let kreis = |z: &mut kern::grafik::Zeichner<'_>, cx: i32, cy: i32, r: i32, c: u32| {
@@ -448,13 +488,7 @@ pub fn z_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code
     };
     // Wolke: dunklere Unterseite, helle Oberseite (im dunklen Design gedämpft)
     let wolke = |z: &mut kern::grafik::Zeichner<'_>, dy: i32, trueb: bool| {
-        let (unten, oben) = match (f.dunkel, trueb) {
-            // auf weissen Karten und hellem Glas muss sie zu sehen sein
-            (false, false) => (0x8E9FB8, 0xC6D1DF),
-            (false, true) => (0x8D9AAD, 0xB9C4D3),
-            (true, false) => (0x9FB0C8, 0xE6EDF7),
-            (true, true) => (0x66748A, 0x93A1B6),
-        };
+        let (unten, oben) = f.wolke(trueb);
         for (c, h) in [(unten, 2), (oben, 0)] {
             kreis(z, 20, 34 + dy + h, 10, c);
             kreis(z, 33, 28 + dy + h, 13, c);
@@ -466,7 +500,7 @@ pub fn z_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code
         let q = |(px, py): (i32, i32)| ((x * 640 + px * 10 * g) / 64, (y * 640 + py * 10 * g) / 64);
         z.strich(q(a), q(b), p(d * 10).max(12), c);
     };
-    let blau = if f.dunkel { 0x7DB4FF } else { 0x2C6FDA };
+    let blau = f.nass;
     match art(code) {
         Art::Klar => sonne(z, 32, 32, 14, true),
         Art::Wolkig => {
@@ -477,7 +511,7 @@ pub fn z_symbol(z: &mut kern::grafik::Zeichner<'_>, x: i32, y: i32, g: i32, code
         Art::Nebel => {
             wolke(z, -8, false);
             for (i, (a, b)) in [(12, 52), (18, 56), (10, 46)].into_iter().enumerate() {
-                strich(z, (a, 44 + i as i32 * 6), (b, 44 + i as i32 * 6), 3, f.text2);
+                strich(z, (a, 44 + i as i32 * 6), (b, 44 + i as i32 * 6), 3, f.nebel);
             }
         }
         a @ (Art::Niesel | Art::Regen) => {
@@ -512,9 +546,56 @@ struct Zustand {
     /// Z118: Stunden je Tag (wie `Wetter::tage`) und der gezeigte Tag
     stunden: Vec<Vec<Stunde>>,
     tag: Option<usize>,
+    /// Z128: seit wann sich das grosse Symbol bewegt (1/100 s)
+    beginn: u32,
+}
+
+/// Das grosse Symbol der Wetteranzeige.
+const BILD: (i32, i32, i32) = (18, 44, 84);
+/// Zeit zwischen zwei Bildern seiner Bewegung (1/100 s).
+const BILD_TAKT: u32 = 5;
+
+/// Zuletzt geladenes Wetter, bis zum Ausschalten.
+#[derive(Clone)]
+struct Letztes {
+    ort: Ort,
+    /// Kalendertag des Abrufs: morgen stimmt „Heute“ nicht mehr
+    tag: i64,
+    wetter: Wetter,
+    stunden: Vec<Vec<Stunde>>,
+}
+
+static LETZTES: std::sync::Mutex<Option<Letztes>> = std::sync::Mutex::new(None);
+
+fn heute() -> i64 {
+    kern::zeit::lokal(kern::zeit::unix()).div_euclid(86_400)
 }
 
 impl Zustand {
+    /// Den letzten Stand übernehmen, wenn er noch zu Ort und Tag passt.
+    fn erinnern(&mut self) {
+        let Some(o) = self.ort.as_ref().filter(|_| !kern::thema::oldschool()) else { return };
+        // gespeichert sind die Koordinaten gerundet
+        let gleich = |l: &Ort| l.name == o.name && (l.lat - o.lat).abs() < 0.001 && (l.lon - o.lon).abs() < 0.001;
+        if let Some(l) = crate::widgets::holen(&LETZTES).filter(|l| gleich(&l.ort) && l.tag == heute()) {
+            (self.wetter, self.stunden) = (Some(l.wetter), l.stunden);
+        }
+    }
+
+    /// Bewegt sich gerade das grosse Symbol? Dann die Sekunden seit Beginn.
+    fn bewegt(&self) -> Option<f32> {
+        let da = self.wetter.is_some() && self.treffer.is_empty() && !self.tag.is_some_and(|i| self.hat_verlauf(i));
+        (da && crate::klangbild::Klangbild::an()).then(|| sys::zeitzaehler().wrapping_sub(self.beginn) as f32 / 100.0)
+    }
+    /// Nächstes Bild des grossen Symbols.
+    fn bild_weiter(&self) {
+        let (Some(t), Some(w)) = (self.bewegt(), &self.wetter) else { return };
+        sys::neuzeichnen(3);
+        crate::ui::grund((BILD.0, BILD.1, BILD.2, BILD.2));
+        sys::malen(|m| crate::wetterbild::malen(m, BILD, w.code, w.nacht, Some(t)));
+        sys::neuzeichnen(2);
+    }
+
     /// Gibt es den Verlauf dieses Tages?
     fn hat_verlauf(&self, i: usize) -> bool {
         self.stunden.get(i).is_some_and(|s| s.len() > 3) && self.wetter.as_ref().is_some_and(|w| i < w.tage.len().min(5))
@@ -593,11 +674,7 @@ fn verlauf_zeichnen(z: &Zustand, tag: usize) {
     sys::malen(|m| {
         for (i, s) in st.iter().enumerate().filter(|(_, s)| s.h % 3 == 0) {
             let x = x_von(f32::from(s.h)) as i32;
-            match art(s.code.into()) {
-                Art::Klar if !s.hell => ui::z_zeichen(m, x, 72, 20, Zeichen::Mond, f.text2),
-                Art::Wolkig if !s.hell => z_symbol(m, x - 15, 57, 30, 3),
-                _ => z_symbol(m, x - 15, 57, 30, s.code.into()),
-            }
+            crate::wetterbild::malen(m, (x - 15, 57, 30), s.code.into(), !s.hell, None);
             ui::z_mitte(m, x - 25, hoehe(i as f32) as i32 - 14, 50, Schrift::KleinFett, &temp(s.temp.into()), f.text);
             ui::z_mitte(m, x - 25, 236, 50, Schrift::Klein, &format!("{:02}:00", s.h), f.text2);
         }
@@ -684,19 +761,27 @@ fn zeichnen(z: &Zustand) {
     let ob = kern::glatt::breite(Schrift::TextFett, ort) + 46;
     ui::knopf_mit(K_ORT, (w - 60 - ob, 0, ob, 40), if z.ort.is_some() { Knopf::Normal } else { Knopf::Haupt }, Some(Zeichen::Ort), ort);
     let platz = w - 60 - ob - 30;
+    let laeuft = |m: &str| m.ends_with("...");
     match (&z.ort, &z.wetter) {
         (None, _) => ui::text(18, 20, platz, Schrift::Titel, t("No place chosen yet", "Noch kein Ort gewählt"), f.text),
         (Some(o), wt) => {
-            ui::text(18, 12, platz, Schrift::Titel, &o.name, f.text);
-            if let Some(s) = wt.as_ref().and_then(|w| w.stand.as_ref()) {
-                ui::text(18, 32, platz, Schrift::Klein, &format!("{} {s}", t("As of", "Stand")), f.text2);
+            // von wann die Werte sind; was gerade läuft oder nicht ging
+            let stand = wt.as_ref().and_then(|w| w.stand.as_ref()).map(|s| format!("{} {s}", t("As of", "Stand")));
+            let zeile = match (&z.meldung, stand) {
+                (Some(m), Some(s)) if wt.is_some() && !laeuft(m) => Some((format!("{s} · {m}"), f.orange)),
+                (Some(m), _) if wt.is_some() => Some((m.clone(), if laeuft(m) { f.text2 } else { f.orange })),
+                (_, s) => s.map(|s| (s, f.text2)),
+            };
+            ui::text(18, if zeile.is_some() { 12 } else { 20 }, platz, Schrift::Titel, &o.name, f.text);
+            if let Some((s, farbe)) = zeile {
+                ui::text(18, 32, platz, Schrift::Klein, &s, farbe);
             }
         }
     }
     if let Some(wt) = &z.wetter {
-        let temperatur = temp(wt.temp);
+        let (temperatur, seit) = (temp(wt.temp), z.bewegt());
         sys::malen(|m| {
-            z_symbol(m, 18, 44, 84, wt.code);
+            crate::wetterbild::malen(m, BILD, wt.code, wt.nacht, seit);
             let b = ui::z_text(m, 118, 84, 160, Schrift::Uhr, &temperatur, f.text);
             ui::z_text(m, 118 + b + 14, 72, w - 150 - b, Schrift::Titel, art_text(wt.code), f.text);
             let details = format!("{} {} km/h, {} {} %", t("Wind", "Wind"), wt.wind.round() as i64, t("humidity", "Feuchte"), wt.feuchte.round() as i64);
@@ -732,19 +817,27 @@ fn zeichnen(z: &Zustand) {
         for i in (0..tage.len()).filter(|i| z.hat_verlauf(*i)) {
             ui::ziel(K_TAG + i as u32, (10 + i as i32 * sw + 2, 138, sw - 4, 110));
         }
-    } else if z.meldung.is_none() {
+    } else if let Some(m) = z.meldung.as_deref().filter(|m| !laeuft(m)) {
+        // nichts zu zeigen: warum, und was hilft
+        let ohne = !kern::wlan::zustand().verbunden;
+        let (was, titel, satz) = match m.split_once(": ") {
+            _ if ohne => (Zeichen::WlanAus, t("No Wi-Fi", "Kein WLAN"), t("Connect to load the forecast.", "Verbinden, um die Vorhersage zu laden.")),
+            Some((a, b)) => (Zeichen::Warnung, a, b),
+            None => (Zeichen::Warnung, m, ""),
+        };
+        let ky = crate::netzwerk::leerzustand((12, 44, w - 24, 206), was, titel, satz, true);
+        let l = (w / 2 - 90, ky, 180, 44);
+        if ohne {
+            ui::knopf(K_WLAN, l, Knopf::Haupt, t("Set up Wi-Fi", "WLAN einrichten"));
+        } else if z.ort.is_some() {
+            ui::knopf_mit(K_NOCHMAL, l, Knopf::Haupt, Some(Zeichen::Aktualisieren), t("Load again", "Neu laden"));
+        }
+    } else {
+        let satz = z.meldung.as_deref().unwrap_or(if z.ort.is_none() { t("Choose a place to see the forecast", "Ort wählen, um die Vorhersage zu sehen") } else { "" });
         sys::malen(|m| {
             z_symbol(m, w / 2 - 40, 84, 80, 2);
-            if z.ort.is_none() {
-                ui::z_mitte(m, 0, 190, w, Schrift::Text, t("Choose a place to see the forecast", "Ort wählen, um die Vorhersage zu sehen"), f.text2);
-            }
+            ui::z_mitte(m, 0, 190, w, Schrift::Text, satz, f.text2);
         });
-    }
-    if let Some(m) = &z.meldung {
-        let gut = m.ends_with("...");
-        let l = (12, if z.wetter.is_some() { 216 } else { 116 }, w - 24, 34);
-        ui::grund(l);
-        ui::meldung(l, m, gut);
     }
     sys::neuzeichnen(2);
 }
@@ -768,6 +861,7 @@ fn laden(z: &mut Zustand) {
             Some((w, j)) => {
                 crate::widgets::wetter_merken(&w);
                 z.stunden = w.tage.iter().map(|t| stunden_aus(&j, &t.datum)).collect();
+                crate::widgets::setzen(&LETZTES, Some(Letztes { ort: o.clone(), tag: heute(), wetter: w.clone(), stunden: z.stunden.clone() }));
                 z.wetter = Some(w);
                 z.meldung = None;
             }
@@ -833,12 +927,14 @@ fn ort_aus_argument(a: &str) -> Option<Ort> {
 /// Programm „wetter“ (Argument „ort“: gleich die Ortssuche, „zeigen:…“ siehe
 /// [`ort_aus_argument`], sonst der Ort aus den Einstellungen).
 pub fn programm() {
-    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), ..Default::default() };
+    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), beginn: sys::zeitzaehler(), ..Default::default() };
     sys::maske(0x27);
     // Wischen im Verlauf: ein Tag je Bewegung
     let (mut wisch, mut wisch_t, mut fertig) = (0i32, 0u32, false);
-    zeichnen(&z);
+    let mut netz = kern::wlan::zustand().verbunden;
+    z.erinnern();
     if kern::argumente().trim() == "ort" || z.ort.is_none() {
+        zeichnen(&z);
         // erste Suche ohne gespeicherten Ort abgebrochen: nichts anzuzeigen,
         // die App endet (Dauertest 26.11.: das leere Fenster blieb offen)
         if !suchen(&mut z) && z.ort.is_none() {
@@ -850,17 +946,31 @@ pub fn programm() {
         zeichnen(&z);
     }
     loop {
-        match sys::warte_ereignis() {
+        match sys::warte_ereignis_max(if z.bewegt().is_some() { BILD_TAKT } else { 100 }) {
+            0 => {
+                z.bild_weiter();
+                // das WLAN ist da, und der letzte Versuch ging daneben
+                let da = kern::wlan::zustand().verbunden;
+                let vorher = core::mem::replace(&mut netz, da);
+                let neu = da && !vorher;
+                if neu && z.ort.is_some() && z.meldung.is_some() && z.treffer.is_empty() && !kern::thema::oldschool() {
+                    laden(&mut z);
+                    zeichnen(&z);
+                }
+            }
             1 => zeichnen(&z),
             3 => {
                 let id = sys::knopf_id() >> 8;
                 match id {
                     1 => return,
+                    K_WLAN => {
+                        crate::einstellungen::oeffnen("wifi");
+                    }
                     K_ORT => {
                         let _ = suchen(&mut z);
                         zeichnen(&z);
                     }
-                    K_NEU => {
+                    K_NEU | K_NOCHMAL => {
                         laden(&mut z);
                         zeichnen(&z);
                     }

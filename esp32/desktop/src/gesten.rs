@@ -13,8 +13,11 @@
 //! * Titelleiste ziehen = Fenster verschieben; Doppeltipp auf die
 //!   Titelleiste = maximieren/wiederherstellen.
 //! * Zwei Finger auseinander/zusammen = Zoom (an das aktive Fenster).
+//!   Bleiben beide liegen, sind es zwei Tipps kurz nacheinander (Z130).
 //! * In einer Zeichenfläche (`sys::zeichenflaeche_setzen`, Malen) zieht
 //!   der Finger sofort mit gedrückter linker Taste.
+//! * Fenster mit `sys::finger_selbst` (Bildschirmtastatur, Z129) bekommen
+//!   jeden Finger einzeln und deuten ihn selbst.
 //!
 //! Touchpad-Modus (zuschaltbar, für winzige Ziele in alten Programmen):
 //! Finger bewegt den Zeiger relativ (×1,5), Tippen klickt am Zeiger, Halten
@@ -47,10 +50,18 @@ enum Zustand {
     Rand { start: (i32, i32), weg: i32 },
     Ziehen { letzt: (i32, i32) },
     Kopf { slot: usize, start: (i32, i32), letzt: (i32, i32), bewegt: bool },
-    Gehalten,
+    /// Hat schon lange gedrückt; liegt noch bei …
+    Gehalten((i32, i32)),
+    /// Z130: Zwei Finger liegen, noch keiner hat sich bewegt; der frühere
+    /// zuerst
+    Paar { start: [(i32, i32); 2], t0: [u64; 2] },
     Zwei { letzter: f32 },
     /// Nach zwei Fingern: warten, bis alle los sind.
     Auslaufen,
+    /// Z129: Das Fenster in diesem Slot nimmt die Finger selbst; ihre letzte
+    /// Lage. `fremd`: Finger, die ihm nicht gelten, wo und wann sie
+    /// aufsetzten (0 = kein Tipp mehr)
+    Selbst { slot: usize, letzt: [Option<(i32, i32)>; 2], fremd: [Option<((i32, i32), u64)>; 2] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,6 +117,11 @@ fn abstand(a: (i32, i32), b: (i32, i32)) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
 
+/// Luftlinie zwischen zwei Fingern (für den Zoom).
+fn weite(a: (i32, i32), b: (i32, i32)) -> f32 {
+    (((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)) as f32).sqrt().max(1.0)
+}
+
 /// Z81: Inhalt rollt nach dem Loslassen aus.
 #[derive(Clone, Copy, Debug)]
 struct Lauf {
@@ -139,8 +155,40 @@ impl Gesten {
         let finger = p[0].or(p[1]).is_some();
         eingabe::leuchten(match self.zustand {
             Zustand::Unklar { start, .. } if finger => Some(start),
+            Zustand::Paar { start, .. } if finger => Some(start[1]),
             _ => None,
         });
+    }
+
+    /// Tippen an der Stelle `p`; ein noch gedrückter Klick endet vorher.
+    fn klick(&mut self, t: u64, p: (i32, i32)) {
+        if let Some((_, q)) = self.offen.take() {
+            eingabe::maus(q.0, q.1, 0);
+        }
+        eingabe::maus(p.0, p.1, 1);
+        if eingabe::knopf_gedrueckt() {
+            // Z95: ein Knopf gilt sofort – er zählt beim Loslassen, und die
+            // gehaltene Taste sieht niemand an
+            eingabe::maus(p.0, p.1, 0);
+        } else {
+            self.offen = Some((t + KLICK_MS, p));
+        }
+    }
+
+    /// Was gerade läuft, beenden (das Touchpad übernimmt mitten darin).
+    fn abbrechen(&mut self) {
+        match core::mem::replace(&mut self.zustand, Zustand::Frei) {
+            Zustand::Selbst { slot, letzt, fremd } => {
+                for nr in 0..2 {
+                    if let Some(a) = letzt[nr].filter(|_| fremd[nr].is_none()) {
+                        eingabe::finger(slot, nr, kern::fenster::FingerArt::Zu, a);
+                    }
+                }
+            }
+            Zustand::Ziehen { letzt } => eingabe::maus(letzt.0, letzt.1, 0),
+            Zustand::Rand { .. } => eingabe::zurueck_zeigen(None),
+            _ => {}
+        }
     }
 
     /// Z81: Ausrollen: Wischschritte mit abnehmendem Tempo.
@@ -176,6 +224,7 @@ impl Gesten {
         }
         if eingabe::touchpad() && !self.direkt {
             self.lauf = None;
+            self.abbrechen();
             self.touchpad(t, p);
             return;
         }
@@ -196,10 +245,75 @@ impl Gesten {
                 self.auslaufen(t);
             }
         }
+        if self.zustand == Frei
+            && let Some(slot) = p.iter().flatten().find_map(|q| eingabe::finger_fenster(q.0, q.1))
+        {
+            self.zustand = Selbst { slot, letzt: [None, None], fremd: [None, None] };
+        }
+        if let Selbst { slot, letzt, mut fremd } = self.zustand {
+            use kern::fenster::FingerArt::*;
+            for (nr, (vor, nach)) in letzt.into_iter().zip(p).enumerate() {
+                match (vor, nach) {
+                    (None, Some(q)) if eingabe::finger_fenster(q.0, q.1) == Some(slot) => {
+                        fremd[nr] = None;
+                        eingabe::finger(slot, nr, Auf, q);
+                    }
+                    (None, Some(q)) => {
+                        // Tipp auf etwas anderes, während der vorige Finger noch
+                        // auf der Tastatur liegt: dessen Buchstabe zählt zuerst
+                        let anderer = 1 - nr;
+                        if let Some(a) = letzt[anderer].filter(|_| fremd[anderer].is_none()) {
+                            eingabe::finger(slot, anderer, Zu, a);
+                            fremd[anderer] = Some((a, 0));
+                        }
+                        fremd[nr] = Some((q, t));
+                    }
+                    (Some(a), Some(q)) => match &mut fremd[nr] {
+                        Some((start, ab)) => {
+                            if abstand(*start, q) > SCHWELLE {
+                                *ab = 0;
+                            }
+                        }
+                        None if a != q => eingabe::finger(slot, nr, Bewegt, q),
+                        None => {}
+                    },
+                    (Some(a), None) => match fremd[nr].take() {
+                        Some((start, ab)) => {
+                            if ab != 0 && t.saturating_sub(ab) < HALTEN_MS {
+                                self.klick(t, start);
+                            }
+                        }
+                        None => eingabe::finger(slot, nr, Zu, a),
+                    },
+                    (None, None) => {}
+                }
+            }
+            self.zustand = if jetzt { Selbst { slot, letzt: p, fremd } } else { Frei };
+            return;
+        }
         // Zwei Finger: Zoom
         if let (Some(a), Some(b)) = (p[0], p[1]) {
-            let d = (((a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)) as f32).sqrt().max(1.0);
+            let d = weite(a, b);
             match self.zustand {
+                // der zweite Finger ist der weiter weg vom ersten
+                Unklar { start, t0 } => {
+                    let zweiter = if abstand(a, start) <= abstand(b, start) { b } else { a };
+                    self.zustand = Paar { start: [start, zweiter], t0: [t0, t] };
+                }
+                // ein ruhender Daumen am Rand hindert den anderen Finger nicht
+                Gehalten(start) => {
+                    let zweiter = if abstand(a, start) <= abstand(b, start) { b } else { a };
+                    self.zustand = Paar { start: [start, zweiter], t0: [0, t] };
+                }
+                Frei => self.zustand = Paar { start: [a, b], t0: [t, t] },
+                Paar { start: [s0, s1], .. } => {
+                    let bewegt = |q| abstand(q, s0).min(abstand(q, s1)) > SCHWELLE;
+                    if bewegt(a) || bewegt(b) {
+                        // doch ein Zoom: von der ersten Weite an
+                        eingabe::zoom((d / weite(s0, s1) * 1000.0) as u32, (a.0 + b.0) / 2, (a.1 + b.1) / 2);
+                        self.zustand = Zwei { letzter: d };
+                    }
+                }
                 Zwei { letzter } => {
                     let r = d / letzter;
                     if (r - 1.0).abs() > 0.02 {
@@ -259,19 +373,30 @@ impl Gesten {
                 } else if el >= HALTEN_MS {
                     eingabe::maus(start.0, start.1, 2);
                     self.offen = Some((t + KLICK_MS, start));
-                    Gehalten
+                    Gehalten(start)
                 } else {
                     Unklar { start, t0 }
                 }
             }
             (Unklar { start, .. }, None) => {
-                eingabe::maus(start.0, start.1, 1);
-                if eingabe::knopf_gedrueckt() {
-                    // Z95: ein Knopf gilt sofort – er zählt beim Loslassen,
-                    // und die gehaltene Taste sieht niemand an
-                    eingabe::maus(start.0, start.1, 0);
-                } else {
-                    self.offen = Some((t + KLICK_MS, start));
+                self.klick(t, start);
+                Frei
+            }
+            // Z130: Der eine Finger ist weg, das war ein Tipp; der andere kann
+            // noch alles werden. (Welcher liegt, sagt seine Lage.)
+            (Paar { start, t0 }, Some(q)) => {
+                let bleibt = usize::from(abstand(q, start[1]) < abstand(q, start[0]));
+                if t.saturating_sub(t0[1 - bleibt]) < HALTEN_MS {
+                    self.klick(t, start[1 - bleibt]);
+                }
+                // lag er schon lange, wird daraus kein langer Druck mehr
+                if t.saturating_sub(t0[bleibt]) >= HALTEN_MS { Gehalten(q) } else { Unklar { start: start[bleibt], t0: t0[bleibt] } }
+            }
+            (Paar { start, t0 }, None) => {
+                for (p, ab) in start.into_iter().zip(t0) {
+                    if t.saturating_sub(ab) < HALTEN_MS {
+                        self.klick(t, p);
+                    }
                 }
                 Frei
             }
@@ -347,10 +472,10 @@ impl Gesten {
                 }
                 Frei
             }
-            (Gehalten, Some(_)) => Gehalten,
-            (Gehalten, None) => Frei,
-            (Zwei { .. } | Auslaufen, Some(_)) => Auslaufen,
-            (Zwei { .. } | Auslaufen, None) => Frei,
+            (Gehalten(_), Some(q)) => Gehalten(q),
+            (Gehalten(_), None) => Frei,
+            (Zwei { .. } | Auslaufen | Selbst { .. }, Some(_)) => Auslaufen,
+            (Zwei { .. } | Auslaufen | Selbst { .. }, None) => Frei,
         };
     }
 

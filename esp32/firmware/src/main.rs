@@ -910,12 +910,10 @@ fn main() {
             }
             // Autopilot-Builds: nur die eingespielten Berührungen zählen
             if AUTOPILOT.is_none() {
-                let mut i = 0;
-                for p in roh.into_iter().flatten() {
-                    if let Some(slot) = input.touch.get_mut(i) {
-                        *slot = Some(panel_to_raster(p, LCD_W as u16, LCD_H as u16, flip, raster));
-                        i += 1;
-                    }
+                // Platz für Platz (Z21, Z129): Rückt der zweite Finger auf,
+                // wenn der erste loslässt, sieht es aus wie ein Sprung
+                for (slot, p) in input.touch.iter_mut().zip(roh) {
+                    *slot = p.map(|p| panel_to_raster(p, LCD_W as u16, LCD_H as u16, flip, raster));
                 }
             }
         }

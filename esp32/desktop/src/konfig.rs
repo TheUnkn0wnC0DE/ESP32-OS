@@ -27,6 +27,9 @@ pub static TON_PROBE: AtomicBool = AtomicBool::new(false);
 pub static SIGNAL: AtomicU32 = AtomicU32::new(0);
 /// Wecker (A3): Minute des Tages (0..1440), Bit 16 = an. Standard 07:00 aus.
 pub static WECKER: AtomicU32 = AtomicU32::new(7 * 60);
+/// Z133: Tage, an denen der Wecker klingelt (Bit 0 = Montag); 0 = einmal,
+/// danach geht er aus.
+pub static WECKER_TAGE: AtomicU8 = AtomicU8::new(127);
 /// Sekunden ohne Eingabe bis Bildschirm aus (0 = nie).
 pub static BILDSCHIRM_AUS: AtomicU32 = AtomicU32::new(120);
 /// Sekunden nach „Bildschirm aus“ bis zum Ruhezustand (0 = nie).
@@ -502,6 +505,10 @@ pub fn laden() {
         let an = zahl("alarm_on").is_some_and(|a| a != 0);
         WECKER.store(h * 60 + m | u32::from(an) << 16, Ordering::Relaxed);
     }
+    // Z133: „12345“ = Montag bis Freitag, „0“ = einmal; fehlt es: jeden Tag
+    if let Some(s) = lesen("alarm_days") {
+        WECKER_TAGE.store(s.bytes().filter(|c| (b'1'..=b'7').contains(c)).fold(0, |m, c| m | 1 << (c - b'1')), Ordering::Relaxed);
+    }
     // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
     if let Some(b) = zahl("lock") {
         crate::sperre::MODUS.store((b & 7) as u8, Ordering::Relaxed);
@@ -671,6 +678,13 @@ pub fn wecker_setzen(minute: u32, an: bool) -> bool {
     let minute = minute % (24 * 60);
     WECKER.store(minute | u32::from(an) << 16, Ordering::Relaxed);
     speichern("alarm", &format!("{:02}:{:02}", minute / 60, minute % 60)) && speichern("alarm_on", if an { "1" } else { "0" })
+}
+
+/// Z133: Tage des Weckers setzen und speichern.
+pub fn wecker_tage_setzen(tage: u8) -> bool {
+    WECKER_TAGE.store(tage & 127, Ordering::Relaxed);
+    let s: String = (0..7u8).filter(|i| tage >> i & 1 != 0).map(|i| char::from(b'1' + i)).collect();
+    speichern("alarm_days", if s.is_empty() { "0" } else { &s })
 }
 
 pub fn bildschirm_aus_setzen(s: u32) -> bool {
@@ -845,6 +859,25 @@ pub fn anordnung() -> String {
 /// Z55: Anordnung des Desktops speichern.
 pub fn anordnung_setzen(text: &str) -> bool {
     speichern("layout", text)
+}
+
+/// Z125: Programme, die der Nutzer auf den Desktop gelegt oder von dort
+/// genommen hat (siehe `ordner`).
+pub fn desktop_apps() -> String {
+    lesen("desktop_apps").unwrap_or_default()
+}
+
+pub fn desktop_apps_setzen(text: &str) -> bool {
+    speichern("desktop_apps", text)
+}
+
+/// Z125: Ordner auf dem Desktop (siehe `ordner`).
+pub fn ordner() -> String {
+    lesen("folders").unwrap_or_default()
+}
+
+pub fn ordner_setzen(text: &str) -> bool {
+    speichern("folders", text)
 }
 
 /// Z58: Geräte für Wake-on-LAN (`Name=MAC;…`, siehe `wol`).

@@ -45,12 +45,36 @@ fn ziel() {
     }
 }
 
+/// Z130: Rechner mit zwei Ziffern
+static GETIPPT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+fn ziffern() {
+    loop {
+        match sys::warte_ereignis() {
+            1 => {
+                sys::neuzeichnen(1);
+                sys::fenster(100 << 16 | 299, 60 << 16 | 199, 0x33 << 24 | 0xE6E6E6, 0, Some("Ziffern"));
+                for i in 0..2 {
+                    sys::knopf((20 + i * 120) << 16 | 79, 20 << 16 | 39, i + 1, 0x3A7AC0);
+                }
+                sys::neuzeichnen(2);
+            }
+            3 => {
+                let id = sys::knopf_id();
+                kern::kern_abschnitt(|| GETIPPT.lock().unwrap().push(id >> 8));
+            }
+            _ => {}
+        }
+    }
+}
+
 fn liste() {
     let _ = kolibri::dialog::datei_dialog(kolibri::dialog::Modus::Oeffnen, "/sys", "", (420, 330), (10, 10));
 }
 
 static P: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "ziel", heap_kb: 256, stapel_kb: 128, start: ziel },
+    ProgrammEintrag { name: "ziffern", heap_kb: 256, stapel_kb: 128, start: ziffern },
     ProgrammEintrag { name: "liste", heap_kb: 512, stapel_kb: 128, start: liste },
     ProgrammEintrag { name: "@icon", heap_kb: 1792, stapel_kb: 128, start: desktop::shell::icon },
     ProgrammEintrag { name: "info", heap_kb: 256, stapel_kb: 128, start: desktop::shell::info },
@@ -175,6 +199,56 @@ fn tippen_halten_wischen_zoomen_ziehen() {
     bild("d7_maximiert");
     folge(&mut g, &mut t, &[(1000, AUF(200, 20)), (60, LOS), (120, AUF(200, 20)), (60, LOS)]);
     bis(|| fenster("Gesten") == Some((x1, y1, w0, h0)), "wiederhergestellt");
+    kern::beende(pid);
+}
+
+/// Z130: Zwei Daumen tippen abwechselnd, der nächste setzt auf, bevor der
+/// vorige weg ist – jeder Tipp zählt, in der Reihenfolge; ebenso zwei Finger
+/// zugleich. Wer zoomt, tippt nicht.
+#[test]
+fn zwei_finger_tippen_nacheinander() {
+    let _g = init();
+    let pid = kern::starte_name("ziffern").unwrap();
+    bis(|| fenster("Ziffern").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(100));
+    let (mut g, mut t) = (Gesten::default(), 1000u64);
+    let p = |i: u32| (100 + 5 + 20 + 40 + (i as i32 - 1) * 120, 60 + 48 + 40);
+    let geholt = |n: usize| {
+        let ab = Instant::now();
+        while GETIPPT.lock().unwrap().len() < n && ab.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        core::mem::take(&mut *GETIPPT.lock().unwrap())
+    };
+    // 1 2 1 2 1, je 30 ms zusammen
+    let f = |i: u32| Some(p(i));
+    let s = [(0, [f(1), None]), (50, [f(1), f(2)]), (30, [None, f(2)]), (50, [f(1), f(2)]), (30, [f(1), None]), (50, [f(1), f(2)]), (30, [None, f(2)]), (50, [f(1), f(2)]), (30, [f(1), None]), (50, LOS)];
+    folge(&mut g, &mut t, &s);
+    assert_eq!(geholt(5), [1, 2, 1, 2, 1]);
+    // der zweite ist zuerst weg, dann beide zugleich
+    folge(&mut g, &mut t, &[(500, [f(1), None]), (40, [f(1), f(2)]), (60, [f(1), None]), (60, LOS)]);
+    assert_eq!(geholt(2), [2, 1]);
+    folge(&mut g, &mut t, &[(500, [f(1), f(2)]), (80, LOS)]);
+    assert_eq!(geholt(2), [1, 2]);
+    // zwei Finger ruhen lange (zum Zoomen angesetzt), dann hebt einer nach
+    // dem anderen ab: weder Tipp noch langer Druck
+    folge(&mut g, &mut t, &[(500, [f(1), f(2)]), (400, [f(1), f(2)]), (400, [f(1), f(2)]), (16, [f(1), None]), (16, [f(1), None]), (16, LOS)]);
+    assert_eq!(geholt(1), [0; 0], "ruhende Finger");
+    // ein Daumen ruht am Rand (lange gedrückt), der andere tippt weiter
+    let daumen = Some((630, 200));
+    folge(&mut g, &mut t, &[(500, [daumen, None]), (400, [daumen, None]), (400, [daumen, None])]);
+    let s = [(0, [daumen, None]), (100, [daumen, f(1)]), (60, [daumen, None]), (100, [daumen, f(2)]), (60, [daumen, None]), (900, [daumen, None])];
+    for (dt, f) in s {
+        t += dt;
+        g.schritt(t, f);
+    }
+    assert_eq!(geholt(2), [1, 2], "neben dem ruhenden Daumen");
+    folge(&mut g, &mut t, &[(50, LOS)]);
+    // auseinanderziehen: kein Tipp, auch nicht vom letzten Finger
+    let zieh = |i: i32| [Some((p(1).0 - 4 * i, p(1).1)), Some((p(2).0 + 4 * i, p(2).1))];
+    folge(&mut g, &mut t, &[(500, zieh(0)), (20, zieh(2)), (20, zieh(5)), (20, zieh(8)), (20, [zieh(8)[0], None]), (30, LOS)]);
+    assert_eq!(geholt(1), [0; 0]);
     kern::beende(pid);
 }
 

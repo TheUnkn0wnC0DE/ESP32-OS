@@ -23,6 +23,19 @@
 - **Quick settings** sit on one glass panel and stay readable over widgets and windows.
 - **One taskbar entry per program:** a question such as "Delete?" no longer adds a second entry to the taskbar and the app overview, and it stays in front of its program until you answer it.
 - **Wi-Fi list:** swipe through all networks instead of paging with arrows, in Settings and in the first-run setup. Known networks come first.
+- **Folders on the desktop (new):** press and hold the desktop, choose *Arrange desktop* and drag one icon onto the middle of another. Drag more icons in, up to twelve. Tap the folder to open it, press and hold it to rename or dissolve it. In Liquid Glass and Plain.
+- **Choose what is on the desktop (new):** press and hold a program in the start menu to add it to the desktop or remove it.
+- **Tapping beside an open menu** now only closes the menu. Before, the tap also reached whatever was behind it, so a program could start by accident or Paint got a dot.
+- **Speed test (new):** Network tools > *Speed* measures download, upload and response time of your internet connection (against Cloudflare, up to 60 MB, no personal data).
+- **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.
+- **Fixed:** pressing and holding the text field of a dialog (rename, Wi-Fi password) opened a menu that did not react to any tap, and the program was stuck.
+- **On-screen keyboard:** typing fast with two thumbs no longer loses letters. Hold *Delete* or an arrow to repeat it, hold a letter for its accents (é, ê, ñ, ß ...), swipe on the space bar to move the cursor, tap shift twice for caps lock. A tap in the gap between two keys counts for the nearer one.
+- **Two fingers:** buttons tapped quickly one after the other with two fingers all count, for example in the calculator. Before, taps that overlapped were lost.
+- **Timer with a ring (new):** a running timer shows a ring that empties, the time left and when it ends. Pick 1 to 30 minutes with one tap, add or take off a minute while it runs, and repeat it when it is done. In Liquid Glass and Plain.
+- **Alarm by weekday (new):** choose the days, for example Monday to Friday, or none for an alarm that rings once and then switches itself off. Below it says when it rings next, and so does the widget.
+- **Games move (new):** in Four in a Row the disc falls behind the board and bounces once; in Number Slide the tiles glide, merge with a little pop and the new one grows; chess pieces slide to their square, so you see what the computer moved; the cards in Pairs turn over and those in Solitaire fly to their place. Quick swipes and taps count while things move. Off with animations off, and not in the KolibriOS style.
+- **Moving weather symbol (new):** rain and snow fall, clouds drift, the sun turns, and at night there is a moon with stars. The lock screen shows the symbol too. Still when animations are off, unchanged in the style KolibriOS.
+- **Weather and News without Wi-Fi:** Weather opens with the last forecast at once and says how old it is. Both offer a button to set up Wi-Fi and load by themselves as soon as it is connected.
 - **Start menu:** long program names use two lines instead of being cut off.
 - **Music and radio move:** waves run outwards from the play button, computed from the real sound. The glass island shows them too while music plays in the background. Off when animations are off.
 - **Notes:** smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Search, name and password fields use the smooth font as well.

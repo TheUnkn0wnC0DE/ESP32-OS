@@ -167,4 +167,67 @@ fn solitaer_per_finger() {
     tippen(&mut g, &mut t, knopf(K_NEU));
     bis(|| zuletzt().contains("Bereit") && zahl("Zuege ") == 0 && zahl("St ") == 24, "neues Spiel");
     eprintln!("Solitär: Saat {saat}, {von}→{nach}, Ass in {ass}: {}", zuletzt());
+
+    // Z135: mit Animationen fliegt die Karte an ihren Platz: Zwischenbilder,
+    // danach alles wie frisch gezeichnet
+    for p in kern::liste().iter().filter(|p| p.name == "solitaer").map(|p| p.pid).collect::<Vec<_>>() {
+        kern::zwangsbeenden(p, 2000);
+    }
+    SAAT.store(saat, Ordering::Relaxed);
+    kern::starte_name("solitaer").unwrap();
+    bis(|| zuletzt().contains("Bereit") && zahl("Zuege ") == 0 && zahl("St ") == 24, "Spiel offen");
+    std::thread::sleep(Duration::from_millis(300));
+    kern::fenster::BEWEGUNG.store(true, Ordering::Relaxed);
+    let tisch = |px: &[u32]| -> Vec<u32> { (AY..AY + 253).flat_map(|y| (AX..AX + 538).map(move |x| (y * 640 + x) as usize)).map(|i| px[i]).collect() };
+    let frisch = || {
+        kern::fenster::BEWEGUNG.store(false, Ordering::Relaxed);
+        kern::kern_abschnitt(|| kern::fenster::mit_welt(kern::fenster::Welt::alle_neu_zeichnen));
+        std::thread::sleep(Duration::from_millis(300));
+        let px = sys::foto().2;
+        kern::fenster::BEWEGUNG.store(true, Ordering::Relaxed);
+        px
+    };
+    let zuege: [(&str, Vec<(i32, i32)>); 5] = [
+        ("ziehen", vec![stapel_mitte()]),
+        ("Spalte zu Spalte", vec![spalte_karte(&s, von, von), spalte_karte(&s, nach, nach)]),
+        ("Ass ablegen", vec![spalte_karte(&s, ass, ass), spalte_karte(&s, ass, ass)]),
+        ("Ass zurück", vec![knopf(K_ZURUECK)]),
+        ("zwei Karten zurück", vec![knopf(K_ZURUECK)]),
+    ];
+    let mut n = 0;
+    for (was, tipps) in zuege {
+        let vorher = zahl("Zuege ");
+        for (i, &p) in tipps.iter().enumerate() {
+            if i + 1 < tipps.len() {
+                tippen(&mut g, &mut t, p);
+            } else {
+                // beim letzten Tipp zusehen
+                for d in [0, 50] {
+                    g.schritt(t + d, [Some((AX + p.0, AY + p.1)), None]);
+                }
+                g.schritt(t + 100, [None, None]);
+                g.schritt(t + 200, [None, None]);
+                t += 1000;
+            }
+        }
+        let mut bilder: Vec<Vec<u32>> = Vec::new();
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(500) {
+            let px = sys::foto().2;
+            if bilder.last() != Some(&px) {
+                bilder.push(px);
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        assert_ne!(zahl("Zuege "), vorher, "{was}: {}", zuletzt());
+        if std::env::var("BILDER").is_ok() {
+            for px in &bilder {
+                desktop::bild_schreiben(&Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("solitaer_{n:03}.png")), &spatz::image::encode_png(640, 360, px));
+                n += 1;
+            }
+        }
+        assert!(bilder.len() > 5, "{was}: {} Zwischenbilder", bilder.len());
+        assert!(tisch(bilder.last().unwrap()) == tisch(&frisch()), "{was}: danach wie frisch gezeichnet");
+    }
+    kern::fenster::BEWEGUNG.store(false, Ordering::Relaxed);
 }

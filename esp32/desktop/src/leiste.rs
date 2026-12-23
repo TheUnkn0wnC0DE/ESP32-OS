@@ -107,7 +107,7 @@ pub(crate) fn aussehen_stand() -> u32 {
 /// Fenster der Programme in fester Reihenfolge (Start): ohne Dienste, deren
 /// Fenster noch den Programmnamen tragen, und ohne das Startmenü (Q2.3).
 pub(crate) fn programmfenster(eigen: u32) -> Vec<kern::fenster::FensterInfo> {
-    let dienste: Vec<u32> = kern::liste().iter().filter(|p| matches!(p.name, "@menu" | "@schnell")).map(|p| p.pid).collect();
+    let dienste: Vec<u32> = kern::liste().iter().filter(|p| matches!(p.name, "@menu" | "@schnell" | "@ordner")).map(|p| p.pid).collect();
     let mut liste: Vec<_> =
         sys::fenster_liste().into_iter().filter(|f| f.ebene == 0 && f.pid != eigen && !f.titel.starts_with('@') && !dienste.contains(&f.pid)).collect();
     liste.sort_by_key(|f| (f.pid, f.tid));

@@ -318,6 +318,35 @@ pub fn rueckfrage() {
     });
 }
 
+/// ESP32-OS (Z125): Das Fenster des eigenen Fadens ist ein Menü, das ein Tipp
+/// daneben schliesst. Dieser Tipp gilt dann nur ihm und nichts darunter. Vor
+/// [`fenster`] rufen.
+pub fn klappe() {
+    mit_faden(|we, s| {
+        if let Some(fz) = we.slots[s].as_mut() {
+            fz.klappe = true;
+        }
+    });
+}
+
+/// ESP32-OS (Z129): Das eigene Fenster nimmt die Finger einzeln entgegen, bis
+/// zu zwei zugleich, statt Klicks zu bekommen: Tippen, Wischen und Halten
+/// deutet es selbst. Ereignis 6 meldet, dass welche da sind – danach
+/// [`finger_holen`] rufen, bis nichts mehr kommt. Klicks von Maus, Touchpad-
+/// Modus und Fernbedienung kommen weiter als Knopf an.
+pub fn finger_selbst() {
+    mit_faden(|we, s| {
+        if let Some(fz) = we.slots[s].as_mut() {
+            fz.finger_selbst = true;
+        }
+    });
+}
+
+/// Nächstes Fingerereignis (siehe [`finger_selbst`]).
+pub fn finger_holen() -> Option<fenster::Finger> {
+    mit_faden(|w, s| w.slots[s].as_mut().and_then(|f| f.finger.pop_front())).flatten()
+}
+
 /// ESP32-OS (Z102): Funktion 0 für ein Programm, das fast den ganzen Schirm
 /// braucht: Das Fenster füllt die Arbeitsfläche, der Inhalt bleibt, wo er im
 /// Fenster `l` (x, y, w, h) läge. So stehen am Rand keine Reste des Desktops
@@ -842,7 +871,7 @@ fn ereignis_holen(w: &mut Welt, s: usize) -> u32 {
         fz.hg_ev = false;
         return 5;
     }
-    if m & 32 != 0 && fz.maus_ev {
+    if m & 32 != 0 && (fz.maus_ev || !fz.finger.is_empty()) {
         fz.maus_ev = false;
         return 6;
     }
@@ -2004,6 +2033,15 @@ pub mod eingabe {
         kern_abschnitt(|| fenster::mit_welt(|w| w.zeichenflaeche_bei(x, y)))
     }
 
+    /// Z129: Fenster bei (x, y), das die Finger selbst nimmt
+    /// ([`super::finger_selbst`]), und Finger dorthin melden.
+    pub fn finger_fenster(x: i32, y: i32) -> Option<usize> {
+        kern_abschnitt(|| fenster::mit_welt(|w| w.finger_fenster(x, y)))
+    }
+    pub fn finger(slot: usize, nr: usize, was: fenster::FingerArt, (x, y): (i32, i32)) {
+        kern_abschnitt(|| fenster::mit_welt(|w| w.finger(slot, nr, was, x, y)));
+    }
+
     /// Fenster nach vorne holen und aktivieren (Titelleiste berührt).
     pub fn aktivieren(slot: usize) {
         kern_abschnitt(|| fenster::mit_welt(|w| w.aktivieren(slot)));
@@ -2028,6 +2066,11 @@ pub mod eingabe {
     /// Platz in der Tastenschlange des aktiven Fensters.
     pub fn tasten_frei() -> usize {
         kern_abschnitt(|| fenster::mit_welt(|w| w.tasten_frei()))
+    }
+
+    /// Z129: Hat das aktive Fenster alle Tasten abgeholt?
+    pub fn tasten_geholt() -> bool {
+        kern_abschnitt(|| fenster::mit_welt(|w| w.aktiv().and_then(|s| w.slots[s].as_ref()).is_none_or(|f| f.tasten.is_empty())))
     }
 
     pub fn taste(code: u32) {

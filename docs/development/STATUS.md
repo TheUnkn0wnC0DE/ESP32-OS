@@ -9,6 +9,43 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 23.12. (Morgen) – Ordner, Tempotest, Tastatur, Uhr, Spiele (Z124–Z135)
+
+- Neu: Wetter und Nachrichten ohne WLAN (Z124), Ordner auf dem Desktop
+  (Z125), Tempotest (Z126), schneller laden (Z127: 4,0 → 13,5 Mbit/s),
+  bewegtes Wettersymbol (Z128, Z131), Tastatur für zwei Daumen (Z129), Tipps
+  mit zwei Fingern (Z130), Timer mit Ring (Z132), Wecker mit Wochentagen
+  (Z133), Bewegung in fünf Spielen (Z134, Z135). Einzelheiten und Nachweise im PLAN.
+- **Ganze Testreihe zu Z124–Z135:** erster Lauf mit einem roten Test von 331
+  auf dem Desktop (`bildschirmfoto_per_uhr_und_menue`), alles andere grün.
+  Ursache im Test, nicht im System: Er wartete nur, bis `@notify` läuft; das
+  Programm trägt sich aber erst danach in den Verlauf ein (mit 50 ms
+  Verzögerung sicher auszulösen). Der Test wartet jetzt auf den Eintrag.
+  Zweiter Lauf: FEHLER=0. 64 Bit: kern 110, kolibri 36, desktop 332,
+  pudding-core 60, netsurf 80; 32 Bit: kern 110, kolibri 41, desktop 39,
+  netsurf 90. Abbilder: Guition 6 040 784 von 6 094 848 Byte, Waveshare
+  6 049 488 von 6 225 920 Byte.
+- **Zweites Update auf dem Waveshare** (Stand Z135, ohne Autopilot und
+  Testwerte): Einstellungen, Speicher-Journal und Netze vorher gesichert
+  (`sicherung/waveshare_20261223c`, nur lokal) und nach dem Start noch da,
+  „Desktop bereit“ nach 515 ms, WLAN verbunden, kein Absturz.
+- **Nächste Runde (Z136–Z144)**, nur im lokalen Arbeitsbaum `wt_test`: Seite
+  „Ton“ mit Wecktönen, Musik mit Cover, Spulen, Titelliste, gepackte Texte,
+  Notizen auf Glas, Zeichen in den Menüs, Suche nach Notizen, Terminen und
+  Dateien, Musik-Widget. Review der Musik-Runde behoben (21
+  Befunde, siehe PLAN). Auf dem PC grün; vor dem
+  Übernehmen noch: Szenen `cover` und `musikwidget` am Guition (`PRESSE_COVER` = MP3 aus
+  `werkzeuge/test_cover.py`), Szene `pudding`, ganze Testreihe,
+  CHANGELOG und README.
+- **Lehre:** Der Autopilot speist Finger hinter dem Touch-Treiber ein. Was
+  `main.rs` und `touch.rs` mit echten Fingern machen, prüft er nicht; dafür
+  gibt es `Chip` in `desktop/tests/tastatur_finger.rs`.
+- **Lehre:** Ein Einzeltest darf die Sprache nicht umstellen (`sprache::setzen`):
+  Sie gilt für alle, parallel laufende Tests schlagen dann zufällig fehl.
+- **Lehre:** `uebertragen.py` lässt Erwartungsbilder aus. Vor der ganzen
+  Testreihe im Hauptbaum `git checkout <Stand von wt_z78> --
+  esp32/desktop/tests/erwartet`, sonst fehlen neue Prüfsummen (`.fnv`).
+
 ## 23.12. (Nacht) – Tempo und Oberfläche (Z91–Z123)
 
 - Anlass (Nutzer 22.12.): „es fühlt sich sehr laggy an“. Ursachen und
@@ -19,9 +56,9 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Programme waren mit vollem Speicher beendet worden (das System selbst lief
   durch). Ursachen und Korrekturen: Z112 und Z119. Die Auswertung zählt sie
   jetzt. Die Läufe für Release 1.3 sind nachgeprüft: dort stimmt die Null.
-- Waveshare: 23.12., 0:58 gesichert (`sicherung/waveshare_20261223a`) und mit
-  dem getesteten Stand bis Z101 bespielt; Einstellungen und WLAN erhalten.
-  Z102–Z119 fehlen dort noch.
+- Waveshare: am Morgen des 23.12. gesichert (`sicherung/waveshare_20261223b`)
+  und mit dem ganzen Stand Z91–Z123 bespielt; Einstellungen und WLAN erhalten,
+  Abbild 95,9 % seines Platzes.
 - Arbeitsbaum: `wt_z78` (nur lokal, losgelöst) ist die Quelle; der Hauptbaum
   bekommt sie übertragen. Offen ist nur der Blick des Nutzers auf Z98
   (Waveshare).

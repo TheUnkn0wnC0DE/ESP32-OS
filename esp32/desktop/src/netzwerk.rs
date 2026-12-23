@@ -1,4 +1,4 @@
-//! Z46: Netzwerk-Werkzeuge für das eigene Netz. Vier Reiter:
+//! Z46: Netzwerk-Werkzeuge für das eigene Netz. Fünf Reiter:
 //!
 //! - „Info“: eigene Adresse, Maske, Gateway, DNS, MAC, Netz, Signal, Kanal;
 //!   „Prüfen“ testet, ob das Internet erreichbar ist (TCP 1.1.1.1:443).
@@ -9,6 +9,8 @@
 //! - „Geräte“: sucht im eigenen /24-Netz Geräte (TCP 80, kurze Wartezeit,
 //!   Antwort oder Ablehnung = Gerät da). Antippen prüft seine Ports.
 //! - „Ports“: übliche Ports eines Ziels (offen/zu).
+//! - „Tempo“ (Z126): Laden, Senden und Reaktionszeit der
+//!   Internet-Verbindung ([`crate::tempo`]).
 //!
 //! Geräte- und Portsuche nur für private Adressen (eigenes Netz) – keine
 //! fremden Rechner. Lange Abläufe zeichnen zwischendurch und lassen sich
@@ -28,15 +30,15 @@ pub const FW: i32 = 600;
 pub const FH: i32 = 306;
 
 /// Reiter (Arbeitsbereich)
-const REITER: Lage = (10, 6, 318, 44);
+const REITER: Lage = (10, 6, 332, 44);
 /// Feld mit dem Ziel (Ping, Ports) bzw. Stand der Suche (Geräte)
-const ZIEL: Lage = (336, 6, 154, 44);
-const START: Lage = (498, 6, 82, 44);
+const ZIEL: Lage = (350, 6, 150, 44);
+const START: Lage = (508, 6, 72, 44);
 const INHALT: Lage = (10, 58, 570, 186);
 /// Höhe einer Gerätezeile; die Liste rollt mit dem Finger
 const ZEILE_H: i32 = 48;
 
-/// Reiter: Info, Ping, Geräte, Ports
+/// Reiter: Info, Ping, Geräte, Ports, Tempo
 pub const K_REITER: u32 = 10;
 pub const K_ZIEL: u32 = 20;
 pub const K_START: u32 = 21;
@@ -156,6 +158,9 @@ struct Werkzeug {
     prueft: bool,
     /// was nicht ging
     meldung: Option<String>,
+    tempo: crate::tempo::Tempo,
+    /// die Messung läuft (Start wird zu „Stopp“)
+    misst: bool,
 }
 
 /// Leere Seite: Zeichen im Kreis, Überschrift und ein Satz, mittig in `l`;
@@ -304,7 +309,7 @@ fn geraete_kopf(w: &Werkzeug) {
     let s = match w.fortschritt {
         Some((i, n)) => format!("{} {i}/{n}", t("Searching", "Suche")),
         None if !w.gesucht => return,
-        None => format!("{}: {}", t("Devices found", "Gefundene Geräte"), w.geraete.len()),
+        None => format!("{}: {}", t("Found", "Gefunden"), w.geraete.len()),
     };
     sys::malen(|z| match w.fortschritt {
         Some((i, n)) => {
@@ -432,6 +437,7 @@ fn inhalt_zeichnen(w: &Werkzeug, knoepfe: bool) {
             geraete_kopf(w);
             geraete_zeichnen(w, knoepfe);
         }
+        4 => crate::tempo::zeichnen(&w.tempo, inhalt(w)),
         _ => ports_zeichnen(w),
     }
     if let Some(m) = &w.meldung {
@@ -445,7 +451,7 @@ fn zeichnen(w: &Werkzeug) {
     sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Network tools", "Netzwerk-Werkzeuge"));
     ui::seite();
     let f = ui::farben();
-    ui::reiter(K_REITER, REITER, &["Info", "Ping", t("Devices", "Geräte"), "Ports"], w.reiter as usize);
+    ui::reiter(K_REITER, REITER, &["Info", "Ping", t("Devices", "Geräte"), "Ports", t("Speed", "Tempo")], w.reiter as usize);
     if matches!(w.reiter, 1 | 3) {
         // Feld mit dem Ziel; Antippen ändert es
         let (x, y, b, h) = ZIEL;
@@ -459,10 +465,11 @@ fn zeichnen(w: &Werkzeug) {
     let start = match w.reiter {
         0 => t("Check", "Prüfen"),
         2 => t("Search", "Suchen"),
+        4 if w.misst => t("Stop", "Stopp"),
         _ => "Start",
     };
     // ohne WLAN führt „WLAN einrichten“ weiter
-    let haupt = w.reiter != 0 || kern::wlan::zustand().verbunden;
+    let haupt = (w.reiter != 0 || kern::wlan::zustand().verbunden) && !w.misst;
     ui::knopf(K_START, START, if haupt { Art::Haupt } else { Art::Normal }, start);
     inhalt_zeichnen(w, true);
     sys::neuzeichnen(2);
@@ -608,6 +615,41 @@ fn ports_pruefen(w: &mut Werkzeug) -> bool {
     false
 }
 
+/// Z126: Tempotest; „Stopp“ bricht ihn ab, was schon gemessen ist, bleibt.
+fn tempo_messen(w: &mut Werkzeug) -> bool {
+    use crate::tempo::Weiter;
+    w.meldung = None;
+    w.misst = true;
+    zeichnen(w);
+    let mut m = std::mem::take(&mut w.tempo);
+    let r = crate::tempo::messen(&mut m, &mut |stand| {
+        w.tempo.clone_from(stand);
+        zwischenstand(w);
+        loop {
+            match sys::pruefe_ereignis() {
+                1 => zeichnen(w),
+                2 => while sys::taste() & 0xFF != 1 {},
+                3 => match sys::knopf_id() >> 8 {
+                    1 => return Weiter::Ende,
+                    K_START => return Weiter::Stopp,
+                    _ => {}
+                },
+                _ => return Weiter::Ja,
+            }
+        }
+    });
+    w.tempo = m;
+    w.misst = false;
+    sys::debug_text(&format!("Netzwerk: Tempo {:?} {:?} kbit/s, {:?} ms\n", w.tempo.laden, w.tempo.senden, w.tempo.reaktion));
+    match r {
+        Ok(ende) => ende,
+        Err(e) => {
+            w.meldung = Some(e);
+            false
+        }
+    }
+}
+
 /// Programm „netzwerk“ (Argument: Ziel, z. B. eine IP).
 pub fn programm() {
     let z = kern::wlan::zustand();
@@ -653,6 +695,7 @@ pub fn programm() {
                         }
                         1 => ping(&mut w),
                         2 => geraete_suchen(&mut w),
+                        4 => tempo_messen(&mut w),
                         _ => ports_pruefen(&mut w),
                     },
                     K_ZIEL => {
@@ -674,7 +717,7 @@ pub fn programm() {
                         }
                         None => false,
                     },
-                    id if (K_REITER..K_REITER + 4).contains(&id) => {
+                    id if (K_REITER..K_REITER + 5).contains(&id) => {
                         w.reiter = (id - K_REITER) as u8;
                         w.meldung = None;
                         false

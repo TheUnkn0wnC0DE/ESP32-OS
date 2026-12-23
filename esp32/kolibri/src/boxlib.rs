@@ -362,6 +362,12 @@ pub fn edit_box_mouse(ed: &mut EditBox) {
         ed.flags |= ED_RECHTS;
         fokus_setzen(ed, true);
         kontext(ed);
+        // Der Finger, der das Menü mit einem Tipp daneben schloss, ist noch
+        // unten: Er gilt nicht als Tipp neben das Feld, die Tastatur bleibt
+        let (mx, my, links) = maus();
+        if links && !(mx >= x && my >= y && mx < x + w && my < y + h) {
+            ed.flags |= ED_MOUSE_ON;
+        }
         return;
     }
     if !rechts {

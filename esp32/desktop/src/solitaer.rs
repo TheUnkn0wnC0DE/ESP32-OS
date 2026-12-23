@@ -360,18 +360,7 @@ impl Spiel {
     /// Lage der Karten einer Spalte (Arbeitsbereich, y je Karte). Lange
     /// Spalten rücken die offenen Karten enger zusammen.
     pub fn spalte_ys(&self, c: usize) -> Vec<i32> {
-        let s = &self.st.spalten[c];
-        let zu = s.iter().filter(|&&(_, o)| !o).count() as i32;
-        let offen = s.len() as i32 - zu;
-        let schritt = if offen > 1 { ((UNTEN - TY - zu * ZU - KH) / (offen - 1)).clamp(6, OFFEN) } else { OFFEN };
-        let mut y = TY;
-        s.iter()
-            .map(|&(_, o)| {
-                let jetzt = y;
-                y += if o { schritt } else { ZU };
-                jetzt
-            })
-            .collect()
+        ys_von(&self.st.spalten[c])
     }
 
     /// Welche Stelle liegt bei (x, y) im Arbeitsbereich?
@@ -404,6 +393,21 @@ impl Spiel {
         };
         format!("{:?}, Zuege {}, St {}, Ab {}, Zi {}, Wahl {wahl}", self.zustand, self.st.zuege, self.st.stapel.len(), self.st.ablage.len(), z.join("/"))
     }
+}
+
+/// y je Karte einer Spalte (siehe [`Spiel::spalte_ys`]).
+fn ys_von(s: &[(u8, bool)]) -> Vec<i32> {
+    let zu = s.iter().filter(|&&(_, o)| !o).count() as i32;
+    let offen = s.len() as i32 - zu;
+    let schritt = if offen > 1 { ((UNTEN - TY - zu * ZU - KH) / (offen - 1)).clamp(6, OFFEN) } else { OFFEN };
+    let mut y = TY;
+    s.iter()
+        .map(|&(_, o)| {
+            let jetzt = y;
+            y += if o { schritt } else { ZU };
+            jetzt
+        })
+        .collect()
 }
 
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
@@ -558,23 +562,25 @@ fn z_wahl(z: &mut Zeichner<'_>, x: i32, y: i32, h: i32) {
 }
 
 /// Spalte `c`; `neu` = es liegt schon etwas dort, zuerst den Grund.
-fn z_spalte(z: &mut Zeichner<'_>, formen: &Formen, s: &Spiel, c: usize, ys: &[i32], neu: bool) {
+fn z_spalte(z: &mut Zeichner<'_>, formen: &Formen, st: &Stand, wahl: Option<Wahl>, c: usize, ys: &[i32], neu: bool) {
     let x = TX + c as i32 * SP;
     if neu {
         kern::fenster::grund_malen(z, (x - 2, 0, KW + 4, 253), Grundart::Grund);
     }
-    if ys.is_empty() {
+    if st.spalten[c].is_empty() {
         z_leer(z, x, TY);
     }
-    let wahl = match s.wahl {
+    let wahl = match wahl {
         Some(Wahl::Spalte(wc, wi)) if wc == c => Some(wi),
         _ => None,
     };
-    for (i, &(k, o)) in s.st.spalten[c].iter().enumerate() {
+    for (i, &(k, o)) in st.spalten[c].iter().enumerate() {
         if wahl == Some(i) {
             z_wahl(z, x, ys[i], ys[ys.len() - 1] + KH - ys[i]);
         }
-        z_karte(z, formen, x, ys[i], k, o, ys.get(i + 1).map_or(KH, |y| y - ys[i]));
+        // (Karten im Flug fehlen noch: Die letzte liegende ist ganz zu sehen)
+        let naechste = ys.get(i + 1).filter(|_| i + 1 < st.spalten[c].len());
+        z_karte(z, formen, x, ys[i], k, o, naechste.map_or(KH, |y| y - ys[i]));
     }
 }
 
@@ -592,6 +598,104 @@ fn z_platz(z: &mut Zeichner<'_>, formen: &Formen, (x, y): (i32, i32), karte: Opt
     }
 }
 
+/// Plätze rechts: Stapel, Ablage, vier Zielstapel.
+const PLAETZE: usize = 6;
+
+fn platz_lage(p: usize) -> (i32, i32) {
+    match p {
+        0 => (RX, TY),
+        1 => (RX + RP, TY),
+        _ => ziel_lage(p - 2),
+    }
+}
+
+/// Karten auf Platz `p`.
+fn platz_karten(st: &Stand, p: usize) -> &[u8] {
+    match p {
+        0 => &st.stapel,
+        1 => &st.ablage,
+        _ => &st.ziele[p - 2],
+    }
+}
+
+/// Platz `p` mit allem, was dort liegt.
+fn platz_malen(z: &mut Zeichner<'_>, formen: &Formen, st: &Stand, wahl: Option<Wahl>, p: usize, neu: bool) {
+    let f = ui::farben();
+    let (x, y) = platz_lage(p);
+    let gewaehlt = match wahl {
+        Some(Wahl::Ablage) => p == 1,
+        Some(Wahl::Ziel(i)) => p == i + 2,
+        _ => false,
+    };
+    z_platz(z, formen, (x, y), platz_karten(st, p).last().map(|&k| (k, p != 0)), gewaehlt, neu);
+    if p == 0 && st.stapel.is_empty() && !st.ablage.is_empty() {
+        // leer: Zeichen für „wieder umdrehen“
+        ui::z_zeichen(z, x + KW / 2, y + KH / 2, 24, Zeichen::Wiederholen, f.text2);
+    }
+    if p >= 2 && platz_karten(st, p).is_empty() {
+        formen.gross(z, x + (KW - GROSS) / 2, y + (KH - GROSS) / 2, p - 2, misch(f.text3, f.grund, 100));
+    }
+}
+
+/// Z135: Karte im Flug: (Karte, von, nach, sichtbarer Streifen am Ziel).
+#[derive(Debug, PartialEq)]
+struct Flug {
+    k: u8,
+    von: (i32, i32),
+    nach: (i32, i32),
+    streifen: i32,
+}
+
+/// Wo liegt Karte `k`? (Stelle, Lage); Stellen 0–6 Spalten, dann Plätze.
+fn lage_von(st: &Stand, k: u8) -> Option<(usize, (i32, i32))> {
+    for (c, s) in st.spalten.iter().enumerate() {
+        if let Some(i) = s.iter().position(|&(q, _)| q == k) {
+            return Some((c, (TX + c as i32 * SP, ys_von(s)[i])));
+        }
+    }
+    (0..PLAETZE).find(|&p| platz_karten(st, p).contains(&k)).map(|p| (7 + p, platz_lage(p)))
+}
+
+/// Z135: Welche offenen Karten liegen in `neu` woanders als in `alt`? Dazu
+/// der Tisch ohne sie. Mehr als ein Zug (neu ausgeteilt): keine.
+fn fluege(alt: &Stand, neu: &Stand) -> (Vec<Flug>, Stand) {
+    let mut v = Vec::new();
+    let mut basis = neu.clone();
+    if alt.zuege.abs_diff(neu.zuege) != 1 {
+        return (v, basis);
+    }
+    let mut flug = |k: u8, stelle: usize, nach: (i32, i32), streifen: i32| -> bool {
+        match lage_von(alt, k) {
+            Some((s, von)) if s != stelle => {
+                v.push(Flug { k, von, nach, streifen });
+                true
+            }
+            _ => false,
+        }
+    };
+    for (c, s) in neu.spalten.iter().enumerate() {
+        let ys = ys_von(s);
+        for (i, &(k, offen)) in s.iter().enumerate() {
+            if offen && flug(k, c, (TX + c as i32 * SP, ys[i]), ys.get(i + 1).map_or(KH, |y| y - ys[i])) {
+                basis.spalten[c].retain(|&(q, _)| q != k);
+            }
+        }
+    }
+    if let Some(&k) = neu.ablage.last()
+        && flug(k, 8, platz_lage(1), KH)
+    {
+        basis.ablage.pop();
+    }
+    for f in 0..4 {
+        if let Some(&k) = neu.ziele[f].last()
+            && flug(k, 9 + f, ziel_lage(f), KH)
+        {
+            basis.ziele[f].pop();
+        }
+    }
+    (v, basis)
+}
+
 /// Was vom Tisch gerade zu sehen ist (nur neu zeichnen, was anders ist).
 #[derive(Default)]
 struct Tisch {
@@ -600,42 +704,88 @@ struct Tisch {
 
 impl Tisch {
     fn zeichnen(&mut self, s: &Spiel, formen: &Formen) {
-        let f = ui::farben();
+        let ys: [Vec<i32>; 7] = core::array::from_fn(|c| s.spalte_ys(c));
+        self.zeigen(&s.st, s.wahl, &ys, formen);
+    }
+
+    fn zeigen(&mut self, st: &Stand, wahl: Option<Wahl>, ys: &[Vec<i32>; 7], formen: &Formen) {
         let alt = self.gezeigt.take();
         let neu = alt.is_some();
-        let anders = |platz: fn(&Stand) -> &[u8], w: Wahl| alt.as_ref().is_none_or(|(st, aw)| platz(st) != platz(&s.st) || (*aw == Some(w)) != (s.wahl == Some(w)));
         for c in 0..7 {
-            let wahl = |w: Option<Wahl>| w.filter(|w| matches!(w, Wahl::Spalte(q, _) if *q == c));
-            if alt.as_ref().is_none_or(|(st, aw)| st.spalten[c] != s.st.spalten[c] || wahl(*aw) != wahl(s.wahl)) {
-                let ys = s.spalte_ys(c);
-                sys::malen(|z| z_spalte(z, formen, s, c, &ys, neu));
+            let hier = |w: Option<Wahl>| w.filter(|w| matches!(w, Wahl::Spalte(q, _) if *q == c));
+            if alt.as_ref().is_none_or(|(a, aw)| a.spalten[c] != st.spalten[c] || hier(*aw) != hier(wahl)) {
+                sys::malen(|z| z_spalte(z, formen, st, wahl, c, &ys[c], neu));
             }
         }
-        if alt.as_ref().is_none_or(|(st, _)| (st.stapel.is_empty(), st.ablage.is_empty()) != (s.st.stapel.is_empty(), s.st.ablage.is_empty())) {
+        for p in 0..PLAETZE {
+            let hier = |w: Option<Wahl>| (p == 1 && w == Some(Wahl::Ablage)) || (p >= 2 && w == Some(Wahl::Ziel(p.wrapping_sub(2))));
+            let anders = |(a, aw): &(Stand, Option<Wahl>)| match p {
+                // vom Stapel sieht man nur, ob er leer ist
+                0 => (a.stapel.is_empty(), a.ablage.is_empty()) != (st.stapel.is_empty(), st.ablage.is_empty()),
+                _ => platz_karten(a, p) != platz_karten(st, p) || hier(*aw) != hier(wahl),
+            };
+            if alt.as_ref().is_none_or(anders) {
+                sys::malen(|z| platz_malen(z, formen, st, wahl, p, neu));
+            }
+        }
+        self.gezeigt = Some((st.clone(), wahl));
+    }
+
+    /// Z135: Die Karten des letzten Zugs fliegen in `ms` an ihren Platz.
+    /// Danach sind sie dort noch nicht gezeichnet; liefert den Bereich, in
+    /// dem noch ihr letztes Bild steht.
+    fn fliegen(&mut self, s: &Spiel, formen: &Formen, ms: i32) -> Option<Lage> {
+        let (fluege, basis) = fluege(&self.gezeigt.as_ref()?.0, &s.st);
+        if fluege.is_empty() {
+            return None;
+        }
+        let ys: [Vec<i32>; 7] = core::array::from_fn(|c| s.spalte_ys(c));
+        let t0 = sys::zeit_ns();
+        let mut vorher: Option<Lage> = None;
+        loop {
+            let t = ((sys::zeit_ns() - t0) / 1_000_000) as i32;
+            if t >= ms {
+                return vorher;
+            }
+            let rest = 1.0 - t as f32 / ms as f32;
+            let weg = 1.0 - rest * rest * rest;
+            let bei = |a: i32, b: i32| a + ((b - a) as f32 * weg) as i32;
+            let lagen: Vec<(i32, i32)> = fluege.iter().map(|f| (bei(f.von.0, f.nach.0), bei(f.von.1, f.nach.1))).collect();
+            sys::neuzeichnen(3);
+            if vorher.is_none() {
+                self.zeigen(&basis, None, &ys, formen);
+            }
             sys::malen(|z| {
-                z_platz(z, formen, (RX, TY), s.st.stapel.last().map(|&k| (k, false)), false, neu);
-                // leer: Zeichen für „wieder umdrehen“
-                if s.st.stapel.is_empty() && !s.st.ablage.is_empty() {
-                    ui::z_zeichen(z, RX + KW / 2, TY + KH / 2, 24, Zeichen::Wiederholen, f.text2);
+                if let Some(l) = vorher {
+                    bereich_malen(z, formen, &basis, &ys, l);
+                }
+                for (f, &(x, y)) in fluege.iter().zip(&lagen) {
+                    z_karte(z, formen, x, y, f.k, true, f.streifen);
                 }
             });
+            sys::neuzeichnen(2);
+            let (x0, y0) = (lagen.iter().map(|l| l.0).min()?, lagen.iter().map(|l| l.1).min()?);
+            let (x1, y1) = (lagen.iter().map(|l| l.0).max()?, lagen.iter().map(|l| l.1).max()?);
+            vorher = Some((x0, y0, x1 - x0 + KW, y1 - y0 + KH));
+            sys::warten(1);
         }
-        if anders(|st| &st.ablage, Wahl::Ablage) {
-            sys::malen(|z| z_platz(z, formen, (RX + RP, TY), s.st.ablage.last().map(|&k| (k, true)), s.wahl == Some(Wahl::Ablage), neu));
+    }
+}
+
+/// Alles neu, was im Bereich `l` liegt.
+fn bereich_malen(z: &mut Zeichner<'_>, formen: &Formen, st: &Stand, ys: &[Vec<i32>; 7], l: Lage) {
+    kern::fenster::grund_malen(z, l, Grundart::Grund);
+    let trifft = |(x, y, w, h): Lage| x < l.0 + l.2 && l.0 < x + w && y < l.1 + l.3 && l.1 < y + h;
+    for c in 0..7 {
+        if trifft((TX + c as i32 * SP - 2, 0, KW + 4, 253)) {
+            z_spalte(z, formen, st, None, c, &ys[c], true);
         }
-        const ZIELE: [fn(&Stand) -> &[u8]; 4] = [|s| &s.ziele[0], |s| &s.ziele[1], |s| &s.ziele[2], |s| &s.ziele[3]];
-        for (i, ziel) in ZIELE.into_iter().enumerate() {
-            if anders(ziel, Wahl::Ziel(i)) {
-                let (x, y) = ziel_lage(i);
-                sys::malen(|z| {
-                    z_platz(z, formen, (x, y), ziel(&s.st).last().map(|&k| (k, true)), s.wahl == Some(Wahl::Ziel(i)), neu);
-                    if ziel(&s.st).is_empty() {
-                        formen.gross(z, x + (KW - GROSS) / 2, y + (KH - GROSS) / 2, i, misch(f.text3, f.grund, 100));
-                    }
-                });
-            }
+    }
+    for p in 0..PLAETZE {
+        let (x, y) = platz_lage(p);
+        if trifft((x - 2, y - 2, KW + 4, KH + 4)) {
+            platz_malen(z, formen, st, None, p, true);
         }
-        self.gezeigt = Some((s.st.clone(), s.wahl));
     }
 }
 
@@ -725,7 +875,9 @@ pub fn programm() {
     loop {
         // beim Abräumen alle 8 Hundertstel eine Karte
         let abraeumen = s.zustand == Zustand::Laeuft && !s.abraeumen_ruht && s.st.stapel.is_empty() && s.st.ablage.is_empty() && s.st.spalten.iter().flatten().all(|&(_, o)| o);
-        let geaendert = match sys::warte_ereignis_max(if abraeumen { 8 } else { 50 }) {
+        // (mit Animationen fliegen sie statt zu warten)
+        let mut ausgeteilt = false;
+        let geaendert = match sys::warte_ereignis_max(if !abraeumen { 50 } else if crate::bewegt() { 1 } else { 8 }) {
             0 => abraeumen && s.abraeumen(),
             1 => {
                 zeichnen(&s, &mut tisch, &formen, sekunden(start, ende), beste, rekord);
@@ -740,6 +892,7 @@ pub fn programm() {
                 K_NEU | K_NOCHMAL => {
                     let gewonnen = s.zustand == Zustand::Gewonnen;
                     s = Spiel::neu(sys::zeitzaehler() ^ s.zufall);
+                    ausgeteilt = true;
                     (start, ende, rekord) = (None, None, false);
                     if gewonnen {
                         // das Ergebnis muss weg
@@ -762,6 +915,7 @@ pub fn programm() {
         if s.zustand != Zustand::Bereit && start.is_none() {
             start = Some(sys::zeitzaehler());
         }
+        let rest = if geaendert && !ausgeteilt && crate::bewegt() { tisch.fliegen(&s, &formen, if abraeumen { 80 } else { 170 }) } else { None };
         if s.zustand == Zustand::Gewonnen && ende.is_none() {
             ende = Some(sys::zeitzaehler());
             let zeit = sekunden(start, ende).max(1);
@@ -776,6 +930,12 @@ pub fn programm() {
         } else if geaendert {
             // Quelle und Ziel eines Zugs zusammen zeigen
             sys::neuzeichnen(3);
+            if let Some(l) = rest {
+                let ys: [Vec<i32>; 7] = core::array::from_fn(|c| s.spalte_ys(c));
+                if let Some((basis, _)) = &tisch.gezeigt {
+                    sys::malen(|z| bereich_malen(z, &formen, basis, &ys, l));
+                }
+            }
             tisch.zeichnen(&s, &formen);
             sys::neuzeichnen(2);
         }
@@ -793,6 +953,53 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Z135: Aus dem Tisch ohne die fliegenden Karten und ihren Zielen wird
+    /// wieder der Tisch nach dem Zug; neu ausgeteilt fliegt nichts.
+    #[test]
+    fn fluege_je_zug() {
+        for saat in 1..60 {
+            let mut s = Spiel::neu(saat);
+            for i in 0..60 {
+                let alt = s.st.clone();
+                let ort = match i % 4 {
+                    0 => Ort::Stapel,
+                    1 => Ort::Ablage,
+                    _ => {
+                        let c = i * 5 % 7;
+                        Ort::Spalte(c, s.st.spalten[c].len().checked_sub(1))
+                    }
+                };
+                // zweimal antippen legt selbst ab
+                s.tippen(ort);
+                if ort != Ort::Stapel {
+                    s.tippen(ort);
+                }
+                let (v, mut basis) = fluege(&alt, &s.st);
+                if s.st.zuege == alt.zuege {
+                    assert!(v.is_empty());
+                    continue;
+                }
+                for f in &v {
+                    let (stelle, nach) = lage_von(&s.st, f.k).unwrap();
+                    assert_eq!(nach, f.nach);
+                    assert_eq!(lage_von(&alt, f.k).unwrap().1, f.von);
+                    match stelle {
+                        0..7 => basis.spalten[stelle].push((f.k, true)),
+                        8 => basis.ablage.push(f.k),
+                        _ => basis.ziele[stelle - 9].push(f.k),
+                    }
+                }
+                assert_eq!(basis, s.st);
+            }
+        }
+        // mehr als ein Zug auf einmal: nichts fliegt
+        let mut s = Spiel::neu(1);
+        let alt = s.st.clone();
+        s.tippen(Ort::Stapel);
+        s.tippen(Ort::Stapel);
+        assert!(fluege(&alt, &s.st).0.is_empty());
+    }
 
     fn leeres() -> Spiel {
         let mut s = Spiel::neu(1);

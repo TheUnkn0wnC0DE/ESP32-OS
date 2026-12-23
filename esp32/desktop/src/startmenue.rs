@@ -1,7 +1,8 @@
 //! Startmenü (`@menu`, Z81): eine Glasplatte über dem, was gerade zu sehen
 //! ist, mit Suche, den wichtigsten Programmen als Raster und den Ordnern
 //! „Spiele“, „Mehr“ und „System“ in der letzten Spalte. Ein Ordner öffnet sich
-//! an derselben Stelle; passt er nicht ganz, wischt man ihn.
+//! an derselben Stelle; passt er nicht ganz, wischt man ihn. Langer Druck auf
+//! ein Programm legt es auf den Desktop oder nimmt es dort weg (Z125).
 //!
 //! Parameter: Ordner („mehr“, „spiele“, „netz“, „system“), leer = Hauptmenü.
 
@@ -621,12 +622,39 @@ impl Ruhe {
     }
 }
 
+/// Einträge des Kontextmenüs für ein Programm.
+pub fn desktop_menue(da: bool) -> [&'static str; 3] {
+    [t("Open", "Öffnen"), if da { t("Remove from desktop", "Vom Desktop nehmen") } else { t("Add to desktop", "Auf den Desktop") }, t("Cancel", "Abbrechen")]
+}
+
+/// Z125: Kontextmenü für ein Programm; true = öffnen.
+fn desktop_wahl(programm: &str) -> bool {
+    let alle = shell::anwendungen();
+    let Some(a) = alle.iter().find(|a| a.programm == programm) else { return false };
+    let da = crate::ordner::auf_desktop(a);
+    let m = sys::maus(0);
+    match kolibri::dialog::kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &desktop_menue(da)) {
+        Some(0) => return true,
+        Some(1) if da => {
+            crate::ordner::legen(a, false);
+            crate::notify::erledigt(&format!("{} {}", a.name(), t("is no longer on the desktop", "liegt nicht mehr auf dem Desktop")), "");
+        }
+        Some(1) if crate::ordner::platz_fuer_neues() => {
+            crate::ordner::legen(a, true);
+            crate::notify::erledigt(&format!("{} {}", a.name(), t("is now on the desktop", "liegt jetzt auf dem Desktop")), "");
+        }
+        _ => {}
+    }
+    false
+}
+
 /// Startmenü.
 pub fn menu() {
     let t0 = sys::zeit_ns();
     let mut a = Ansicht::neu(&kern::argumente());
     // Tasten, Knöpfe, Maus (Wischen in den Ordnern)
     sys::maske(0x27);
+    sys::klappe();
     let (_, sh) = bildschirm();
     // Stil „KolibriOS“: gewöhnliches Fenster; wechselt der Stil, während das
     // Menü offen ist, schliesst es (die Fenster sind verschieden gross)
@@ -714,7 +742,8 @@ pub fn menu() {
                 }
             }
             3 => {
-                let id = sys::knopf_id() >> 8;
+                let k_id = sys::knopf_id();
+                let (id, rechts) = (k_id >> 8, k_id & 2 != 0);
                 match id {
                     1 => {
                         MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
@@ -743,6 +772,15 @@ pub fn menu() {
                                 weich(&mut k);
                                 zeichnen(&a, k.as_ref());
                             }
+                            Some((p, None)) if rechts && !alt && shell::anwendungen().iter().any(|a| a.programm == p) => {
+                                if desktop_wahl(p) {
+                                    return zu_und_starten(p);
+                                }
+                                // Tipps im Kontextmenü gelten nicht dem Menü
+                                let _ = sys::maus(3);
+                                war_unten = true;
+                                continue;
+                            }
                             Some((p, None)) => return zu_und_starten(p),
                             None => {}
                         }
@@ -769,8 +807,10 @@ pub fn menu() {
         war_unten = unten;
         // Tipp neben das Menü (auch auf den Desktop, Ebene −1, der nie aktiv
         // wird): zu. Die Taskleiste nicht – dort schaltet der Startknopf das
-        // Menü selbst, Einträge aktivieren ein Fenster (unten).
-        if maus & 1 << 8 != 0 && gezeigt {
+        // Menü selbst, Einträge aktivieren ein Fenster (unten). Auch ein langer
+        // Druck; im Stil „KolibriOS“ gilt der wie früher dem, was darunter liegt.
+        let daneben = if kern::thema::oldschool() { 1 << 8 } else { 3 << 8 };
+        if maus & daneben != 0 && gezeigt {
             let p = sys::maus(0);
             let (x, y) = ((p >> 16) as i32, (p & 0xFFFF) as i32);
             let im_menue = x >= px && x < px + pw && y >= py && y < py + ph;

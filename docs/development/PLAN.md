@@ -5368,6 +5368,154 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   dort kaum: Die Ausgabe eines ganzen Bilds braucht selbst rund 26 ms.
   Nebenbei: Eingabefelder folgen dem Design, wenn es bei offenem Dialog
   wechselt, und die Zustandszeile des WLAN kürzt an den Kommas.
+- [x] **Z124 Wetter und Nachrichten ohne WLAN** – das Wetter zeigt beim Öffnen
+  sofort den letzten Stand (Zeile „Stand 14:30 · Kein WLAN“ in Orange) statt
+  einer leeren Seite; ohne Daten und ohne WLAN führt ein Knopf zu den
+  Einstellungen. Kommt das WLAN, laden Wetter und Nachrichten von selbst.
+  Tests `wetter.rs`, `rss.rs` (Tipp auf den Knopf, Nachladen).
+- [x] **Z125 Ordner auf dem Desktop** – beim Anordnen ein Symbol mitten auf ein
+  anderes ziehen ergibt einen Ordner (blau hinterlegt, Hinweis „Loslassen legt
+  es in den Ordner“); am Rand der Zelle tauschen die beiden wie bisher. Er
+  heisst nach dem Inhalt (Spiele, Netzwerk, Medien, Werkzeuge), bis man ihn
+  umbenennt, und öffnet sich als Glasfeld über seiner Stelle. Langer Druck:
+  umbenennen, auflösen, ein Programm herausnehmen. Im Startmenü legt ein langer
+  Druck ein Programm auf den Desktop oder nimmt es weg. Ein Tipp neben ein
+  offenes Menü (Startmenü, Kontextmenü, Ordner, Karte, Schnelleinstellungen)
+  schliesst jetzt nur dieses: Bisher ging er auch an das darunter – ein
+  Programm startete, oder „Malen“ bekam einen Punkt. Reicht der Platz nicht,
+  sagt es ein Hinweis, statt dass ein Widget still verschwindet. Im Stil
+  „KolibriOS“ bleibt alles wie früher, ohne Ordner. Test `ordner.rs`. Fund am
+  Guition: Ein Ordner am linken Rand hatte einen schwarzen Streifen und
+  verschobene Symbole an der Kante – sein Fenster ragte mit dem Schatten über
+  den Bildschirm hinaus; jetzt passt auch der Schatten. Nachweis: am Guition
+  per Touch angelegt, geöffnet, Programm gestartet, Menü, aufgelöst, kein
+  Absturz (`docs/nachweise/z81/guition_ordner.jpg`).
+- [x] **Z126 Tempotest** – fünfter Reiter der Netzwerk-Werkzeuge: Laden, Senden
+  und Reaktionszeit der Internet-Verbindung mit Bogen und Verlauf, gemessen
+  gegen den offenen Messdienst von Cloudflare (7 s je Richtung, höchstens
+  60 MB). Übertragen werden nur Nullen, nichts vom Nutzer. „Stopp“ bricht ab.
+  Test `tempo.rs` mit eigenem Messdienst am PC (ganze Messung, Stopp,
+  Ablehnung, Kreuz mittendrin). Nachweis: am Guition im echten WLAN gemessen
+  (`docs/nachweise/z81/guition_tempotest.jpg`, Werte bei Z127).
+- [x] **Z127 Schneller laden** – Fund des Tempotests: 4,0 Mbit/s laden und
+  senden, obwohl das WLAN mehr als 20 schafft (W8). Grund: lwIP lässt je
+  Verbindung nur 5,6 KB unterwegs sein. Empfangsfenster jetzt 32 KB im PSRAM
+  (`sdkconfig.defaults`), freier Speicher gleich. Beim Senden verwirft die
+  Firmware des C6 zu grosse Stösse, darum dort 14 KB. Nachweis: je zwei
+  Messungen mit dem Tempotest am Guition, vorher 4,0 laden und 4,0 senden,
+  jetzt 13,5 und 8,9 Mbit/s (`docs/nachweise/z81/guition_tempotest.txt`).
+- [x] **Z128 Wettersymbol bewegt sich** – Regen und Schnee fallen, Wolken und
+  Nebel ziehen, die Sonne dreht sich, bei Gewitter blitzt es; nachts Mond und
+  Sterne (Tag oder Nacht am Ort sagt der Wetterdienst). Gezeichnet wird nur
+  das Symbol, 20-mal je Sekunde; ohne Animationen steht es still, im Stil
+  „KolibriOS“ bleibt das alte. Test `wetter.rs` (Bewegung nur im Symbol,
+  Stillstand ohne Animationen, Bild `z128_arten`). Nachweis: Guition, 0
+  Abstürze, 2 ms je Bild (`docs/nachweise/z81/guition_wetter_glas.jpg`).
+- [x] **Z129 Bildschirmtastatur für zwei Daumen** – Fund: Wer den nächsten
+  Buchstaben drückte, bevor der vorige Finger weg war, bekam gar keinen (zwei
+  Finger galten als Zoom), und „Löschen“ wiederholte beim Halten nicht. Die
+  Tastatur bekommt jeden Finger jetzt einzeln: Der nächste Druck schreibt den
+  vorigen Buchstaben, ein Tipp in die Lücke gilt der näheren Taste. Halten
+  wiederholt „Löschen“ und die Pfeile (nur so schnell, wie das Programm
+  mitkommt), Halten auf einem Buchstaben zeigt Akzente, Wischen auf der
+  Leertaste bewegt die Schreibmarke, zweimal Umschalten stellt fest. Test
+  `tastatur_finger.rs` (schlägt mit dem alten Code fehl: kein einziger
+  Buchstabe). Nachweis: am Guition eingespielt – „schnell mit zwei daumen“ mit
+  überlappenden Fingern, Akzent gewählt, durch Halten alles gelöscht
+  (`docs/nachweise/z81/guition_tastatur.jpg`).
+- [x] **Z130 Tipps mit zwei Fingern** – dieselbe Ursache bei allen anderen
+  Knöpfen: Zwei Tipps, die sich überlappen (Rechner, Spiele), gingen beide
+  verloren. Zwei ruhende Finger sind jetzt zwei Tipps in ihrer Reihenfolge,
+  erst Bewegung macht daraus einen Zoom; ein ruhender Daumen am Rand hindert
+  den anderen Finger nicht. Test in `gesten.rs` (schlägt mit dem alten Code
+  fehl). Nachweis: Guition, „123 + 456 =“ mit überlappenden Fingern ergibt
+  579, zwei schnelle Tipps decken bei „Paare“ beide Karten auf, 0 Abstürze
+  (`docs/nachweise/z81/guition_zweifinger.jpg`).
+- [x] **Z131 Wettersymbol auf dem Sperrbildschirm** – neben Temperatur und
+  Wort, in hellen Farben für Fotos und Glas, im Always-on-Bild gedämpft. Test
+  `sperre.rs`. Nachweis: Guition (dasselbe Bild wie Z130, rechts).
+- [x] **Z132 Timer mit Ring** – läuft der Timer, zeigt ein Ring den Rest,
+  darin die Zeit und wann er endet; daneben „−1 min“ und „+1 min“. Vor dem
+  Start Schnellwahl von 1 bis 30 Minuten, nach dem Ende „Nochmal“. Bisher
+  standen auch im Lauf die Pfeile zum Stellen da. Neu gezeichnet wird nur der
+  Ring, wenn er um einen Punkt kürzer ist. Im Stil „KolibriOS“ unverändert.
+  Test `uhr.rs`. Nachweis: Guition, Schnellwahl, +1 min und Pause bedient, 12
+  ms je Bild, 0 Abstürze (`docs/nachweise/z81/guition_uhr.jpg`).
+- [x] **Z133 Wecker mit Wochentagen** – bisher klingelte er jeden Tag. Jetzt
+  wählbar (`alarm_days` in der Einstellungsdatei; fehlt es, wie bisher jeden
+  Tag); ohne Tag klingelt er einmal und geht dann aus. Darunter steht, wann er
+  das nächste Mal klingelt, das Widget nennt den Tag, der Sperrbildschirm zeigt
+  ihn nur, wenn es in den nächsten 24 Stunden ist. Test `uhr.rs` (Sonntag
+  still, einmal, danach aus). Nachweis: Guition, Samstag und Sonntag
+  abgewählt (dasselbe Bild).
+- [x] **Z135 Solitär: Karten fliegen** – Beim Ziehen, Ablegen, Zurücknehmen und
+  beim Abräumen am Schluss fliegen die Karten an ihren Platz (0,17 s, beim
+  Abräumen 0,08 s je Karte und damit nicht langsamer als vorher). Neu
+  gezeichnet wird je Bild nur, was die Karte verdeckt hat. Ohne Animationen und
+  im Stil „KolibriOS“ wie bisher. Tests `solitaer.rs`, `solitaer_abraeumen.rs`,
+  `fluege_je_zug`. Nachweis: Guition, sechsmal gezogen, Ass per Doppeltipp
+  abgelegt, 1 ms je Bild, höchstens 15, 0 Abstürze
+  (`docs/nachweise/z81/guition_solitaer.jpg`).
+- [x] **Z134 Bewegung in Spielen** – „Vier in einer Reihe“: Der Stein fällt
+  hinter dem Brett (zu sehen nur durch die Löcher) und springt einmal kurz.
+  Zahlenschieber: Die Steine gleiten, verschmolzene blähen sich kurz auf, der
+  neue wächst. Schach: Die Figur gleitet an ihren Platz (bei der Rochade auch
+  der Turm), eine geschlagene steht, bis sie da ist. Paare: Die Karten drehen
+  sich um. Ohne Animationen und im Stil „KolibriOS“ wie bisher. Schnelles
+  Spielen leidet nicht: Ein neuer Wisch bricht das Gleiten ab, ein Tipp
+  während der Bewegung gilt danach. Dabei gefunden: Der Zahlenschieber verlor
+  Wische, die weniger als 0,3 s auseinander lagen; jetzt zählt jeder neu
+  aufgesetzte Finger. Tests `vier.rs`, `zahlenschieber.rs`, `schach.rs`,
+  `paare.rs` (unterwegs sichtbar, danach Punkt für Punkt dasselbe Bild wie
+  ohne Bewegung). Nachweis: Guition, 0 Abstürze; je Bild 2 ms (Stein fällt),
+  11 ms (Steine gleiten), 2 ms (Schach), 1,4 ms (Karten drehen)
+  (`docs/nachweise/z81/guition_spiele.jpg`, `guition_zweifinger.jpg`).
+- [ ] **Z136 Platz im Abbild** – Levels von „Pudding Panic“ und die Texte des
+  Browsers gepackt ablegen (das Abbild des Guition ist zu 99,5 % voll). Code
+  und PC-Tests fertig, noch nicht in diesem Stand; es fehlt der Nachweis am
+  Gerät (Browser-Startseite, Lizenzseite, Spielstart, Grösse des Abbilds).
+- [ ] **Z137 Musik mit Titel, Interpret und Cover** – aus ID3 und Ogg gelesen,
+  auch auf Insel und Sperrbildschirm; Radio mit demselben Kopf. Behebt: Bei
+  Dateien mit grossem Cover fehlte die Länge. Code und PC-Tests fertig, noch
+  nicht in diesem Stand; es fehlt der Nachweis am Gerät (Szene `cover`).
+- [ ] **Z138 Im Titel spulen** – am Balken ziehen, für MP3, WAV, Ogg und MIDI;
+  Ogg bekommt eine Länge. Stand wie Z137.
+- [ ] **Z139 Titelliste und „Dateien“ mit Angaben** – Liste mit Titel und
+  Interpret, Cover als kleine Vorschau. Stand wie Z137.
+- [ ] **Z140 Seite „Ton“** – Weckton wählen (Klassisch, Glocken, Harfe,
+  Digital) und anhören, leise beginnen, Tastatur klickt, Ton bei Mitteilungen
+  (alles ausser dem Weckton zuerst aus; Stil „KolibriOS“ unverändert). PC:
+  Tests `toene`, `einstellungen`, `uhr`, `tastatur_finger` grün. Stand wie
+  Z137; es fehlt der Nachweis am Gerät.
+- Sechstes Review (23.12., Subagent, Z127–Z131): acht Befunde, alle im Code
+  nachgeprüft und behoben. (1) Schwer: `main.rs` rückte den zweiten Finger auf
+  den ersten Platz, sobald der erste losliess – mit zwei Daumen wäre aus „abc“
+  am Gerät „abb“ geworden, und die Korrektur Z21 (Steuerknüppel in „Pudding
+  Panic“) war damit wirkungslos. Weder Tests noch Autopilot gehen durch diese
+  Stelle; der Test bildet jetzt den Weg vom Touch-Chip an nach und schlägt mit
+  dem alten Aufrücken fehl („abbdem“ statt „abcdem“). (2) Wechselte zwischen
+  zwei Bildern der Finger, ging ein Tipp verloren (`Fingerstand`, Test in
+  `input.rs`). (3) Zwei ruhende Finger, einer hebt ab: Es öffnete sich ein
+  Menü. (4) Übernahm das Touchpad mitten im Halten, löschte die Tastatur
+  weiter. (5) „Löschen“ 0,42 s gehalten tat nichts. (6) Lag noch ein Finger auf
+  der Tastatur, ging ein Tipp daneben (etwa „OK“) verloren. (7) Das Rollen der
+  Fernbedienung über der Tastatur kam nicht an. (8) Tippen zählte nicht als
+  Berührung (Vorzeichnen des Startmenüs).
+- Fünftes Review (23.12., Subagent, Z124–Z126): neun Befunde, alle im Code
+  nachgeprüft und behoben. (1) Schwer, seit Z116: Ein langer Druck ins Textfeld
+  eines Dialogs (Umbenennen, WLAN-Passwort) öffnete das Menü mit „Einfügen“,
+  das keinen Tipp annahm; das Programm hing. Test in `ordner.rs` (schlägt mit
+  dem alten Code fehl), am Guition per Touch geprüft
+  (`docs/nachweise/z81/guition_textfeld_menue.jpg`). (2) Das Wetter lud nach einem Ausfall des WLANs nicht
+  von selbst, wenn es mit WLAN geöffnet worden war (`wetter.rs`). (3) Der offene
+  Ordner blieb hinter einem anderen Fenster stehen und schluckte dort einen
+  Tipp; ein Doppeltipp öffnete zwei. (4) Ein langer Druck neben ein Menü tat
+  nichts, jetzt schliesst er es. (5) Kontextmenü neben offener Insel-Karte war
+  tot. (6) Stil „KolibriOS“: Mit mehr als 15 Programmen lagen die letzten
+  ausserhalb des Bildschirms. (7) Titelleiste ziehen und Wischen wirkten unter
+  einem offenen Menü. (8) Im Stil „KolibriOS“ sind Wetter und Nachrichten wieder
+  genau wie früher. (9) Ein Ordner behält seine Stelle, wenn eines seiner zwei
+  Programme im App-Store entfernt wird.
 - Viertes Review (23.12., Subagent, Z111–Z119): sieben Befunde, alle im Code
   nachgeprüft und behoben, vor der Auslieferung. (1, 2) Schwer: Ein Programm
   mit vollem Speicher konnte enden, während es eine Sperre des Systems hielt
@@ -5472,6 +5620,40 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   – nach der Startmenü-Suche. **Sperrbildschirm schöner gestalten**
   (Nutzer: „sieht nicht so schön aus, wie ich es erwartet habe“) – in der
   Reihenfolge, nicht dringend.
+- [ ] **Z141 Notizen auf Glas** – Liste mit Name und Textanfang, runder
+  Plus-Knopf, höheres Textfeld auf klarem Glas; beim Tippen fast die ganze
+  Breite und nur ein Haken. Eigene Notizen speichern sich von selbst (Tastatur
+  zu, andere Notiz, Schliessen, 4 s Pause); Dateien anderer Ordner behalten
+  „Speichern“ und die Warnung. Stil „KolibriOS“ unverändert. PC:
+  `notizen.rs` (64 Bit), `extrem`, `fps_lauf` (32 Bit) grün, Bilder
+  `z141_*.png` angesehen; es fehlt der Nachweis am Gerät.
+- [ ] **Z142 Zeichen in den Kontextmenüs** – alle Menüs des Systems (Dateien,
+  Desktop, Ordner, Textfelder, Browser) mit Zeichen, „Löschen“ und „Entfernen“
+  rot. PC: `ablage`, `bild_menue`, `desktop_menue`, `ordner`, `radio`, `rss`
+  grün, Bilder angesehen; es fehlt der Nachweis am Gerät.
+- [ ] **Z143 Suche findet auch Inhalte** – im Startmenü ab zwei Buchstaben
+  Notizen (Name, ab drei Buchstaben auch der Text), Termine ab heute und
+  Dateien der Karte, die sich öffnen lassen; ein Termin öffnet den Kalender am
+  richtigen Tag. Ein eigener Faden liest einmal beim Öffnen der Suche. Eine
+  offene Notiz zeigt den neuen Stand, wenn ein anderes Fenster sie geändert
+  hat. Suchfeld in glatter Schrift mit Hinweis. Stil „KolibriOS“ unverändert.
+  PC: `suche.rs` (64 und 32 Bit) grün, `z143_*.png` angesehen; es fehlt der
+  Nachweis am Gerät.
+- [ ] **Z144 Musik-Widget** – zwei Zeilen hoch: Cover, Titel, Interpret und
+  drei Tasten; dieselbe Kachel zeigt das Radio. Die Tasten wirken, ohne das
+  Programm zu öffnen, ein Tipp daneben holt es nach vorn. Aus, bis man es in
+  den Einstellungen einschaltet (neuntes Widget, `AN` darum 16 Bit). Stil
+  „KolibriOS“ unverändert. PC: `musik_cover`, `notiz_foto_widget`,
+  `widget_stapel` (64 und 32 Bit) grün, `z144_*.png` angesehen; es fehlt der
+  Nachweis am Gerät (Szene `musikwidget`).
+- **Siebtes Review (23.12., Musik-Runde Z136–Z140):** 21 Befunde, alle
+  bestätigt und behoben, zwei davon schwer: Ein grosses Cover konnte
+  „Dateien“ wegen Speichermangel beenden (jetzt liest der Leser nur, was er
+  braucht, und nimmt ein Cover nur, wenn es passt). Ein Tipp in einem anderen
+  Fenster spulte die Musik dahinter. Derselbe Fehler steckte seit längerem im
+  Lautstärkeregler des Radios und in den Reglern der Einstellungen; er ist
+  überall behoben. Jeder der drei neuen Testschritte (`musik_spulen`,
+  `einstellungen`) ist ohne die Korrektur rot.
 
 ## Abweichungen
 

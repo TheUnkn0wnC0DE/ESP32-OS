@@ -274,12 +274,94 @@ fn stein(z: &mut Zeichner<'_>, mx: i32, my: i32, d: i32, wer: u8) {
     z.scheibe(mx, my, d - (d / 5).max(4), farbe);
 }
 
+/// Farben des Bretts: Fläche, Loch, Schatten im Loch.
+fn brettfarben() -> (u32, u32, u32) {
+    if ui::farben().dunkel { (BRETT_DUNKEL, 0x101A2E, 0x0A1120) } else { (BRETT, 0xE6EDF8, 0xB9CAE6) }
+}
+
+/// Leeres Loch: oben der Schatten der Kante.
+fn loch_malen(z: &mut Zeichner<'_>, mx: i32, my: i32, loch: u32, tiefe: u32) {
+    z.scheibe(mx, my, 32, tiefe);
+    z.rund(mx - 15, my - 13, 30, 29, Ecken::rund(15), loch);
+}
+
+/// Deckung (0–32) eines Kreises vom Durchmesser `d` um 0 im Punkt (x, y).
+fn kreis(x: i32, y: i32, d: i32) -> u32 {
+    let (x, y) = (x + d / 2, y + d / 2);
+    if x < 0 || y < 0 || x >= d || y >= d {
+        return 0;
+    }
+    kern::grafik::eckendeckung(x.min(d - 1 - x), y.min(d - 1 - y), d / 2)
+}
+
+/// Z134: Höhe über dem Ziel, `ms` nach dem Loslassen: freier Fall über
+/// `weg` Punkte, dann ein kleiner Sprung. `None`: liegt.
+fn fall(weg: i32, ms: i32) -> Option<i32> {
+    /// Punkte je ms²
+    const G: f32 = 0.0044;
+    let (weg, ms) = (weg as f32, ms as f32);
+    let unten = (2.0 * weg / G).sqrt();
+    if ms < unten {
+        return Some((weg - G * ms * ms / 2.0) as i32);
+    }
+    // ein Viertel des Tempos bleibt
+    let (v, t) = (G * unten / 4.0, ms - unten);
+    let h = v * t - G * t * t / 2.0;
+    (h > 0.0).then_some(h as i32)
+}
+
+/// Z134: Der oberste Stein der Spalte `sp` fällt hinter dem Brett an seinen
+/// Platz: zu sehen ist er nur durch die Löcher.
+fn fallen_zeigen(b: &Brett, sp: usize) {
+    let Some(ziel) = (0..REIHEN).find(|&y| b[y][sp] != 0) else { return };
+    let (brett, loch, tiefe) = brettfarben();
+    let wer = b[ziel][sp];
+    let (farbe, rand) = if wer == DU { ROT } else { GELB };
+    let (farbe, rand) = (zu565(farbe), zu565(rand));
+    let (mx, unten) = feld_mitte(sp, ziel);
+    let weg = unten - BY + ZELLE / 2;
+    let t0 = sys::zeit_ns();
+    let mut vorher = 0..0;
+    while let Some(hoehe) = fall(weg, ((sys::zeit_ns() - t0) / 1_000_000) as i32) {
+        let my = unten - hoehe;
+        // nur die Löcher, die der Stein jetzt oder im vorigen Bild berührt
+        let jetzt = my - 32..my + 32;
+        sys::neuzeichnen(3);
+        sys::malen(|z| {
+            for y in 0..=ziel {
+                let ly = feld_mitte(sp, y).1;
+                if !jetzt.contains(&ly) && !vorher.contains(&ly) && !vorher.is_empty() {
+                    continue;
+                }
+                z.rechteck(mx - 17, ly - 17, 34, 34, brett);
+                loch_malen(z, mx, ly, loch, tiefe);
+                if !jetzt.contains(&ly) {
+                    continue;
+                }
+                for dy in -16..16 {
+                    for dx in -16..16 {
+                        let offen = kreis(dx, dy, 32);
+                        let sy = ly + dy - my;
+                        for (d, c) in [(32, rand), (26, farbe)] {
+                            let a = kreis(dx, sy, d) * offen / 32;
+                            if a != 0 {
+                                z.mischen565_bei(mx + dx, ly + dy, c, a);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        sys::neuzeichnen(2);
+        vorher = jetzt;
+        sys::warten(1);
+    }
+}
+
 /// Ganzes Spielfeld in einem Zug; am Ende treten alle Steine zurück ausser
 /// der Viererreihe.
 fn brett_zeichnen(s: &Spiel) {
-    let dunkel = ui::farben().dunkel;
-    let brett = if dunkel { BRETT_DUNKEL } else { BRETT };
-    let (loch, tiefe) = if dunkel { (0x101A2E, 0x0A1120) } else { (0xE6EDF8, 0xB9CAE6) };
+    let (brett, loch, tiefe) = brettfarben();
     sys::malen(|z| {
         let (x, y, w, h) = RAHMEN;
         let r = if kern::thema::oldschool() { 0 } else { 16 };
@@ -293,9 +375,7 @@ fn brett_zeichnen(s: &Spiel) {
                 let (mx, my) = feld_mitte(x, y);
                 let wer = s.brett[y][x];
                 if wer == 0 {
-                    // Loch: oben der Schatten der Kante
-                    z.scheibe(mx, my, 32, tiefe);
-                    z.rund(mx - 15, my - 13, 30, 29, Ecken::rund(15), loch);
+                    loch_malen(z, mx, my, loch, tiefe);
                     continue;
                 }
                 let gewinnt = s.reihe.is_some_and(|r| r.contains(&(x, y)));
@@ -368,8 +448,10 @@ pub fn programm() {
     // Computer zieht erst beim nächsten Leerlauf: der eigene Stein ist dann schon zu sehen
     sys::maske(0xC000_0027);
     loop {
-        let warten = if s.zustand == Zustand::ComputerDran { 25 } else { 100 };
+        // (mit Bewegung hat der eigene Stein schon genug Zeit gebraucht)
+        let warten = if s.zustand != Zustand::ComputerDran { 100 } else if crate::bewegt() { 5 } else { 25 };
         let ende_vorher = vorbei(&s);
+        let steine = s.brett;
         let gezogen = match sys::warte_ereignis_max(warten) {
             0 => s.computer().is_some(),
             1 => {
@@ -423,6 +505,11 @@ pub fn programm() {
                     _ => {}
                 }
             }
+            if crate::bewegt()
+                && let Some(sp) = (0..SPALTEN).find(|&x| (0..REIHEN).any(|y| s.brett[y][x] != steine[y][x]))
+            {
+                fallen_zeigen(&s.brett, sp);
+            }
             if vorbei(&s) {
                 // „Neues Spiel“ wird zum Hauptknopf
                 zeichnen(&s, du, computer);
@@ -464,6 +551,19 @@ mod tests {
             assert!(fallen(&mut c, 6, DU).is_some());
         }
         assert_eq!(fallen(&mut c, 6, DU), None);
+    }
+
+    /// Z134: Der Stein fällt immer schneller, springt einmal kurz und liegt.
+    #[test]
+    fn stein_faellt() {
+        let h: Vec<i32> = (0..).map_while(|t| fall(240, t * 10)).collect();
+        assert_eq!(h[0], 240);
+        let auf = h.iter().position(|&h| h == 0).unwrap();
+        let schritt: Vec<i32> = h[..auf].windows(2).map(|w| w[0] - w[1]).collect();
+        assert!(schritt.windows(2).all(|w| w[1] >= w[0] - 1), "immer schneller: {schritt:?}");
+        assert!((5..30).contains(h[auf..].iter().max().unwrap()), "kleiner Sprung: {:?}", &h[auf..]);
+        assert!((40..60).contains(&h.len()), "etwa eine halbe Sekunde: {}", h.len());
+        assert!(fall(40, 210).is_none(), "ein kurzer Weg dauert kürzer");
     }
 
     #[test]

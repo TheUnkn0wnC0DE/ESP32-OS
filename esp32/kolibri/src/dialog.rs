@@ -442,6 +442,7 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
     let fw = (x + b + rand).min((g >> 16) as i32 + 1) - fx;
     let fh = (y + mh + rand).min((g & 0xFFFF) as i32 + 1) - fy;
     sys::maske(0x27);
+    sys::klappe();
     // was unter dem Glas liegt
     let k = if alt { None } else { sys::unterlage(fx, fy, fw, fh, 14) };
     let mut gezeigt = false;
@@ -498,7 +499,8 @@ fn km_lauf(x: i32, y: i32, namen: &[String]) -> Option<usize> {
                 // Antippen ausserhalb schliesst das Menü
                 let m = sys::maus(0);
                 let (mx, my) = ((m >> 16) as i32, (m & 0xFFFF) as i32);
-                let gedrueckt = sys::maus(2) & 3 != 0;
+                // (ein kurzer Tipp ist hier schon wieder los)
+                let gedrueckt = sys::maus(2) & 3 != 0 || sys::maus(3) & 3 << 8 != 0;
                 if gezeigt && gedrueckt && !(mx >= x && my >= y && mx < x + b && my < y + mh) {
                     return None;
                 }

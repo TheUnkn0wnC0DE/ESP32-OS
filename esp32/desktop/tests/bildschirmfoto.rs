@@ -101,7 +101,8 @@ fn bildschirmfoto_per_uhr_und_menue() {
     pruefen(&dateien(&ordner)[0]);
     // Z107: der Hinweis nennt den Ordner und öffnet das Bild beim Antippen
     let hinweis = || kern::liste().iter().any(|p| p.name == "@notify" && !p.endet);
-    bis(hinweis, "Hinweis");
+    // (das Programm trägt sich erst nach dem Start in den Verlauf ein)
+    bis(|| hinweis() && !desktop::notify::verlauf().is_empty(), "Hinweis");
     let m = desktop::notify::verlauf().into_iter().next().unwrap();
     assert_eq!((m.titel.as_str(), m.text.as_str()), ("Screenshot saved", "SD card / Screenshots"));
     assert!(m.ziel.starts_with("/sd0/1/Screenshots/") && m.ziel.ends_with(".png"), "{}", m.ziel);

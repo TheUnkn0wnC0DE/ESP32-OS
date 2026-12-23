@@ -245,7 +245,7 @@ fn status(mut p: Option<&mut Puffer>, x0: i32, y: i32, s: &Stand, farbe: u32) ->
     if let Some(a) = s.akku {
         teil(26, format!("{a} %"), &|p, x| akku(p, x, y + 3, a, farbe));
     }
-    if let Some(m) = s.wecker {
+    if let Some(m) = s.wecker_bald() {
         teil(18, format!("{:02}:{:02}", m / 60, m % 60), &|p, x| glocke(p, x, y + 2, farbe));
     }
     (x - x0 - 16).max(0)

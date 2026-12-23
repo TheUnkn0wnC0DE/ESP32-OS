@@ -32,6 +32,7 @@ pub mod notizen;
 pub mod notizkachel;
 pub mod paare;
 pub mod fern;
+pub mod ordner;
 pub mod qr;
 pub mod radio;
 pub mod rechner;
@@ -59,6 +60,7 @@ pub mod suche;
 pub mod anordnung;
 pub mod wol;
 pub mod rss;
+pub mod tempo;
 pub mod termine;
 pub mod dateiserver;
 pub mod aes;
@@ -74,6 +76,7 @@ pub mod uhr;
 pub mod uhrstile;
 pub mod vier;
 pub mod wetter;
+pub mod wetterbild;
 pub mod widgets;
 pub mod zahlenschieber;
 
@@ -113,6 +116,12 @@ pub fn bild_schreiben(pfad: &std::path::Path, daten: &[u8]) {
             Err(e) => panic!("{}: {e}", pfad.display()),
         }
     }
+}
+
+/// Z134: Bewegung in Spielen zeigen? Nur mit Animationen, nicht im Stil
+/// „KolibriOS“ und nicht, wenn das Fenster verdeckt ist.
+pub(crate) fn bewegt() -> bool {
+    kern::fenster::BEWEGUNG.load(core::sync::atomic::Ordering::Relaxed) && !kern::thema::oldschool() && kern::sys::sichtbar()
 }
 
 /// Zuletzt angezeigter Text eines Programms (Tests, Board-Log) – fester
@@ -381,10 +390,12 @@ impl Desktop {
                 if v.len() == 4 && (v[3] == 9 || v[3] == 7) {
                     return None;
                 }
+                // negativ: Auf diesem Platz liegt keiner
+                let finger = |i: usize| (v[i] >= 0).then(|| (v[i] as i32, v[i + 1] as i32));
                 let f = match v.len() {
-                    4 if v[3] != 0 => [Some((v[1] as i32, v[2] as i32)), None],
+                    4 if v[3] != 0 => [finger(1), None],
                     4 => [None, None],
-                    5 => [Some((v[1] as i32, v[2] as i32)), Some((v[3] as i32, v[4] as i32))],
+                    5 => [finger(1), finger(3)],
                     _ => return None,
                 };
                 Some((v[0] as u64, f))
@@ -897,7 +908,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 52] = [
+const SHELL: [kern::ProgrammEintrag; 53] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -992,6 +1003,8 @@ const SHELL: [kern::ProgrammEintrag; 52] = [
     // Z81: Schnelleinstellungen (Bild unter dem Glas 170 KB)
     // (mit den Mitteilungen 582 × 186: Untergrund 310 KB)
     eintrag!("@schnell", schnell::programm, 448),
+    // Z125: Ordner des Desktops (Untergrund bis 408 × 310: 330 KB)
+    eintrag!("@ordner", ordner::programm, 448),
     // Z85: Pille in der Taskleiste und ihre Karte (Untergrund 364 × 268)
     eintrag!("@insel", insel::dienst, 96),
     eintrag!("@inselkarte", insel::karte, 448),

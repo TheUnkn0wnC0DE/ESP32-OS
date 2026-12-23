@@ -229,9 +229,7 @@ impl Touch {
 
 #[derive(Default)]
 struct Shared {
-    now: Points,
-    /// Finger, die seit dem letzten Abholen aufgesetzt haben.
-    pressed: Points,
+    finger: pudding_core::input::Fingerstand,
     reads: u32,
     watch_changes: u32,
 }
@@ -276,13 +274,7 @@ impl TouchReader {
                     now != old
                 });
                 let Ok(mut sh) = s.lock() else { return };
-                let sh = &mut *sh;
-                for ((p, now), pressed) in pts.iter().zip(&sh.now).zip(&mut sh.pressed) {
-                    if p.is_some() && now.is_none() {
-                        *pressed = *p;
-                    }
-                }
-                sh.now = pts;
+                sh.finger.melden(pts, touch.ids);
                 sh.reads = sh.reads.wrapping_add(1);
                 if changed == Some(true) {
                     sh.watch_changes = sh.watch_changes.wrapping_add(1);
@@ -292,19 +284,10 @@ impl TouchReader {
         Self { shared, addr }
     }
 
-    /// Finger für dieses Bild: der aktuelle Stand; ein Finger, der seit dem
-    /// letzten Abruf aufgesetzt und schon wieder losgelassen hat, wird einmal
-    /// nachgereicht (kurzes Antippen geht nicht verloren).
+    /// Finger für dieses Bild, jeder auf seinem festen Platz; kurzes Antippen
+    /// geht nicht verloren (`Fingerstand::holen`).
     pub fn take(&self) -> Points {
-        let Ok(mut sh) = self.shared.lock() else { return [None; MAX_TOUCH] };
-        let mut out = sh.now;
-        for (o, p) in out.iter_mut().zip(sh.pressed.iter_mut()) {
-            if o.is_none() {
-                *o = *p;
-            }
-            *p = None;
-        }
-        out
+        self.shared.lock().map_or([None; MAX_TOUCH], |mut sh| sh.finger.holen())
     }
 
     /// Zähler seit dem Start: (Abfragen, Pegelwechsel am beobachteten Pin).

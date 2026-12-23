@@ -257,7 +257,8 @@ pub(crate) fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
 
 /// Teil der Zustandszeile: Zeichen davor (Akku mit Füllstand) und Text.
 enum Teil {
-    Nur(String),
+    /// Wetter: Code, dunkel am Ort, Text; Z131: mit Symbol
+    Wetter(u32, bool, String),
     Akku(u8, String),
     Mit(Zeichen, String),
 }
@@ -266,7 +267,7 @@ impl Teil {
     fn breite(&self) -> i32 {
         let b = |s: &str| kern::glatt::breite(Schrift::KleinFett, s);
         match self {
-            Teil::Nur(s) => b(s),
+            Teil::Wetter(.., s) => 27 + b(s),
             Teil::Akku(_, s) => 34 + b(s),
             Teil::Mit(_, s) => 21 + b(s),
         }
@@ -276,7 +277,10 @@ impl Teil {
             ui::z_text(z, x, cy, 400, Schrift::KleinFett, s, farbe);
         };
         match self {
-            Teil::Nur(s) => text(z, x, s),
+            Teil::Wetter(code, nacht, s) => {
+                crate::wetterbild::malen_mit(z, (x - 1, cy - 12, 24), *code, *nacht, None, if farbe == WEISS { &crate::wetter::AUF_BILD } else { &crate::wetter::AUF_DUNKEL });
+                text(z, x + 27, s);
+            }
             Teil::Akku(p, s) => {
                 // auf jedem Grund weiss gezeichnet (Rot nur bei wenig)
                 let c = if *p < 20 { 0xFF8A80 } else { farbe };
@@ -296,9 +300,9 @@ impl Teil {
 /// Wetter, Akku und Wecker.
 fn zustandsteile(s: &crate::widgets::Stand) -> Vec<Teil> {
     let mut v = Vec::new();
-    v.extend(wetter_kurz(s).map(Teil::Nur));
+    v.extend(wetter_kurz(s).zip(s.wetter.as_ref()).map(|(t, w)| Teil::Wetter(w.code, w.nacht, t)));
     v.extend(s.akku.map(|p| Teil::Akku(p, format!("{p} %"))));
-    v.extend(s.wecker.map(|m| Teil::Mit(Zeichen::Glocke, format!("{:02}:{:02}", m / 60, m % 60))));
+    v.extend(s.wecker_bald().map(|m| Teil::Mit(Zeichen::Glocke, format!("{:02}:{:02}", m / 60, m % 60))));
     v
 }
 

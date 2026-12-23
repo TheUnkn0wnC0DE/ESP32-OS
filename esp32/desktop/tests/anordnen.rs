@@ -132,10 +132,11 @@ fn desktop_anordnen_per_touch() {
     foto("z55_anordnen");
     // Meldung schliessen lassen wir offen – sie liegt rechts oben
 
-    // „Info“ auf „Rechner“ (2. Spalte oben) ziehen: die beiden tauschen
+    // „Info“ an den Rand von „Rechner“ (2. Spalte oben) ziehen: die beiden
+    // tauschen (mitten darauf gäbe es einen Ordner, siehe `ordner.rs`)
     let rechner = desktop::shell::symbol_mitte("rechner").unwrap();
     assert_eq!(rechner, zelle(1, 0));
-    f.ziehen(zelle(0, 0), zelle(1, 0));
+    f.ziehen(zelle(0, 0), (zelle(1, 0).0 - 42, zelle(1, 0).1));
     assert!(desktop::shell::ORDNEN.load(Relaxed), "Ziehen beendet den Modus nicht");
     bis(|| ini(&wurzel).contains("layout="), "Lage gespeichert");
     assert_eq!(desktop::shell::symbol_mitte("info"), Some(zelle(1, 0)));
@@ -164,7 +165,7 @@ fn desktop_anordnen_per_touch() {
     // kommt beim Desktop nicht an; der nächste Tipp schliesst den Zug ab
     // (Wetter landet in der letzten Zelle, Würfelwelt tauscht) und beendet
     assert_eq!(desktop::shell::symbol_mitte("@spiel_wuerfelwelt"), Some(zelle(2, 3)));
-    f.ziehen(zelle(2, 0), (zelle(2, 0).0, 340));
+    f.ziehen(zelle(2, 0), (zelle(2, 0).0 + 42, 340));
     assert!(desktop::shell::ORDNEN.load(Relaxed));
     // Tippen beendet den Modus; Symbole starten wieder
     f.tippen(zelle(0, 0));

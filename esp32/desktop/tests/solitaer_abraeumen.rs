@@ -102,4 +102,26 @@ fn zurueck_haelt_das_abraeumen_an() {
     bis(|| zuletzt().starts_with("Bereit") && abgelegt() == 0, "neues Spiel");
     std::thread::sleep(Duration::from_millis(200));
     assert!(desktop::ui::knopf_mitte("solitaer", K_NOCHMAL).is_none(), "Ergebnis weg");
+
+    // Z135: mit Animationen fliegen die Karten beim Abräumen; es dauert nicht
+    // länger und endet genauso
+    for p in kern::liste().iter().filter(|p| p.name == "solitaer").map(|p| p.pid).collect::<Vec<_>>() {
+        kern::zwangsbeenden(p, 2000);
+    }
+    let mut dauer = Vec::new();
+    for an in [false, true] {
+        kern::fenster::BEWEGUNG.store(an, Ordering::Relaxed);
+        FAST_GELOEST.store(true, Ordering::Relaxed);
+        kern::starte_name("solitaer").unwrap();
+        bis(|| (1..40).contains(&abgelegt()), "räumt selbst ab");
+        let (t0, n0) = (Instant::now(), abgelegt());
+        bis(|| zuletzt().starts_with("Gewonnen") && abgelegt() == 52, "abgeräumt");
+        dauer.push(t0.elapsed().as_millis() as usize / (52 - n0));
+        for p in kern::liste().iter().filter(|p| p.name == "solitaer").map(|p| p.pid).collect::<Vec<_>>() {
+            kern::zwangsbeenden(p, 2000);
+        }
+    }
+    kern::fenster::BEWEGUNG.store(false, Ordering::Relaxed);
+    eprintln!("ms je Karte ohne/mit Bewegung: {dauer:?}");
+    assert!(dauer[1] < dauer[0] * 2, "Abräumen bleibt flott: {dauer:?}");
 }

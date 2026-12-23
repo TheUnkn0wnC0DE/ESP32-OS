@@ -224,5 +224,55 @@ fn schach_per_touch() {
     assert!(y_e8 > y_e1, "schwarz unten");
     assert!(pixel(b(feld_mitte("e8", false))) & 0xFF_FFFF != pixel(b(feld_mitte("e4", false))) & 0xFF_FFFF, "Figur auf e8");
     foto("z63_schwarz");
+
+    // Z134: mit Animationen gleitet die Dame von d2 nach d8 (die geschlagene
+    // steht, bis sie da ist); danach ist das Bild wie ohne Bewegung
+    schliessen(&mut f);
+    desktop::konfig::schach_setzen("0;w;3qk3/8/8/8/8/8/3Q4/4K3 w - - 0 1");
+    kern::starte_name("schach").unwrap();
+    bis(|| offen() && zuletzt().contains("Zug 0, DuDran"), "Stellung mit Damen");
+    f.tippen(b(feld_mitte("d2", true)));
+    kern::fenster::BEWEGUNG.store(true, std::sync::atomic::Ordering::Relaxed);
+    let feld = |px: &[u32], name: &str| -> Vec<u32> {
+        let (x, y) = b(feld_mitte(name, true));
+        (-10..10).flat_map(|dy| (-10..10).map(move |dx| (x + dx, y + dy))).map(|(x, y)| px[(y * 640 + x) as usize] & 0xFF_FFFF).collect()
+    };
+    let vorher = sys::foto().2;
+    let (frei, dame) = (feld(&vorher, "d5"), feld(&vorher, "d8"));
+    let halt = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let a = halt.clone();
+    let faden = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        while !a.load(std::sync::atomic::Ordering::Relaxed) {
+            v.push(sys::foto().2);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        v
+    });
+    f.tippen(b(feld_mitte("d8", true)));
+    bis(|| zuletzt().starts_with("Zug 2, "), "Dame schlägt, König nimmt");
+    std::thread::sleep(Duration::from_millis(600));
+    halt.store(true, std::sync::atomic::Ordering::Relaxed);
+    let bilder = faden.join().unwrap();
+    if std::env::var("BILDER").is_ok() {
+        for (i, px) in bilder.iter().step_by(4).enumerate() {
+            desktop::bild_schreiben(&Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("schach_{i:02}.png")), &spatz::image::encode_png(640, 360, px));
+        }
+    }
+    // unterwegs über d5 (davor und danach leer, bis auf den Zielpunkt)
+    let leer = feld(bilder.last().unwrap(), "d5");
+    let ueber: Vec<_> = bilder.iter().filter(|p| feld(p, "d5") != frei && feld(p, "d5") != leer).collect();
+    assert!(!ueber.is_empty(), "Dame unterwegs in {} Bildern", bilder.len());
+    // auf d8 steht so lange noch die geschlagene (die Mitte ohne Zielring)
+    let mitte = |v: &[u32]| -> Vec<u32> { (6..14).flat_map(|y| (6..14).map(move |x| y * 20 + x)).map(|i| v[i]).collect() };
+    assert!(ueber.iter().any(|p| mitte(&feld(p, "d8")) == mitte(&dame)), "geschlagene Dame bleibt stehen");
+    kern::fenster::BEWEGUNG.store(false, std::sync::atomic::Ordering::Relaxed);
+    let danach = sys::foto().2;
+    kern::kern_abschnitt(|| kern::fenster::mit_welt(kern::fenster::Welt::alle_neu_zeichnen));
+    std::thread::sleep(Duration::from_millis(500));
+    let neu = sys::foto().2;
+    for name in ["d2", "d5", "d8", "e8", "d7", "e7", "c8"] {
+        assert_eq!(feld(&danach, name), feld(&neu, name), "{name} wie frisch gezeichnet");
+    }
     let _ = schach::START;
 }

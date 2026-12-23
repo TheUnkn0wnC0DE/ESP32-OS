@@ -7,6 +7,8 @@
 //! Hintergrundbild, legt es dem Kern als Kulisse für alles Glas hin und
 //! schaltet erst dann Design und Stil um – so sieht man keinen Zwischenstand.
 
+use crate::anordnung::Teil;
+use crate::ordner::desktop_programme;
 use crate::ui::{self, Zeichen};
 use kern::sys;
 use kolibri::dekoder::Rgba;
@@ -494,7 +496,7 @@ impl Lage {
                 Some((8 + sp * ZELLE_W, 8 + ze * zelle_h, ZELLE_W, *zelle_h))
             }
             Lage::Frei(a) => {
-                let &(t, c, r) = a.teile.iter().find(|t| matches!(t.0, crate::anordnung::Teil::App(p) if p == programm))?;
+                let &(t, c, r) = a.teile.iter().find(|t| matches!(t.0, Teil::App(p) if p == programm))?;
                 Some(crate::anordnung::rechteck(t, c, r))
             }
         }
@@ -510,7 +512,7 @@ impl Lage {
                 .teile
                 .iter()
                 .filter_map(|&(t, c, r)| match t {
-                    crate::anordnung::Teil::Widget(k) => {
+                    Teil::Widget(k) => {
                         let (x, y, w, h) = crate::anordnung::rechteck(t, c, r);
                         Some((k, (x + (w - breite) / 2, y + KACHEL_LUFT / 2, breite, h - KACHEL_LUFT)))
                     }
@@ -686,29 +688,51 @@ fn icon_maske() -> u32 {
     if kern::thema::oldschool() { 0x05 } else { 0x8000_0025 }
 }
 
-/// Programme mit Desktop-Symbol (in der Reihenfolge der Liste).
-fn desktop_programme() -> Vec<Anwendung> {
-    anwendungen().into_iter().filter(|a| a.auf_desktop).collect()
+/// Anordnung aus Symbolen (Programme, Ordner), sichtbaren Widgets und der
+/// gespeicherten Lage.
+fn anordnung_berechnen(symbole: &[Teil], stand: &crate::widgets::Stand) -> crate::anordnung::Anordnung {
+    let widgets: Vec<crate::widgets::Kachel> = crate::widgets::kacheln(stand, 0, 1 << 20).into_iter().map(|l| l.0).collect();
+    crate::anordnung::Anordnung::berechnen(symbole, &widgets, &crate::anordnung::lesen(&crate::konfig::anordnung()))
 }
 
-/// Anordnung aus Programmen, sichtbaren Widgets und der gespeicherten Lage.
-fn anordnung_berechnen(stand: &crate::widgets::Stand) -> crate::anordnung::Anordnung {
-    let namen: Vec<&'static str> = desktop_programme().iter().map(|a| a.programm).collect();
-    let widgets: Vec<crate::widgets::Kachel> = crate::widgets::kacheln(stand, 0, 1 << 20).into_iter().map(|l| l.0).collect();
-    crate::anordnung::Anordnung::berechnen(&namen, &widgets, &crate::anordnung::lesen(&crate::konfig::anordnung()))
+/// Z125: Zellen des Desktops, in denen nichts liegt.
+pub(crate) fn freie_zellen() -> i32 {
+    let symbole = crate::ordner::teile(&desktop_programme());
+    anordnung_berechnen(&symbole, &crate::widgets::stand()).freie()
+}
+
+/// Z125: Bildschirm-Mitte eines Ordners auf dem Desktop.
+pub fn ordner_mitte(nr: u8) -> Option<(i32, i32)> {
+    let (_, h) = bildschirm();
+    let Lage::Frei(a) = lage(h, &crate::widgets::stand()) else { return None };
+    let &(t, c, r) = a.teile.iter().find(|t| t.0 == Teil::Ordner(nr))?;
+    let (x, y, w, zh) = crate::anordnung::rechteck(t, c, r);
+    Some((x + w / 2, y + zh / 2))
+}
+
+/// Der Desktop hat andere Symbole: neu zeichnen.
+pub(crate) fn schreibtisch_neu() {
+    if schreibtisch_da() {
+        kern::fenster::neu_zeichnen(ICON_PID.load(R));
+    }
 }
 
 /// Z55: Lage des Desktops (siehe [`Lage`]). Passen nicht alle Programme
 /// ins Raster, stehen sie spaltenweise ohne Widgets.
 pub(crate) fn lage(h: i32, stand: &crate::widgets::Stand) -> Lage {
-    let n = desktop_programme().len();
-    let a = anordnung_berechnen(stand);
-    // Stil „KolibriOS“: ohne Widgets und eigene Anordnung spaltenweise wie früher
-    let spalten = kern::thema::oldschool() && stand.sichtbar().is_empty() && crate::konfig::anordnung().is_empty();
-    if !spalten && a.teile.iter().filter(|t| matches!(t.0, crate::anordnung::Teil::App(_))).count() == n {
+    let symbole = crate::ordner::teile(&desktop_programme());
+    let a = anordnung_berechnen(&symbole, stand);
+    let zeilen = ((h - LEISTE_H - 8) / ZELLE_H).max(1);
+    // Stil „KolibriOS“: ohne Widgets und eigene Anordnung spaltenweise wie
+    // früher, solange alle zu sehen sind (Z125: es können mehr sein)
+    let spalten = kern::thema::oldschool()
+        && stand.sichtbar().is_empty()
+        && crate::konfig::anordnung().is_empty()
+        && symbole.len() as i32 <= zeilen * ((bildschirm().0 - 8) / ZELLE_W);
+    if !spalten && a.teile.iter().filter(|t| !matches!(t.0, Teil::Widget(_))).count() == symbole.len() {
         return Lage::Frei(a);
     }
-    Lage::Alt { zelle_h: ZELLE_H, zeilen: ((h - LEISTE_H - 8) / ZELLE_H).max(1) }
+    Lage::Alt { zelle_h: ZELLE_H, zeilen }
 }
 const SYM: i32 = 48;
 
@@ -971,6 +995,8 @@ fn grund_malen(w: i32, h: i32, k: Option<&kern::glas::Kulisse>, ersatz: Option<&
 
 /// Z50: Knopf-Kennungen der Widgets (200 + Index in `widgets::ALLE`).
 const WIDGET_KNOPF: u32 = 200;
+/// Z125: Ordner (+ Nummer, höchstens `ordner::NR_MAX`).
+const ORDNER_KNOPF: u32 = 220;
 /// Freie Stelle des Desktops: langer Druck öffnet ihr Menü.
 const FREI: u32 = 5;
 
@@ -989,6 +1015,30 @@ fn schrift_auf(k: Option<&kern::glas::Kulisse>, l: ui::Lage) -> u32 {
     if k.is_some_and(|k| k.helligkeit(l) > 138) { 0x101624 } else { 0xFFFFFF }
 }
 
+/// Farbe für den Namen unter dem Symbol der Zelle `l`.
+fn name_farbe(k: Option<&kern::glas::Kulisse>, (x, y, w, _): ui::Lage) -> u32 {
+    schrift_auf(k, (x + 8, y + 8 + SYM + 2, w - 16, 16))
+}
+
+/// Name unter dem Symbol der Zelle `l`.
+fn z_name(z: &mut kern::grafik::Zeichner<'_>, (x, y, w, _): ui::Lage, name: &str, farbe: u32) {
+    let ty = y + 8 + SYM + 10;
+    if farbe == 0xFFFFFF {
+        // leichter Schatten: auch über unruhigen Bildern lesbar
+        let schatten = kern::thema::misch(z.lesen(x + w / 2, ty + 9), 0, 150);
+        ui::z_mitte(z, x + 2, ty + 1, w - 2, ui::Schrift::Klein, name, schatten);
+    }
+    ui::z_mitte(z, x + 1, ty, w - 2, ui::Schrift::Klein, name, farbe);
+}
+
+/// Was der Finger im Modus „Anordnen“ hält, und (Z125) der Ordner bzw. das
+/// Symbol, in das es beim Loslassen fällt.
+#[derive(Clone, Copy, Default)]
+struct Griff {
+    gezogen: Option<usize>,
+    hinein: Option<usize>,
+}
+
 /// Desktop zeichnen; true = Widgets sind zu sehen (Z50). `ordnen`: im
 /// Modus „Anordnen“ (Z55) mit dem gerade gezogenen Teil – dann Raster statt
 /// Knöpfen; der ganze Desktop ist Zeichenfläche (Finger zieht).
@@ -996,7 +1046,7 @@ fn schrift_auf(k: Option<&kern::glas::Kulisse>, l: ui::Lage) -> u32 {
 /// Gezeichnet wird Stück für Stück direkt ins Fenster (zwischen den Stücken
 /// ist der Kern frei, Tipps kommen durch); der Bildschirm zeigt das Ergebnis
 /// erst am Ende.
-fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ordnen: Option<Option<usize>>, ersatz: Option<&kern::grafik::Puffer>) -> bool {
+fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ordnen: Option<Griff>, ersatz: Option<&kern::grafik::Puffer>) -> bool {
     let t0 = sys::zeit_ns();
     let f = ui::farben();
     let alt = kern::thema::oldschool();
@@ -1007,7 +1057,7 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
     grund_malen(w, h, k, ersatz);
     // Z55: im Modus „Anordnen“ leere Zellen und Teile sanft hinterlegt, das
     // gezogene kräftig
-    if let (Some(gezogen), Lage::Frei(a)) = (ordnen, lage) {
+    if let (Some(Griff { gezogen, hinein }), Lage::Frei(a)) = (ordnen, lage) {
         use crate::anordnung::{SPALTEN, ZEILEN, rechteck};
         sys::malen(|z| {
             if alt {
@@ -1016,7 +1066,7 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
             for c in 0..SPALTEN {
                 for r in 0..ZEILEN {
                     if a.bei(c, r).is_none() {
-                        let (x, y, cw, ch) = rechteck(crate::anordnung::Teil::App(""), c, r);
+                        let (x, y, cw, ch) = rechteck(Teil::App(""), c, r);
                         ui::z_schleier(z, (x + 3, y + 3, cw - 6, ch - 6), 16, (0xFFFFFF, 26));
                     }
                 }
@@ -1024,11 +1074,16 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
             for (i, &(t, c, r)) in a.teile.iter().enumerate() {
                 let (x, y, cw, ch) = rechteck(t, c, r);
                 ui::z_schleier(z, (x + 3, y + 3, cw - 6, ch - 6), 16, (0xFFFFFF, if Some(i) == gezogen { 150 } else { 60 }));
+                if Some(i) == hinein {
+                    // hier entsteht ein Ordner bzw. kommt das Symbol hinein
+                    ui::z_schleier(z, (x + 3, y + 3, cw - 6, ch - 6), 16, (kern::thema::akzent(), 96));
+                }
             }
         });
     }
     let mut knoepfe = Vec::new();
-    for (i, a) in desktop_programme().iter().enumerate() {
+    let programme = desktop_programme();
+    for (i, a) in programme.iter().enumerate() {
         let Some((x, y, zw, zh)) = lage.app(i, a.programm) else { continue };
         if ordnen.is_none() {
             knoepfe.push((10 + i as u32, (x, y, zw, zh)));
@@ -1038,16 +1093,28 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
             sys::malen(|z| s.mit(|s| crate::alt::zelle_zeichnen(z, s, a.name(), (x, y, zw, zh))));
             continue;
         }
-        let (cx, ty) = (x + zw / 2, y + 8 + SYM + 10);
-        let farbe = schrift_auf(k, (x + 8, ty - 8, zw - 16, 16));
+        let farbe = name_farbe(k, (x, y, zw, zh));
         sys::malen(|z| {
-            s.mit(|s| crate::symbole::zeichnen(z, s, cx, y + 6 + SYM / 2, SYM, k, (0, 0), false));
-            if farbe == 0xFFFFFF {
-                // leichter Schatten: auch über unruhigen Bildern lesbar
-                ui::z_mitte(z, x + 2, ty + 1, zw - 2, ui::Schrift::Klein, a.name(), kern::thema::misch(z.lesen(cx, ty + 9), 0, 150));
-            }
-            ui::z_mitte(z, x + 1, ty, zw - 2, ui::Schrift::Klein, a.name(), farbe);
+            s.mit(|s| crate::symbole::zeichnen(z, s, x + zw / 2, y + 6 + SYM / 2, SYM, k, (0, 0), false));
+            z_name(z, (x, y, zw, zh), a.name(), farbe);
         });
+    }
+    // Z125: Ordner
+    if let Lage::Frei(a) = lage {
+        let ordner = crate::ordner::sichtbar(&programme);
+        for &(t, c, r) in &a.teile {
+            let Teil::Ordner(nr) = t else { continue };
+            let Some(o) = ordner.iter().find(|o| o.nr == nr) else { continue };
+            let l = crate::anordnung::rechteck(t, c, r);
+            if ordnen.is_none() {
+                knoepfe.push((ORDNER_KNOPF + u32::from(nr), l));
+            }
+            let (bilder, farbe, titel) = (crate::ordner::kachelbilder(&o.programme()), name_farbe(k, l), o.titel());
+            sys::malen(|z| {
+                crate::ordner::z_kachel(z, &bilder, (l.0 + l.2 / 2, l.1 + 6 + SYM / 2), SYM, k);
+                z_name(z, l, &titel, farbe);
+            });
+        }
     }
     // Z50/Z55: Widgets an ihrer Stelle im Raster
     let kacheln = lage.plaetze(stand);
@@ -1064,7 +1131,10 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
     if ordnen.is_some() && alt {
         sys::malen(|z| crate::alt::anordnen_hinweis(z, w, h));
     } else if ordnen.is_some() {
-        let t = kern::sprache::t("Drag to move, tap to finish", "Ziehen zum Verschieben, Tippen zum Beenden");
+        let t = match ordnen {
+            Some(Griff { hinein: Some(_), .. }) => kern::sprache::t("Let go to put it in the folder", "Loslassen legt es in den Ordner"),
+            _ => kern::sprache::t("Drag to move, onto another icon for a folder, tap to finish", "Ziehen verschiebt, auf ein anderes Symbol: Ordner. Tippen beendet"),
+        };
         let b = kern::glatt::breite(ui::Schrift::KleinFett, t) + 36;
         let l = ((w - b) / 2, h - LEISTE_H - 32, b, 28);
         sys::malen(|z| {
@@ -1143,6 +1213,8 @@ struct Zug {
     griff: (i32, i32),
     ziel: (i32, i32),
     vorschau: Option<crate::anordnung::Anordnung>,
+    /// Z125: Teil, in dessen Ordner es beim Loslassen fällt
+    hinein: Option<usize>,
     start: (i32, i32),
     bewegt: bool,
 }
@@ -1153,7 +1225,51 @@ fn ordnen_beginnen(stand: &crate::widgets::Stand) -> Ordnen {
     sys::maske(0x4000_0027);
     // alte Maus-Bits (Druck/Loslassen seit dem letzten Abruf) verwerfen
     let _ = sys::maus(3);
-    Ordnen { a: anordnung_berechnen(stand), zug: None, leer: None }
+    Ordnen { a: anordnung_berechnen(&crate::ordner::teile(&desktop_programme()), stand), zug: None, leer: None }
+}
+
+/// Z125: Das Teil unter `p`, wenn das gezogene `i` dort in einen Ordner fällt:
+/// ein Symbol mitten auf einem anderen oder auf einem Ordner mit Platz (am
+/// Rand der Zelle tauschen sie wie bisher).
+fn faellt_hinein(a: &crate::anordnung::Anordnung, i: usize, p: (i32, i32)) -> Option<usize> {
+    if kern::thema::oldschool() || !matches!(a.teile.get(i)?.0, Teil::App(_)) {
+        return None;
+    }
+    let (c, r) = crate::anordnung::zelle(p.0, p.1);
+    let ziel = a.bei(c, r).filter(|&j| j != i)?;
+    let (t, tc, tr) = a.teile[ziel];
+    let (x, _, w, _) = crate::anordnung::rechteck(t, tc, tr);
+    let voll = match t {
+        Teil::Widget(_) => true,
+        Teil::App(_) => false,
+        Teil::Ordner(nr) => crate::ordner::sichtbar(&desktop_programme()).iter().any(|o| o.nr == nr && o.apps.len() >= crate::ordner::MAX),
+    };
+    (!voll && (p.0 - (x + w / 2)).abs() <= HINEIN).then_some(ziel)
+}
+
+/// So weit neben der Mitte einer Zelle fällt ein Symbol noch in den Ordner.
+const HINEIN: i32 = 32;
+
+/// Einen Zug abschliessen: in den Ordner oder an die neue Stelle.
+fn zug_ablegen(o: &mut Ordnen, z: Zug) {
+    if let Some(ziel) = z.hinein {
+        let (Teil::App(was), t) = (o.a.teile[z.i].0, o.a.teile[ziel].0) else { return };
+        let Some(nr) = crate::ordner::hinein(was, t) else { return };
+        o.a.einordnen(z.i, ziel, nr);
+    } else if let Some(v) = z.vorschau {
+        o.a = v;
+    } else {
+        return;
+    }
+    let mut text = o.a.text();
+    // Der Stil „KolibriOS“ zeigt keine Ordner: Ihre Stelle bleibt gemerkt
+    if kern::thema::oldschool() {
+        for e in crate::konfig::anordnung().split(';').filter(|e| e.trim().starts_with("o:")) {
+            text = format!("{text};{e}");
+        }
+    }
+    crate::konfig::anordnung_setzen(&text);
+    sys::debug_text(&format!("Desktop angeordnet: {text}\n"));
 }
 
 /// Z55: Mausereignis im Modus „Anordnen“. Rückgabe: (neu zeichnen, fertig).
@@ -1168,9 +1284,8 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
         // Review Z55: Loslassen über der Taskleiste kommt hier nie an – ein
         // neuer Druck schliesst den alten Zug ab
         if let Some(z) = o.zug.take() {
-            if let Some(v) = z.vorschau.filter(|_| z.bewegt) {
-                o.a = v;
-                crate::konfig::anordnung_setzen(&o.a.text());
+            if z.bewegt {
+                zug_ablegen(o, z);
             }
             neu_zeichnen = true;
         }
@@ -1184,7 +1299,7 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
             match o.a.bei(c, r) {
                 Some(i) => {
                     let (_, tc, tr) = o.a.teile[i];
-                    o.zug = Some(Zug { i, griff: (c - tc, r - tr), ziel: (tc, tr), vorschau: None, start: p, bewegt: false });
+                    o.zug = Some(Zug { i, griff: (c - tc, r - tr), ziel: (tc, tr), vorschau: None, hinein: None, start: p, bewegt: false });
                     neu_zeichnen = true;
                 }
                 None => o.leer = Some(p),
@@ -1200,8 +1315,9 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
             // (das Monatsblatt ist zwei Zeilen hoch: auch die Zeile abziehen;
             // am Rand bleibt das Teil im Raster)
             let ziel = crate::anordnung::im_rahmen(o.a.teile[z.i].0, c - z.griff.0, r - z.griff.1);
-            if ziel != z.ziel {
-                z.ziel = ziel;
+            let hinein = faellt_hinein(&o.a, z.i, p);
+            if (ziel, hinein) != (z.ziel, z.hinein) {
+                (z.ziel, z.hinein) = (ziel, hinein);
                 let mut v = o.a.clone();
                 z.vorschau = v.verschieben(z.i, ziel.0, ziel.1).then_some(v);
                 neu_zeichnen = true;
@@ -1216,11 +1332,7 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
         if !z.bewegt {
             return (true, true);
         }
-        if let Some(v) = z.vorschau {
-            o.a = v;
-            crate::konfig::anordnung_setzen(&o.a.text());
-            sys::debug_text(&format!("Desktop angeordnet: {}\n", o.a.text()));
-        }
+        zug_ablegen(o, z);
         return (true, false);
     }
     if let Some(s) = o.leer.take() {
@@ -1230,14 +1342,16 @@ fn ordnen_maus(o: &mut Ordnen) -> (bool, bool) {
 }
 
 /// Z55: Lage zum Zeichnen: im Modus „Anordnen“ die Vorschau des Zugs.
-fn ordnen_lage(o: &Ordnen) -> (Lage, Option<usize>) {
+fn ordnen_lage(o: &Ordnen) -> (Lage, Griff) {
     match &o.zug {
+        // (die anderen bleiben liegen, solange es in einen Ordner fiele)
+        Some(z) if z.hinein.is_some() => (Lage::Frei(o.a.clone()), Griff { gezogen: Some(z.i), hinein: z.hinein }),
         Some(z) => {
             let a = z.vorschau.clone().unwrap_or_else(|| o.a.clone());
             let gezogen = a.teile.iter().position(|t| t.0 == o.a.teile[z.i].0);
-            (Lage::Frei(a), gezogen)
+            (Lage::Frei(a), Griff { gezogen, hinein: None })
         }
-        None => (Lage::Frei(o.a.clone()), None),
+        None => (Lage::Frei(o.a.clone()), Griff::default()),
     }
 }
 
@@ -1264,8 +1378,8 @@ pub fn icon() {
     let zeichnen = |stand: &crate::widgets::Stand, ordnen: &Option<Ordnen>, ersatz: &Option<kern::grafik::Puffer>| -> bool {
         match ordnen {
             Some(o) => {
-                let (l, gezogen) = ordnen_lage(o);
-                icon_zeichnen(w, h, stand, &l, Some(gezogen), ersatz.as_ref())
+                let (l, griff) = ordnen_lage(o);
+                icon_zeichnen(w, h, stand, &l, Some(griff), ersatz.as_ref())
             }
             None => icon_zeichnen(w, h, stand, &lage(h, stand), None, ersatz.as_ref()),
         }
@@ -1376,13 +1490,17 @@ pub fn icon() {
                     continue;
                 }
                 let liste = desktop_programme();
-                let wahl = |oeffnen: &str| {
-                    // Langer Druck (Rechtsklick): Kontextmenü
+                // Langer Druck (Rechtsklick): Kontextmenü; vor „Abbrechen“
+                // steht, was nur für dieses Teil gilt
+                let wahl = |mehr: &[&str]| {
                     let m = sys::maus(0);
-                    kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &[oeffnen, kern::sprache::t("Arrange desktop", "Desktop anordnen"), kern::sprache::t("Cancel", "Abbrechen")])
+                    let mut v = vec![kern::sprache::t("Open", "Öffnen"), kern::sprache::t("Arrange desktop", "Desktop anordnen")];
+                    v.extend(mehr);
+                    v.push(kern::sprache::t("Cancel", "Abbrechen"));
+                    kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &v)
                 };
                 if let Some(&k) = id.checked_sub(WIDGET_KNOPF).and_then(|i| crate::widgets::ALLE.get(i as usize)) {
-                    match if rechts { wahl(kern::sprache::t("Open", "Öffnen")) } else { Some(0) } {
+                    match if rechts { wahl(&[]) } else { Some(0) } {
                         Some(0) => {
                             let p = lage(h, &stand).plaetze(&stand).into_iter().find(|p| p.arten[0] == k);
                             widget_starten(p.map_or(k, |p| p.art()));
@@ -1390,10 +1508,23 @@ pub fn icon() {
                         Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
                         _ => {}
                     }
+                } else if let Some(nr) = id.checked_sub(ORDNER_KNOPF).filter(|n| (1..=u32::from(crate::ordner::NR_MAX)).contains(n)) {
+                    use kern::sprache::t;
+                    let oeffnen = |arg: &str| _ = kern::datei::starten("/sys/@ordner", &format!("{nr}{arg}"));
+                    match if rechts { wahl(&[t("Rename", "Umbenennen"), t("Ungroup", "Auflösen")]) } else { Some(0) } {
+                        Some(0) => oeffnen(""),
+                        Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
+                        Some(2) => oeffnen(" name"),
+                        Some(3) => crate::ordner::aufloesen(nr as u8),
+                        _ => {}
+                    }
                 } else if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
-                    match if rechts { wahl(kern::sprache::t("Open", "Öffnen")) } else { Some(0) } {
+                    // (im Stil „KolibriOS“ das Menü von früher)
+                    let weg = [kern::sprache::t("Remove from desktop", "Vom Desktop nehmen")];
+                    match if rechts { wahl(if kern::thema::oldschool() { &[] } else { &weg }) } else { Some(0) } {
                         Some(0) => starten(a.programm),
                         Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
+                        Some(2) if !kern::thema::oldschool() => crate::ordner::legen(a, false),
                         _ => {}
                     }
                 }

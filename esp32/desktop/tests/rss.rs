@@ -17,6 +17,8 @@ static A: KernAlloc = KernAlloc;
 
 /// Abrufe des Feeds, der nicht antwortet (404).
 static VERSUCHE_SRF: AtomicU32 = AtomicU32::new(0);
+/// kein Netz: jeder Abruf scheitert
+static OHNE_NETZ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn rss_feed() -> String {
     let mut s = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Tagesschau</title>"#);
@@ -37,6 +39,9 @@ fn rss_feed() -> String {
 struct Fest;
 impl kern::abruf::Abrufer for Fest {
     fn text(&self, url: &str) -> Result<(i32, String), String> {
+        if OHNE_NETZ.load(Relaxed) {
+            return Err("ESP_ERR_HTTP_CONNECT".into());
+        }
         if url.contains("tagesschau.de") {
             return Ok((200, rss_feed()));
         }
@@ -259,6 +264,33 @@ fn nachrichten_per_touch() {
     foto("z59_ohne_feeds");
     f.tippen(knopf(rss::K_NEU));
     bis(|| offen("Feed address (e.g. example.org/feed)"), "Dialog Adresse");
+    kern::zwangsbeenden(kern::liste().iter().find(|p| p.name == "rss").unwrap().pid, 2000);
+    bis(|| !offen("News (RSS)"), "Fenster zu");
+
+    // Z124: ohne WLAN führt ein Knopf zu den Einstellungen; ist es da, laden
+    // die Meldungen von selbst
+    OHNE_NETZ.store(true, Relaxed);
+    let netz = kern::wlan::Netz { ssid: "Zuhause".into(), rssi: -48, kanal: 6, sicherheit: kern::wlan::Sicherheit::Wpa2, ax: false };
+    assert!(kern::wlan::treiber_setzen(Box::new(kern::wlan::Simulation::neu(vec![(netz, "geheim123".into())]))));
+    desktop::konfig::rss_setzen("Tagesschau=https://www.tagesschau.de/xml/rss2/");
+    kern::starte_name("rss").unwrap();
+    bis(|| offen("News (RSS)") && rss::zuletzt().starts_with("Feed 0, Meldungen 0,") && !rss::meldung().is_empty(), "ohne WLAN");
+    std::thread::sleep(Duration::from_millis(300));
+    foto("z124_nachrichten_ohne_wlan");
+    f.tippen(knopf(rss::K_WLAN));
+    bis(|| kern::liste().iter().any(|p| p.name == "einstellungen"), "Einstellungen offen");
+    std::thread::sleep(Duration::from_millis(500));
+    kern::zwangsbeenden(kern::liste().iter().find(|p| p.name == "einstellungen").unwrap().pid, 2000);
+    OHNE_NETZ.store(false, Relaxed);
+    kern::wlan::verbinden("Zuhause", "geheim123", false).unwrap();
+    let t0 = Instant::now();
+    bis(
+        || {
+            let _ = kern::wlan::wache(t0.elapsed().as_millis() as u64);
+            rss::zuletzt().starts_with("Feed 0, Meldungen 12,")
+        },
+        "nach dem Verbinden geladen",
+    );
     assert!(kern::neue_abstuerze().is_empty());
 }
 

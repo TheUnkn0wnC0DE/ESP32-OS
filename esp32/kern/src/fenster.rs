@@ -348,6 +348,12 @@ pub struct FadenZ {
     /// ESP32-OS (Z116): Das Fenster dieses Fadens ist eine Rückfrage oder ein
     /// Dialog, auf dessen Antwort das Programm wartet ([`crate::sys::rueckfrage`]).
     pub rueckfrage: bool,
+    /// Menü oder Karte, die ein Tipp daneben schliesst ([`crate::sys::klappe`]).
+    pub klappe: bool,
+    /// Z129: nimmt die Finger einzeln entgegen ([`crate::sys::finger_selbst`]),
+    /// statt Klicks zu bekommen; noch nicht abgeholte Ereignisse
+    pub finger_selbst: bool,
+    pub finger: VecDeque<Finger>,
     /// Faden gestartet (ns) – bis zum ersten fertigen Bild, für [`MESSEN`]
     pub geboren: Option<u64>,
     /// dabei nur einen Teil (12.3)
@@ -400,6 +406,23 @@ pub struct FadenZ {
     pub fenster: Option<Fenster>,
 }
 
+/// Z129: Finger `nr` (0 oder 1) setzt auf, bewegt sich oder geht weg; Lage im
+/// Fenster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finger {
+    pub nr: usize,
+    pub was: FingerArt,
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FingerArt {
+    Auf,
+    Bewegt,
+    Zu,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Maus {
     pub x: i32,
@@ -425,6 +448,9 @@ pub struct Welt {
     /// löscht seine Knöpfe), ging der Klick verloren (Taskleiste beim
     /// schnellen Auf und Zu des Startmenüs: 18 von 20 Tipps kamen an).
     pub(crate) druck: Option<(usize, u32, u32, (i32, i32, i32, i32))>,
+    /// Slot des Menüs, dem der laufende Druck allein gilt (siehe
+    /// [`Welt::neben_klappe`]).
+    nur_klappe: Option<usize>,
     /// Letzter Tipp (Zeit), solange noch kein Fenster darauf neu gezeichnet hat,
     /// und die gesammelten Zeiten – nur mit [`MESSEN`]
     tipp_um: Option<u64>,
@@ -676,6 +702,7 @@ impl Welt {
             stapel: Vec::new(),
             maus: Maus::default(),
             druck: None,
+            nur_klappe: None,
             hintergrund: 0x3A6EA5,
             hintergrund_bild: None,
             hg_groesse: (0, 0),
@@ -895,6 +922,9 @@ impl Welt {
             zurueck: 0,
             innenrand: (0, 0, 0, 0),
             rueckfrage: false,
+            klappe: false,
+            finger_selbst: false,
+            finger: VecDeque::new(),
             geboren: MESSEN.load(core::sync::atomic::Ordering::Relaxed).then(crate::zeit::nanos),
             teilweise: false,
             gehalten_seit: None,
@@ -1046,9 +1076,18 @@ impl Welt {
 
     /// Z116: Offene Rückfrage des Programms, dem das Fenster in Slot `s`
     /// gehört (None: keine, oder `s` ist selbst eine; Stil „KolibriOS“ wie dort).
+    /// Ein Menü über der Frage gehört zu ihr: „Einfügen“ in ihrem Textfeld.
     fn frage_vor(&self, s: usize) -> Option<usize> {
         let f = self.slots.get(s)?.as_ref().filter(|f| !f.rueckfrage && !crate::thema::oldschool())?;
-        self.stapel.iter().rev().copied().find(|&i| i != s && self.slots.get(i).and_then(|g| g.as_ref()).is_some_and(|g| g.pid == f.pid && g.rueckfrage && g.fenster.is_some()))
+        let i = self.stapel.iter().rposition(|&i| i != s && self.slots.get(i).and_then(|g| g.as_ref()).is_some_and(|g| g.pid == f.pid && g.rueckfrage && g.fenster.is_some()))?;
+        (!f.klappe || !self.stapel[i..].contains(&s)).then_some(self.stapel[i])
+    }
+
+    /// Z125: Das oberste offene Menü: seine Stelle im Stapel.
+    fn klappe_oben(&self) -> Option<usize> {
+        self.stapel.iter().rposition(|&s| {
+            self.slots.get(s).and_then(|f| f.as_ref()).is_some_and(|f| f.klappe && f.fenster.as_ref().is_some_and(|f| !f.minimiert))
+        })
     }
 
     /// Z81: Das Fenster in Slot `s` erscheint (neu oder aus der Taskleiste
@@ -1061,7 +1100,7 @@ impl Welt {
         }
         let Some(fz) = self.slots.get(s).and_then(|f| f.as_ref()) else { return };
         let Some(f) = fz.fenster.as_ref() else { return };
-        if !matches!(f.stil, 3 | 4) && !matches!(fz.name.as_str(), "@menu" | "@schnell" | "@notify" | "@suche" | "@insel") {
+        if !matches!(f.stil, 3 | 4) && !matches!(fz.name.as_str(), "@menu" | "@schnell" | "@ordner" | "@notify" | "@suche" | "@insel") {
             return;
         }
         // (zu sehen ist erst etwas, wenn es beginnt: `einblenden_takt`)
@@ -1472,7 +1511,7 @@ impl Welt {
         match p {
             // (nicht im Stil „KolibriOS“: dort war es nie so)
             Some((x, y)) => {
-                let neu = self.fenster_bei(x, y).filter(|_| !crate::thema::oldschool()).and_then(|s| {
+                let neu = self.fenster_bei(x, y).filter(|_| !crate::thema::oldschool() && self.neben_klappe(x, y).is_none()).and_then(|s| {
                     let f = self.slots[s].as_ref()?.fenster.as_ref()?;
                     let k = knopf_bei(f, x - f.x, y - f.y)?;
                     (!k.kein_rahmen && k.w * k.h <= LEUCHTEN_MAX).then_some(Leuchten { slot: s, lage: (k.x, k.y, k.w, k.h), bis: u64::MAX })
@@ -1526,6 +1565,23 @@ impl Welt {
 
     // ---------------------------------------------------------- Eingabe
 
+    /// Z125: Liegt (x, y) neben dem obersten offenen Menü (Startmenü,
+    /// Kontextmenü, Ordner, Karte)? Dann gilt ein Druck nur ihm – es schliesst
+    /// sich, und darunter geschieht nichts. Was darüber liegt (seine eigenen
+    /// Dialoge), Taskleiste, Tastatur und andere Fenster der oberen Ebenen
+    /// bleiben bedienbar; im Stil „KolibriOS“ geht der Tipp wie früher durch.
+    fn neben_klappe(&self, x: i32, y: i32) -> Option<usize> {
+        if crate::thema::oldschool() {
+            return None;
+        }
+        let i = self.klappe_oben()?;
+        match self.fenster_bei(x, y) {
+            Some(s) if self.stapel[i..].contains(&s) => None,
+            Some(s) if self.ebene_von(s) >= 1 && !self.slots[s].as_ref().is_some_and(|f| f.klappe) => None,
+            _ => Some(self.stapel[i]),
+        }
+    }
+
     /// Zeiger an (x, y) mit Tastenzustand `tasten` (Bit 0 links, 1 rechts, 2 Mitte).
     pub fn maus(&mut self, x: i32, y: i32, tasten: u32) {
         let x = x.clamp(0, self.w - 1);
@@ -1545,7 +1601,10 @@ impl Welt {
             self.markiere(neu);
         }
         self.maus.tasten = tasten;
-        if gedrueckt & 3 != 0 {
+        if gedrueckt != 0 {
+            self.nur_klappe = self.neben_klappe(x, y);
+        }
+        if gedrueckt & 3 != 0 && self.nur_klappe.is_none() {
             if let Some(s) = self.fenster_bei(x, y) {
                 if self.ebene_von(s) >= -1 {
                     self.aktivieren(s);
@@ -1630,14 +1689,21 @@ impl Welt {
                 [n.next().unwrap_or(0), n.next().unwrap_or(0)]
             };
             let fragen = if crate::thema::oldschool() { [0; 2] } else { fragen };
+            // (ein Menü über der Frage gehört zu ihr)
+            let menue = self.klappe_oben().map(|i| self.stapel[i]).filter(|&s| self.frage_vor(s).is_none());
+            // Druck neben einem Menü: bis zum Loslassen erfährt nur dieses davon
+            let nur = self.nur_klappe.filter(|_| gedrueckt | los | tasten != 0);
             for (s, fz) in self.slots.iter_mut().enumerate() {
                 let Some(fz) = fz else { continue };
                 // wartet das Programm auf eine Antwort, erfährt nur die Frage davon
-                if gedrueckt != 0 && fragen.contains(&fz.pid) && !fz.rueckfrage {
+                if gedrueckt != 0 && fragen.contains(&fz.pid) && !fz.rueckfrage && menue != Some(s) {
+                    continue;
+                }
+                if nur.is_some_and(|k| k != s) {
                     continue;
                 }
                 let erfaehrt = leiste && matches!(fz.name.as_str(), "@uebersicht" | "@inselkarte" | "@schnell");
-                if system.is_some_and(|sy| sy != s) && !erfaehrt {
+                if system.is_some_and(|sy| sy != s) && !erfaehrt && nur != Some(s) {
                     continue;
                 }
                 let inaktiv_sperre = fz.maske & 0x8000_0000 != 0 && aktiv != Some(s);
@@ -1657,7 +1723,11 @@ impl Welt {
 
     /// Slot des Fensters, dessen Kopf (Titelleiste ohne Systemknöpfe) bei
     /// (x, y) liegt – nur Skin-Fenster der Ebene 0.
+    /// Neben einem offenen Menü keiner: Der Finger schliesst nur das Menü.
     pub fn kopf_bei(&self, x: i32, y: i32) -> Option<usize> {
+        if self.neben_klappe(x, y).is_some() {
+            return None;
+        }
         let s = self.fenster_bei(x, y)?;
         let f = self.slots[s].as_ref()?.fenster.as_ref()?;
         let (lx, ly) = (x - f.x, y - f.y);
@@ -1673,6 +1743,29 @@ impl Welt {
         let (lx, ly) = (x - f.x, y - f.y);
         let auf_knopf = f.knoepfe.iter().any(|k| lx >= k.x && ly >= k.y && lx < k.x + k.w && ly < k.y + k.h);
         !f.minimiert && !auf_knopf && f.zeichenflaeche.is_some_and(|(zx, zy, zw, zh)| lx >= zx && ly >= zy && lx < zx + zw && ly < zy + zh)
+    }
+
+    /// Z129: Slot des Fensters bei (x, y), wenn es die Finger selbst nimmt.
+    pub fn finger_fenster(&self, x: i32, y: i32) -> Option<usize> {
+        self.fenster_bei(x, y).filter(|&s| self.slots[s].as_ref().is_some_and(|f| f.finger_selbst))
+    }
+
+    /// Z129: Finger an ein solches Fenster melden (Lage auf dem Schirm).
+    pub fn finger(&mut self, s: usize, nr: usize, was: FingerArt, x: i32, y: i32) {
+        let Some(fz) = self.slots.get_mut(s).and_then(Option::as_mut).filter(|f| f.finger_selbst) else { return };
+        let (x, y) = fz.fenster.as_ref().map_or((x, y), |f| (x - f.x, y - f.y));
+        // eine Bewegung ersetzt die vorige desselben Fingers
+        if was == FingerArt::Bewegt
+            && let Some(l) = fz.finger.back_mut().filter(|l| l.nr == nr && l.was == FingerArt::Bewegt)
+        {
+            (l.x, l.y) = (x, y);
+        } else if fz.finger.len() < 64 || was == FingerArt::Zu {
+            fz.finger.push_back(Finger { nr, was, x, y });
+        }
+        if was != FingerArt::Bewegt {
+            BERUEHRT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+        wecken();
     }
 
     /// Fenster um (dx, dy) verschieben (Titelleiste ziehen). Unbewegliche
@@ -1784,12 +1877,15 @@ impl Welt {
 
     /// Wem ein Wisch gilt (Slot).
     fn scroll_ziel(&self) -> Option<usize> {
+        if let Some(k) = self.neben_klappe(self.maus.x, self.maus.y) {
+            return Some(k);
+        }
         // Z86: Wischen, das auf einer Leiste beginnt (Taskleiste, Glas-Insel;
         // Z110: oder auf dem Desktop), gehört ihr, wenn sie darauf hört –
         // sonst dem aktiven Fenster
         let leiste = self
             .fenster_bei(self.maus.x, self.maus.y)
-            .filter(|&s| !crate::thema::oldschool() && self.ebene_von(s) != 0 && self.slots[s].as_ref().is_some_and(|f| f.maske & 32 != 0));
+            .filter(|&s| !crate::thema::oldschool() && self.ebene_von(s) != 0 && self.slots[s].as_ref().is_some_and(|f| f.maske & 32 != 0 && !f.finger_selbst));
         leiste.or_else(|| self.aktiv())
     }
 

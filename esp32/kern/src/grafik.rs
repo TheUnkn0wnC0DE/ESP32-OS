@@ -799,6 +799,47 @@ impl Zeichner<'_> {
         }
     }
 
+    /// Bogen mit runden Enden, geglättet: um `mitte` mit Radius `r` (Mitte
+    /// des Strichs) und `dicke`, von `teil.0` bis `teil.1` (0 = oben, im
+    /// Uhrzeigersinn, 1 = ganz herum), `deckung` von 256.
+    pub fn bogen(&mut self, mitte: (f32, f32), r: f32, dicke: f32, teil: (f32, f32), farbe: u32, deckung: i32) {
+        let aussen = r + dicke / 2.0 + 1.0;
+        let (ax, ay) = ((mitte.0 - aussen).floor() as i32, (mitte.1 - aussen).floor() as i32);
+        let g = (2.0 * aussen).ceil() as i32 + 1;
+        let s = self.sichtbar(ax, ay, g, g);
+        let weite = teil.1 - teil.0;
+        if s.leer() || weite <= 0.0 {
+            return;
+        }
+        self.beruehrt = self.beruehrt.vereinigung(s);
+        let c = zu565(farbe);
+        let ende = |t: f32| {
+            let (sin, cos) = (t * core::f32::consts::TAU).sin_cos();
+            (r * sin, -r * cos)
+        };
+        let enden = [ende(teil.0), ende(teil.1)];
+        let halb = dicke / 2.0 + 0.5;
+        for yy in s.y0..s.y1 {
+            for xx in s.x0..s.x1 {
+                let (x, y) = ((xx - self.ox) as f32 + 0.5 - mitte.0, (yy - self.oy) as f32 + 0.5 - mitte.1);
+                let mut d = halb - ((x * x + y * y).sqrt() - r).abs();
+                if d <= 0.0 {
+                    continue;
+                }
+                if weite < 1.0 && (x.atan2(-y) / core::f32::consts::TAU - teil.0).rem_euclid(1.0) > weite {
+                    // neben dem Bogen: nur noch die runden Enden
+                    let ab = |(ex, ey): (f32, f32)| ((x - ex) * (x - ex) + (y - ey) * (y - ey)).sqrt();
+                    d = halb - ab(enden[0]).min(ab(enden[1]));
+                    if d <= 0.0 {
+                        continue;
+                    }
+                }
+                let p = &mut self.p.px[yy as usize * self.p.w + xx as usize];
+                *p = mischen565(*p, c, (d.min(1.0) * deckung as f32 / 8.0 + 0.5) as u32);
+            }
+        }
+    }
+
     /// Kreis um die Mitte (`cx`, `cy`) in halben Punkten genau: `d` =
     /// Durchmesser.
     pub fn scheibe(&mut self, cx: i32, cy: i32, d: i32, farbe: u32) {

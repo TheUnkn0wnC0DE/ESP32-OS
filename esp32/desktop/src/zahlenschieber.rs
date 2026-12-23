@@ -167,6 +167,40 @@ impl Spiel {
     }
 }
 
+/// Z134: Weg eines Steins bei einem Zug: von (Zeile, Spalte) nach …, Zahl.
+type Weg = ((usize, usize), (usize, usize), u32);
+
+/// Welche Steine wohin rutschen (gleiche treffen sich auf einem Feld).
+fn wege(feld: &[[u32; 4]; 4], r: Richtung) -> Vec<Weg> {
+    let mut v = Vec::with_capacity(16);
+    for i in 0..4 {
+        let pos = |j: usize| match r {
+            Richtung::Links => (i, j),
+            Richtung::Rechts => (i, 3 - j),
+            Richtung::Hoch => (j, i),
+            Richtung::Runter => (3 - j, i),
+        };
+        // nächster Platz und der letzte Stein, der noch keinen Partner hat
+        let (mut platz, mut offen) = (0, 0);
+        for j in 0..4 {
+            let (y, x) = pos(j);
+            let wert = feld[y][x];
+            if wert == 0 {
+                continue;
+            }
+            if wert == offen {
+                offen = 0;
+                v.push(((y, x), pos(platz - 1), wert));
+            } else {
+                offen = wert;
+                v.push(((y, x), pos(platz), wert));
+                platz += 1;
+            }
+        }
+    }
+    v
+}
+
 static ZULETZT: crate::Textmerker = crate::Textmerker::neu();
 static ZUEGE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
@@ -210,26 +244,142 @@ pub fn feld_mitte(y: usize, x: usize) -> (i32, i32) {
     (BX + LUECKE + x as i32 * (ZELLE + LUECKE) + ZELLE / 2, BY + LUECKE + y as i32 * (ZELLE + LUECKE) + ZELLE / 2)
 }
 
-/// Spielfeld: vertiefte Platte, darin die Steine.
-fn brett_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, zahlen: &[String]) {
+/// Spielfeld: vertiefte Platte, darin leere Felder, wo `leer` es sagt.
+fn platte_malen(z: &mut Zeichner<'_>, f: &Farben, leer: impl Fn(usize) -> bool) {
     kern::fenster::grund_malen(z, FELD, Grundart::Grund);
     ui::z_schleier(z, FELD, ECKE, f.fuellung);
-    for (i, zahl) in zahlen.iter().enumerate() {
-        let v = s.feld[i / 4][i % 4];
+    for i in (0..16).filter(|&i| leer(i)) {
         let (mx, my) = feld_mitte(i / 4, i % 4);
         let l = (mx - ZELLE / 2, my - ZELLE / 2, ZELLE, ZELLE);
-        if v == 0 {
-            ui::z_schleier(z, l, STEIN_ECKE, if f.dunkel { (0x060B16, 72) } else { (f.text, 10) });
-            continue;
-        }
-        let (farbe, schrift) = farben(v, f.dunkel);
-        ui::z_perle(z, l, STEIN_ECKE, (farbe, 256));
-        // so gross, wie die Zahl hineinpasst
-        let platz = ZELLE - 6;
-        let gross = if oldschool() { Schrift::Riesig } else { Schrift::Gross };
-        let stil = [gross, Schrift::Titel, Schrift::TextFett].into_iter().find(|&t| kern::glatt::breite(t, zahl) <= platz).unwrap_or(Schrift::KleinFett);
-        ui::z_mitte(z, l.0, my, ZELLE, stil, zahl, schrift);
+        ui::z_schleier(z, l, STEIN_ECKE, if f.dunkel { (0x060B16, 72) } else { (f.text, 10) });
     }
+}
+
+/// Stein `v` mit seiner Zahl, `gr` Punkte gross, um die Mitte (mx, my).
+fn stein_malen(z: &mut Zeichner<'_>, f: &Farben, (mx, my): (i32, i32), gr: i32, v: u32, zahl: &str) {
+    let l = (mx - gr / 2, my - gr / 2, gr, gr);
+    let (farbe, schrift) = farben(v, f.dunkel);
+    ui::z_perle(z, l, STEIN_ECKE, (farbe, 256));
+    // so gross, wie die Zahl hineinpasst
+    let platz = ZELLE - 6;
+    let gross = if oldschool() { Schrift::Riesig } else { Schrift::Gross };
+    let stil = [gross, Schrift::Titel, Schrift::TextFett].into_iter().find(|&t| kern::glatt::breite(t, zahl) <= platz).unwrap_or(Schrift::KleinFett);
+    if gr * 3 >= ZELLE * 2 {
+        ui::z_mitte(z, l.0, my, gr, stil, zahl, schrift);
+    }
+}
+
+fn brett_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, zahlen: &[String]) {
+    platte_malen(z, f, |i| s.feld[i / 4][i % 4] == 0);
+    for (i, zahl) in zahlen.iter().enumerate() {
+        let v = s.feld[i / 4][i % 4];
+        if v != 0 {
+            stein_malen(z, f, feld_mitte(i / 4, i % 4), ZELLE, v, zahl);
+        }
+    }
+}
+
+/// Z134: So lange gleiten die Steine, so lange erscheinen die neuen (ms).
+const GLEITEN: i32 = 110;
+const ERSCHEINEN: i32 = 130;
+
+/// Wischen kommt als Rollen (37.7), je Wisch gilt nur der erste Schritt.
+#[derive(Default)]
+struct Wisch {
+    nr: u32,
+    /// letzter Schritt (Hundertstel)
+    zeit: u32,
+    fertig: bool,
+}
+
+impl Wisch {
+    /// Richtung, wenn ein neuer Wisch begonnen hat: ein neu aufgesetzter
+    /// Finger, bei der Fernbedienung nach 0,3 s Ruhe.
+    fn neu(&mut self) -> Option<Richtung> {
+        let w = sys::maus(7);
+        let (sx, sy) = ((w >> 16) as i16 as i32, w as i16 as i32);
+        if sx == 0 && sy == 0 {
+            return None;
+        }
+        let (nr, jetzt) = (sys::wisch_nr(), sys::zeitzaehler());
+        if nr != self.nr || jetzt.wrapping_sub(self.zeit) > 30 {
+            self.fertig = false;
+        }
+        (self.nr, self.zeit) = (nr, jetzt);
+        if core::mem::replace(&mut self.fertig, true) {
+            return None;
+        }
+        // Rollrichtung ist der Fingerbewegung entgegengesetzt
+        Some(if sx.abs() > sy.abs() {
+            if sx < 0 { Richtung::Rechts } else { Richtung::Links }
+        } else if sy < 0 {
+            Richtung::Runter
+        } else {
+            Richtung::Hoch
+        })
+    }
+}
+
+/// Bilder zeichnen, bis `ms` um sind; `bild` bekommt den Fortschritt (0–256).
+/// Ein neuer Wisch bricht ab: Er soll nicht warten.
+fn abspielen(ms: i32, wisch: &mut Wisch, mut bild: impl FnMut(&mut Zeichner<'_>, i32)) -> Option<Richtung> {
+    let t0 = sys::zeit_ns();
+    loop {
+        let t = ((sys::zeit_ns() - t0) / 1_000_000) as i32;
+        if t >= ms {
+            return None;
+        }
+        if let Some(r) = wisch.neu() {
+            return Some(r);
+        }
+        sys::neuzeichnen(3);
+        sys::malen(|z| bild(z, t * 256 / ms));
+        sys::neuzeichnen(2);
+        sys::warten(1);
+    }
+}
+
+/// Z134: Zug `r` zeigen: Die Steine gleiten, danach blähen sich verschmolzene
+/// kurz auf und der neue wächst. `vorher` = Feld vor dem Zug. Liefert den
+/// nächsten Wisch, wenn er schon kam.
+fn zug_zeigen(vorher: &[[u32; 4]; 4], s: &Spiel, r: Richtung, wisch: &mut Wisch) -> Option<Richtung> {
+    let f = ui::farben();
+    let wege: Vec<(Weg, String)> = wege(vorher, r).into_iter().map(|w| (w, w.2.to_string())).collect();
+    let naechster = abspielen(GLEITEN, wisch, |z, t| {
+        let t = 256 - (256 - t) * (256 - t) / 256;
+        platte_malen(z, f, |_| true);
+        for ((von, nach, v), zahl) in &wege {
+            let ((ax, ay), (bx, by)) = (feld_mitte(von.0, von.1), feld_mitte(nach.0, nach.1));
+            stein_malen(z, f, (ax + (bx - ax) * t / 256, ay + (by - ay) * t / 256), ZELLE, *v, zahl);
+        }
+    });
+    if naechster.is_some() {
+        return naechster;
+    }
+    let zahlen: Vec<String> = s.feld.iter().flatten().map(u32::to_string).collect();
+    // wie viele Steine auf dem Feld zusammenkamen: 0 = neu, 2 = verschmolzen
+    let mut ankunft = [0u8; 16];
+    for ((_, (y, x), _), _) in &wege {
+        ankunft[y * 4 + x] += 1;
+    }
+    abspielen(ERSCHEINEN, wisch, |z, t| {
+        platte_malen(z, f, |i| ankunft[i] == 0);
+        // die ruhenden zuerst: Ein aufgeblähter liegt über seinen Nachbarn
+        for ruhig in [true, false] {
+            for (i, zahl) in zahlen.iter().enumerate() {
+                let v = s.feld[i / 4][i % 4];
+                if v == 0 || (ankunft[i] == 1) != ruhig {
+                    continue;
+                }
+                let gr = match ankunft[i] {
+                    1 => ZELLE,
+                    0 => ZELLE / 3 + (ZELLE - ZELLE / 3) * t / 256,
+                    _ => ZELLE + 6 - ((t - 128).abs() * 6 / 128),
+                };
+                stein_malen(z, f, feld_mitte(i / 4, i % 4), gr, v, zahl);
+            }
+        }
+    })
 }
 
 /// Was sich mit jedem Zug ändert: Spielfeld, Punkte, Hinweis, „Zug zurück“.
@@ -295,14 +445,17 @@ pub fn programm() {
             crate::konfig::rekord_zahlenschieber_setzen(s.punkte);
         }
     };
-    // Wischen kommt als Scrollen (37.7) – ein Zug je Wisch: nach dem Zug
-    // ruhen weitere Schritte, bis 0,3 s lang keiner mehr kam
     sys::maske(0xC000_0027);
-    let mut wisch_t = 0u32;
-    let mut wisch_fertig = false;
+    let mut wisch = Wisch::default();
     let mut neuer_rekord = false;
-    let zug = |s: &mut Spiel, r: Richtung, rekord: &mut u32, neuer_rekord: &mut bool| {
+    // liefert den nächsten Wisch, wenn er während der Bewegung kam
+    let zug = |s: &mut Spiel, r: Richtung, rekord: &mut u32, neuer_rekord: &mut bool, wisch: &mut Wisch| {
+        let vorher = s.feld;
+        let mut naechster = None;
         if s.zug(r) {
+            if crate::bewegt() {
+                naechster = zug_zeigen(&vorher, s, r, wisch);
+            }
             ZUEGE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             *rekord = (*rekord).max(s.punkte);
             if s.vorbei() {
@@ -314,6 +467,7 @@ pub fn programm() {
             }
             sys::debug_text(&format!("Zahlenschieber: {r:?} → {}", zuletzt()));
         }
+        naechster
     };
     loop {
         match sys::warte_ereignis() {
@@ -323,14 +477,16 @@ pub fn programm() {
                 if c & 0xFF == 1 {
                     break;
                 }
-                let r = match (c >> 8) & 0xFF {
+                let mut r = match (c >> 8) & 0xFF {
                     0xB0 => Richtung::Links,
                     0xB3 => Richtung::Rechts,
                     0xB2 => Richtung::Hoch,
                     0xB1 => Richtung::Runter,
                     _ => continue,
                 };
-                zug(&mut s, r, &mut rekord, &mut neuer_rekord);
+                while let Some(n) = zug(&mut s, r, &mut rekord, &mut neuer_rekord, &mut wisch) {
+                    r = n;
+                }
             },
             3 => match sys::knopf_id() >> 8 {
                 1 => {
@@ -357,29 +513,10 @@ pub fn programm() {
                 _ => {}
             },
             6 => {
-                let w = sys::maus(7);
-                let (sx, sy) = ((w >> 16) as i16 as i32, w as i16 as i32);
-                if sx == 0 && sy == 0 {
-                    continue;
+                let mut naechster = wisch.neu();
+                while let Some(r) = naechster {
+                    naechster = zug(&mut s, r, &mut rekord, &mut neuer_rekord, &mut wisch);
                 }
-                let jetzt = sys::zeitzaehler();
-                if jetzt.wrapping_sub(wisch_t) > 30 {
-                    wisch_fertig = false;
-                }
-                wisch_t = jetzt;
-                if wisch_fertig {
-                    continue;
-                }
-                wisch_fertig = true;
-                // Scrollrichtung ist der Fingerbewegung entgegengesetzt
-                let r = if sx.abs() > sy.abs() {
-                    if sx < 0 { Richtung::Rechts } else { Richtung::Links }
-                } else if sy < 0 {
-                    Richtung::Runter
-                } else {
-                    Richtung::Hoch
-                };
-                zug(&mut s, r, &mut rekord, &mut neuer_rekord);
             }
             _ => {}
         }
@@ -407,6 +544,25 @@ mod tests {
         let mut r = v;
         let p = Spiel::reihe_schieben(&mut r);
         (r, p)
+    }
+
+    /// Z134: Die gezeigten Wege führen genau zum Feld nach dem Zug.
+    #[test]
+    fn wege_wie_der_zug() {
+        for saat in 1..200 {
+            let mut s = Spiel::neu(saat);
+            for i in 0..40 {
+                let r = [Richtung::Links, Richtung::Hoch, Richtung::Rechts, Richtung::Runter][i % 4];
+                let mut da = [[0; 4]; 4];
+                for (von, (y, x), v) in wege(&s.feld, r) {
+                    assert_eq!(s.feld[von.0][von.1], v);
+                    da[y][x] += v;
+                }
+                s.schieben(r);
+                assert_eq!(da, s.feld, "{r:?}");
+                s.stein_setzen();
+            }
+        }
     }
 
     #[test]

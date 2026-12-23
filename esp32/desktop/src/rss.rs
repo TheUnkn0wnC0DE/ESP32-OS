@@ -30,6 +30,8 @@ pub const K_MEHR: u32 = 21;
 pub const K_LADEN: u32 = 22;
 pub const K_ZURUECK: u32 = 23;
 pub const K_BROWSER: u32 = 24;
+/// ohne WLAN: „WLAN einrichten“ (Z124)
+pub const K_WLAN: u32 = 25;
 /// Meldungen (+ Nummer in der Liste)
 pub const K_MELDUNG: u32 = 30;
 
@@ -557,14 +559,23 @@ fn liste_zeichnen(z: &Zustand) {
     }
 }
 
-/// Keine Meldungen: lädt, Fehler mit „Neu laden“ oder noch kein Feed.
+/// Das Board hat WLAN, ist aber nicht verbunden.
+/// (im Stil „KolibriOS“ alles wie früher)
+fn wlan_fehlt() -> bool {
+    !kern::thema::oldschool() && kern::wlan::vorhanden() && !kern::wlan::zustand().verbunden
+}
+
+/// Keine Meldungen: lädt, Fehler mit „Neu laden“ bzw. „WLAN einrichten“ oder
+/// noch kein Feed.
 fn leer_zeichnen(z: &Zustand) {
     let f = ui::farben();
     let ohne = z.feeds.is_empty();
+    let ohne_wlan = wlan_fehlt();
     let (was, farbe, gross, klein) = match &z.meldung {
         _ if ohne => (Zeichen::Zeitung, kern::thema::akzent_text(), t("No feeds yet", "Noch keine Feeds"), t("Add the address of an RSS or Atom feed.", "Füge die Adresse eines RSS- oder Atom-Feeds hinzu.")),
         Some((s, Hinweis::Laedt)) => (Zeichen::Laden, kern::thema::akzent_text(), s.as_str(), ""),
-        Some((s, _)) => (if kern::wlan::vorhanden() && !kern::wlan::zustand().verbunden { Zeichen::WlanAus } else { Zeichen::Warnung }, f.orange, t("Nothing loaded", "Nichts geladen"), s.as_str()),
+        Some(_) if ohne_wlan => (Zeichen::WlanAus, f.text2, t("No Wi-Fi", "Kein WLAN"), t("Connect to load the news.", "Verbinden, um die Meldungen zu laden.")),
+        Some((s, _)) => (Zeichen::Warnung, f.orange, t("Nothing loaded", "Nichts geladen"), s.as_str()),
         None => return,
     };
     let mitte = IW / 2;
@@ -580,7 +591,11 @@ fn leer_zeichnen(z: &Zustand) {
     if ohne {
         knopf(K_NEU, Zeichen::Plus, t("Add feed", "Feed hinzufügen"));
     } else if !matches!(z.meldung, Some((_, Hinweis::Laedt))) {
-        knopf(K_LADEN, Zeichen::Aktualisieren, t("Reload", "Neu laden"));
+        if ohne_wlan {
+            knopf(K_WLAN, Zeichen::Wlan3, t("Set up Wi-Fi", "WLAN einrichten"));
+        } else {
+            knopf(K_LADEN, Zeichen::Aktualisieren, t("Reload", "Neu laden"));
+        }
     }
 }
 
@@ -707,8 +722,17 @@ pub fn programm() {
         laden(&mut z);
         zeichnen(&mut z);
     }
+    let mut ohne_wlan = wlan_fehlt();
     loop {
-        match sys::warte_ereignis() {
+        match sys::warte_ereignis_max(100) {
+            // das WLAN ist da, und noch steht nichts in der Liste
+            0 => {
+                let fehlt = wlan_fehlt();
+                if core::mem::replace(&mut ohne_wlan, fehlt) && !fehlt && matches!(z.meldung, Some((_, Hinweis::Fehler))) && meldungen(&z).is_empty() {
+                    laden(&mut z);
+                    zeichnen(&mut z);
+                }
+            }
             1 => zeichnen(&mut z),
             2 => {
                 let k = sys::taste();
@@ -728,6 +752,9 @@ pub fn programm() {
                     K_NEU => neu(&mut z),
                     K_MEHR => feed_menue(&mut z, id),
                     K_LADEN => laden(&mut z),
+                    K_WLAN => {
+                        crate::einstellungen::oeffnen("wifi");
+                    }
                     K_ZURUECK => {
                         z.offen = None;
                         sys::uebergang(20);

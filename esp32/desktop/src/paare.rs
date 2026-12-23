@@ -179,19 +179,33 @@ type Bilder = Vec<kolibri::dekoder::Rgba>;
 /// Karte `i` samt ihrem Schatten neu: verdeckt in der Akzentfarbe getönt,
 /// offen eine helle Karte mit Ring, gefunden flach und grünlich.
 fn karte_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, bilder: &Bilder, i: usize) {
+    seite_malen(z, f, s, bilder, i, s.sichtbar(i), KW);
+}
+
+/// Bild `b` auf `w` Punkte Breite gestaucht.
+fn schmal(b: &kolibri::dekoder::Rgba, w: u32) -> kolibri::dekoder::Rgba {
+    let px = (0..b.w * b.h).filter(|i| i % b.w < w).map(|i| b.px[(i / b.w * b.w + i % b.w * b.w / w) as usize]).collect();
+    kolibri::dekoder::Rgba { w, h: b.h, px, delay: 0 }
+}
+
+/// Z134: Bild- (`offen`) oder Rückseite von Karte `i`, `breite` Punkte breit
+/// (beim Umdrehen schmaler).
+fn seite_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, bilder: &Bilder, i: usize, offen: bool, breite: i32) {
     let (x, y) = karte_lage(i);
-    let l = (x, y, KW, KH);
+    let l = (x + (KW - breite) / 2, y, breite, KH);
     let rand = LUECKE / 2;
     kern::fenster::grund_malen(z, (x - rand, y - rand, KW + LUECKE, KH + LUECKE), Grundart::Grund);
     let akzent = kern::thema::akzent();
-    if !s.sichtbar(i) {
+    if !offen {
         if oldschool() {
             ui::z_perle(z, l, 0, (misch(f.grund, akzent, 110), 256));
         } else {
             ui::z_schleier(z, l, 12, (akzent, if f.dunkel { 104 } else { 72 }));
         }
         let stern = if f.dunkel { misch(akzent, 0xFFFFFF, 70) } else { misch(akzent, f.grund, 100) };
-        ui::z_zeichen(z, x + KW / 2, y + KH / 2, 24, ui::Zeichen::SternVoll, stern);
+        if breite > KW / 2 {
+            ui::z_zeichen(z, x + KW / 2, y + KH / 2, 24, ui::Zeichen::SternVoll, stern);
+        }
         return;
     }
     // auch im dunklen Design eine helle Karte: viele Symbole sind dunkel
@@ -200,10 +214,40 @@ fn karte_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, bilder: &Bilder, i: 
         ui::z_schleier(z, l, 12, (misch(papier, f.gruen, 56), 256));
     } else {
         ui::z_perle(z, l, 12, (akzent, 256));
-        ui::z_schleier(z, (x + 2, y + 2, KW - 4, KH - 4), 10, (papier, 256));
+        ui::z_schleier(z, (l.0 + 2, y + 2, breite - 4, KH - 4), 10, (papier, 256));
     }
     if let Some(b) = bilder.get(s.karte[i] as usize) {
-        ui::z_symbol(z, b, x + (KW - BILD as i32) / 2, y + (KH - BILD as i32) / 2);
+        let w = (b.w as i32 * breite / KW).max(1);
+        let (bx, by) = (x + (KW - w) / 2, y + (KH - BILD as i32) / 2);
+        if breite == KW {
+            ui::z_symbol(z, b, bx, by);
+        } else {
+            ui::z_symbol(z, &schmal(b, w as u32), bx, by);
+        }
+    }
+}
+
+/// Z134: So lange dreht sich eine Karte um (ms).
+const DREHEN: i32 = 220;
+
+/// Die Karten drehen sich um; `s` ist der Stand danach.
+fn umdrehen_zeigen(s: &Spiel, bilder: &Bilder, karten: &[usize]) {
+    let f = ui::farben();
+    let t0 = sys::zeit_ns();
+    loop {
+        let t = ((sys::zeit_ns() - t0) / 1_000_000) as i32;
+        if t >= DREHEN {
+            return;
+        }
+        let winkel = t as f32 / DREHEN as f32 * core::f32::consts::PI;
+        let breite = ((winkel.cos().abs() * KW as f32) as i32).max(6) & !1;
+        sys::malen(|z| {
+            for &i in karten {
+                // erst die alte Seite, ab der Hälfte die neue
+                seite_malen(z, f, s, bilder, i, s.sichtbar(i) == (2 * t >= DREHEN), breite);
+            }
+        });
+        sys::warten(1);
     }
 }
 
@@ -286,6 +330,7 @@ pub fn programm() {
             Some(z) => z.wrapping_sub(sys::zeitzaehler()).clamp(1, ZEIGEN),
             None => 50,
         };
+        let vorher: [bool; KARTEN] = core::array::from_fn(|i| s.sichtbar(i));
         let geaendert: Vec<usize> = match sys::warte_ereignis_max(warten) {
             1 => {
                 zeichnen(&s, &bilder, sekunden(start, ende), bester, neuer_bestwert);
@@ -325,7 +370,7 @@ pub fn programm() {
         // zwei falsche offen: nach der Zeigezeit umdrehen
         if s.offen.len() == 2 {
             match zudecken_um {
-                None => zudecken_um = Some(sys::zeitzaehler().wrapping_add(ZEIGEN)),
+                None => zudecken_um = Some(sys::zeitzaehler().wrapping_add(ZEIGEN + if crate::bewegt() { DREHEN as u32 / 10 } else { 0 })),
                 Some(z) if sys::zeitzaehler().wrapping_sub(z) < u32::MAX / 2 => {
                     neu.extend(s.zudecken());
                     zudecken_um = None;
@@ -334,6 +379,12 @@ pub fn programm() {
             }
         } else {
             zudecken_um = None;
+        }
+        if crate::bewegt() {
+            let gedreht: Vec<usize> = (0..KARTEN).filter(|&i| neu.contains(&i) && vorher[i] != s.sichtbar(i)).collect();
+            if !gedreht.is_empty() {
+                umdrehen_zeigen(&s, &bilder, &gedreht);
+            }
         }
         if s.zustand == Zustand::Gewonnen && ende.is_none() {
             ende = Some(sys::zeitzaehler());

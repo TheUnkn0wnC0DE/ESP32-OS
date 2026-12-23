@@ -66,8 +66,8 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 |---|---|
 | Kernel | KolibriOS system functions in Rust, one heap per program, crash isolation with error dialog, compositor with dirty rectangles, two firmware slots with automatic rollback |
 | KolibriOS programs | Original C programs: the clayer samples unchanged, PasswordGen and TinyHashView with an adapted window layout; native box_lib, libimg, proc_lib, libini, network |
-| Desktop | Icons, taskbar with Wi-Fi signal and clock, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US), English and German interface, first-run wizard |
-| Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm, timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast with hourly curve, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
+| Desktop | Icons, taskbar with Wi-Fi signal and clock, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US; accents on hold, cursor by swiping the space bar), English and German interface, first-run wizard |
+| Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm (by weekday), timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast with hourly curve, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
 | Wi-Fi 6 | Via the ESP32-C6: scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage) |
 | Games | Pudding-Panik, Würfelwelt, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
@@ -82,12 +82,14 @@ In the source code, not in a release yet ([Building](#building)).
   ![Three looks: KolibriOS (default), Liquid Glass light and dark, each with desktop and start menu (rendered on a PC from the same code)](docs/images/styles.png)
 
 - **Glass island:** music, radio, a running timer or a file transfer in the background shows as a pill in the taskbar; tap it for pause, next and stop
+- **Clock:** a timer with a ring, quick choice from 1 to 30 minutes and repeat; an alarm by weekday or just once
 - **App overview:** swipe up from the taskbar to see all open windows side by side
 
   ![App overview with four windows, and the glass island as a card with a running timer (rendered on a PC from the same code)](docs/images/overview_island.png)
 
 - **Wi-Fi map:** draw your walls, walk around and tap where you stand; the map shows where the signal is good or weak
 - **More widgets:** the next appointment, a month sheet, your last note and a photo; when there is no room they form a stack, swipe on it to see the next one
+- **Folders on the desktop:** when arranging, drag one icon onto the middle of another; press and hold a program in the start menu to put it on the desktop or take it off
 - **Gallery** in the Image Viewer: thumbnails of all photos, drawings and screenshots; set any of them as wallpaper from its menu. Files shows small previews too
 
   ![Desktop with note, clock and month widgets, two of them stacked, and the gallery with sample pictures (rendered on a PC from the same code)](docs/images/widgets_gallery.png)
@@ -95,6 +97,7 @@ In the source code, not in a release yet ([Building](#building)).
 - **Notifications** stay in a list in the quick settings, with a dot at the clock while something is unread
 - **Lock screen clocks:** six to choose from, including hands, a ring of minutes and the time in words
 - **Swipe back:** in from the left edge, one level back, also in the browser
+- **Speed test** in the network tools: download, upload and response time of your internet connection
 
 ### New in 1.3
 

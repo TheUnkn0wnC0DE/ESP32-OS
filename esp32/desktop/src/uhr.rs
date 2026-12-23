@@ -1,8 +1,9 @@
 //! A3: Uhr mit Wecker und Timer (Auftrag Abschnitt 5).
 //!
 //! Vier Reiter: „Uhr“ (Uhrzeit gross, Datum, Schalter für den Wecker),
-//! „Wecker“ (Stunde/Minute mit Pfeilen, an/aus – gespeichert in den
-//! Einstellungen), „Timer“ (Minuten/Sekunden, Start/Pause, Zurücksetzen) und
+//! „Wecker“ (Stunde/Minute mit Pfeilen, Wochentage, an/aus – gespeichert in den
+//! Einstellungen), „Timer“ (Minuten/Sekunden, Schnellwahl, Start/Pause,
+//! Zurücksetzen; läuft er, zeigt ein Ring den Rest – Z132) und
 //! „Stoppuhr“ (Zehntelsekunden, Runden; Z6 18.12.). Läuft der Timer ab oder
 //! ist die Weckzeit erreicht, klingelt die Uhr: „Stoppen“, beim Wecker auch
 //! „Schlummern“, Signalton jede Sekunde (höchstens eine Minute lang).
@@ -31,12 +32,25 @@ pub const K_STUNDE_MINUS: u32 = 12;
 pub const K_MINUTE_PLUS: u32 = 13;
 pub const K_MINUTE_MINUS: u32 = 14;
 pub const K_WECKER_AN: u32 = 15;
+/// Schalter neben den Wochentagen (Z133)
+pub const K_WECKER_SCHALTER: u32 = 16;
+/// Wochentage: 50 (Montag) … 56
+pub const K_TAG: u32 = 50;
 pub const K_T_MIN_PLUS: u32 = 20;
 pub const K_T_MIN_MINUS: u32 = 21;
 pub const K_T_SEK_PLUS: u32 = 22;
 pub const K_T_SEK_MINUS: u32 = 23;
 pub const K_T_START: u32 = 24;
 pub const K_T_ZURUECK: u32 = 25;
+/// Z132: während er läuft oder angehalten ist eine Minute mehr oder weniger;
+/// nach dem Ende noch einmal von vorn
+pub const K_T_PLUS: u32 = 26;
+pub const K_T_MINUS: u32 = 27;
+pub const K_T_NOCHMAL: u32 = 28;
+/// Schnellwahl: 40 … 45
+pub const K_T_WAHL: u32 = 40;
+/// Minuten der Schnellwahl (links und rechts neben den Stellen)
+const T_WAHL: [u32; 6] = [1, 3, 5, 10, 15, 30];
 pub const K_S_START: u32 = 30;
 pub const K_S_RUNDE: u32 = 31;
 pub const K_SCHLUMMERN: u32 = 32;
@@ -51,6 +65,8 @@ const SPALTE_W: i32 = 96;
 const STELL_CY: i32 = 126;
 /// Untere Knopfreihe
 const UNTEN_Y: i32 = 204;
+/// Ring des Timers: Mitte, Radius, Dicke
+const RING: (i32, i32, i32, i32) = (IW / 2, 122, 67, 9);
 
 /// Was klingelt: 0 nichts, 1 Wecker, 2 Timer.
 pub static KLINGELN: AtomicU8 = AtomicU8::new(0);
@@ -126,8 +142,17 @@ pub fn knopf_lage(k: u32) -> Lage {
         K_MINUTE_PLUS | K_T_SEK_PLUS => spalte(1, 50),
         K_MINUTE_MINUS | K_T_SEK_MINUS => spalte(1, 158),
         K_WECKER_AN => (24, UNTEN_Y, IW - 48, 46),
+        50..=56 => (18 + (k - K_TAG) as i32 * 41, 200, 40, 40),
+        K_WECKER_SCHALTER => (IW - 78, 200, 66, 40),
         K_T_START => paar(0, UNTEN_Y),
         K_T_ZURUECK => paar(1, UNTEN_Y),
+        K_T_MINUS => (17, RING.1 - 23, 84, 46),
+        K_T_PLUS => (IW - 101, RING.1 - 23, 84, 46),
+        K_T_NOCHMAL => paar(1, 160),
+        40..=45 => {
+            let i = (k - K_T_WAHL) as i32;
+            (if i < 3 { 14 } else { IW - 14 - 64 }, 50 + i % 3 * 51, 64, 48)
+        }
         K_S_START => paar(0, 132),
         K_S_RUNDE => paar(1, 132),
         _ => (0, 0, 0, 0),
@@ -144,6 +169,63 @@ pub fn knopf_mitte(k: u32) -> (i32, i32) {
 fn lokal_jetzt() -> Option<i64> {
     let t = kern::zeit::unix();
     (t >= konfig::UHR_GUELTIG_AB).then(|| kern::zeit::lokal(t))
+}
+
+/// Z133: Bit eines Tages (seit 1970) in `konfig::WECKER_TAGE`: Montag = 0.
+fn tag_bit(tag: i64) -> u32 {
+    (kern::zeit::wochentag(tag) + 6) % 7
+}
+
+/// Lokale Minute (seit 1970) nach `jetzt`, in der ein Wecker auf `minute` an
+/// den Tagen `tage` das nächste Mal klingelt.
+pub fn naechstes(jetzt: i64, minute: u32, tage: u8) -> Option<i64> {
+    let heute = jetzt.div_euclid(1440);
+    (heute..=heute + 7).filter(|&t| tage == 0 || tage >> tag_bit(t) & 1 != 0).map(|t| t * 1440 + i64::from(minute)).find(|&m| m > jetzt)
+}
+
+/// „heute“, „morgen“ oder der Wochentag der Minute `dann`.
+pub fn tag_text(jetzt: i64, dann: i64) -> String {
+    let tag = dann.div_euclid(1440);
+    match tag - jetzt.div_euclid(1440) {
+        0 => kern::sprache::t("today", "heute").into(),
+        1 => kern::sprache::t("tomorrow", "morgen").into(),
+        _ => tag_kurz(tag_bit(tag)).into(),
+    }
+}
+
+/// Montag = 0.
+fn tag_kurz(i: u32) -> &'static str {
+    crate::wetter::tagname(i as usize)
+}
+
+/// Die gewählten Tage kurz: „Mo–Fr“, „Sa, So“, „einmal“; jeden Tag: leer.
+fn tage_text(tage: u8) -> String {
+    match tage {
+        127 => String::new(),
+        0 => kern::sprache::t("once", "einmal").into(),
+        31 => format!("{}–{}", tag_kurz(0), tag_kurz(4)),
+        _ => (0..7).filter(|i| tage >> i & 1 != 0).map(tag_kurz).collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// „Wecker 07:00“, mit den Tagen dahinter, wenn es nicht alle sind.
+fn wecker_zeile(minute: u32) -> String {
+    let tage = tage_text(konfig::WECKER_TAGE.load(Relaxed));
+    let punkt = if tage.is_empty() { "" } else { " · " };
+    format!("{} {:02}:{:02}{punkt}{tage}", kern::sprache::t("Alarm", "Wecker"), minute / 60, minute % 60)
+}
+
+/// Unter den Wochentagen: wann er das nächste Mal klingelt.
+fn klingelt_text() -> String {
+    let (minute, an) = wecker();
+    if !an {
+        return kern::sprache::t("Alarm off", "Wecker aus").into();
+    }
+    let tage = konfig::WECKER_TAGE.load(Relaxed);
+    let naechstes = lokal_jetzt().and_then(|l| Some((l.div_euclid(60), naechstes(l.div_euclid(60), minute, tage)?)));
+    let Some((jetzt, dann)) = naechstes else { return kern::sprache::t("Alarm on", "Wecker eingeschaltet").into() };
+    let s = format!("{} {} {:02}:{:02}", kern::sprache::t("Rings", "Klingelt"), tag_text(jetzt, dann), minute / 60, minute % 60);
+    if tage == 0 { s + kern::sprache::t(", once", ", einmal") } else { s }
 }
 
 /// Wecker prüfen (Taskleiste, alle 0,5 s): Weckzeit erreicht → klingeln,
@@ -182,6 +264,10 @@ pub fn wecker_pruefen() {
     if (l.rem_euclid(86_400) / 60) as u32 != w & 0xFFFF {
         return;
     }
+    let tage = konfig::WECKER_TAGE.load(Relaxed);
+    if tage != 0 && tage >> tag_bit(l.div_euclid(86_400)) & 1 == 0 {
+        return;
+    }
     let minute = l.div_euclid(60) as u32;
     if WECKER_MINUTE.swap(minute, Relaxed) == minute {
         return;
@@ -193,6 +279,9 @@ pub fn wecker_pruefen() {
         // Speicher gerade knapp? In derselben Minute weiter versuchen,
         // statt den Wecker still ausfallen zu lassen
         WECKER_MINUTE.store(u32::MAX, Relaxed);
+    } else if tage == 0 && !konfig::wecker_setzen(w & 0xFFFF, false) {
+        // Z133: nur einmal
+        sys::debug_text("Uhr: Wecker nicht gespeichert");
     }
 }
 
@@ -287,6 +376,29 @@ impl Timer {
         };
         self.rest_ms = if rest > 0 { rest } else { u64::from(self.soll_s) * 1000 };
     }
+
+    /// Angefangen (läuft oder angehalten): Der Ring zeigt den Rest.
+    fn begonnen(&self) -> bool {
+        self.ende_ns.is_some() || self.rest_ms < u64::from(self.soll_s) * 1000
+    }
+
+    /// Z132: angefangen, eine Minute mehr oder weniger. Dauer und Rest ändern
+    /// sich um dasselbe; unter null oder über 99 Minuten geht es nicht.
+    fn minute(&mut self, mehr: bool, jetzt_ns: u64) {
+        if !self.minute_geht(mehr, jetzt_ns) {
+            return;
+        }
+        self.soll_s = if mehr { self.soll_s + 60 } else { self.soll_s - 60 };
+        let neu = |ms: u64, m: u64| if mehr { ms + m } else { ms - m };
+        match &mut self.ende_ns {
+            Some(e) => *e = neu(*e, 60_000_000_000),
+            None => self.rest_ms = neu(self.rest_ms, 60_000),
+        }
+    }
+
+    fn minute_geht(&self, mehr: bool, jetzt_ns: u64) -> bool {
+        if mehr { self.soll_s + 60 <= 99 * 60 + 59 } else { self.rest_ms(jetzt_ns) > 60_000 }
+    }
 }
 
 /// Stoppuhr: Zeit bis zum letzten Anhalten, Start (läuft), Runden
@@ -341,6 +453,14 @@ struct Zustand {
     letzter_ton: u64,
     /// zuletzt gezeichnete Zeitanzeige (nur bei Änderung neu zeichnen)
     gezeichnet: String,
+    /// Z132: Länge des Rings (Punkte) im letzten Bild; ging „−1 min“?
+    ring: u32,
+    weniger: bool,
+}
+
+/// Der Timer als Ring (im Stil „KolibriOS“ bleibt es bei den Pfeilen).
+fn als_ring(z: &Zustand) -> bool {
+    z.reiter == 2 && z.timer.begonnen() && !kern::thema::oldschool()
 }
 
 fn wecker() -> (u32, bool) {
@@ -391,14 +511,21 @@ fn zeichnen(z: &mut Zustand) {
     match z.reiter {
         0 => {
             let (m, an) = wecker();
-            ui::schalter_zeile(K_WECKER_AN, knopf_lage(K_WECKER_AN), &format!("{} {:02}:{:02}", kern::sprache::t("Alarm", "Wecker"), m / 60, m % 60), an, false);
+            ui::schalter_zeile(K_WECKER_AN, knopf_lage(K_WECKER_AN), &wecker_zeile(m), an, false);
         }
         1 => {
             for (k, was) in [(K_STUNDE_PLUS, Zeichen::Hoch), (K_MINUTE_PLUS, Zeichen::Hoch), (K_STUNDE_MINUS, Zeichen::Runter), (K_MINUTE_MINUS, Zeichen::Runter)] {
                 pfeil(k, was);
             }
             let (_, an) = wecker();
-            ui::schalter_zeile(K_WECKER_AN, knopf_lage(K_WECKER_AN), if kern::thema::oldschool() { kern::sprache::t("Alarm", "Wecker") } else { kern::sprache::t("Alarm on", "Wecker eingeschaltet") }, an, false);
+            if kern::thema::oldschool() {
+                // ohne Wochentage, wie früher (gewählte gelten trotzdem)
+                let tage = tage_text(konfig::WECKER_TAGE.load(Relaxed));
+                let punkt = if tage.is_empty() { "" } else { " " };
+                ui::schalter_zeile(K_WECKER_AN, knopf_lage(K_WECKER_AN), &format!("{}{punkt}{tage}", kern::sprache::t("Alarm", "Wecker")), an, false);
+            } else {
+                tage_zeichnen(an);
+            }
         }
         3 => {
             let u = &z.stoppuhr;
@@ -411,7 +538,28 @@ fn zeichnen(z: &mut Zustand) {
             knopf(K_S_RUNDE, if u.seit_ns.is_some() || u.bisher_ns > 0 { Art::Normal } else { Art::Aus }, b);
             runden_zeichnen(u);
         }
+        _ if als_ring(z) => {
+            let jetzt = sys::zeit_ns();
+            z.weniger = z.timer.minute_geht(false, jetzt);
+            for (k, geht, text) in [(K_T_MINUS, z.weniger, "−1 min"), (K_T_PLUS, z.timer.minute_geht(true, jetzt), "+1 min")] {
+                knopf(k, if geht { Art::Normal } else { Art::Aus }, text);
+            }
+            let laeuft = z.timer.ende_ns.is_some();
+            knopf(K_T_START, if laeuft { Art::Normal } else { Art::Haupt }, if laeuft { "Pause" } else { kern::sprache::t("Resume", "Weiter") });
+            knopf(K_T_ZURUECK, Art::Normal, kern::sprache::t("Reset", "Zurücksetzen"));
+        }
         _ => {
+            if !kern::thema::oldschool() {
+                for (i, m) in T_WAHL.iter().enumerate() {
+                    let art = if z.timer.soll_s == m * 60 { Art::Gewaehlt } else { Art::Normal };
+                    let l = knopf_lage(K_T_WAHL + i as u32);
+                    sys::malen(|z| {
+                        let farbe = ui::z_flaeche(z, ui::farben(), l, art);
+                        ui::z_mitte(z, l.0, l.1 + l.3 / 2, l.2, Schrift::KleinFett, &format!("{m} min"), farbe);
+                    });
+                    ui::ziel(K_T_WAHL + i as u32, l);
+                }
+            }
             for (k, was) in [(K_T_MIN_PLUS, Zeichen::Hoch), (K_T_SEK_PLUS, Zeichen::Hoch), (K_T_MIN_MINUS, Zeichen::Runter), (K_T_SEK_MINUS, Zeichen::Runter)] {
                 pfeil(k, was);
             }
@@ -421,6 +569,34 @@ fn zeichnen(z: &mut Zustand) {
     }
     anzeige_zeichnen(z, sys::zeit_ns());
     sys::neuzeichnen(2);
+}
+
+/// Z133: Wochentage als Kreise, daneben der Schalter.
+fn tage_zeichnen(an: bool) {
+    let f = ui::farben();
+    let tage = konfig::WECKER_TAGE.load(Relaxed);
+    let (sx, sy, sw, sh) = knopf_lage(K_WECKER_SCHALTER);
+    sys::malen(|z| {
+        for i in 0..7 {
+            let (x, y, w, h) = knopf_lage(K_TAG + i);
+            let ein = tage >> i & 1 != 0;
+            let kreis = (x + (w - 34) / 2, y + (h - 34) / 2, 34, 34);
+            // ausgeschaltet bleiben die gewählten Tage zu erkennen
+            let (flaeche, farbe) = match (ein, an) {
+                (true, true) => ((kern::thema::akzent(), 256), 0xFFFFFF),
+                (true, false) => ((kern::thema::akzent(), 60), f.text),
+                _ => (f.fuellung, f.text2),
+            };
+            ui::z_schleier(z, kreis, 17, flaeche);
+            let (en, de) = crate::kalender::WOCHENTAGE[i as usize];
+            ui::z_mitte(z, x, y + h / 2, w, Schrift::KleinFett, kern::sprache::t(en, de), farbe);
+        }
+        ui::z_schalter(z, f, sx + (sw - 50) / 2, sy + sh / 2, an);
+    });
+    for i in 0..7 {
+        ui::ziel(K_TAG + i, knopf_lage(K_TAG + i));
+    }
+    ui::ziel(K_WECKER_SCHALTER, (sx, sy, sw, sh));
 }
 
 /// Letzte sechs Runden (neueste zuerst): Nummer und Rundenzeit, die
@@ -443,11 +619,20 @@ fn runden_zeichnen(u: &Stoppuhr) {
 /// Nur die Zeitanzeige neu (jede Sekunde bzw. nach dem Stellen).
 fn anzeige_zeichnen(z: &mut Zustand, jetzt_ns: u64) {
     let s = anzeige_text(z, jetzt_ns);
-    if s == z.gezeichnet || z.klingeln_seit.is_some() {
+    if z.klingeln_seit.is_some() {
+        return;
+    }
+    if als_ring(z) {
+        return ring_zeichnen(z, s, jetzt_ns);
+    }
+    // Z133: auf der Weckerseite steht darunter, wann er klingelt
+    let klingelt = if z.reiter == 1 && !kern::thema::oldschool() { klingelt_text() } else { String::new() };
+    let stand = format!("{s}{klingelt}");
+    if stand == z.gezeichnet {
         return;
     }
     anzeige_merken(&s);
-    z.gezeichnet = s.clone();
+    z.gezeichnet = stand;
     let f = ui::farben();
     sys::neuzeichnen(3);
     match z.reiter {
@@ -499,9 +684,59 @@ fn anzeige_zeichnen(z: &mut Zustand, jetzt_ns: u64) {
                 }
                 ui::z_mitte(m, IW / 2 - 20, STELL_CY - 4, 40, Schrift::Uhr, ":", f.text2);
             });
+            if !klingelt.is_empty() {
+                ui::grund((0, 238, IW, 15));
+                ui::mitte(0, 245, IW, Schrift::Klein, &klingelt, f.text2);
+            }
         }
     }
     sys::neuzeichnen(2);
+}
+
+/// Z132: Ring mit dem Rest, darin die Zeit und wann der Timer endet. Neu
+/// gezeichnet, wenn sich die Zeit ändert oder der Ring um einen Punkt kürzer
+/// ist (ohne Animationen nur jede Sekunde).
+fn ring_zeichnen(z: &mut Zustand, s: String, jetzt_ns: u64) {
+    if z.weniger != z.timer.minute_geht(false, jetzt_ns) {
+        // die letzte Minute beginnt: „−1 min“ geht nicht mehr
+        return zeichnen(z);
+    }
+    let (cx, cy, r, dicke) = RING;
+    let rest = z.timer.rest_ms(jetzt_ns);
+    let rest = if kern::fenster::BEWEGUNG.load(Relaxed) { rest } else { rest.div_ceil(1000) * 1000 };
+    let teil = (rest as f32 / (z.timer.soll_s.max(1) as f32 * 1000.0)).min(1.0);
+    let laenge = (teil * core::f32::consts::TAU * r as f32).ceil() as u32;
+    if s == z.gezeichnet && laenge == z.ring {
+        return;
+    }
+    anzeige_merken(&s);
+    let laeuft = z.timer.ende_ns.is_some();
+    let unter = if laeuft {
+        lokal_jetzt().map(|l| {
+            let e = (l + rest.div_ceil(1000) as i64).rem_euclid(86_400);
+            format!("{} {:02}:{:02}", kern::sprache::t("until", "bis"), e / 3600, e / 60 % 60)
+        })
+    } else {
+        Some(kern::sprache::t("Paused", "Pause").to_string())
+    };
+    let f = ui::farben();
+    let akzent = kern::thema::akzent();
+    let halb = r + dicke / 2 + 2;
+    sys::neuzeichnen(3);
+    ui::grund((cx - halb, cy - halb, 2 * halb, 2 * halb));
+    sys::malen(|m| {
+        let mitte = (cx as f32, cy as f32);
+        m.bogen(mitte, r as f32, dicke as f32, (0.0, 1.0), f.fuellung.0, f.fuellung.1);
+        // läuft im Uhrzeigersinn leer
+        m.bogen(mitte, r as f32, dicke as f32, (1.0 - teil, 1.0), akzent, if laeuft { 256 } else { 130 });
+        ui::z_mitte(m, cx - r, cy - if unter.is_some() { 6 } else { 0 }, 2 * r, Schrift::Riesig, &s, f.text);
+        if let Some(u) = &unter {
+            ui::z_mitte(m, cx - r, cy + 24, 2 * r, Schrift::Klein, u, f.text2);
+        }
+    });
+    sys::neuzeichnen(2);
+    z.gezeichnet = s;
+    z.ring = laenge;
 }
 
 fn klingeln_zeichnen(z: &Zustand) {
@@ -517,6 +752,9 @@ fn klingeln_zeichnen(z: &Zustand) {
     if wecker_klingelt {
         knopf(K_STOPP, Art::Gefahr, kern::sprache::t("Stop", "Stoppen"));
         knopf(K_SCHLUMMERN, Art::Normal, &format!("{} {SCHLUMMER_MIN} min", kern::sprache::t("Snooze", "Schlummern")));
+    } else if !kern::thema::oldschool() {
+        knopf(K_STOPP, Art::Gefahr, kern::sprache::t("Stop", "Stoppen"));
+        knopf(K_T_NOCHMAL, Art::Normal, kern::sprache::t("Repeat", "Nochmal"));
     } else {
         // Timer: nur stoppen, der Knopf über beide Plätze
         let (a, b) = (knopf_lage(K_STOPP), knopf_lage(K_SCHLUMMERN));
@@ -534,7 +772,7 @@ fn nach_vorn() {
 
 /// Programm „uhr“.
 pub fn programm() {
-    let mut z = Zustand { reiter: 0, timer: Timer::default(), stoppuhr: Stoppuhr::default(), klingeln_seit: None, letzter_ton: 0, gezeichnet: String::new() };
+    let mut z = Zustand { reiter: 0, timer: Timer::default(), stoppuhr: Stoppuhr::default(), klingeln_seit: None, letzter_ton: 0, gezeichnet: String::new(), ring: 0, weniger: false };
     z.timer.stellen(5 * 60);
     loop {
         let e = sys::warte_ereignis_max(10);
@@ -568,7 +806,18 @@ pub fn programm() {
                         z.klingeln_seit = None;
                         zeichnen(&mut z);
                     }
-                    K_STUNDE_PLUS | K_STUNDE_MINUS | K_MINUTE_PLUS | K_MINUTE_MINUS | K_WECKER_AN => {
+                    50..=56 => {
+                        let tage = konfig::WECKER_TAGE.load(Relaxed) ^ 1 << (id - K_TAG);
+                        if !konfig::wecker_tage_setzen(tage) {
+                            sys::debug_text("Uhr: Wecker nicht gespeichert");
+                        }
+                        // wie beim Stellen: in dieser Minute klingelt er nicht
+                        if let Some(l) = lokal_jetzt() {
+                            WECKER_MINUTE.store(l.div_euclid(60) as u32, Relaxed);
+                        }
+                        zeichnen(&mut z);
+                    }
+                    K_STUNDE_PLUS | K_STUNDE_MINUS | K_MINUTE_PLUS | K_MINUTE_MINUS | K_WECKER_AN | K_WECKER_SCHALTER => {
                         let (m, an) = wecker();
                         let (m, an) = match id {
                             K_STUNDE_PLUS => (m + 60, an),
@@ -587,20 +836,44 @@ pub fn programm() {
                         }
                         let (m, an) = wecker();
                         sys::debug_text(&format!("Uhr: Wecker {:02}:{:02} {}", m / 60, m % 60, if an { "an" } else { "aus" }));
-                        if id == K_WECKER_AN {
+                        if matches!(id, K_WECKER_AN | K_WECKER_SCHALTER) {
                             zeichnen(&mut z);
                         } else {
                             anzeige_zeichnen(&mut z, jetzt);
                         }
                     }
+                    K_T_WAHL..=45 => {
+                        z.timer = Timer::default();
+                        z.timer.stellen(T_WAHL[(id - K_T_WAHL) as usize] as i32 * 60);
+                        sys::debug_text(&format!("Uhr: Timer {} gewählt", z.timer.text(jetzt)));
+                        zeichnen(&mut z);
+                    }
+                    K_T_PLUS | K_T_MINUS => {
+                        z.timer.minute(id == K_T_PLUS, jetzt);
+                        zeichnen(&mut z);
+                    }
+                    K_T_NOCHMAL => {
+                        KLINGELN.store(0, Relaxed);
+                        z.klingeln_seit = None;
+                        z.timer.ende_ns = Some(jetzt + z.timer.rest_ms * 1_000_000);
+                        sys::debug_text(&format!("Uhr: Timer nochmal ({})", z.timer.text(jetzt)));
+                        zeichnen(&mut z);
+                    }
                     K_T_MIN_PLUS | K_T_MIN_MINUS | K_T_SEK_PLUS | K_T_SEK_MINUS => {
+                        let gewaehlt = |s: u32| T_WAHL.iter().any(|m| m * 60 == s);
+                        let vorher = gewaehlt(z.timer.soll_s);
                         z.timer.stellen(match id {
                             K_T_MIN_PLUS => 60,
                             K_T_MIN_MINUS => -60,
                             K_T_SEK_PLUS => 10,
                             _ => -10,
                         });
-                        anzeige_zeichnen(&mut z, jetzt);
+                        if vorher || gewaehlt(z.timer.soll_s) {
+                            // die Schnellwahl zeigt, was eingestellt ist
+                            zeichnen(&mut z);
+                        } else {
+                            anzeige_zeichnen(&mut z, jetzt);
+                        }
                     }
                     K_T_START => {
                         match z.timer.ende_ns {
@@ -688,6 +961,21 @@ mod tests {
         assert_eq!(schlummer_faellig(1010, 100), (false, true));
     }
 
+    /// Z133: der nächste Tag, an dem er klingelt.
+    #[test]
+    fn wecker_nach_wochentagen() {
+        // Mittwoch, 23.12.2026, 08:00
+        let jetzt = kern::zeit::tage_aus_datum(2026, 12, 23) * 1440 + 8 * 60;
+        let in_tagen = |minute: u32, tage: u8| naechstes(jetzt, minute, tage).map(|m| m.div_euclid(1440) - jetzt.div_euclid(1440));
+        assert_eq!((in_tagen(9 * 60, 127), in_tagen(7 * 60, 127)), (Some(0), Some(1)));
+        assert_eq!((in_tagen(9 * 60, 0), in_tagen(8 * 60, 0)), (Some(0), Some(1)), "einmal");
+        // nur mittwochs: heute oder in einer Woche; montags; Mo–Fr
+        assert_eq!((in_tagen(9 * 60, 1 << 2), in_tagen(7 * 60, 1 << 2)), (Some(0), Some(7)));
+        assert_eq!((in_tagen(7 * 60, 1), in_tagen(7 * 60, 31), in_tagen(7 * 60, 96)), (Some(5), Some(1), Some(3)));
+        assert_eq!(tag_text(jetzt, jetzt + 5 * 1440), "Mon");
+        assert_eq!([tage_text(127), tage_text(31), tage_text(96), tage_text(0), tage_text(0b10101)], ["", "Mon–Fri", "Sat, Sun", "once", "Mon, Wed, Fri"]);
+    }
+
     #[test]
     fn timer_stellen_und_anzeigen() {
         let mut t = Timer::default();
@@ -723,6 +1011,33 @@ mod tests {
         t.rest_ms = 5_000;
         t.stellen(-10);
         assert_eq!(t.text(0), "00:50", "Rest unter 0 → ganze Dauer");
+    }
+
+    /// Z132: eine Minute mehr oder weniger, während er läuft oder steht.
+    #[test]
+    fn timer_minute_mehr_oder_weniger() {
+        let s = 1_000_000_000u64;
+        let mut t = Timer::default();
+        t.stellen(120);
+        assert!(!t.begonnen());
+        t.ende_ns = Some(120 * s);
+        assert!(t.begonnen());
+        t.minute(true, 10 * s);
+        assert_eq!((t.text(10 * s), t.soll_s), ("02:50".to_string(), 180));
+        t.minute(false, 10 * s);
+        t.minute(false, 10 * s);
+        assert_eq!((t.text(10 * s), t.soll_s), ("00:50".to_string(), 60));
+        t.minute(false, 10 * s);
+        assert_eq!(t.text(10 * s), "00:50", "weniger als eine Minute übrig: geht nicht");
+        // angehalten
+        t.rest_ms = t.rest_ms(10 * s);
+        t.ende_ns = None;
+        t.minute(true, 0);
+        assert_eq!((t.text(0), t.soll_s, t.begonnen()), ("01:50".to_string(), 120, true));
+        // Grenze der Anzeige: 99:59
+        t.stellen(97 * 60);
+        t.minute(true, 0);
+        assert_eq!(t.soll_s, 99 * 60);
     }
 
     #[test]

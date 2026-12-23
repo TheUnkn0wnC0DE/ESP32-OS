@@ -528,6 +528,7 @@ pub fn karte() {
     let y0 = h - LEISTE_H - UNTEN - karte_hoehe(platz) - RAND;
     let f = (x0, y0, x1 - x0, h - y0);
     sys::maske(0x25);
+    sys::klappe();
     let k = Karte { f, k: sys::unterlage(f.0, f.1, f.2, f.3, 12), pille: (px - x0, h - LEISTE_H + OBEN - y0, pw, PILLE_H) };
     sys::neuzeichnen(1);
     k.fenster();
@@ -580,8 +581,8 @@ pub fn karte() {
             }
             _ => {}
         }
-        // Druck neben die Karte: zu
-        if sys::maus(3) & 1 << 8 != 0 {
+        // Druck neben die Karte (auch ein langer): zu
+        if sys::maus(3) & 3 << 8 != 0 {
             let p = sys::maus(0);
             let (x, y) = ((p >> 16) as i32 - f.0, (p & 0xFFFF) as i32 - f.1);
             let (kx, ky, kw, kh) = k.platte(alle.len());

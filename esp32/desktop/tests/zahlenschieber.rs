@@ -132,4 +132,81 @@ fn zahlenschieber_wischen() {
     let nochmal = knoepfe("zahlenschieber", K_NEU)[1];
     tipp(&mut g, &mut t, nochmal);
     bis(|| !zuletzt().contains("vorbei") && knoepfe("zahlenschieber", K_NEU).len() == 1, "neues Spiel");
+
+    // Z134: mit Animationen gleiten die Steine; am Ende steht dasselbe Bild
+    // wie ohne
+    std::thread::sleep(Duration::from_millis(300));
+    let vor_dem_zug = sys::foto().2;
+    kern::fenster::BEWEGUNG.store(true, std::sync::atomic::Ordering::Relaxed);
+    let z0 = zuege();
+    let bilder = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u32>>::new()));
+    let halt = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (b, a) = (bilder.clone(), halt.clone());
+    let faden = std::thread::spawn(move || {
+        while !a.load(std::sync::atomic::Ordering::Relaxed) {
+            let px = sys::foto().2;
+            let mut b = b.lock().unwrap();
+            if b.last() != Some(&px) {
+                b.push(px);
+            }
+            drop(b);
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    });
+    for (dx, dy) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
+        wischen(&mut g, &mut t, dx, dy);
+        if zuege() > z0 {
+            break;
+        }
+    }
+    halt.store(true, std::sync::atomic::Ordering::Relaxed);
+    faden.join().unwrap();
+    let bilder = bilder.lock().unwrap();
+    if std::env::var("BILDER").is_ok() {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        for (i, px) in bilder.iter().enumerate().take(60) {
+            desktop::bild_schreiben(&dir.join(format!("zahlen_{i:02}.png")), &spatz::image::encode_png(640, 360, px));
+        }
+    }
+    assert!(zuege() > z0 && bilder.len() > 5, "{} Zwischenbilder", bilder.len());
+    let vorher = sys::foto().2;
+    assert!(!brett_gleich(&vor_dem_zug, &vorher), "es hat sich etwas bewegt");
+    kern::fenster::BEWEGUNG.store(false, std::sync::atomic::Ordering::Relaxed);
+    kern::kern_abschnitt(|| kern::fenster::mit_welt(kern::fenster::Welt::alle_neu_zeichnen));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(brett_gleich(&vorher, &sys::foto().2), "nach dem Zug wie frisch gezeichnet");
+
+    // schnell hintereinander, noch während die Steine gleiten: Jeder Wisch
+    // zählt (der Stein geht jedes Mal von einer Seite zur anderen)
+    for an in [true, false] {
+        kern::fenster::BEWEGUNG.store(an, std::sync::atomic::Ordering::Relaxed);
+        for p in kern::liste().iter().filter(|p| p.name == "zahlenschieber").map(|p| p.pid).collect::<Vec<_>>() {
+            kern::zwangsbeenden(p, 2000);
+        }
+        START[0].store(0x1000_0000, std::sync::atomic::Ordering::Relaxed);
+        kern::starte_name("zahlenschieber").unwrap();
+        bis(|| zuletzt().contains("Feld 2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"), "ein Stein");
+        std::thread::sleep(Duration::from_millis(400));
+        let z0 = zuege();
+        for i in 0..6 {
+            let dx = if i % 2 == 0 { 1 } else { -1 };
+            let (x0, y0) = feld_mitte(1, 1);
+            for k in 0..=5 {
+                g.schritt(t, [Some((AX + x0 + 30 + dx * (k * 18 - 45), AY + y0)), None]);
+                t += 16;
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            g.schritt(t, [None, None]);
+            t += 40;
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(zuege() - z0, 6, "jeder schnelle Wisch zählt (Bewegung {an}): {}", zuletzt());
+    }
+    kern::fenster::BEWEGUNG.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn brett_gleich(a: &[u32], b: &[u32]) -> bool {
+    let ((x0, y0), (x1, y1)) = (feld_mitte(0, 0), feld_mitte(3, 3));
+    (AY + y0 - 30..AY + y1 + 30).all(|y| (AX + x0 - 30..AX + x1 + 30).all(|x| a[(y * 640 + x) as usize] == b[(y * 640 + x) as usize]))
 }

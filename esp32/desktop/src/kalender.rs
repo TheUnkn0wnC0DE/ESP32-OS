@@ -106,7 +106,7 @@ pub(crate) const MONATE: [(&str, &str); 12] = [
     ("December", "Dezember"),
 ];
 
-const WOCHENTAGE: [(&str, &str); 7] = [("Mo", "Mo"), ("Tu", "Di"), ("We", "Mi"), ("Th", "Do"), ("Fr", "Fr"), ("Sa", "Sa"), ("Su", "So")];
+pub(crate) const WOCHENTAGE: [(&str, &str); 7] = [("Mo", "Mo"), ("Tu", "Di"), ("We", "Mi"), ("Th", "Do"), ("Fr", "Fr"), ("Sa", "Sa"), ("Su", "So")];
 
 /// Tage im Monat.
 pub fn tage_im_monat(j: i64, m: u32) -> u32 {

@@ -199,7 +199,7 @@ impl Welt {
             "@menu" | "@schnell" | "@insel" => Some((0, 10)),
             "@tastatur" => Some((0, 40)),
             "@notify" => Some((0, -24)),
-            "@suche" => Some((0, 0)),
+            "@suche" | "@ordner" => Some((0, 0)),
             n if n.starts_with('@') && n != "@meldung" => None,
             _ => matches!(stil, 3 | 4).then_some((0, 12)),
         }

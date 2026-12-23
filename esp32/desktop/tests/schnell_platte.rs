@@ -109,9 +109,11 @@ fn platte_kacheln_regler() {
     ziehen(hell, -90);
     assert_eq!(konfig::HELLIGKEIT.load(Relaxed), 10);
 
-    // daneben: zu
+    // daneben: zu, und das Symbol darunter (Kalender) startet nicht
     tippen((200, 200));
     bis(|| !offen(), "zu");
+    warten(500);
+    assert!(!kern::liste().iter().any(|p| p.name == "kalender"), "der Tipp ging durch");
 
     // mit Mitteilungen steht links eine zweite Platte
     for (i, t) in ["Zahnarzt\\nUm 15:30", "WLAN\\nVerbunden", "Drawing saved\\nZeichnung_1.png"].iter().enumerate() {

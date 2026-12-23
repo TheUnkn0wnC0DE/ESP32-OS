@@ -118,6 +118,7 @@ fn anzeige(name: &'static str) -> &'static str {
         "@menu" | "@menubild" => t("Start menu", "Startmenü"),
         "@notify" | "@meldung" => t("Notifications", "Mitteilungen"),
         "@schnell" => t("Quick settings", "Schnelleinstellungen"),
+        "@ordner" => t("Folder", "Ordner"),
         "@insel" | "@inselkarte" => t("Glass island", "Glas-Insel"),
         "@sperre" => t("Lock screen", "Sperrbildschirm"),
         "@uebersicht" => t("App overview", "App-Übersicht"),

@@ -139,6 +139,14 @@ fn ansichten() {
         zu("schach");
         zeigen("radio", "", &b("20_radio"));
         zu("radio");
+        let uebrige = [
+            "bildbetrachter", "wetter", "pdfbetrachter", "malen", "zahlenschieber", "minenfeld", "sudoku", "vier", "schlange", "paare", "solitaer", "wlananalyse", "netzwerk", "wol", "rss",
+            "dateiserver", "meshtastic", "fern", "appstore",
+        ];
+        for (i, n) in uebrige.iter().enumerate() {
+            zeigen(n, "", &b(&format!("{}_{n}", 21 + i)));
+            zu(n);
+        }
         warten(200);
     }
 }

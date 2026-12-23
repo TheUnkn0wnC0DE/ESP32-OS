@@ -25,7 +25,8 @@ pub const MAX_TOUCH: usize = 2;
 pub struct Input {
     /// Gedrückte Knöpfe (Bitmaske aus [`btn`]).
     pub held: u8,
-    /// Berührungen in logischen Koordinaten (320×180), die erste zuerst.
+    /// Berührungen in logischen Koordinaten (320×180); jeder Finger behält
+    /// seinen Platz, solange er liegt.
     pub touch: [Option<(u16, u16)>; MAX_TOUCH],
 }
 
@@ -124,9 +125,84 @@ pub fn finger_zuordnen(
     (neu, ids)
 }
 
+/// Panelpunkte zwischen dem vorigen Finger eines Platzes und dem nächsten:
+/// So weit weg ist es ein anderer Finger, näher nur ein Aussetzer.
+const ANDERER_AB: u16 = 40;
+
+/// Die Finger zwischen zwei Bildern (der Touch-Chip meldet öfter, als ein
+/// Bild sie abholt).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fingerstand {
+    jetzt: [Option<(u16, u16)>; MAX_TOUCH],
+    ids: [Option<u8>; MAX_TOUCH],
+    /// Seit dem letzten Abholen aufgesetzt
+    auf: [Option<(u16, u16)>; MAX_TOUCH],
+    /// Zuletzt abgeholt
+    geholt: [Option<(u16, u16)>; MAX_TOUCH],
+}
+
+impl Fingerstand {
+    /// Neuer Stand nach [`finger_zuordnen`].
+    pub fn melden(&mut self, punkte: [Option<(u16, u16)>; MAX_TOUCH], ids: [Option<u8>; MAX_TOUCH]) {
+        for k in 0..MAX_TOUCH {
+            if punkte[k].is_some() && (self.jetzt[k].is_none() || self.ids[k] != ids[k]) {
+                self.auf[k] = punkte[k];
+            }
+        }
+        (self.jetzt, self.ids) = (punkte, ids);
+    }
+
+    /// Finger für dieses Bild: der jetzige Stand; einer, der seit dem letzten
+    /// Bild aufgesetzt und schon wieder losgelassen hat, wird nachgereicht.
+    /// Z129: Liegt auf einem Platz inzwischen ein anderer Finger, kommt
+    /// zuerst ein Bild ohne – sonst sähe es aus, als wäre der erste dorthin
+    /// gerutscht, und sein Tipp ginge verloren.
+    pub fn holen(&mut self) -> [Option<(u16, u16)>; MAX_TOUCH] {
+        core::array::from_fn(|k| {
+            if let (Some(a), Some(b)) = (self.geholt[k], self.auf[k])
+                && a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)) > ANDERER_AB
+            {
+                self.geholt[k] = None;
+                return None;
+            }
+            self.geholt[k] = self.jetzt[k].or(self.auf[k].take());
+            self.auf[k] = None;
+            self.geholt[k]
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Z129: kurze Tipps und ein Wechsel des Fingers zwischen zwei Bildern.
+    #[test]
+    fn finger_zwischen_zwei_bildern() {
+        let (a, b) = ((100, 100), (400, 300));
+        let mut f = Fingerstand::default();
+        // aufgesetzt und schon wieder weg: ein Bild lang da
+        f.melden([Some(a), None], [Some(0), None]);
+        f.melden([None, None], [None, None]);
+        assert_eq!([f.holen(), f.holen()], [[Some(a), None], [None, None]]);
+        // anderer Finger auf demselben Platz (dieselbe Kennung, dazwischen
+        // weg): erst los, dann der neue – auch wenn er auch schon weg ist
+        f.melden([Some(a), None], [Some(0), None]);
+        assert_eq!(f.holen(), [Some(a), None]);
+        f.melden([None, None], [None, None]);
+        f.melden([Some(b), None], [Some(0), None]);
+        assert_eq!([f.holen(), f.holen(), f.holen()], [[None, None], [Some(b), None], [Some(b), None]]);
+        // im selben Bericht getauscht (andere Kennung)
+        f.melden([Some(a), None], [Some(1), None]);
+        f.melden([None, None], [None, None]);
+        assert_eq!([f.holen(), f.holen(), f.holen()], [[None, None], [Some(a), None], [None, None]]);
+        // Aussetzer beim Ziehen: derselbe Finger, keine Lücke
+        f.melden([Some(a), None], [Some(0), None]);
+        assert_eq!(f.holen(), [Some(a), None]);
+        f.melden([None, None], [None, None]);
+        f.melden([Some((110, 104)), None], [Some(0), None]);
+        assert_eq!(f.holen(), [Some((110, 104)), None]);
+    }
 
     #[test]
     fn finger_behalten_ihren_platz() {

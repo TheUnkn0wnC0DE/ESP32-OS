@@ -83,7 +83,7 @@ impl Kachel {
             Kachel::Wetter => (None, format!("{:?}{:?}", s.ort, s.wetter)),
             Kachel::Akku => (s.akku.map(i64::from), String::new()),
             // „heute“ oder „morgen“ hängt an der Uhrzeit
-            Kachel::Wecker => (s.wecker.map(i64::from), wecker_tag(s).into()),
+            Kachel::Wecker => (s.wecker.map(i64::from), wecker_tag(s)),
             Kachel::Termin => (None, format!("{:?}", s.termin)),
             Kachel::Monat => (s.monat.map(|m| m.0), s.monat.map_or(String::new(), |m| m.1.to_string())),
             Kachel::Notiz => (None, format!("{:?}", s.notiz)),
@@ -92,13 +92,10 @@ impl Kachel {
     }
 }
 
-/// Klingelt der Wecker noch heute oder morgen?
-fn wecker_tag(s: &Stand) -> &'static str {
-    match (s.minute, s.wecker) {
-        (Some(l), Some(w)) if l.rem_euclid(86_400) / 60 >= i64::from(w) => t("tomorrow", "morgen"),
-        (Some(_), Some(_)) => t("today", "heute"),
-        _ => "",
-    }
+/// Wann klingelt der Wecker: heute, morgen oder an welchem Tag?
+fn wecker_tag(s: &Stand) -> String {
+    let naechstes = s.minute.zip(s.wecker).and_then(|(l, w)| Some((l / 60, crate::uhr::naechstes(l / 60, w, s.wecker_tage)?)));
+    naechstes.map_or(String::new(), |(jetzt, dann)| crate::uhr::tag_text(jetzt, dann))
 }
 
 /// Höhe einer Kachel (eine Zeile des Rasters mit Luft).
@@ -116,6 +113,8 @@ pub struct WetterKurz {
     pub code: u32,
     /// Uhrzeit der Messung („14:30“), falls bekannt.
     pub stand: String,
+    /// Z128: am Ort ist es dunkel (Mond statt Sonne)
+    pub nacht: bool,
 }
 
 static WETTER: Mutex<Option<WetterKurz>> = Mutex::new(None);
@@ -130,23 +129,23 @@ static NAECHSTER_ABRUF: AtomicU32 = AtomicU32::new(0);
 
 const SCHLUESSEL_WETTER: &str = "widget_weather";
 
-/// Text für die Konfiguration („temp;code;stand“).
+/// Text für die Konfiguration („temp;code;stand“, nachts mit „;n“).
 pub fn wetter_text(w: &WetterKurz) -> String {
-    format!("{:.1};{};{}", w.temp, w.code, w.stand)
+    format!("{:.1};{};{}{}", w.temp, w.code, w.stand, if w.nacht { ";n" } else { "" })
 }
 
 pub fn wetter_aus_text(s: &str) -> Option<WetterKurz> {
-    let mut t = s.trim().splitn(3, ';');
+    let mut t = s.trim().splitn(4, ';');
     let temp = t.next()?.parse().ok()?;
     let code = t.next()?.parse().ok()?;
     let stand = t.next().unwrap_or("").chars().take(5).collect();
-    Some(WetterKurz { temp, code, stand })
+    Some(WetterKurz { temp, code, stand, nacht: t.next() == Some("n") })
 }
 
 /// Neuer Wetterstand (aus der Wetter-App oder dem Abruf der Kachel):
 /// merken und für den nächsten Start speichern.
 pub fn wetter_merken(w: &crate::wetter::Wetter) {
-    let k = WetterKurz { temp: w.temp, code: w.code, stand: w.stand.clone().unwrap_or_default() };
+    let k = WetterKurz { temp: w.temp, code: w.code, stand: w.stand.clone().unwrap_or_default(), nacht: w.nacht };
     crate::konfig::widget_speichern(SCHLUESSEL_WETTER, &wetter_text(&k));
     setzen(&WETTER, Some(k));
     WETTER_GELESEN.store(true, Relaxed);
@@ -154,7 +153,7 @@ pub fn wetter_merken(w: &crate::wetter::Wetter) {
 
 /// Wetterstand ohne Abruf setzen (Tests).
 pub fn wetter_setzen_test(temp: f64, code: u32) {
-    setzen(&WETTER, Some(WetterKurz { temp, code, stand: "07:00".into() }));
+    setzen(&WETTER, Some(WetterKurz { temp, code, stand: "07:00".into(), nacht: false }));
     WETTER_GELESEN.store(true, Relaxed);
 }
 
@@ -206,6 +205,8 @@ pub struct Stand {
     pub akku: Option<u8>,
     /// Weckzeit (Minute des Tages), nur wenn der Wecker an ist.
     pub wecker: Option<u32>,
+    /// Z133: an welchen Tagen (`konfig::WECKER_TAGE`)
+    pub wecker_tage: u8,
     /// Nächster Termin heute oder morgen.
     pub termin: Option<TerminKurz>,
     /// Monatsblatt: heute (Tage seit 1970), Tage mit Terminen (Bit 0 = der 1.)
@@ -258,6 +259,14 @@ fn monat(heute: i64) -> (i64, u32) {
 }
 
 impl Stand {
+    /// Weckzeit für den Sperrbildschirm: nur, wenn er in den nächsten 24
+    /// Stunden klingelt (oder die Uhr nicht gestellt ist).
+    pub fn wecker_bald(&self) -> Option<u32> {
+        let w = self.wecker?;
+        let Some(jetzt) = self.minute.map(|l| l / 60) else { return Some(w) };
+        crate::uhr::naechstes(jetzt, w, self.wecker_tage).filter(|n| n - jetzt <= 1440).map(|_| w)
+    }
+
     /// Welche Kacheln zu sehen sind.
     pub fn sichtbar(&self) -> Vec<Kachel> {
         kacheln(self, 0, 1 << 20).into_iter().map(|k| k.0).collect()
@@ -278,6 +287,7 @@ pub fn stand() -> Stand {
         wetter: wetter(),
         akku: (akku <= 100).then_some(akku),
         wecker: (w & 1 << 16 != 0).then_some(w & 0xFFFF),
+        wecker_tage: crate::konfig::WECKER_TAGE.load(Relaxed),
         termin: minute.filter(|_| neu(Kachel::Termin)).and_then(|m| termin(m / 60)),
         monat: minute.filter(|_| neu(Kachel::Monat)).map(|m| monat(m.div_euclid(86_400))),
         notiz: neu(Kachel::Notiz).then(|| crate::notizkachel::kurz(unix.div_euclid(60) as u32)).flatten(),
@@ -407,7 +417,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
                 let tt = format!("{}°", w0.temp.round() as i64);
                 let b = ui::z_text(z, tx - 1, unten, 90, Schrift::Riesig, &tt, f.text);
                 ui::z_text(z, tx + b + 6, unten + 4, platz - b - 62, Schrift::Klein, crate::wetter::art_text(w0.code), f.text2);
-                crate::wetter::z_symbol(z, x + w - 64, y + (h - 52) / 2, 52, w0.code);
+                crate::wetterbild::malen(z, (x + w - 64, y + (h - 52) / 2, 52), w0.code, w0.nacht, None);
             }
             (Some(o), None) => {
                 kopf(z, o, platz);
@@ -564,15 +574,17 @@ mod tests {
 
     #[test]
     fn wetter_text_hin_und_zurueck() {
-        let w = WetterKurz { temp: -3.4, code: 61, stand: "14:30".into() };
-        assert_eq!(wetter_aus_text(&wetter_text(&w)), Some(WetterKurz { temp: -3.4, code: 61, stand: "14:30".into() }));
+        for nacht in [false, true] {
+            let w = WetterKurz { temp: -3.4, code: 61, stand: "14:30".into(), nacht };
+            assert_eq!(wetter_aus_text(&wetter_text(&w)), Some(w));
+        }
         assert_eq!(wetter_aus_text("x;1;"), None);
         assert_eq!(wetter_aus_text("5.0;3;").map(|w| w.stand), Some(String::new()));
     }
 
     #[test]
     fn kacheln_je_nach_stand() {
-        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, termin: None, monat: None, notiz: None, foto: Default::default() };
+        let mut s = Stand { an: 0x0F, minute: Some(0), ort: None, wetter: None, akku: None, wecker: None, wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default() };
         let k: Vec<Kachel> = kacheln(&s, 8, 400).iter().map(|k| k.0).collect();
         assert_eq!(k, [Kachel::Uhr, Kachel::Wetter], "ohne Akkumessung und Wecker");
         s.akku = Some(80);
@@ -593,7 +605,7 @@ mod tests {
     /// Neu gezeichnet wird nur, was sich geändert hat.
     #[test]
     fn inhalt_je_kachel() {
-        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), termin: None, monat: None, notiz: None, foto: Default::default() };
+        let a = Stand { an: 0x0F, minute: Some(6 * 3600), ort: None, wetter: None, akku: Some(80), wecker: Some(7 * 60), wecker_tage: 127, termin: None, monat: None, notiz: None, foto: Default::default() };
         let mut b = a.clone();
         b.minute = Some(6 * 3600 + 60);
         let anders = |x: &Stand, y: &Stand| ALLE.into_iter().filter(|k| k.inhalt(x) != k.inhalt(y)).collect::<Vec<_>>();
@@ -601,6 +613,12 @@ mod tests {
         // nach dem Klingeln: der nächste Wecker ist morgen
         b.minute = Some(7 * 3600);
         assert_eq!(anders(&a, &b), [Kachel::Uhr, Kachel::Wecker]);
+        // Z133: 1.1.1970 war ein Donnerstag; nur montags: der Tag steht da,
+        // und der Sperrbildschirm zeigt ihn erst am Vortag
+        let mut c = Stand { wecker_tage: 1, ..a };
+        assert_eq!((wecker_tag(&c).as_str(), c.wecker_bald()), ("Mon", None));
+        c.minute = Some(3 * 86_400 + 8 * 3600);
+        assert_eq!((wecker_tag(&c).as_str(), c.wecker_bald()), ("tomorrow", Some(7 * 60)));
     }
 
     #[test]

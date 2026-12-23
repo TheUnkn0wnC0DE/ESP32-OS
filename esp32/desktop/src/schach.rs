@@ -1059,53 +1059,129 @@ fn knopf_lage(id: u32) -> ui::Lage {
 
 /// Alle 64 Felder in einem Zug: Grund, Markierung, Zielpunkt, Figur.
 fn brett_zeichnen(z: &Zustand) {
-    let mut ziele = 0u64;
+    let mut ziele = 0;
     if let Some(w) = z.wahl {
         for m in z.p.s.zuege().iter().filter(|m| m.von == w) {
             ziele |= 1 << m.nach;
         }
     }
-    let letzter = z.p.letzter();
-    let schach = z.p.s.im_schach().then(|| z.p.s.koenig(z.p.s.weiss));
-    let (hell, dunkel) = if ui::farben().dunkel { FELDER_DUNKEL } else { FELDER };
-    let r = if kern::thema::oldschool() { 0 } else { 8 };
+    let marken = Marken { letzter: z.p.letzter(), wahl: z.wahl, ziele, schach: z.p.s.im_schach().then(|| z.p.s.koenig(z.p.s.weiss)) };
+    let r = brettecke();
     sys::malen(|m| {
         // runde Ecken des Bretts: dahinter das Glas
         for (x, y) in [(BX, BY), (BX + 8 * ZELLE - r, BY), (BX, BY + 8 * ZELLE - r), (BX + 8 * ZELLE - r, BY + 8 * ZELLE - r)] {
             kern::fenster::grund_malen(m, (x, y, r, r), kern::thema::Grundart::Grund);
         }
         for s in 0..64u8 {
-            let (x, y) = feld_lage(s, z.du_weiss);
-            let mut grund = if (s / 8 + s % 8) % 2 == 1 { hell } else { dunkel };
-            if letzter.is_some_and(|l| l.von == s || l.nach == s) {
-                grund = kern::thema::misch(grund, LETZTER, 140);
-            }
-            if z.wahl == Some(s) {
-                grund = WAHL;
-            }
-            if schach == Some(s) {
-                grund = SCHACH;
-            }
-            let (links, oben) = (x == BX, y == BY);
-            let (rechts, unten) = (x == BX + 7 * ZELLE, y == BY + 7 * ZELLE);
-            let ecke = |an: bool| if an { r } else { 0 };
-            m.rund(x, y, ZELLE, ZELLE, Ecken { ol: ecke(links && oben), or: ecke(rechts && oben), ur: ecke(rechts && unten), ul: ecke(links && unten) }, grund);
-            let figur = z.p.s.f[s as usize];
-            if ziele >> s & 1 != 0 {
-                // Zielfeld: Punkt (leer) bzw. Ring um die Figur (Schlag)
-                let (cx, cy) = (x + ZELLE / 2, y + ZELLE / 2);
-                if figur == 0 {
-                    m.scheibe(cx, cy, 10, ZIEL);
-                } else {
-                    m.scheibe(cx, cy, 30, ZIEL);
-                    m.scheibe(cx, cy, 24, grund);
-                }
-            }
-            if figur != 0 {
-                figur_zeichnen(m, &z.figuren[figur.unsigned_abs() as usize - 1], x, y, figur > 0);
-            }
+            feld_malen(m, z, &marken, s, z.p.s.f[s as usize]);
         }
     });
+}
+
+/// Was auf dem Brett hervorgehoben ist.
+struct Marken {
+    letzter: Option<Zug>,
+    wahl: Option<u8>,
+    ziele: u64,
+    schach: Option<u8>,
+}
+
+/// Radius der Brettecken.
+fn brettecke() -> i32 {
+    if kern::thema::oldschool() { 0 } else { 8 }
+}
+
+/// Ein Feld: Grund, Markierung, Zielpunkt, Figur.
+fn feld_malen(m: &mut Zeichner<'_>, z: &Zustand, marken: &Marken, s: u8, figur: i8) {
+    let (hell, dunkel) = if ui::farben().dunkel { FELDER_DUNKEL } else { FELDER };
+    let r = brettecke();
+    let (x, y) = feld_lage(s, z.du_weiss);
+    let mut grund = if (s / 8 + s % 8) % 2 == 1 { hell } else { dunkel };
+    if marken.letzter.is_some_and(|l| l.von == s || l.nach == s) {
+        grund = kern::thema::misch(grund, LETZTER, 140);
+    }
+    if marken.wahl == Some(s) {
+        grund = WAHL;
+    }
+    if marken.schach == Some(s) {
+        grund = SCHACH;
+    }
+    let (links, oben) = (x == BX, y == BY);
+    let (rechts, unten) = (x == BX + 7 * ZELLE, y == BY + 7 * ZELLE);
+    let ecke = |an: bool| if an { r } else { 0 };
+    m.rund(x, y, ZELLE, ZELLE, Ecken { ol: ecke(links && oben), or: ecke(rechts && oben), ur: ecke(rechts && unten), ul: ecke(links && unten) }, grund);
+    if marken.ziele >> s & 1 != 0 {
+        // Zielfeld: Punkt (leer) bzw. Ring um die Figur (Schlag)
+        let (cx, cy) = (x + ZELLE / 2, y + ZELLE / 2);
+        if figur == 0 {
+            m.scheibe(cx, cy, 10, ZIEL);
+        } else {
+            m.scheibe(cx, cy, 30, ZIEL);
+            m.scheibe(cx, cy, 24, grund);
+        }
+    }
+    if figur != 0 {
+        figur_zeichnen(m, &z.figuren[figur.unsigned_abs() as usize - 1], x, y, figur > 0);
+    }
+}
+
+/// Z134: Welche Figuren bewegt der Zug `zug` in `s` (von, nach)? Bei der
+/// Rochade auch der Turm.
+fn bewegte(s: &Stellung, zug: Zug) -> Vec<(u8, u8)> {
+    let mut v = vec![(zug.von, zug.nach)];
+    if s.f[zug.von as usize].abs() == KOENIG && zug.von.abs_diff(zug.nach) == 2 {
+        let reihe = zug.von / 8 * 8;
+        v.push(if zug.nach > zug.von { (reihe + 7, zug.nach - 1) } else { (reihe, zug.nach + 1) });
+    }
+    v
+}
+
+/// Z134: Der letzte Zug gleitet an seinen Platz; eine geschlagene Figur
+/// bleibt stehen, bis die andere da ist.
+fn zug_zeigen(z: &Zustand) {
+    let Some(&(alt, zug)) = z.p.verlauf.last() else { return };
+    if !crate::bewegt() {
+        return;
+    }
+    let marken = Marken { letzter: Some(zug), wahl: None, ziele: 0, schach: None };
+    let wege: Vec<(i8, (i32, i32), (i32, i32))> =
+        bewegte(&alt, zug).into_iter().map(|(a, b)| (alt.f[a as usize], feld_lage(a, z.du_weiss), feld_lage(b, z.du_weiss))).collect();
+    let mut liegt = alt.f;
+    for (a, _) in bewegte(&alt, zug) {
+        liegt[a as usize] = 0;
+    }
+    let (_, a, b) = wege[0];
+    let felder = (a.0 - b.0).abs().max((a.1 - b.1).abs()) / ZELLE;
+    let ms = 140 + 20 * felder;
+    let t0 = sys::zeit_ns();
+    // Lagen im vorigen Bild; beim ersten das ganze Brett (Zielpunkte weg)
+    let mut vorher: Option<Vec<(i32, i32)>> = None;
+    loop {
+        let t = ((sys::zeit_ns() - t0) / 1_000_000) as i32;
+        if t >= ms {
+            return;
+        }
+        let t = t as f32 / ms as f32;
+        let t = t * t * (3.0 - 2.0 * t);
+        let bei = |a: i32, b: i32| a + ((b - a) as f32 * t) as i32;
+        let jetzt: Vec<(i32, i32)> = wege.iter().map(|(_, a, b)| (bei(a.0, b.0), bei(a.1, b.1))).collect();
+        let beruehrt = |l: &[(i32, i32)], (x, y): (i32, i32)| l.iter().any(|p| (p.0 - x).abs() < ZELLE && (p.1 - y).abs() < ZELLE);
+        sys::neuzeichnen(3);
+        sys::malen(|m| {
+            for s in 0..64u8 {
+                let l = feld_lage(s, z.du_weiss);
+                if vorher.as_ref().is_none_or(|v| beruehrt(v, l)) || beruehrt(&jetzt, l) {
+                    feld_malen(m, z, &marken, s, liegt[s as usize]);
+                }
+            }
+            for ((figur, ..), (x, y)) in wege.iter().zip(&jetzt) {
+                figur_zeichnen(m, &z.figuren[figur.unsigned_abs() as usize - 1], *x, *y, *figur > 0);
+            }
+        });
+        sys::neuzeichnen(2);
+        vorher = Some(jetzt);
+        sys::warten(1);
+    }
 }
 
 /// Reihen und Linien am Rand des Bretts.
@@ -1336,6 +1412,7 @@ pub fn programm() {
                 if let Some(zug) = bester_zug(&z.p.s, TIEFE[z.stufe]) {
                     sys::debug_text(&format!("Schach: Computer {} ({} ms)", zug_text(&z.p.s, zug), (sys::zeitzaehler() - t0) * 10));
                     gezogen = z.p.ziehen(zug);
+                    zug_zeigen(&z);
                 }
             }
             1 => zeichnen(&z),
@@ -1398,6 +1475,9 @@ pub fn programm() {
                         z.meldung = None;
                         let vorher = z.umwandlung;
                         gezogen = tippen(&mut z, f);
+                        if gezogen {
+                            zug_zeigen(&z);
+                        }
                         if z.umwandlung != vorher {
                             zeichnen(&z);
                         } else {
@@ -1490,6 +1570,36 @@ mod tests {
 
     /// Review Z63: Matt am Horizont, FEN-Prüfung, e.p. in der Wiederholung,
     /// gleichfarbige Läufer, Speichern mit Verlauf.
+    /// Z134: Die gezeigten Wege: Danach stehen alle Figuren dort, wo sie
+    /// nach dem Zug stehen (Schlag, Rochade beider Seiten).
+    #[test]
+    fn bewegte_figuren() {
+        for (fen, zuege) in [
+            ("r3k2r/pppq1ppp/8/3pP3/8/8/PPPQ1PPP/R3K2R w KQkq d6 0 1", ["e1g1", "e1c1", "d2d5", "e5d6"]),
+            ("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", ["e8g8", "e8c8", "a8a1", "h8h2"]),
+        ] {
+            let s = Stellung::aus_fen(fen).unwrap();
+            for z in zuege {
+                let z = zug(z);
+                assert!(s.zuege().contains(&z), "{z:?}");
+                let (vor, nach) = (s.f, s.ziehen(z).f);
+                let w = bewegte(&s, z);
+                let mut f = vor;
+                for &(a, _) in &w {
+                    f[a as usize] = 0;
+                }
+                for &(a, b) in &w {
+                    f[b as usize] = vor[a as usize];
+                }
+                // en passant: Der geschlagene Bauer steht daneben
+                if z == zug("e5d6") {
+                    f[feld_lesen("d5").unwrap() as usize] = 0;
+                }
+                assert_eq!(f, nach, "{z:?}");
+            }
+        }
+    }
+
     #[test]
     fn regeln_aus_dem_review() {
         // …Txa4 verliert durch Te8#: Stufe Mittel (Tiefe 2) sieht das jetzt

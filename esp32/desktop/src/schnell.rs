@@ -224,6 +224,7 @@ pub fn programm() {
         return;
     }
     sys::maske(0x27);
+    sys::klappe();
     let dx = if crate::notify::verlauf().is_empty() { 0 } else { MIT_LISTE };
     crate::notify::UNGELESEN.store(0, Relaxed);
     let holen = || sys::unterlage(FX - dx, FY, FW + dx, FH, 18);
@@ -315,7 +316,7 @@ pub fn programm() {
             Zugbild::Nichts => {}
         }
         // Druck daneben (auch auf die Leiste): zu
-        if gezeigt && tasten & 1 << 8 != 0 {
+        if gezeigt && tasten & 3 << 8 != 0 {
             let p = sys::maus(0);
             let (x, y) = ((p >> 16) as i32, (p & 0xFFFF) as i32);
             // die Leiste startet uns bei WLAN/Akku ein zweites Mal – das
