@@ -19,14 +19,17 @@ pub(crate) fn frei(reserve: u64) -> u64 {
     f.min(sys::programm_speicher_groesster_block().map_or(u64::MAX, |g| (g as u64).saturating_sub(64 * 1024)))
 }
 
-/// Vorschaubild aus dem Kopf eines Handyfotos, wenn es für `b` × `h` reicht.
-fn eingebettet(kopf: &[u8], (b, h): (i32, i32)) -> Option<Rgba> {
+/// Vorschaubild aus dem Kopf eines Handyfotos, wenn es für `b` × `h` reicht
+/// und in `platz` Bytes dekodiert.
+fn eingebettet(kopf: &[u8], (b, h): (i32, i32), platz: u64) -> Option<Rgba> {
     let v = dekoder::exif_vorschau(kopf)?;
     let (w0, h0) = dekoder::masse(v)?;
     if w0.max(h0) < b as u32 || w0.min(h0) + 8 < h as u32 || w0.max(h0) > 640 {
         return None;
     }
-    dekoder::jpeg_software(v).ok()
+    // Z172: gleich beim Dekodieren verkleinern; etwas grösser als nötig, die
+    // Balken oben und unten fallen noch weg
+    dekoder::jpeg_klein(v, (b as u32 * 3 / 2, h as u32 * 3 / 2), platz).ok()
 }
 
 /// Das eingebettete Vorschaubild hat oft 4:3 mit schwarzen Balken, auch wenn
@@ -82,7 +85,7 @@ pub fn laden(pfad: &str, (b, h): (i32, i32), reserve: u64, halt: &dyn Fn() -> bo
         return Err(false);
     }
     let masse = dekoder::masse(&kopf);
-    let bild = if let Some(v) = eingebettet(&kopf, (b, h)) {
+    let bild = if let Some(v) = eingebettet(&kopf, (b, h), frei(reserve)) {
         dekoder::drehen(ohne_balken(v, masse), dekoder::jpeg_ausrichtung(&kopf))
     } else if matches!(format, dekoder::Format::Jpeg | dekoder::Format::Png) {
         drop(kopf);

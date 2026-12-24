@@ -163,8 +163,12 @@ fn symbole_vorgabe() -> u8 {
 /// merkt sich jede Seite für sich (`wallpaper_0`, `icons_0` bzw. `…_1`), wer
 /// hin- und zurückschaltet, verliert nichts.
 pub fn stil_setzen(s: u8) -> bool {
-    kern::sys::vorhang(true);
     let s = s.min(kern::thema::OLDSCHOOL);
+    if s != kern::thema::OLDSCHOOL {
+        // vor dem Vorhang, der selbst ein ganzes Bild belegt
+        kern::glatt::laden();
+    }
+    kern::sys::vorhang(true);
     let seite = |s: u8| u8::from(s != kern::thema::OLDSCHOOL);
     let (hg, art) = (hintergrund(), crate::symbole::ART.load(Ordering::Relaxed));
     let vorher = kern::thema::STIL.swap(s, Ordering::Relaxed);

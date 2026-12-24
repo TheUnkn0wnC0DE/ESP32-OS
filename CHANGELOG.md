@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.4 (not released yet)
+
+The default style *KolibriOS* looks and works as before. Unless noted otherwise, what is new here needs the style *Liquid Glass* or *Plain* (Settings > Personalise); the speed-ups, the Wi-Fi map, the speed test, skipping within a track, Files over Wi-Fi, the room temperature and the fixes apply to every style.
 
 - **New look, your choice:** Settings > Personalise has three styles. *KolibriOS* is the look you know, with the hummingbird, and stays the default. *Liquid Glass* is new: clear glass panels that bend and blur the wallpaper behind them, smooth fonts, round controls. *Plain* is the same layout without transparency. Light, dark or automatic in all three.
 - **Personalise:** nine accent colours, or automatic: buttons, switches and icons then match the wallpaper, your own picture too; five new wallpapers (each light and dark), gradients or your own picture, glass clarity from clear to solid, and seven icon sets: classic, new, on glass, single colour, and clear glass tiles in dark, accent or many colours.
@@ -37,7 +39,7 @@
 - **Storage almost full (new):** a notification tells you when less than 24 KB of the internal storage is left. Tap it to open the storage page.
 - **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
 - **Readable on any wallpaper:** with a dark wallpaper in the light design, widgets and the taskbar now switch to dark glass with white text, and windows get just enough cover for their text. Your own photos too, and the lock screen over a bright picture. Icon names get an outline where light and dark meet behind them.
-- **Files over Wi-Fi:** create folders in the browser, and rename and delete there too. The last two only after you switch them on in the window on the device, and they are off again the next time. Deleted files go to the recycle bin of the microSD card.
+- **Files over Wi-Fi:** create folders in the browser, and rename and delete there too. The last two only after you switch them on in the window on the device, and they are off again the next time. Deleted files go to the recycle bin of the microSD card if it has a folder `ESP32-OS`; otherwise they are deleted for good, and the browser says so before. Tested on a PC, not yet on a board with a card.
 - **Open file:** shows thumbnails of your pictures, also when you choose a wallpaper.
 - **Passwords, Checksums and Pairs** now match the rest: smooth text in English or German, and the cards of Pairs show the new icons if you use them. The style KolibriOS stays as it was.
 - **Console:** the line you type in stays visible above the on-screen keyboard, also after long output.
@@ -48,6 +50,9 @@
 - **Fixed:** the script that fetches the sources stopped when Windows could not resolve a symbolic link. Found and fixed by erni4711.
 - **Fixed:** the task manager showed far too little free memory, because it left out the part reserved for programs.
 - **Fixed:** after changing the language, open windows kept their old title, and News and the Wi-Fi analyzer their last message.
+- **Fixed:** with two calendar windows open, one could overwrite the appointments saved in the other.
+- **Fixed:** a song title in a script the fonts do not have (Japanese, Arabic ...) shows the file name instead of an empty line.
+- **Fixed:** Files over Wi-Fi shows folders with more than a thousand files.
 - **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
 - **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.

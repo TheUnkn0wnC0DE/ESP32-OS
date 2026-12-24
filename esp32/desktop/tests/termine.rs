@@ -151,11 +151,27 @@ fn termine_per_touch() {
     // Löschen: erster Tipp fragt, zweiter löscht
     f.knopf(kalender::K_TAG + 21);
     bis(|| tag_zuletzt() == 21, "Tagesansicht wieder");
+    // Z172: Ein zweites Kalenderfenster hat inzwischen einen Termin gespeichert:
+    // Er steht auch hier und überlebt das Löschen und einen neuen Termin
+    let mut v = desktop::termine::alle();
+    v.push(desktop::termine::Termin { tag: v[0].tag, minute: 600, vorher: None, titel: "Bluttest".into() });
+    assert!(desktop::termine::speichern(&v));
     f.knopf(kalender::K_LOESCHEN);
     std::thread::sleep(Duration::from_millis(300));
     assert!(std::fs::read_to_string(&datei).unwrap().contains("zahnarzt"), "erster Tipp löscht nicht");
     f.knopf(kalender::K_LOESCHEN);
     bis(|| !std::fs::read_to_string(&datei).unwrap_or_default().contains("zahnarzt"), "gelöscht");
     assert!(std::fs::read_to_string(&datei).unwrap().contains("Weihnachtsessen"), "anderer Termin bleibt");
+    assert!(std::fs::read_to_string(&datei).unwrap().contains("Bluttest"), "Termin des anderen Fensters bleibt");
+    f.knopf(kalender::K_LOESCHEN);
+    std::thread::sleep(Duration::from_millis(300));
+    f.knopf(kalender::K_LOESCHEN);
+    bis(|| !std::fs::read_to_string(&datei).unwrap_or_default().contains("Bluttest"), "auch der gelöscht");
     foto("z60_geloescht");
+    // ist die Datei nicht zu lesen, überschreibt nichts die Termine
+    std::fs::rename(&datei, wurzel.join("settings/weg.txt")).unwrap();
+    std::fs::create_dir(&datei).unwrap();
+    assert!(desktop::termine::laden().is_none(), "Lesefehler ist keine leere Liste");
+    std::fs::remove_dir(&datei).unwrap();
+    assert_eq!(desktop::termine::laden(), Some(vec![]), "ohne Datei leer");
 }

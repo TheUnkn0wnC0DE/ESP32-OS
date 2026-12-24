@@ -327,7 +327,7 @@ const LANG: [(&str, &str); 7] =
     [("Monday", "Montag"), ("Tuesday", "Dienstag"), ("Wednesday", "Mittwoch"), ("Thursday", "Donnerstag"), ("Friday", "Freitag"), ("Saturday", "Samstag"), ("Sunday", "Sonntag")];
 
 /// Neuer Termin am Tag `tage`: Titel, Uhrzeit, Erinnerung.
-fn neuer_termin(termine: &mut Vec<Termin>, tage: i64, tag: &mut Tag) {
+fn neuer_termin(tage: i64, tag: &mut Tag) {
     use kern::sprache::t;
     let Some(titel) = crate::dateimanager::name_dialog(t("New appointment", "Neuer Termin"), "") else { return };
     let Some(zeit) = crate::dateimanager::name_dialog(t("Time (e.g. 14:30)", "Uhrzeit (z. B. 14:30)"), "") else { return };
@@ -340,13 +340,16 @@ fn neuer_termin(termine: &mut Vec<Termin>, tage: i64, tag: &mut Tag) {
     let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
     let wahl = kolibri::dialog::kontextmenue(FX + 5 + x - 120, FY + skin + y, &namen);
     let vorher = wahl.and_then(|i| crate::termine::VORLAEUFE.get(i).copied()).flatten();
-    if termine.len() >= crate::termine::MAX {
+    if crate::termine::alle().len() >= crate::termine::MAX {
         tag.meldung = Some((t("Too many appointments", "Zu viele Termine").into(), false));
         return;
     }
-    termine.push(Termin { tag: tage, minute, vorher, titel: titel.replace(['\n', '\r'], " ") });
-    termine.sort_by_key(|t| (t.tag, t.minute));
-    tag.meldung = Some(if crate::termine::speichern(termine) {
+    let neu = Termin { tag: tage, minute, vorher, titel: titel.replace(['\n', '\r'], " ") };
+    let gespeichert = crate::termine::aendern(|v| {
+        v.push(neu);
+        v.sort_by_key(|t| (t.tag, t.minute));
+    });
+    tag.meldung = Some(if gespeichert {
         (format!("{} {:02}:{:02}", t("Saved:", "Gespeichert:"), minute / 60, minute % 60), true)
     } else {
         (t("Could not save", "Speichern fehlgeschlagen").into(), false)
@@ -359,6 +362,8 @@ pub fn programm() {
     // Ereignisse: Neuzeichnen, Tasten, Knöpfe, Maus (Wischen = Scrollen)
     sys::maske(0x27);
     let (mut j, mut m) = heute().map_or((2026, 1), |(j, m, _)| (j, m));
+    let stand = || crate::termine::GEAENDERT.load(core::sync::atomic::Ordering::Relaxed);
+    let mut gelesen = stand();
     let mut termine = crate::termine::alle();
     let mut tag: Option<Tag> = None;
     // Z143: Argument = Tag seit 1970 (Treffer der Suche)
@@ -374,7 +379,7 @@ pub fn programm() {
     loop {
         let mut neu = None;
         let mut neu_zeichnen = false;
-        match sys::warte_ereignis() {
+        match sys::warte_ereignis_max(100) {
             1 => neu_zeichnen = true,
             2 => {
                 // Pfeiltasten/Bild auf/ab wechseln den Monat
@@ -404,18 +409,20 @@ pub fn programm() {
                     (1, _) => return,
                     (K_MONAT, Some(_)) => tag = None,
                     (K_NEU, Some(t)) => {
-                        neuer_termin(&mut termine, kern::zeit::tage_aus_datum(j, m, t.d), t);
-                        termine = crate::termine::alle();
+                        neuer_termin(kern::zeit::tage_aus_datum(j, m, t.d), t);
                     }
                     (k, Some(t)) if (K_LOESCHEN..K_LOESCHEN + ZEILEN as u32).contains(&k) => {
                         let zeile = t.oben + (k - K_LOESCHEN) as usize;
                         let tage = kern::zeit::tage_aus_datum(j, m, t.d);
                         if loeschen_vorher == Some(zeile) {
                             if let Some(&(i, _)) = am_tag(&termine, tage).get(zeile) {
-                                let weg = termine.remove(i);
-                                crate::termine::speichern(&termine);
-                                t.meldung = Some((format!("{} {}", kern::sprache::t("Deleted:", "Gelöscht:"), weg.titel), true));
-                                t.oben = t.oben.min(am_tag(&termine, tage).len().saturating_sub(ZEILEN));
+                                let weg = termine[i].clone();
+                                let gut = crate::termine::aendern(|v| {
+                                    if let Some(i) = v.iter().position(|t| *t == weg) {
+                                        v.remove(i);
+                                    }
+                                });
+                                t.meldung = Some(if gut { (format!("{} {}", kern::sprache::t("Deleted:", "Gelöscht:"), weg.titel), true) } else { (kern::sprache::t("Could not save", "Speichern fehlgeschlagen").into(), false) });
                             }
                         } else {
                             t.loeschen = Some(zeile);
@@ -468,6 +475,16 @@ pub fn programm() {
                 }
             }
             _ => {}
+        }
+        // Z172: gespeichert, hier oder in einem zweiten Kalenderfenster
+        if gelesen != stand() {
+            gelesen = stand();
+            termine = crate::termine::alle();
+            if let Some(t) = tag.as_mut() {
+                t.loeschen = None;
+                t.oben = t.oben.min(am_tag(&termine, kern::zeit::tage_aus_datum(j, m, t.d)).len().saturating_sub(ZEILEN));
+            }
+            neu_zeichnen = true;
         }
         if let Some((nj, nm)) = neu
             && (nj, nm) != (j, m)

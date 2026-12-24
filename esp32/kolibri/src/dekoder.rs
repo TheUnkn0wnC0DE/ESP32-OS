@@ -209,6 +209,25 @@ pub struct Verkleinert {
     pub teiler: u32,
 }
 
+/// Speicher für ein JPEG, um `f` verkleinert: Ebenen (n×n je Block),
+/// Ergebnis, progressiv Masken und Werte.
+fn jpeg_bedarf(w: u32, h: u32, f: u32, progressiv: bool, bloecke: u64) -> u64 {
+    let n = u64::from(8 / f);
+    let px = u64::from(w.div_ceil(f)) * u64::from(h.div_ceil(f));
+    bloecke * n * n + px * 4 + if progressiv { bloecke * (8 + 2 * n * n) } else { 0 }
+}
+
+/// JPEG aus dem Speicher, so stark verkleinert (1/2, 1/4, 1/8), wie es
+/// mindestens `min` gross bleibt, in höchstens `max_bytes` Speicher; ohne
+/// EXIF-Drehung.
+pub fn jpeg_klein(d: &[u8], min: (u32, u32), max_bytes: u64) -> Result<Rgba, Fehler> {
+    let wahl = |w: u32, h: u32, progressiv: bool, bloecke: u64| -> Option<u32> {
+        let f = [8u32, 4, 2].into_iter().find(|&f| w.div_ceil(f) >= min.0 && h.div_ceil(f) >= min.1).unwrap_or(1);
+        (jpeg_bedarf(w, h, f, progressiv, bloecke) <= max_bytes).then_some(f)
+    };
+    jpeg_strom(&mut Strom::speicher(d), &wahl, false).map(|(b, _, _)| b)
+}
+
 /// Grosses JPEG oder PNG stückweise lesen und beim Dekodieren verkleinern
 /// (Bildbetrachter, Handyfotos mit 12–48 MP): JPEG um 1/2, 1/4 oder 1/8
 /// gleich in der IDCT, PNG Zeile für Zeile um einen ganzzahligen Faktor.
@@ -222,11 +241,8 @@ pub fn verkleinert(lesen: impl FnMut(u64, &mut [u8]) -> usize, max_px: u64, max_
         (Some(0xFF), Some(0xD8)) => {
             let wahl = |w: u32, h: u32, progressiv: bool, bloecke: u64| -> Option<u32> {
                 [1u32, 2, 4, 8].into_iter().find(|&f| {
-                    let n = u64::from(8 / f);
                     let px = u64::from(w.div_ceil(f)) * u64::from(h.div_ceil(f));
-                    // Ebenen (n×n je Block), Ergebnis, progressiv Masken + Werte
-                    let bedarf = bloecke * n * n + px * 4 + if progressiv { bloecke * (8 + 2 * n * n) } else { 0 } + 2 * STROM_PUFFER as u64;
-                    px <= max_px && bedarf <= max_bytes
+                    px <= max_px && jpeg_bedarf(w, h, f, progressiv, bloecke) + 2 * STROM_PUFFER as u64 <= max_bytes
                 })
             };
             let (bild, original, teiler) = jpeg_strom(&mut s, &wahl, true)?;

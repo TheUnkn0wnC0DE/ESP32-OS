@@ -21,8 +21,8 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 
 | | Value | Evidence |
 |---|---|---|
-| OS image | 5.2 MiB (5,450,096 bytes), 87.5 % of its 5.9 MiB flash slot (Waveshare) | [release_paket_v1.3.txt](docs/nachweise/v13/release_paket_v1.3.txt) |
-| Power-on to desktop | 3.5 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt) |
+| OS image | 5.2 MiB (5,450,096 bytes) in release 1.3, 87.5 % of its 5.9 MiB flash slot; current source code 5.7 MiB, 96.3 % (Waveshare) | [release_paket_v1.3.txt](docs/nachweise/v13/release_paket_v1.3.txt), [release_paket_v1.4.txt](docs/nachweise/v14/release_paket_v1.4.txt) |
+| Power-on to desktop | 3.5 s with a microSD card, about 6.5 s without (the Waveshare waits 3 s for one) | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt), [starttest_release_v1.3.txt](docs/nachweise/v13/starttest_release_v1.3.txt) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
 | Games | Pudding Panic 55, Doom 55, Cube World 27.6, Quake 27.5 frames/s | [o4/](docs/nachweise/o4/) |
@@ -37,7 +37,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 | Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | release files starting with `guition-` and the web flasher (choose the board); or build from source ([Building](#building)) |
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (experimental, by erni4711) | 10.1" 800×1280 | 32 MB | build from source on Windows ([firmware README](esp32/firmware/README.md)); no release files, no updates over Wi-Fi |
 
-The screenshots and measurements above are from the Waveshare board.
+The measurements above are from the Waveshare board unless noted otherwise. Pictures marked as rendered on a PC come from the same code that runs on the boards.
 
 ## Quick start
 
@@ -69,15 +69,15 @@ Boards with chip revision v3.x and changes to the code: build from source, see [
 | Kernel | KolibriOS system functions in Rust, one heap per program, crash isolation with error dialog, compositor with dirty rectangles, two firmware slots with automatic rollback |
 | KolibriOS programs | Original C programs: the clayer samples unchanged, PasswordGen and TinyHashView with an adapted window layout; native box_lib, libimg, proc_lib, libini, network |
 | Desktop | Icons, taskbar with Wi-Fi signal and clock, start menu, tap, long press, swipe and pinch, on-screen keyboard (Swiss German, US; accents on hold, cursor by swiping the space bar), English and German interface, first-run wizard |
-| Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm (by weekday), timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast with hourly curve, no API key), music player (MP3, WAV), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
+| Programs | File manager (microSD and internal flash), image viewer (JPEG in hardware, PNG, GIF, BMP; phone photos up to 48 megapixels), PDF viewer, settings, notes, calculator, unit converter, paint, clock with alarm (by weekday), timer and stopwatch, calendar, weather (Open-Meteo, 5-day forecast with hourly curve, no API key), music player (MP3, WAV, Ogg, MIDI), task manager, screenshot tool, console with the KolibriOS shell (pipes, redirection) |
 | Wi-Fi 6 | Via the ESP32-C6: scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage) |
-| Games | Pudding Panic, Cube World, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs and Solitaire (in a window) |
+| Games | Pudding Panic, Cube World, Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs, Solitaire and Chess (in a window) |
 | Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board from 0.9 to 1.0 ([u1_update.txt](docs/nachweise/u1/u1_update.txt)) |
 
-### New since 1.3
+### New in 1.4
 
-In the source code, not in a release yet ([Building](#building)).
+In the source code, not in a release yet ([Building](#building)). Most of this needs the style *Liquid Glass* or *Plain* (Settings > Personalise); the default style *KolibriOS* stays as it was. All details are in the [changelog](CHANGELOG.md).
 
 - **New look, your choice:** *Liquid Glass* (clear glass panels over the wallpaper, smooth fonts), *Plain*, or *KolibriOS* as before (the default); light or dark, accent colours (or automatic, matching the wallpaper), wallpapers, seven icon sets and animations in Settings > Personalise
 
@@ -105,12 +105,10 @@ In the source code, not in a release yet ([Building](#building)).
 - **Music** with title, artist and cover, a bar to skip within a track, and a widget for the desktop
 - **Notes** that save themselves, with the first words of every note in the list
 - **Search** for programs, settings, notes, appointments and files, and it calculates too
-- **Files over Wi-Fi** also creates folders in the browser, and renames and deletes (into the recycle bin) once you allow it on the device
-- **Room temperature** and humidity in Weather, with an SHT3x sensor on the I²C pins; free memory in the taskbar as an option (both ideas by erni4711)
+- **Files over Wi-Fi** also creates folders in the browser, and renames and deletes (into the recycle bin if the card has a folder `ESP32-OS`) once you allow it on the device
+- **Room temperature** and humidity in Weather, with an SHT3x sensor on the I²C pins (not tried with a real sensor yet); free memory in the taskbar as an option (both ideas by erni4711)
 
 ### New in 1.3
-
-All details are in the [changelog](CHANGELOG.md).
 
 - **Remote control:** a browser on a PC or phone in the same Wi-Fi shows the screen and controls the device with mouse, finger and keyboard (random key in the address, QR code; not encrypted, so for your own Wi-Fi only)
 - **Files over Wi-Fi:** upload to and download from the microSD card in the browser, with progress and QR code

@@ -177,6 +177,28 @@ fn sperrbildschirm_per_touch() {
     f.tippen(sperre::knopf_mitte(sperre::STOPP));
     bis(|| desktop::uhr::KLINGELN.load(Relaxed) == 0, "Wecker gestoppt");
     assert!(gesperrt(), "Stopp entsperrt nicht");
+    // Z172: Danach ist es still – die Uhr merkt, dass hier gestoppt wurde
+    let toene = || {
+        std::thread::sleep(Duration::from_millis(400));
+        desktop::konfig::SIGNAL.store(0, Relaxed);
+        std::thread::sleep(Duration::from_millis(2500));
+        desktop::konfig::SIGNAL.load(Relaxed)
+    };
+    assert_eq!(toene(), 0, "nach Stopp still");
+    desktop::uhr::KLINGELN.store(1, Relaxed);
+    assert!(toene() > 0, "klingelt");
+    f.tippen(sperre::knopf_mitte(sperre::SCHLUMMERN));
+    bis(|| desktop::uhr::KLINGELN.load(Relaxed) == 0, "schlummert");
+    assert!(desktop::uhr::SCHLUMMER.swap(0, Relaxed) > 0);
+    assert_eq!(toene(), 0, "beim Schlummern still");
+    // ein Timer lässt sich nicht verschieben: nur „Stopp“, breiter
+    desktop::uhr::KLINGELN.store(2, Relaxed);
+    assert!(toene() > 0, "Timer klingelt");
+    foto("z172_timer");
+    let (x, y) = sperre::knopf_mitte(sperre::STOPP);
+    f.tippen((x + 100, y));
+    bis(|| desktop::uhr::KLINGELN.load(Relaxed) == 0, "Timer gestoppt");
+    assert_eq!(toene(), 0, "Timer still");
     f.wischen_hoch(320, 300, 120);
     bis(frei, "entsperrt nach dem Wecker");
     for titel in ["Clock", "Number Slide"] {

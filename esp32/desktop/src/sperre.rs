@@ -198,8 +198,12 @@ fn entsperren_lage(w: i32, h: i32) -> Lage {
     (mitte_x(w) - 110, h - 98, 220, 50)
 }
 
-/// Stopp und Schlummern nebeneinander, an der Stelle der Zustandskapsel.
+/// Stopp und Schlummern nebeneinander, an der Stelle der Zustandskapsel; ein
+/// Timer lässt sich nur stoppen.
 fn klingel_lage(w: i32, id: u32) -> Lage {
+    if !wecker_klingelt() {
+        return (mitte_x(w) - 130, 194, 260, 56);
+    }
     (mitte_x(w) + if id == K_STOPP { -196 } else { 8 }, 194, 188, 56)
 }
 
@@ -217,6 +221,11 @@ fn medien_taste(w: i32, i: i32) -> Lage {
 /// Wecker oder Timer klingelt gerade.
 pub(crate) fn klingelt() -> bool {
     crate::uhr::KLINGELN.load(Relaxed) != 0
+}
+
+/// Der Wecker klingelt (kein Timer): nur er lässt sich verschieben.
+pub(crate) fn wecker_klingelt() -> bool {
+    crate::uhr::KLINGELN.load(Relaxed) == 1
 }
 
 pub const ENTSPERREN: u32 = K_ENTSPERREN;
@@ -548,7 +557,8 @@ fn wach_zeichnen(z: &mut Zeichner<'_>, w: i32, h: i32, k: Option<&Kulisse>, (zei
         }
     }
     if klingelt() {
-        for (id, text) in [(K_STOPP, t("Stop", "Stoppen")), (K_SCHLUMMERN, t("Snooze", "Schlummern"))] {
+        let schlummern = wecker_klingelt().then_some((K_SCHLUMMERN, t("Snooze", "Schlummern")));
+        for (id, text) in [(K_STOPP, t("Stop", "Stoppen"))].into_iter().chain(schlummern) {
             let l = klingel_lage(w, id);
             if id == K_STOPP {
                 ui::z_schleier(z, l, l.3 / 2, (0xD8453E, 256));
@@ -678,7 +688,7 @@ pub fn programm() {
     crate::fotorahmen::gleich_weiter();
     // Musik und Radio nur auf dem wachen Schirm und in den neuen Stilen
     let medien = || if SCHONER.load(Relaxed) || kern::thema::oldschool() { None } else { crate::insel::medien() };
-    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), false, foto(), medien());
+    let mut zuletzt = (crate::widgets::stand(), SCHONER.load(Relaxed), (klingelt(), wecker_klingelt()), false, foto(), medien());
     sys::debug_text("Sperre: gesperrt");
     loop {
         let ereignis = sys::warte_ereignis_max(if zuletzt.5.is_some() { 25 } else { 100 });
@@ -690,7 +700,7 @@ pub fn programm() {
                     z.warten_bis = None;
                     z.meldung = None;
                 }
-                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), klingelt(), z.warten_bis.is_some(), foto(), medien());
+                let jetzt = (crate::widgets::stand(), SCHONER.load(Relaxed), (klingelt(), wecker_klingelt()), z.warten_bis.is_some(), foto(), medien());
                 if jetzt != zuletzt {
                     // aufgeweckt: Ziffernfeld neu, alte Eingabe weg
                     if zuletzt.1 && !jetzt.1 {
@@ -726,7 +736,10 @@ pub fn programm() {
                         false
                     }
                     K_SCHLUMMERN => {
-                        crate::uhr::schlummern();
+                        if !crate::uhr::schlummern() {
+                            // inzwischen klingelt der Timer
+                            crate::uhr::KLINGELN.store(0, Relaxed);
+                        }
                         sys::debug_text("Sperre: Wecker schlummert");
                         false
                     }

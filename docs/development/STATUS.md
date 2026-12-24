@@ -9,6 +9,17 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 24.12. abends – neues Ziel „Höchstleistung“ (H1–H8 im PLAN), 1.4 bereit
+
+- Neues Ziel des Nutzers: beide Boards so flüssig, schnell und schön wie ein
+  Gerät von Apple. Native Auflösung, höchste Bildrate, kein Aussetzer. Volle
+  Fassung lokal in `.claude/ziel.local.md`. **Kein Release** (steht im Ziel):
+  1.4 ist gebaut und geprüft, bleibt aber unveröffentlicht.
+- Vorher sieben Fehler aus der unabhängigen Prüfung behoben (Z172).
+- Beide Boards gesichert (`sicherung/waveshare_20261224d`, `guition_20261224a`).
+- Entscheidung: zuerst messen (H1–H3), dann der Umbau auf native Auflösung
+  (H4), weil Bildrate und Touch davon abhängen.
+
 ## 24.12. – UI-Feinschliff (Z166–Z171), Pull Requests beantwortet
 
 - Alle Programme nebeneinander angesehen, hell und dunkel, Englisch und
@@ -18,6 +29,10 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   (Z169), die Eingabezeile der Konsole bleibt über der Tastatur (Z170).
 - Die Tastatur steht in der Konsole beim Tippen still. Der Affentest fand
   einen Abbruch beim Beenden mitten in einem Dialog, nur am PC (Z171).
+- Volle Testreihe grün (1195 Tests), auf GitHub. Beide Boards haben diesen
+  Stand und starten ohne Fehler, Waveshare vorher gesichert.
+- Offen beim Nutzer: Release 1.4 (Entwurf liegt bereit), Meldung zum
+  Cookie-Fix. Offen bei erni4711: Antworten auf #7, #8, #12, #14.
 - Mit OK des Nutzers gepostet: Antworten auf #6 bis #14; geschlossen sind #6,
   #9, #10, #11 und #13. Offen bleiben #7 (kleinerer Pull Request erbeten), #8
   (Frage, ob „Dateien über WLAN“ genügt), #12 und #14 (nicht in die Releases,

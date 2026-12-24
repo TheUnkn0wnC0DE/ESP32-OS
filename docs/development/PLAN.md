@@ -5899,6 +5899,64 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   wiederholt), drei Boards gebaut (5 983 808 von 6 094 848 Byte am Guition),
   Szenen `c_programme` und `konsole` am Guition: 8 Bilder, 0 Abstürze.
 
+## Prüfung von 1.4 (24.12.; auf Wunsch des Nutzers vorerst kein Release)
+
+- [x] **Z172 Prüfung vor dem Release:** Fünf unabhängige Prüfer lasen den
+  Unterschied zu 1.3 (Update und Einstellungen, Kern, Netz und fremde Dateien,
+  Daten und Sperre, Texte), ein zweiter Durchgang zweifelte jeden Befund an.
+  Behoben:
+  - Stopp und Schlummern auf dem Sperrbild liessen die Uhr weiter klingeln,
+    bis zu eine Minute; für einen Timer stand dort „Schlummern“, das nichts
+    tat (jetzt nur ein breites „Stoppen“). Test `sperre`, vorher rot.
+  - Zwei Kalenderfenster überschrieben sich gegenseitig die Termine; jetzt
+    liest der Kalender vor jeder Änderung frisch und zeigt fremde sofort. Ein
+    Lesefehler überschreibt die Datei nicht mehr. Test `termine`.
+  - Die eingebettete Vorschau mancher Handyfotos (512 × 384) sprengte den
+    Speicher von „Dateien“; sie wird jetzt schon beim Dekodieren verkleinert.
+    Test `dateien_vorschau`, vorher rot.
+  - „Dateien über WLAN“ baute die Seite am Stück; ab etwa 350 Dateien mit
+    erlaubtem Löschen endete das Programm. Jetzt geht sie in Stücken hinaus.
+    Test mit 1500 Dateien in `dateiserver_aendern`, vorher rot.
+  - Titel in einer Schrift, die fehlt (Japanisch …), standen leer in der
+    Musikliste; jetzt steht der Dateiname da.
+  - Fehlte beim Wechsel aus „KolibriOS“ der Speicher für die glatte Schrift,
+    startete das Gerät neu; jetzt zeichnet bis dahin die alte Schrift.
+  - Texte: Hinweis, dass das meiste Neue „Liquid Glass“ oder „Schlicht“
+    braucht; Papierkorb nur mit Ordner `ESP32-OS`; was nur am PC geprüft ist.
+  Bekannt und selten: Zwei Fenster von Radio, Nachrichten, Wake-on-LAN oder
+  WLAN-Karte (nur über „Neues Fenster“) speichern ihre Liste noch jeweils
+  ganz; das zuletzt gespeicherte gilt.
+  Nachweis: volle Testreihe, 1197 Tests grün (das Bild des Info-Fensters mit
+  der neuen Versionsnummer danach erneuert und wiederholt); Release-Dateien
+  beider Boards gebaut und geprüft (`docs/nachweise/v14/`), Update 1.3 → 1.4
+  über WLAN am Guition, bitgleich. Der Text für das Release liegt lokal.
+
+## Höchstleistung (Ziel des Nutzers vom 24.12. abends)
+
+Beide Boards fühlen sich an wie ein High-End-Gerät: alles in der nativen
+Auflösung des Displays gezeichnet, höchste Bildrate des Displays, kein
+ausgelassenes Bild, Reaktion auf eine Berührung in zwei Bildern. Kein Release,
+keine C6-Firmware, keine eFuses; weder Auflösung, Funktionen, Effekte noch
+Tests kürzen. Reihenfolge: messen, suchen, beheben, nachprüfen.
+
+- [ ] **H1 Displays:** native Auflösung und höchste erlaubte Bildrate je
+  Board aus Datenblatt, Treiber und Pixeltakt; am echten Bildwechsel messen.
+- [ ] **H2 Messwerkzeug:** je Ablauf Zahl der Bilder, ausgelassene Bilder,
+  längste Bildzeit, Verzögerung vom Touch bis zum Bild; abschaltbar.
+- [ ] **H3 Ausgangswerte** beider Boards: alle Programme öffnen, scrollen,
+  schliessen; Start, Speicher; auch unter Last (Download, Browser).
+- [ ] **H4 Native Auflösung:** Heute zeichnet der Kern 640 × 360 Punkte und
+  rechnet das Bild auf 1280 × 720 (Waveshare) bzw. 800 × 480 (Guition) hoch.
+  Künftig zeichnet er jeden Punkt des Displays selbst: Glas, Schrift,
+  Symbole, Bilder, auch während Animationen.
+- [ ] **H5 Bildrate:** jedes Bild rechtzeitig fertig, kein Tearing.
+- [ ] **H6 Berührung:** sichtbare Reaktion nach höchstens zwei Bildern;
+  Inhalte kleben am Finger, jede Animation lässt sich unterbrechen.
+- [ ] **H7 Durchgang** durch jedes Programm und jede Einstellung (Abstände,
+  Schrift, Farben, Texte, Ladezustände, Fehlermeldungen); Funde hier darunter.
+- [ ] **H8 Abschluss:** Tabelle vorher/nachher, Bilder aller Bildschirme beider
+  Boards, zwei Suchrunden ohne Fund, Dauerlauf, Daten auf beiden Boards da.
+
 ## Abweichungen
 
 - **Z70 QR-Code noch nicht mit einem Handy gescannt** (21.12.): geprüft

@@ -247,7 +247,9 @@ progress{display:none;width:100%;height:8px;margin:14px 0 8px;border:0;border-ra
 /// Liste eines Ordners als Seite. `werkzeuge/board/dateiserver_pruefen.py`
 /// liest die Zeilen der Dateien (`<a href="f?p=…">…</a><span class=g>…`).
 /// Z164: `aendern` = mit Knöpfen zum Umbenennen und Löschen.
-fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag], aendern: bool) -> String {
+/// Z172: `aus` bekommt die Seite in Stücken; die Liste eines Kameraordners
+/// passt nicht am Stück in den Speicher des Programms.
+fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag], aendern: bool, aus: &mut dyn FnMut(&str) -> bool) -> bool {
     use crate::dateimanager::{beruehrt, papierkorb_von};
     let rel = rel.trim_matches('/');
     let mut s = format!(
@@ -281,6 +283,12 @@ fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag], aendern: bool) -
             }
         }
         s.push_str("</li>");
+        if s.len() > 8 * 1024 {
+            if !aus(&s) {
+                return false;
+            }
+            s.clear();
+        }
     }
     if eintraege.is_empty() {
         s.push_str(&format!("<li>{}</li>", t("(empty folder)", "(leerer Ordner)")));
@@ -322,7 +330,7 @@ function weg(k){{const a=v(k);if(confirm(a+'\\n\\n'+{}))tu('l',p(a))}}",
         ));
     }
     s.push_str("</script></body></html>");
-    s
+    aus(&s)
 }
 
 fn json_text(s: &str) -> String {
@@ -601,7 +609,11 @@ fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
                 return;
             };
             match crate::dateimanager::lesen(&voll) {
-                Ok(e) => antwort(s, "200 OK", "text/html; charset=utf-8", seite(&rel, &e, z.aendern).as_bytes()),
+                Ok(e) => {
+                    // ohne Länge: Die Seite endet mit der Verbindung
+                    let kopf = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n";
+                    let _ = s.schreiben(kopf.as_bytes()) && seite(&rel, &e, z.aendern, &mut |stueck| s.schreiben(stueck.as_bytes()));
+                }
                 Err(_) => antwort(s, "404 Not Found", "text/plain; charset=utf-8", t("Folder not found (SD card inserted?)", "Ordner nicht gefunden (SD-Karte drin?)").as_bytes()),
             }
         }

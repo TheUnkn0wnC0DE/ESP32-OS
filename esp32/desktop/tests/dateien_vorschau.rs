@@ -77,6 +77,9 @@ fn vorschau_in_der_liste() {
     for i in 0..20 {
         std::fs::write(fotos.join(format!("bild{i:02}.png")), bild(farbe(i))).unwrap();
     }
+    // Z172: Handyfoto (blau) mit einer grossen Vorschau im Kopf (512 × 384, rot)
+    std::fs::create_dir_all(sd.join("Handy")).unwrap();
+    std::fs::write(sd.join("Handy/foto.jpg"), include_bytes!("daten/exif_512.jpg")).unwrap();
     std::fs::write(fotos.join("x_kaputt.jpg"), b"\xff\xd8\xff\xe0kaputt").unwrap();
     std::fs::write(fotos.join("y_notiz.txt"), "Hallo").unwrap();
     // Musik mit Cover (ID3v2.3, PNG) und ohne
@@ -134,6 +137,18 @@ fn vorschau_in_der_liste() {
         kern::beende(p.pid);
     }
     bis(|| !kern::liste().iter().any(|p| p.name == "bildbetrachter"), "Bild zu");
+
+    // Z172: Eine grosse Vorschau im Kopf der Datei braucht nicht mehr Speicher,
+    // als das Programm hat (sonst endete „Dateien“ mit „Speicher voll“)
+    tippen(knopf_mitte("dateimanager", K_HOCH).unwrap());
+    bis(|| desktop::dateimanager::pfad_zuletzt() == "/sd0/1", "oben");
+    tippen(zeile(1).unwrap());
+    bis(|| desktop::dateimanager::pfad_zuletzt() == "/sd0/1/Handy", "Ordner des Handys");
+    bis(|| farbe_von(0).is_some_and(|c| nah(c, 0xE0_30_40)), "Vorschau aus dem Kopf");
+    tippen(knopf_mitte("dateimanager", K_HOCH).unwrap());
+    bis(|| desktop::dateimanager::pfad_zuletzt() == "/sd0/1", "oben");
+    tippen(zeile(0).unwrap());
+    bis(|| desktop::dateimanager::pfad_zuletzt() == "/sd0/1/Fotos" && farbe_von(2).is_some_and(|c| nah(c, farbe(2))), "wieder bei den Fotos");
 
     // im Stil „KolibriOS“ wie früher das Symbol
     desktop::konfig::stil_setzen(kern::thema::OLDSCHOOL);

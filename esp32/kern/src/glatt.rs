@@ -28,11 +28,28 @@ struct Kopf {
     ascii: [u16; 96],
 }
 
-static DATEN: OnceLock<Option<Schriften>> = OnceLock::new();
+static DATEN: OnceLock<Schriften> = OnceLock::new();
 
+/// None, solange der Speicher dafür fehlt (dann zeichnet die alte Schrift) –
+/// der nächste Text versucht es wieder.
 fn daten() -> Option<&'static Schriften> {
-    // `kern_abschnitt`: die Daten überleben das Programm, das zuerst zeichnet
-    DATEN.get_or_init(|| crate::prozess::kern_abschnitt(|| lesen(crate::packen::eingebaut(include_bytes!("../daten/schrift/glatt.z"))?))).as_ref()
+    if DATEN.get().is_none() {
+        // `kern_abschnitt`: die Daten überleben das Programm, das zuerst zeichnet
+        crate::prozess::kern_abschnitt(|| {
+            if DATEN.get().is_none()
+                && let Some(s) = crate::packen::eingebaut(include_bytes!("../daten/schrift/glatt.z")).and_then(lesen)
+            {
+                let _ = DATEN.set(s);
+            }
+        });
+    }
+    DATEN.get()
+}
+
+/// Z172: Schrift schon jetzt entpacken, solange Platz ist (vor dem Wechsel
+/// in einen Stil, der sie braucht).
+pub fn laden() -> bool {
+    daten().is_some()
 }
 
 /// Beim Start schon entpacken (sonst beim ersten Text, am Board spürbar).

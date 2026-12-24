@@ -100,13 +100,31 @@ pub fn text(v: &[Termin]) -> String {
 
 /// Alle Termine aus der Datei.
 pub fn alle() -> Vec<Termin> {
+    laden().unwrap_or_default()
+}
+
+/// Z172: wie [`alle`]; `None`, wenn es die Datei gibt, sie sich aber nicht
+/// lesen lässt – wer dann speichert, verlöre alle Termine.
+pub fn laden() -> Option<Vec<Termin>> {
     let mut d = vec![0u8; 64 * 1024];
     let (c, n) = kern::datei::lesen(DATEI, 0, &mut d);
+    if c == kern::datei::NICHT_GEFUNDEN {
+        return Some(Vec::new());
+    }
     if c != kern::datei::OK && c != kern::datei::EOF {
-        return Vec::new();
+        return None;
     }
     d.truncate(n as usize);
-    lesen_text(&String::from_utf8_lossy(&d))
+    Some(lesen_text(&String::from_utf8_lossy(&d)))
+}
+
+/// Z172: Frisch lesen, ändern, speichern: Ein zweites Kalenderfenster kann
+/// inzwischen etwas gespeichert haben.
+pub fn aendern(f: impl FnOnce(&mut Vec<Termin>)) -> bool {
+    laden().is_some_and(|mut v| {
+        f(&mut v);
+        speichern(&v)
+    })
 }
 
 /// Z80: nächster Termin aus der sortierten Liste für die lokale Minute `jetzt`

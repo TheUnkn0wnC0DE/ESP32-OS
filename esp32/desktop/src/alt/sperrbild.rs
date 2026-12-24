@@ -22,6 +22,7 @@ pub fn lage(w: i32, h: i32, id: u32) -> Lage {
     match id {
         K_ENTSPERREN => (w / 2 - 140, h - 96, 280, 56),
         // Stopp und Schlummern nebeneinander über der Uhr
+        K_STOPP if !wecker_klingelt() => (w / 2 - 130, 8, 260, 48),
         K_STOPP => (w / 2 - 196, 8, 188, 48),
         K_SCHLUMMERN => (w / 2 + 8, 8, 188, 48),
         K_LOESCHEN => feld(0, 3),
@@ -359,8 +360,11 @@ pub(crate) fn zeichnen(z: &Zustand, (w, h): (i32, i32), aod: bool, s: &Stand, ze
     // klingelt Wecker oder Timer (die Uhr liegt unter der Sperre)
     if klingelt() && !aod {
         pillen_knopf(&mut p, lage(w, h, K_STOPP), (0xD04848, 240), t("Stop alarm", "Stoppen"), 0xFFFFFF, 2);
-        pillen_knopf(&mut p, lage(w, h, K_SCHLUMMERN), (0xFFFFFF, 46), t("Snooze", "Schlummern"), 0xFFFFFF, 2);
-        knoepfe.extend([K_STOPP, K_SCHLUMMERN]);
+        knoepfe.push(K_STOPP);
+        if wecker_klingelt() {
+            pillen_knopf(&mut p, lage(w, h, K_SCHLUMMERN), (0xFFFFFF, 46), t("Snooze", "Schlummern"), 0xFFFFFF, 2);
+            knoepfe.push(K_SCHLUMMERN);
+        }
     }
     sys::neuzeichnen(1);
     sys::fenster((w - 1) as u32, (h - 1) as u32, 0x41_000000, 0, None);

@@ -409,6 +409,37 @@ pub fn aus_dateiname(name: &str) -> (String, String) {
     }
 }
 
+/// Zum Anzeigen. Leer, wenn die Schrift die meisten Zeichen nicht kennt
+/// (Japanisch, Arabisch …): Es blieben nur Lücken.
+fn lesbar(s: &str) -> String {
+    let zeichen = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let aus = crate::rss::darstellbar(s);
+    if zeichen(&aus) * 2 < zeichen(s) { String::new() } else { aus.split_whitespace().collect::<Vec<_>>().join(" ") }
+}
+
+/// Z172: Titel und Interpret aus dem Dateinamen, zum Anzeigen – ein Titel
+/// steht immer da.
+fn aus_dateiname_lesbar(name: &str) -> Zeile {
+    let (titel, kuenstler) = aus_dateiname(name);
+    let titel = [lesbar(&titel), crate::rss::darstellbar(name).trim().to_string()].into_iter().find(|t| !t.is_empty());
+    (titel.unwrap_or_else(|| kern::sprache::t("Unknown title", "Unbekannter Titel").into()), lesbar(&kuenstler))
+}
+
+/// Was in der Datei steht, zum Anzeigen; was fehlt, kommt aus dem Namen.
+fn ergaenzt(mut a: Angaben, name: &str) -> Angaben {
+    for s in [&mut a.titel, &mut a.kuenstler, &mut a.album] {
+        *s = lesbar(s);
+    }
+    if a.titel.is_empty() {
+        let (titel, kuenstler) = aus_dateiname_lesbar(name);
+        a.titel = titel;
+        if a.kuenstler.is_empty() {
+            a.kuenstler = kuenstler;
+        }
+    }
+    a
+}
+
 /// Angaben der Datei `pfad`, zum Anzeigen; was fehlt, kommt aus dem Namen.
 pub fn lesen(pfad: &str, name: &str, bild: bool) -> Angaben {
     let mut info = [0u8; 40];
@@ -433,17 +464,7 @@ pub fn lesen(pfad: &str, name: &str, bild: bool) -> Angaben {
         };
         a = angaben(&mut { gepuffert }, groesse, bild);
     }
-    if a.titel.is_empty() {
-        let (titel, kuenstler) = aus_dateiname(name);
-        a.titel = titel;
-        if a.kuenstler.is_empty() {
-            a.kuenstler = kuenstler;
-        }
-    }
-    for s in [&mut a.titel, &mut a.kuenstler, &mut a.album] {
-        *s = crate::rss::darstellbar(s);
-    }
-    a
+    ergaenzt(a, name)
 }
 
 pub(crate) fn aus_datei(pfad: &str, ab: u64, puf: &mut [u8]) -> usize {
@@ -475,10 +496,7 @@ pub struct Listenleser {
 impl Listenleser {
     /// Bekannt, oder bis dahin aus dem Dateinamen.
     pub fn zeile(&self, i: usize, name: &str) -> Zeile {
-        self.zeilen.get(i).and_then(|z| z.0.clone()).unwrap_or_else(|| {
-            let (titel, kuenstler) = aus_dateiname(name);
-            (crate::rss::darstellbar(&titel), crate::rss::darstellbar(&kuenstler))
-        })
+        self.zeilen.get(i).and_then(|z| z.0.clone()).unwrap_or_else(|| aus_dateiname_lesbar(name))
     }
 
     /// Diese Zeilen sind zu sehen: lesen, was noch fehlt; was inzwischen
@@ -890,6 +908,21 @@ mod tests {
             format!("{t}|{k}")
         };
         assert_eq!([n("Band - Lied"), n("07 - Band - Lied - live"), n("07 - Lied"), n("Testton 1"), n(" - ")], ["Lied|Band", "Lied - live|Band", "Lied|", "Testton 1|", " - |"]);
+    }
+
+    /// Z172: Kennt die Schrift die Zeichen nicht, steht der Dateiname da.
+    #[test]
+    fn fremde_schrift() {
+        let f = |titel: &str, kuenstler: &str, name: &str| {
+            let a = ergaenzt(Angaben { titel: titel.into(), kuenstler: kuenstler.into(), ..Default::default() }, name);
+            format!("{}|{}", a.titel, a.kuenstler)
+        };
+        assert_eq!(f("夜に駆ける", "YOASOBI", "01 - Yoru ni Kakeru"), "Yoru ni Kakeru|YOASOBI");
+        assert_eq!(f("夜に駆ける 2", "", "Band - Lied"), "Lied|Band");
+        assert_eq!(f("夜に駆ける", "", "03 夜に駆ける"), "03|");
+        assert_eq!(f("夜に駆ける", "", "夜に駆ける"), "Unknown title|");
+        // einzelne unbekannte Zeichen stören nicht
+        assert_eq!(f("Lied ♥ Zwei", "Bänd", "x"), "Lied Zwei|Bänd");
     }
 
     /// Kaputte Dateien: kein Absturz, keine Endlosschleife.

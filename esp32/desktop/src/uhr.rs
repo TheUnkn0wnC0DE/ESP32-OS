@@ -921,6 +921,10 @@ pub fn programm() {
         TIMER_LAEUFT.store(z.timer.ende_ns.is_some(), Relaxed);
         // Klingeln beginnt (Timer oder Wecker aus der Taskleiste)
         let k = KLINGELN.load(Relaxed);
+        // Z172: auf dem Sperrbild gestoppt oder verschoben: hier auch still
+        if k == 0 && z.klingeln_seit.take().is_some() {
+            zeichnen(&mut z);
+        }
         if k != 0 && z.klingeln_seit.is_none() {
             z.klingeln_seit = Some(jetzt);
             z.letzter_ton = 0;

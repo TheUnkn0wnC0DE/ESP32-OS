@@ -22,7 +22,7 @@ pub const MODUS_SCHLUESSEL: &str = "esp32os_modus";
 pub const LEISTE_H: i32 = 48;
 /// Name des Systems (Startbild, Info, Taskleiste).
 pub const NAME: &str = "ESP32-OS";
-pub const VERSION: &str = "1.3";
+pub const VERSION: &str = "1.4";
 
 /// Name, unter dem sich das System im jetzigen Stil zeigt: Das Aussehen von
 /// KolibriOS trägt dessen Namen und den Kolibri, die übrigen „ESP32-OS“.

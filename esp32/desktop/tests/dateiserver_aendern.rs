@@ -56,6 +56,11 @@ fn anlegen_umbenennen_loeschen() {
         let n = if cfg!(windows) { n.replace(['"', '<', '>'], "'") } else { n.to_string() };
         std::fs::write(sd.join(n), "Inhalt").unwrap();
     }
+    // Z172: ein Ordner, wie ihn eine Kamera füllt
+    std::fs::create_dir_all(sd.join("Viele")).unwrap();
+    for i in 0..1500 {
+        std::fs::write(sd.join(format!("Viele/IMG_20261224_{i:06}.jpg")), "x").unwrap();
+    }
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
@@ -106,6 +111,9 @@ fn anlegen_umbenennen_loeschen() {
     tippen(schalter());
     bis(|| seite("").contains("weg(this)"), "erlaubt");
     foto("z164_an");
+    // Z172: die ganze Liste, auch wenn sie nicht in den Speicher des Programms passt
+    let s = seite("Viele");
+    assert_eq!((s.matches("weg(this)").count(), s.ends_with("</html>")), (1500, true), "{} Byte", s.len());
     let s = seite("");
     assert!(s.contains("data-n=\"a.txt\"") && s.contains("recycle bin"), "{s}");
     if let Ok(ziel) = std::env::var("Z164_SEITE") {

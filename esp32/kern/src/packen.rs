@@ -76,11 +76,12 @@ const ABSTAND: [(u16, u8); 30] = [
     (4097, 11), (6145, 11), (8193, 12), (12289, 12), (16385, 13), (24577, 13),
 ];
 
-/// Entpackt `d`; `n` = Grösse des Ergebnisses. None bei Schäden oder wenn die
-/// Grösse nicht stimmt.
+/// Entpackt `d`; `n` = Grösse des Ergebnisses. None bei Schäden, wenn die
+/// Grösse nicht stimmt oder der Speicher dafür fehlt.
 pub fn entpacken(d: &[u8], n: usize) -> Option<Vec<u8>> {
     let mut b = Bits { d, pos: 0, puffer: 0, n: 0 };
-    let mut aus: Vec<u8> = Vec::with_capacity(n);
+    let mut aus: Vec<u8> = Vec::new();
+    aus.try_reserve_exact(n).ok()?;
     loop {
         let letzter = b.lesen(1)? == 1;
         match b.lesen(2)? {
@@ -161,6 +162,8 @@ mod tests {
         assert_eq!(entpacken(&[0x4B, 0x4C, 0x4A, 0x4E, 0x04, 0x23, 0x00], 9).as_deref(), Some(&b"abcabcabc"[..]));
         assert!(entpacken(&[0x4B, 0x4C], 9).is_none());
         assert!(entpacken(&[], 0).is_none());
+        // Z172: zu wenig Speicher ist kein Absturz
+        assert!(entpacken(&[0x4B, 0x4C, 0x4A, 0x4E, 0x04, 0x23, 0x00], isize::MAX as usize).is_none());
         // dynamischer Baum: die Schriftdatei
         let d = eingebaut(include_bytes!("../daten/schrift/glatt.z")).unwrap();
         assert_eq!(&d[..4], b"GLAT");
