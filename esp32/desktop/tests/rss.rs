@@ -230,6 +230,11 @@ fn nachrichten_per_touch() {
     bis(|| rss::zuletzt().starts_with("Feed 1, Meldungen 0,"), "SRF gewählt");
     bis(|| rss::meldung().contains("HTTP 404"), "Fehler angezeigt");
     foto("z59_fehler");
+    // die Meldung folgt der Sprache, ohne dass neu geladen wird
+    desktop::konfig::sprache_setzen(kern::sprache::Sprache::Deutsch);
+    bis(|| rss::meldung() == "Feed nicht erreichbar (HTTP 404)", "Meldung auf Deutsch");
+    desktop::konfig::sprache_setzen(kern::sprache::Sprache::Englisch);
+    bis(|| rss::meldung() == "Feed not available (HTTP 404)", "Meldung wieder auf Englisch");
     let vorher = VERSUCHE_SRF.load(Relaxed);
     f.tippen(knopf(rss::K_LADEN));
     bis(|| VERSUCHE_SRF.load(Relaxed) == vorher + 1 && rss::meldung().contains("HTTP 404"), "noch einmal versucht");

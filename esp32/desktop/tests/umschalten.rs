@@ -34,9 +34,8 @@ fn titel(pid: u32) -> Option<String> {
     alt
 }
 
-/// Neue Karten, Zahlen und Futter bei jedem Start, laufende Sekunden, oder die
-/// Meldung vom letzten Laden (sie bleibt in der Sprache von damals).
-const ANDERS: &[&str] = &["zahlenschieber", "sudoku", "schlange", "solitaer", "uhr", "rss", "wlananalyse"];
+/// Neue Karten, Zahlen und Futter bei jedem Start, laufende Sekunden.
+const ANDERS: &[&str] = &["zahlenschieber", "sudoku", "schlange", "solitaer", "uhr"];
 
 /// Bildpunkte über der Taskleiste, die deutlich anders sind.
 fn unterschied(a: &[u32], b: &[u32]) -> usize {

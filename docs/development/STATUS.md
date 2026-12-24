@@ -20,6 +20,11 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
   Z164), darunter der Papierkorb der Karte, der von aussen noch zu füllen war.
 - **Testreihe zu Z157–Z164:** 1188 Tests, FEHLER=0; alle drei Boards gebaut
   (LCD-X 5 968 752 B, Waveshare 5 984 736 B, Guition 5 976 096 B).
+- Beide Boards laufen mit diesem Stand (Waveshare gesichert nach
+  `sicherung/waveshare_20261224a`, Einstellungen und WLAN erhalten). Am
+  Guition geprüft: Speicheranzeige, Tipp darauf, „Dateien über WLAN“ ohne
+  Karte; 0 Abstürze. Dabei gefunden: der Task-Manager nannte zu wenig freien
+  Speicher (Z165).
 - Offen beim Nutzer: Antworten posten, #12 (Programme von der SD-Karte) und
   #14 (Update über ESPHome). Empfehlung: beides nicht in die Releases.
 

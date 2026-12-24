@@ -5804,7 +5804,7 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Nachweis: `tests/umschalten.rs` vergleicht jedes Programm nach dem Wechsel
   von Sprache, Design, Akzentfarbe und Symbolen mit einem frisch geöffneten
   (beides vorher rot). Offen: Die Meldung vom letzten Laden in Nachrichten
-  und WLAN-Analyse bleibt bis zum nächsten Laden in der alten Sprache.
+  und WLAN-Analyse bleibt bis zum nächsten Laden in der alten Sprache (behoben mit Z165).
 - [x] **Z160 Warnungen im dunklen Stil „KolibriOS“ lesbar:** „Nicht
   gespeichert“ stand dunkelrot auf Dunkelgrau (Kontrast 2,5); jetzt hellrot
   (6,3). Sonst ist der Stil unverändert.
@@ -5842,6 +5842,12 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   trug die Kennung des ersten (jetzt `esp32os-lcd-x`); das Quellen-Skript
   brach mit Entwicklermodus an einem Link im Link ab; die Schnelleinstellungen
   blieben offen, wenn man auf den rechten Teil der Speicheranzeige tippte.
+- [x] **Z165 Freier Speicher überall gleich:** Am Guition stand in der
+  Taskleiste „15 MB free“ und daneben im Task-Manager „PSRAM free: 1.3 MB“:
+  Er zählte den Pool der Programme nicht mit. Dazu folgen die Meldungen in
+  den Nachrichten und im WLAN-Analyzer jetzt einem Sprachwechsel. Nachweis:
+  Tests vorher rot, jetzt grün (`taskmanager_speicher`, `rss`; `umschalten`
+  prüft beide Programme mit).
 
 ## Abweichungen
 

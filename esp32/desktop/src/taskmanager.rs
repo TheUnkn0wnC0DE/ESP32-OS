@@ -168,7 +168,8 @@ fn speicher_text(p: &kern::ProzessInfo) -> String {
     format!("{} / {}", kb(p.heap_belegt), kb(p.heap_groesse))
 }
 
-fn summen(v: &[kern::ProzessInfo]) -> [String; 2] {
+/// Die zwei Zeilen unter der Liste.
+pub fn summen(v: &[kern::ProzessInfo]) -> [String; 2] {
     let t = kern::sprache::t;
     let belegt: usize = v.iter().map(|p| p.heap_belegt).sum();
     let groesse: usize = v.iter().map(|p| p.heap_groesse).sum();
@@ -176,7 +177,9 @@ fn summen(v: &[kern::ProzessInfo]) -> [String; 2] {
     let zwei = SPEICHER
         .get()
         .map(|q| {
-            let [(i_frei, i_ges), (p_frei, p_ges)] = q();
+            let [(i_frei, i_ges), (_, p_ges)] = q();
+            // samt Pool der Programme, wie in der Taskleiste
+            let p_frei = frei().unwrap_or(0);
             format!("{}: {} / {} KB   PSRAM {}: {} / {} MB", t("Free RAM", "Frei RAM"), kb(i_frei), kb(i_ges), t("free", "frei"), mb(p_frei), mb(p_ges))
         })
         .unwrap_or_default();

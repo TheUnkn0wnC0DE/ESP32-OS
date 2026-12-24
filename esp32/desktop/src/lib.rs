@@ -164,6 +164,29 @@ impl Textmerker {
 }
 pub mod wlan;
 
+/// Meldung, die stehen bleibt: übersetzt wird erst beim Zeichnen, damit sie
+/// einem Wechsel der Sprache folgt. `rest` (Name, Fehler) steht dahinter.
+pub(crate) struct Satz {
+    en: &'static str,
+    de: &'static str,
+    rest: String,
+}
+
+impl Satz {
+    pub(crate) fn neu(en: &'static str, de: &'static str) -> Satz {
+        Satz { en, de, rest: String::new() }
+    }
+
+    pub(crate) fn mit(en: &'static str, de: &'static str, rest: String) -> Satz {
+        Satz { en, de, rest }
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let satz = kern::sprache::t(self.en, self.de);
+        if self.rest.is_empty() { satz.into() } else { format!("{satz} {}", self.rest) }
+    }
+}
+
 use kern::sys::Schirm;
 use konsole::{Spiel, Wechsel};
 use pudding_core::app::{FrameData, Perf};

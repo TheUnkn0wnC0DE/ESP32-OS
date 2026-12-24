@@ -43,7 +43,8 @@
 - **Third board, experimental:** the Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (800×1280) can be built from source, with a printable stand. Contributed by erni4711, who runs it; there are no release files.
 - **Fixed:** restoring a file from the recycle bin of a microSD card can no longer write to the internal storage, even if the list on the card was changed.
 - **Fixed:** the script that fetches the sources stopped when Windows could not resolve a symbolic link. Found and fixed by erni4711.
-- **Fixed:** after changing the language, open windows kept their old title.
+- **Fixed:** the task manager showed far too little free memory, because it left out the part reserved for programs.
+- **Fixed:** after changing the language, open windows kept their old title, and News and the Wi-Fi analyzer their last message.
 - **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
 - **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.

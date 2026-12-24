@@ -17,6 +17,7 @@
 //! einige Sekunden – am Board gesehen), wartet die App und versucht es bei
 //! jeder Suche wieder.
 
+use crate::Satz;
 use crate::ui::{self, Bildlauf, Lage, Schrift, Zeichen};
 use kern::grafik::{Zeichner, zu565};
 use kern::sprache::t;
@@ -151,7 +152,7 @@ struct Analyse {
     auto: bool,
     lauf: Bildlauf,
     /// Meldung; false = etwas ging nicht
-    meldung: Option<(String, bool)>,
+    meldung: Option<(Satz, bool)>,
     suchen: u32,
     /// Namen in der Reihenfolge des ersten Funds (für die Farben)
     namen: std::cell::RefCell<Vec<String>>,
@@ -422,12 +423,12 @@ fn fuss_zeichnen(a: &Analyse) {
     let f = ui::farben();
     let (x, y, b, h) = FUSS;
     if let Some((s, false)) = &a.meldung {
-        ui::meldung(FUSS, s, false);
+        ui::meldung(FUSS, &s.text(), false);
         return;
     }
     let kanal = format!("{}: {}", t("Quietest channel", "Ruhigster Kanal"), bester_kanal(&a.netze));
     let rest = match &a.meldung {
-        Some((s, _)) => s.clone(),
+        Some((s, _)) => s.text(),
         None => {
             let verbunden = wlan::verbunden_mit().map(|s| format!(", {} {s}", t("connected to", "verbunden mit"))).unwrap_or_default();
             format!("{} {}{verbunden}", a.netze.len(), t("networks", "Netze"))
@@ -460,10 +461,11 @@ fn inhalt_zeichnen(a: &Analyse) {
         return;
     }
     if a.netze.is_empty() {
+        let s = a.meldung.as_ref().map_or(String::new(), |(m, _)| m.text());
         let (was, titel, satz) = match &a.meldung {
-            Some((s, true)) if !wlan::vorhanden() => (Zeichen::Funk, s.as_str(), t("It needs a few seconds after switching on.", "Er braucht nach dem Einschalten einige Sekunden.")),
-            Some((s, true)) => (Zeichen::Suche, s.as_str(), ""),
-            Some((s, false)) => (Zeichen::Warnung, s.as_str(), ""),
+            Some((_, true)) if !wlan::vorhanden() => (Zeichen::Funk, s.as_str(), t("It needs a few seconds after switching on.", "Er braucht nach dem Einschalten einige Sekunden.")),
+            Some((_, true)) => (Zeichen::Suche, s.as_str(), ""),
+            Some((_, false)) => (Zeichen::Warnung, s.as_str(), ""),
             None => (Zeichen::Funk, t("No networks found", "Keine Netze gefunden"), t("The next scan may find some.", "Vielleicht findet die nächste Suche welche.")),
         };
         crate::netzwerk::leerzustand(INHALT, was, titel, satz, false);
@@ -502,10 +504,10 @@ fn neu_zeichnen(a: &Analyse) {
 
 fn suchen(a: &mut Analyse) {
     if !wlan::vorhanden() {
-        a.meldung = Some((t("Waiting for the Wi-Fi chip ...", "Warte auf den WLAN-Chip ...").into(), true));
+        a.meldung = Some((Satz::neu("Waiting for the Wi-Fi chip ...", "Warte auf den WLAN-Chip ..."), true));
         return;
     }
-    a.meldung = Some((t("Scanning ...", "Suche ...").into(), true));
+    a.meldung = Some((Satz::neu("Scanning ...", "Suche ..."), true));
     if a.netze.is_empty() {
         neu_zeichnen(a);
     } else {
@@ -527,7 +529,7 @@ fn suchen(a: &mut Analyse) {
             a.suchen += 1;
             sys::debug_text(&format!("WLAN-Analyse: {} Netze, bester Kanal {}", a.netze.len(), bester_kanal(&a.netze)));
         }
-        Err(e) => a.meldung = Some((format!("{} ({e})", t("Scan failed", "Suche fehlgeschlagen")), false)),
+        Err(e) => a.meldung = Some((Satz::mit("Scan failed", "Suche fehlgeschlagen", format!("({e})")), false)),
     }
 }
 

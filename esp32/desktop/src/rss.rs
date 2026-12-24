@@ -9,6 +9,7 @@
 //! Atom (`entry`: title, link href, summary/content, updated) – ohne
 //! XML-Bibliothek: CDATA, Entitäten und HTML im Text werden entfernt.
 
+use crate::Satz;
 use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
 use kern::glatt;
 use kern::grafik::Zeichner;
@@ -402,7 +403,7 @@ struct Zustand {
     offen: Option<usize>,
     umbruch: Option<Umbruch>,
     text: Bildlauf,
-    meldung: Option<(String, Hinweis)>,
+    meldung: Option<(Satz, Hinweis)>,
 }
 
 static ZUSTAND: crate::Textmerker = crate::Textmerker::neu();
@@ -501,10 +502,10 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     // über einer Liste oder einem Text schwebt die Meldung unten
     if let Some((s, was)) = z.meldung.as_ref().filter(|_| n > 0 || z.feeds.is_empty()) {
         ui::grund((0, IH - 46, IW, 46));
-        ui::meldung((10, IH - 42, IW - 20, 34), s, *was != Hinweis::Fehler);
+        ui::meldung((10, IH - 42, IW - 20, 34), &s.text(), *was != Hinweis::Fehler);
     }
     sys::malbereich(None);
-    MELDUNG.setzen(z.meldung.as_ref().map_or("", |(m, _)| m.as_str()));
+    MELDUNG.setzen(&z.meldung.as_ref().map_or(String::new(), |(m, _)| m.text()));
     ZUSTAND.setzen(&format!("Feed {}, Meldungen {n}, offen {:?}, oben {}, Text {}", z.aktiv, z.offen, z.lauf.oben, z.text.oben));
     sys::neuzeichnen(2);
 }
@@ -571,11 +572,12 @@ fn leer_zeichnen(z: &Zustand) {
     let f = ui::farben();
     let ohne = z.feeds.is_empty();
     let ohne_wlan = wlan_fehlt();
+    let s = z.meldung.as_ref().map_or(String::new(), |(m, _)| m.text());
     let (was, farbe, gross, klein) = match &z.meldung {
         _ if ohne => (Zeichen::Zeitung, kern::thema::akzent_text(), t("No feeds yet", "Noch keine Feeds"), t("Add the address of an RSS or Atom feed.", "Füge die Adresse eines RSS- oder Atom-Feeds hinzu.")),
-        Some((s, Hinweis::Laedt)) => (Zeichen::Laden, kern::thema::akzent_text(), s.as_str(), ""),
+        Some((_, Hinweis::Laedt)) => (Zeichen::Laden, kern::thema::akzent_text(), s.as_str(), ""),
         Some(_) if ohne_wlan => (Zeichen::WlanAus, f.text2, t("No Wi-Fi", "Kein WLAN"), t("Connect to load the news.", "Verbinden, um die Meldungen zu laden.")),
-        Some((s, _)) => (Zeichen::Warnung, f.orange, t("Nothing loaded", "Nichts geladen"), s.as_str()),
+        Some(_) => (Zeichen::Warnung, f.orange, t("Nothing loaded", "Nichts geladen"), s.as_str()),
         None => return,
     };
     let mitte = IW / 2;
@@ -645,19 +647,19 @@ fn lesen_zeichnen(z: &Zustand, m: &Meldung, u: &Umbruch) {
 
 fn laden(z: &mut Zustand) {
     let Some((name, url)) = z.feeds.get(z.aktiv).cloned() else { return };
-    z.meldung = Some((format!("{} {name} ...", t("Loading", "Lade")), Hinweis::Laedt));
+    z.meldung = Some((Satz::mit("Loading", "Lade", format!("{name} ...")), Hinweis::Laedt));
     zeichnen(z);
     let ergebnis = match kern::abruf::text(&url) {
         Ok((200, s)) => {
             let (_, m) = lesen(&s);
-            if m.is_empty() { Err(t("No news found in this feed", "Keine Meldungen im Feed gefunden").to_string()) } else { Ok(m) }
+            if m.is_empty() { Err(Satz::neu("No news found in this feed", "Keine Meldungen im Feed gefunden")) } else { Ok(m) }
         }
-        Ok((st, _)) => Err(format!("{} (HTTP {st})", t("Feed not available", "Feed nicht erreichbar"))),
+        Ok((st, _)) => Err(Satz::mit("Feed not available", "Feed nicht erreichbar", format!("(HTTP {st})"))),
         // ohne WLAN: sagen, wo man es einschaltet
-        Err(_) if !kern::wlan::zustand().verbunden => Err(t("No Wi-Fi - connect in Settings > Wi-Fi", "Kein WLAN - in Einstellungen > WLAN verbinden").into()),
-        Err(e) => Err(format!("{} {e}", t("Could not load:", "Laden fehlgeschlagen:"))),
+        Err(_) if !kern::wlan::zustand().verbunden => Err(Satz::neu("No Wi-Fi - connect in Settings > Wi-Fi", "Kein WLAN - in Einstellungen > WLAN verbinden")),
+        Err(e) => Err(Satz::mit("Could not load:", "Laden fehlgeschlagen:", e.to_string())),
     };
-    sys::debug_text(&format!("RSS: {name} – {:?}", ergebnis.as_ref().map(Vec::len)));
+    sys::debug_text(&format!("RSS: {name} – {:?}", ergebnis.as_ref().map(Vec::len).map_err(Satz::text)));
     z.geladen.resize(z.feeds.len(), None);
     match ergebnis {
         Ok(m) => {
@@ -678,7 +680,7 @@ fn neu(z: &mut Zustand) {
     let Some(url) = crate::dateimanager::name_dialog(t("Feed address (e.g. example.org/feed)", "Feed-Adresse (z. B. beispiel.ch/feed)"), "") else { return };
     let url = adresse(&url);
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() < 12 || url.contains(' ') {
-        z.meldung = Some((t("Invalid address", "Ungültige Adresse").into(), Hinweis::Fehler));
+        z.meldung = Some((Satz::neu("Invalid address", "Ungültige Adresse"), Hinweis::Fehler));
         return;
     }
     let vorgabe = name_aus_url(&url);
@@ -703,7 +705,7 @@ fn feed_menue(z: &mut Zustand, id: u32) {
             z.aktiv = z.aktiv.min(z.feeds.len().saturating_sub(1));
             z.lauf = Bildlauf::default();
             speichern(z);
-            z.meldung = Some((format!("{} {n}", t("Removed:", "Entfernt:")), Hinweis::Info));
+            z.meldung = Some((Satz::mit("Removed:", "Entfernt:", n), Hinweis::Info));
             if z.geladen.get(z.aktiv).is_some_and(Option::is_none) {
                 laden(z);
             }
@@ -765,7 +767,7 @@ pub fn programm() {
                             if crate::anwendungen().iter().any(|a| a.programm == "browser") {
                                 let _ = kern::datei::starten("/sys/browser", &m.link);
                             } else {
-                                z.meldung = Some((t("No browser on this device", "Kein Browser auf diesem Gerät").into(), Hinweis::Fehler));
+                                z.meldung = Some((Satz::neu("No browser on this device", "Kein Browser auf diesem Gerät"), Hinweis::Fehler));
                             }
                         }
                     }
