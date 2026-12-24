@@ -12,7 +12,8 @@ use crate::boxlib::{EditBox, edit_box_draw, edit_box_key, edit_box_mouse};
 use crate::ui::{self, Art, Bildlauf, Lage, Schrift, Zeichen};
 use kern::sprache::t as sp;
 use kern::{datei, sys};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Modus {
@@ -112,6 +113,33 @@ pub fn zeichen_von(name: &str, ordner: bool) -> Zeichen {
     }
 }
 
+/// Seite eines Vorschaubilds in einer Dateiliste.
+pub const VORSCHAU_SEITE: i32 = 34;
+
+/// Vorschaubilder der sichtbaren Dateien (Pfade), nebenher geladen; die Bilder
+/// sind [`VORSCHAU_SEITE`] Punkte breit und hoch (RGB565).
+pub trait Vorschau {
+    fn zeigen(&mut self, pfade: Vec<String>);
+    fn bild(&self, pfad: &str) -> Option<&[u16]>;
+    /// Es kommt noch etwas: bald [`Self::abholen`].
+    fn laedt(&self) -> bool;
+    /// true: Es gibt etwas Neues zu zeigen.
+    fn abholen(&mut self) -> bool;
+}
+
+static VORSCHAU: OnceLock<fn() -> Box<dyn Vorschau>> = OnceLock::new();
+static GEZEIGT: AtomicU32 = AtomicU32::new(0);
+
+/// Z168: Quelle der Vorschaubilder für den Datei-Dialog.
+pub fn vorschau_setzen(f: fn() -> Box<dyn Vorschau>) {
+    let _ = VORSCHAU.set(f);
+}
+
+/// Für Tests: Vorschaubilder im zuletzt gezeichneten Datei-Dialog.
+pub fn vorschauen() -> u32 {
+    GEZEIGT.load(Relaxed)
+}
+
 /// Datei-Dialog (blockiert, bis gewählt oder abgebrochen). Liefert den
 /// vollständigen KolibriOS-Pfad.
 pub fn datei_dialog(modus: Modus, start: &str, name: &str, groesse: (u32, u32), lage: (u32, u32)) -> Option<String> {
@@ -172,7 +200,8 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         (w, h) = (w.max(480).min(r - l + 1), h.max(304).min(u - o + 1));
         lage = (l + (r - l + 1 - w) / 2, o + (u - o + 1 - h) / 2);
     }
-    let titel = match modus {
+    // (bei jedem Zeichnen: Die Sprache kann wechseln)
+    let titel = || match modus {
         Modus::Oeffnen => kern::sprache::t("Open file", "Datei öffnen"),
         Modus::Speichern => kern::sprache::t("Save file", "Datei speichern"),
         Modus::Ordner => kern::sprache::t("Select folder", "Ordner wählen"),
@@ -207,6 +236,8 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
     sys::hell_bleiben();
     let (mut liste, mut fehlt) = eintraege(&pfad, endungen);
     let mut lauf = Bildlauf::default();
+    // Bilder zeigen, was darin ist (wie in „Dateien“)
+    let mut klein = VORSCHAU.get().filter(|_| !kern::thema::oldschool()).map(|f| f());
     sys::maske(0x27);
     loop {
         let skin = sys::stil(4, 0, 0, &mut []).0 as i32;
@@ -223,11 +254,11 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
         // früher ganze Zeilen, daneben die Knöpfe zum Blättern
         let zeilen = ((hoch - 4 - ALT_ZEILE - fuss) / ALT_ZEILE).max(1);
         let sicht: Lage = if alt { (4, 4 + ALT_ZEILE, b - 50, zeilen * ALT_ZEILE) } else { (6, 46, b - 12, hoch - 46 - fuss) };
-        let zeichnen = |liste: &[(String, bool)], fehlt: bool, lauf: Bildlauf, pfad: &str, feld: &mut EditBox| {
+        let zeichnen = |liste: &[(String, bool)], fehlt: bool, lauf: Bildlauf, pfad: &str, feld: &mut EditBox, klein: &mut Option<Box<dyn Vorschau>>| {
             let f = ui::farben();
             feldfarben(feld);
             sys::neuzeichnen(1);
-            sys::fenster((lage.0 as u32) << 16 | (w - 1) as u32, (lage.1 as u32) << 16 | (h - 1) as u32, 0x33 << 24 | ui::dialoggrund(), 0, Some(titel));
+            sys::fenster((lage.0 as u32) << 16 | (w - 1) as u32, (lage.1 as u32) << 16 | (h - 1) as u32, 0x33 << 24 | ui::dialoggrund(), 0, Some(titel()));
             if alt {
                 alt_zeichnen(liste, lauf, pfad, sicht, b);
                 if speichern {
@@ -251,22 +282,39 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
             ui::text(60, if weg.is_empty() { 21 } else { 13 }, b - 70, Schrift::TextFett, name, f.text);
             ui::text(60, 31, b - 70, Schrift::Klein, &weg, f.text2);
             let kanten = ui::Kanten::merken(sicht, lauf.oben, liste.len() as i32 * ZEILE);
+            let ganz = |n: &str| format!("{}/{n}", pfad.trim_end_matches('/'));
+            if let Some(k) = klein {
+                let bilder = lauf.zeilen(liste.len(), ZEILE, sicht.3).map(|(i, _)| &liste[i]).filter(|e| !e.1 && zeichen_von(&e.0, false) == Zeichen::Bild);
+                k.zeigen(bilder.map(|e| ganz(&e.0)).collect());
+            }
+            let mut gezeigt = 0;
             sys::malbereich(Some(sicht));
             for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
                 let (n, ordner) = &liste[i];
-                let n = &kern::glatt::kuerzen_mitte(Schrift::Text, n, b - 80);
+                let vorschau = klein.as_ref().filter(|_| !*ordner).and_then(|k| k.bild(&ganz(n)));
+                gezeigt += u32::from(vorschau.is_some());
+                let n = &kern::glatt::kuerzen_mitte(Schrift::Text, n, b - 84);
                 let y = sicht.1 + y;
                 sys::malen(|z| {
-                    ui::z_zeichen(z, 24, y + ZEILE / 2, 20, zeichen_von(n, *ordner), if *ordner { kern::thema::akzent_text() } else { f.text2 });
-                    ui::z_text(z, 46, y + ZEILE / 2, b - 80, Schrift::Text, n, f.text);
+                    let cy = y + ZEILE / 2;
+                    if let Some(px) = vorschau {
+                        // feiner Rand: Eine weisse Zeichnung hat sonst keinen
+                        const S: i32 = VORSCHAU_SEITE;
+                        ui::z_schleier(z, (24 - S / 2 - 1, cy - S / 2 - 1, S + 2, S + 2), 8, (f.text, 44));
+                        z.bild_rund(24 - S / 2, cy - S / 2, S, px, 7);
+                    } else {
+                        ui::z_zeichen(z, 24, cy, 20, zeichen_von(n, *ordner), if *ordner { kern::thema::akzent_text() } else { f.text2 });
+                    }
+                    ui::z_text(z, 50, cy, b - 84, Schrift::Text, n, f.text);
                     if *ordner {
                         ui::z_zeichen(z, b - 28, y + ZEILE / 2, 16, Zeichen::Vor, f.text3);
                     }
-                    ui::z_linie(z, f, 46, y + ZEILE - 1, b - 64);
+                    ui::z_linie(z, f, 50, y + ZEILE - 1, b - 68);
                 });
             }
             kanten.malen();
             sys::malbereich(None);
+            GEZEIGT.store(gezeigt, Relaxed);
             for (i, y) in lauf.zeilen(liste.len(), ZEILE, sicht.3) {
                 ui::ziel_in(KNOPF_EINTRAG + i as u32, (sicht.0, sicht.1 + y, sicht.2 - 8, ZEILE - 1), sicht);
             }
@@ -290,8 +338,14 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
             ui::knopf(KNOPF_AB, (x, by, kb, 40), Art::Normal, sp("Cancel", "Abbrechen"));
             sys::neuzeichnen(2);
         };
-        match sys::warte_ereignis() {
-            1 => zeichnen(&liste, fehlt, lauf, &pfad, &mut feld),
+        let laedt = klein.as_ref().is_some_and(|k| k.laedt());
+        match if laedt { sys::warte_ereignis_max(5) } else { sys::warte_ereignis() } {
+            0 => {
+                if klein.as_mut().is_some_and(|k| k.abholen()) {
+                    zeichnen(&liste, fehlt, lauf, &pfad, &mut feld, &mut klein);
+                }
+            }
+            1 => zeichnen(&liste, fehlt, lauf, &pfad, &mut feld, &mut klein),
             2 => {
                 let k = sys::taste();
                 if modus == Modus::Speichern {
@@ -307,7 +361,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                 let inhalt = liste.len() as i32 * zeile_h;
                 let bewegt = if alt { lauf.setzen((lauf.oben / ALT_ZEILE + s.signum() * 3) * ALT_ZEILE, inhalt, sicht.3) } else { lauf.schieben(s, inhalt, sicht.3) };
                 if s != 0 && bewegt {
-                    zeichnen(&liste, fehlt, lauf, &pfad, &mut feld);
+                    zeichnen(&liste, fehlt, lauf, &pfad, &mut feld, &mut klein);
                 }
             }
             3 => {
@@ -347,7 +401,7 @@ fn dialog_lauf(modus: Modus, mut pfad: String, name: String, groesse: (u32, u32)
                     }
                     _ => {}
                 }
-                zeichnen(&liste, fehlt, lauf, &pfad, &mut feld);
+                zeichnen(&liste, fehlt, lauf, &pfad, &mut feld, &mut klein);
             }
             _ => {}
         }
@@ -711,10 +765,10 @@ mod c {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn OpenDialog_init(_d: *mut OpenDialog) {}
+    pub unsafe extern "system-unwind" fn OpenDialog_init(_d: *mut OpenDialog) {}
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn OpenDialog_start(d: *mut OpenDialog) {
+    pub unsafe extern "system-unwind" fn OpenDialog_start(d: *mut OpenDialog) {
         let Some(d) = (unsafe { d.as_mut() }) else { return };
         let modus = match { d.mode } {
             1 => Modus::Speichern,
@@ -739,10 +793,10 @@ mod c {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ColorDialog_init(_d: *mut ColorDialog) {}
+    pub unsafe extern "system-unwind" fn ColorDialog_init(_d: *mut ColorDialog) {}
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ColorDialog_start(d: *mut ColorDialog) {
+    pub unsafe extern "system-unwind" fn ColorDialog_start(d: *mut ColorDialog) {
         let Some(d) = (unsafe { d.as_mut() }) else { return };
         match farb_dialog((u32::from(d.x_start), u32::from(d.y_start))) {
             Some(c) => {

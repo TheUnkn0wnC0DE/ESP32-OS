@@ -164,9 +164,10 @@ fn dateien_ueber_wlan() {
         s.write_all(format!("PUT /{k}/u?d=&n=halb.bin HTTP/1.1\r\nContent-Length: 100000\r\n\r\n").as_bytes()).unwrap();
         s.write_all(&[1u8; 5000]).unwrap();
     }
-    bis(|| dateiserver::stand().contains("Hochladen 2,") && !sd.join("halb.bin").exists(), "halbe Datei gelöscht");
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!sd.join("halb.bin").exists());
+    // der Server arbeitet der Reihe nach: Antwortet er wieder, ist der Abbruch
+    // erledigt
+    assert_eq!(http(port, format!("GET /{k}/ HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).0, 200);
+    assert!(dateiserver::stand().contains("Hochladen 2,") && !sd.join("halb.bin").exists(), "halbe Datei gelöscht");
 
     // Z66: Fortschritt beim Hochladen – im Fenster und auf der Seite
     let (_, _, seite) = get(port, &format!("/{k}/"));

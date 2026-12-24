@@ -450,7 +450,8 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     // Z158: Die Liste rollt zu ihr (vorher stand sie unsichtbar weiter unten)
     let davor = std::fs::read_dir(&eigene).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().to_lowercase().as_str() < "garten.txt").count();
     assert!(davor >= 4, "weiter unten als die sichtbaren Zeilen: {davor}");
-    assert!(knopf_da(K_EINTRAG + davor as u32), "die offene Notiz ist in der Liste zu sehen");
+    // (während das Fenster neu zeichnet, fehlen die Knöpfe einen Augenblick)
+    bis(|| knopf_da(K_EINTRAG + davor as u32), "die offene Notiz ist in der Liste zu sehen");
     std::thread::sleep(Duration::from_millis(400));
     foto("z158_liste");
     for p in kern::liste().iter().filter(|p| p.name == "notizen") {

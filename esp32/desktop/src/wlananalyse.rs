@@ -481,7 +481,7 @@ fn inhalt_zeichnen(a: &Analyse) {
 
 fn zeichnen(a: &Analyse) {
     sys::neuzeichnen(1);
-    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Wi-Fi Analyzer", "WLAN-Analyse"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Wi-Fi analyzer", "WLAN-Analyse"));
     ui::seite();
     ui::reiter(K_REITER, REITER, &[t("Channels", "Kanäle"), t("List", "Liste"), t("History", "Verlauf"), t("Map", "Karte")], a.reiter as usize);
     if a.reiter == KARTE {

@@ -252,7 +252,7 @@ fn radio_per_touch() {
     std::thread::sleep(Duration::from_millis(600));
     foto("z72_menue");
     f.tippen(desktop::shell::menue_eintrag_mitte("radio").expect("Radio im Startmenü"));
-    bis(|| offen("Internet radio"), "Fenster");
+    bis(|| offen("Radio"), "Fenster");
     foto("z72_leer");
 
     // Sender 1 (über eine Umleitung): puffert, spielt, Titel aus dem Strom
@@ -342,14 +342,14 @@ fn radio_per_touch() {
                     .fenster_liste()
                     .into_iter()
                     .filter_map(|f| w.slots[f.slot].as_ref().and_then(|z| z.fenster.as_ref()))
-                    .find(|fe| fe.titel == "Internet radio")
+                    .find(|fe| fe.titel == "Radio")
                     .expect("Fenster");
                 let k = fe.knoepfe.iter().find(|k| k.id == 1).expect("Schliessen");
                 (fe.x + k.x + k.w / 2, fe.y + k.y + k.h / 2)
             })
         })
     });
-    bis(|| !offen("Internet radio"), "Fenster zu");
+    bis(|| !offen("Radio"), "Fenster zu");
     bis(|| OFFEN.load(SeqCst) == 0, "Verbindung zu");
     std::thread::sleep(Duration::from_millis(400));
     assert!(rms(&m, 200) < 1.0, "still nach dem Schliessen");

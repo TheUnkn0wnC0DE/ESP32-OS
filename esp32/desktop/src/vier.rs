@@ -430,7 +430,7 @@ fn leiste_zeichnen(s: &Spiel, du: u32, computer: u32) {
 
 fn zeichnen(s: &Spiel, du: u32, computer: u32) {
     sys::neuzeichnen(1);
-    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Four in a Row", "Vier in einer Reihe"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Four in a Row", "Viererreihe"));
     ui::seite();
     ui::reiter(K_STUFE, STUFEN, &[stufe_name(0), stufe_name(1), stufe_name(2)], s.stufe);
     ui::knopf(K_NEU, NEU, if vorbei(s) { Art::Haupt } else { Art::Normal }, t("New game", "Neues Spiel"));

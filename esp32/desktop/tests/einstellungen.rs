@@ -225,6 +225,8 @@ fn einstellungen_per_touch_und_nach_neustart() {
     foto("p3_hintergrund");
     f.knopf(es::BILD);
     bis(|| sys::fenster_liste().iter().any(|f| f.titel == "Open file"), "Dateidialog");
+    // jedes sichtbare Bild zeigt eine Vorschau
+    bis(|| kolibri::dialog::vorschauen() >= 3, "Vorschaubilder");
     foto("z81_dateidialog");
     // Einträge: animation, farben, foto …
     f.knopf(kolibri::dialog::KNOPF_EINTRAG + 2);

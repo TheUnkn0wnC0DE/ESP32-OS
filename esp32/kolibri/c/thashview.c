@@ -33,6 +33,13 @@
 #define HINWEIS_SHA1 "Tap SHA-1 to calculate."
 #define HINWEIS_SHA256 "Tap SHA-256 to calculate."
 #define VERSION "%s - thashview 2.6.2"
+
+/* ESP32-OS (kolibri/src/ctext.rs): Text in der Sprache des Systems und in der
+ * glatten Schrift; im Stil "KolibriOS" wie im Original. */
+extern const char *esp32os_t(const char *englisch, const char *deutsch);
+extern int esp32os_alt(void);
+extern void esp32os_text(int x, int y, int breite, unsigned farbe, const char *text);
+
 #define EDIT_TEXT_SIZE 0x10000000
 #define DATA(type, addr, offset) *((type*)((uint8_t*)addr+offset))
 
@@ -181,11 +188,11 @@ void sprint_hash(BYTE *hash, char* hash_str, int hash_size) //Преобрауем двоичны
     free(hash);
 }
 
-/* Knopf mit mittiger Beschriftung (Schrift 8 x 16). */
+/* Knopf mit mittiger Beschriftung. */
 static void knopf(int x, int y, int w, int h, int id, ksys_color_t farbe, ksys_color_t schrift, const char *text)
 {
     _ksys_define_button(x, y, w, h, id, farbe);
-    _ksys_draw_text(text, x + (w - 8 * (int)strlen(text)) / 2, y + (h - 16) / 2, 0, 0x90000000 | schrift);
+    esp32os_text(x, y + (h - 16) / 2, w, schrift, text);
 }
 
 /* Eine Zeile: Knopf zum Rechnen, Pruefsumme (64 Stellen in zwei Zeilen),
@@ -197,11 +204,14 @@ static void zeile(int i, const char *name, const char *hash, int da, int btn, in
     if (strlen(hash) == 64) {
         _ksys_draw_text(hash, RAND + 108, mitte - 9, 32, 0x10000000 | SCHRIFT);
         _ksys_draw_text(hash + 32, RAND + 108, mitte + 9, 32, 0x10000000 | SCHRIFT);
+    } else if (da) {
+        _ksys_draw_text(hash, RAND + 108, mitte, 0, 0x90000000 | SCHRIFT);
     } else {
-        _ksys_draw_text(hash, RAND + 108, mitte, 0, 0x90000000 | (da ? SCHRIFT : NEBEN));
+        /* Hinweis oder "wird berechnet": erst hier uebersetzt */
+        esp32os_text(RAND + 108, mitte, 0, NEBEN, esp32os_t(hash, strncmp(hash, "Tap", 3) ? "Wird berechnet ..." : "Links antippen zum Berechnen"));
     }
     if (da) {
-        knopf(WINDOW_W - RAND - 80, y, 80, ZEILE_H, btn_copy, KNOPF, SCHRIFT, "Copy");
+        knopf(WINDOW_W - RAND - 80, y, 80, ZEILE_H, btn_copy, KNOPF, SCHRIFT, esp32os_t("Copy", "Kopieren"));
     }
 }
 
@@ -225,17 +235,23 @@ static void feld_maus(edit_box *feld)
 
 void redraw_window()
 {
-    sprintf(title,VERSION, filename);
+    if (esp32os_alt()) {
+        sprintf(title,VERSION, filename);
+    } else {
+        const char *name = strrchr(filename, '/');
+        sprintf(title, "\3%s - %s", esp32os_t("Checksums", "Pr\303\274fsummen"), name ? name + 1 : filename);
+    }
     ksys_pos_t schirm = _ksys_screen_size();
     _ksys_start_draw();
     _ksys_create_window((schirm.x + 1 - WINDOW_W) / 2, 4, WINDOW_W, WINDOW_H, title, GRUND, 0x14);
     zeile(0, "MD5", hash_str_md5, md5_flag, BTN_MD5, BTN_COPY_MD5);
     zeile(1, "SHA-1", hash_str_sha1, sha1_flag, BTN_SHA1, BTN_COPY_SHA1);
     zeile(2, "SHA-256", hash_str_sha256, sha256_flag, BTN_SHA256, BTN_COPY_SHA256);
-    _ksys_draw_text("Paste or type the checksum to compare with:", RAND, EINF_Y + 14, 0, 0x90000000 | NEBEN);
-    knopf(WINDOW_W - RAND - 80, EINF_Y, 80, 44, BTN_PASTE, KNOPF, SCHRIFT, "Paste");
+    esp32os_text(RAND, EINF_Y + 14, 0, NEBEN, esp32os_t("Paste or type the checksum to compare with:",
+        "Pr\303\274fsumme zum Vergleichen einf\303\274gen oder tippen:"));
+    knopf(WINDOW_W - RAND - 80, EINF_Y, 80, 44, BTN_PASTE, KNOPF, SCHRIFT, esp32os_t("Paste", "Einf\303\274gen"));
     edit_box_draw(&hash_edit_box);
-    knopf(WINDOW_W - RAND - 80, VERGL_Y, 80, 44, BTN_CMP, HAUPT, WHITE, "Compare");
+    knopf(WINDOW_W - RAND - 80, VERGL_Y, 80, 44, BTN_CMP, HAUPT, WHITE, esp32os_t("Compare", "Pr\303\274fen"));
     _ksys_end_draw();
 }
 
@@ -248,7 +264,7 @@ void paste_to_edit_buffer()    // Вставить из буффера обмена
         if(DATA(int, temp_buff,0)>0 && DATA(int,temp_buff,4)==KSYS_CLIP_TEXT && DATA(int,temp_buff,8)==KSYS_CLIP_CP866){
             strncpy(edit_box_buff,temp_buff+12, MAX_HASH_LEN-1);
             edit_box_set_text(&hash_edit_box,edit_box_buff);
-            notify_show("'Pasted from clipboard!' -I");
+            notify_show((char*)esp32os_t("'Pasted from clipboard!' -I", "'Aus der Zwischenablage eingef\303\274gt' -I"));
             hash_edit_box.text_color = BLACK;
             free(temp_buff);
         }
@@ -268,7 +284,7 @@ void copy_to_clipboard(char *text) // Копировать в буфер обмена
         DATA(char,temp_buffer,8)=KSYS_CLIP_CP866;    // Устанавливаем кодировку CP866(Смещение 8 байт)
         strncpy(temp_buffer+12, text, MAX_HASH_LEN-1); // Копируем данные из text во временный буфер(Смещение 12 байт)
         _ksys_clip_set(strlen(text)+12, temp_buffer); // Выполняем системный вызов и перемещаем данные из временного буфера в буфер обмена
-        notify_show("'Copied to clipboard!' -I");   
+        notify_show((char*)esp32os_t("'Copied to clipboard!' -I", "'In die Zwischenablage kopiert' -I"));   
         free(temp_buffer); // Освобожаем временный буфер.
     }
 }
@@ -343,7 +359,9 @@ int main(int argc, char** argv)
             global_var_init(strlen(dialog->openfile_path));
             strcpy(filename, dialog->openfile_path);  
         }else{ // Если файл не выбран
-            notify_show("'No file selected!' -E");
+            if (esp32os_alt()) { /* sonst: abgebrochen ist kein Fehler */
+                notify_show("'No file selected!' -E");
+            }
             exit(0);
         }
         free(dialog);
@@ -353,7 +371,7 @@ int main(int argc, char** argv)
     }
 
     if(NULL==fopen(filename,"rb")){ // Если файла нет или не открывается
-        notify_show("'File not found!' -E");
+        notify_show((char*)esp32os_t("'File not found!' -E", "'Datei nicht gefunden' -E"));
         exit(0);
     }
     if(_ksys_screen_size().x<WINDOW_W){
@@ -411,10 +429,10 @@ int main(int argc, char** argv)
                         break;
                     case BTN_CMP:
                         if(hash_compare()){
-                            notify_show("'The checksum matches :)' -OK");
+                            notify_show((char*)esp32os_t("'The checksum matches :)' -OK", "'Die Pr\303\274fsumme stimmt' -OK"));
                             hash_edit_box.text_color = GREEN; // Устанавливаем текст ввода зелёным если контрольная сумма совпадает
                         }else{
-                            notify_show("'The checksum does not match! :(' -W");
+                            notify_show((char*)esp32os_t("'The checksum does not match! :(' -W", "'Die Pr\303\274fsumme stimmt nicht' -W"));
                             hash_edit_box.text_color = RED; // Устанавливаем текст ввода красным если контрольная суммы не совпадает
                         }
                         break;

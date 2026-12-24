@@ -9,6 +9,20 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 24.12. – UI-Feinschliff (Z166–Z171), Pull Requests beantwortet
+
+- Alle Programme nebeneinander angesehen, hell und dunkel, Englisch und
+  Deutsch. Behoben: Passwörter und Prüfsummen in glatter Schrift und in der
+  Sprache des Systems (Z166), Paare mit den neuen Symbolen (Z167),
+  Vorschaubilder in „Datei öffnen“ (Z168), Fenster heissen wie ihr Symbol
+  (Z169), die Eingabezeile der Konsole bleibt über der Tastatur (Z170).
+- Die Tastatur steht in der Konsole beim Tippen still. Der Affentest fand
+  einen Abbruch beim Beenden mitten in einem Dialog, nur am PC (Z171).
+- Mit OK des Nutzers gepostet: Antworten auf #6 bis #14; geschlossen sind #6,
+  #9, #10, #11 und #13. Offen bleiben #7 (kleinerer Pull Request erbeten), #8
+  (Frage, ob „Dateien über WLAN“ genügt), #12 und #14 (nicht in die Releases,
+  höchstens als Entwicklerversion; vom Nutzer bestätigt).
+
 ## 24.12. – Alle Pull Requests durchgearbeitet (Z161–Z164)
 
 - Übernommen, jeweils auf den heutigen Stand gebracht: Symlink-Fehler im
@@ -19,14 +33,13 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - Review durch einen Subagenten: sechs Befunde, alle behoben (PLAN, unter
   Z164), darunter der Papierkorb der Karte, der von aussen noch zu füllen war.
 - **Testreihe zu Z157–Z164:** 1188 Tests, FEHLER=0; alle drei Boards gebaut
-  (LCD-X 5 968 752 B, Waveshare 5 984 736 B, Guition 5 976 096 B).
+  (LCD-X 5 968 752 B, Waveshare 5 984 736 B, Guition 5 976 096 B). Mit Z165
+  noch einmal: 1189 Tests, FEHLER=0 (5 968 672, 5 984 656, 5 976 016 B).
 - Beide Boards laufen mit diesem Stand (Waveshare gesichert nach
-  `sicherung/waveshare_20261224a`, Einstellungen und WLAN erhalten). Am
+  `sicherung/waveshare_20261224b`, Einstellungen und WLAN erhalten). Am
   Guition geprüft: Speicheranzeige, Tipp darauf, „Dateien über WLAN“ ohne
   Karte; 0 Abstürze. Dabei gefunden: der Task-Manager nannte zu wenig freien
   Speicher (Z165).
-- Offen beim Nutzer: Antworten posten, #12 (Programme von der SD-Karte) und
-  #14 (Update über ESPHome). Empfehlung: beides nicht in die Releases.
 
 ## 23.12. (Nacht) – Ein Fenster je Programm, Affentest (Z154–Z156)
 

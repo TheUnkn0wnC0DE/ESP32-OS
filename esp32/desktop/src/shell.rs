@@ -83,6 +83,7 @@ pub fn anwendungen_setzen(v: &[Anwendung]) {
     // Z81: Symbole der Titelleisten; Schriften jetzt entpacken, nicht erst
     // beim ersten Text
     kern::glatt::vorbereiten();
+    kolibri::dialog::vorschau_setzen(|| Box::<crate::kleinbild::Listenbilder>::default());
     kern::kern_abschnitt(|| *ANWENDUNGEN.lock().unwrap_or_else(|e| e.into_inner()) = v.to_vec());
 }
 

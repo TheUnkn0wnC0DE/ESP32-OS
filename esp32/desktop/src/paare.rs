@@ -45,6 +45,8 @@ const ZEIGEN: u32 = 90;
 
 /// Symbole, aus denen jedes Spiel zwölf zieht (gut unterscheidbar).
 const MOTIVE: [usize; 20] = [0, 4, 5, 9, 27, 31, 46, 52, 59, 65, 81, 82, 97, 101, 110, 119, 120, 125, 128, 130];
+/// Z167: dafür die farbigen Formen, wenn neue Symbole gewählt sind.
+const FORMEN: [usize; 20] = [0, 5, 9, 35, 43, 50, 51, 52, 53, 56, 58, 59, 65, 70, 71, 76, 82, 98, 125, 130];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Zustand {
@@ -218,7 +220,7 @@ fn seite_malen(z: &mut Zeichner<'_>, f: &Farben, s: &Spiel, bilder: &Bilder, i: 
     }
     if let Some(b) = bilder.get(s.karte[i] as usize) {
         let w = (b.w as i32 * breite / KW).max(1);
-        let (bx, by) = (x + (KW - w) / 2, y + (KH - BILD as i32) / 2);
+        let (bx, by) = (x + (KW - w) / 2, y + (KH - b.h as i32) / 2);
         if breite == KW {
             ui::z_symbol(z, b, bx, by);
         } else {
@@ -307,7 +309,17 @@ fn zeichnen(s: &Spiel, bilder: &Bilder, sekunden: u32, bester: u32, neuer_bestwe
 
 fn bilder_laden(s: &Spiel) -> Bilder {
     // eigene Kopien (nicht im gemeinsamen Zwischenspeicher des System-Heaps)
-    s.motive.iter().map(|&m| symbol_eigen(m, BILD)).collect()
+    let form = |m: usize| {
+        let i = MOTIVE.iter().position(|&x| x == m).filter(|_| neue_symbole())?;
+        // (die Karte ist auch im dunklen Design hell)
+        crate::glassymbole::holen(FORMEN[i], BILD as i32, crate::glassymbole::Farbe::Bunt, false)
+    };
+    s.motive.iter().map(|&m| form(m).unwrap_or_else(|| symbol_eigen(m, BILD))).collect()
+}
+
+fn neue_symbole() -> bool {
+    use crate::symbole::{ART, GLAS, GLAS_BUNT, NEU};
+    !oldschool() && matches!(ART.load(core::sync::atomic::Ordering::Relaxed), NEU | GLAS..=GLAS_BUNT)
 }
 
 /// Programm „paare“.
@@ -316,6 +328,7 @@ pub fn programm() {
     let saat = SAAT.swap(0, core::sync::atomic::Ordering::Relaxed);
     let mut s = Spiel::neu(if saat != 0 { saat } else { sys::zeitzaehler() ^ 0x85EB_CA6B });
     let mut bilder = bilder_laden(&s);
+    let mut neu = neue_symbole();
     let mut neuer_bestwert = false;
     let mut start: Option<u32> = None;
     let mut ende: Option<u32> = None;
@@ -333,6 +346,9 @@ pub fn programm() {
         let vorher: [bool; KARTEN] = core::array::from_fn(|i| s.sichtbar(i));
         let geaendert: Vec<usize> = match sys::warte_ereignis_max(warten) {
             1 => {
+                if core::mem::replace(&mut neu, neue_symbole()) != neue_symbole() {
+                    bilder = bilder_laden(&s);
+                }
                 zeichnen(&s, &bilder, sekunden(start, ende), bester, neuer_bestwert);
                 Vec::new()
             }
@@ -418,6 +434,16 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Jede neue Form gibt es, keine sieht aus wie eine andere.
+    #[test]
+    fn formen_verschieden() {
+        let form = |i| crate::glassymbole::holen(i, BILD as i32, crate::glassymbole::Farbe::Bunt, false).map(|b| b.px.to_vec());
+        for (n, &i) in FORMEN.iter().enumerate() {
+            let b = form(i).unwrap_or_else(|| panic!("Form {i} fehlt"));
+            assert!(FORMEN[..n].iter().all(|&j| form(j).as_ref() != Some(&b)), "Form {i} doppelt");
+        }
+    }
 
     #[test]
     fn je_motiv_zwei_karten() {

@@ -194,7 +194,7 @@ fn nachrichten_per_touch() {
     f.tippen((40, 340));
     std::thread::sleep(Duration::from_millis(600));
     f.tippen(desktop::shell::menue_eintrag_mitte("rss").expect("rss im Startmenü"));
-    bis(|| offen("News (RSS)"), "Fenster");
+    bis(|| offen("News"), "Fenster");
     bis(|| rss::zuletzt().starts_with("Feed 0, Meldungen 12,"), "Tagesschau geladen");
     foto("z59_liste");
 
@@ -276,7 +276,7 @@ fn nachrichten_per_touch() {
     f.tippen(knopf(rss::K_NEU));
     bis(|| offen("Feed address (e.g. example.org/feed)"), "Dialog Adresse");
     kern::zwangsbeenden(kern::liste().iter().find(|p| p.name == "rss").unwrap().pid, 2000);
-    bis(|| !offen("News (RSS)"), "Fenster zu");
+    bis(|| !offen("News"), "Fenster zu");
 
     // Z124: ohne WLAN führt ein Knopf zu den Einstellungen; ist es da, laden
     // die Meldungen von selbst
@@ -285,7 +285,7 @@ fn nachrichten_per_touch() {
     assert!(kern::wlan::treiber_setzen(Box::new(kern::wlan::Simulation::neu(vec![(netz, "geheim123".into())]))));
     desktop::konfig::rss_setzen("Tagesschau=https://www.tagesschau.de/xml/rss2/");
     kern::starte_name("rss").unwrap();
-    bis(|| offen("News (RSS)") && rss::zuletzt().starts_with("Feed 0, Meldungen 0,") && !rss::meldung().is_empty(), "ohne WLAN");
+    bis(|| offen("News") && rss::zuletzt().starts_with("Feed 0, Meldungen 0,") && !rss::meldung().is_empty(), "ohne WLAN");
     std::thread::sleep(Duration::from_millis(300));
     foto("z124_nachrichten_ohne_wlan");
     f.tippen(knopf(rss::K_WLAN));

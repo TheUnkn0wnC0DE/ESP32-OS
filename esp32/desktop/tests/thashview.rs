@@ -69,13 +69,13 @@ fn pruefsummen_per_touch() {
     kern::datei::einhaengen("/rd/1", &ordner);
     // Datei als Parameter (wie aus dem Dateimanager)
     assert!(kern::datei::starten("/sys/thashview", "/rd/1/probe.bin") > 0);
-    bis(|| titel_da("/rd/1/probe.bin - thashview"), 5, "Fenster");
+    bis(|| titel_da("Checksums - probe.bin"), 5, "Fenster");
     std::thread::sleep(Duration::from_millis(300));
     // passt auf den Schirm: keine Warnung mehr vor zu kleiner Auflösung,
     // alle Knöpfe ganz im Fenster
     assert!(!titel_da("@notify"), "Meldung beim Start");
     let (rechts, breite) = kern::fenster::mit_welt(|w| {
-        let f = w.slots.iter().flatten().filter_map(|s| s.fenster.as_ref()).find(|f| f.titel.contains("thashview")).unwrap();
+        let f = w.slots.iter().flatten().filter_map(|s| s.fenster.as_ref()).find(|f| f.titel.starts_with("Checksums")).unwrap();
         (f.knoepfe.iter().map(|k| k.x + k.w).max().unwrap_or(0), f.w)
     });
     assert!(breite < 640 && rechts < breite, "Knöpfe bis {rechts} in einem Fenster von {breite}");
@@ -104,20 +104,27 @@ fn pruefsummen_per_touch() {
     // die alte Prüfsumme passt nicht mehr
     meldung("The checksum matches");
     let (x, y) = kern::fenster::mit_welt(|w| {
-        let f = w.slots.iter().flatten().filter_map(|s| s.fenster.as_ref()).find(|f| f.titel.contains("thashview")).unwrap();
+        let f = w.slots.iter().flatten().filter_map(|s| s.fenster.as_ref()).find(|f| f.titel.starts_with("Checksums")).unwrap();
         let k = f.knoepfe.iter().find(|k| k.system && k.id == 1).unwrap();
         (f.x + k.x + k.w / 2, f.y + k.y + k.h / 2)
     });
     tippen(x, y);
-    bis(|| !titel_da("/rd/1/probe.bin"), 5, "Fenster zu");
+    bis(|| !titel_da("Checksums - probe.bin"), 5, "Fenster zu");
     std::fs::write(ordner.join("andere.bin"), b"ESP32-OS").unwrap();
     assert!(kern::datei::starten("/sys/thashview", "/rd/1/andere.bin") > 0);
-    bis(|| titel_da("/rd/1/andere.bin - thashview"), 5, "Fenster");
+    bis(|| titel_da("Checksums - andere.bin"), 5, "Fenster");
     std::thread::sleep(Duration::from_millis(300));
     assert!([11, 21, 31].iter().all(|&k| desktop::ui::knopf_mitte("thashview", k).is_none()), "Ergebnisse der ersten Datei");
     knopf(50);
-    bis(|| titel_da("@notify: Pasted"), 5, "eingefügt");
+    meldung("Pasted from clipboard!");
     knopf(40);
-    bis(|| titel_da("@notify: The checksum does not match"), 5, "Vergleich stimmt nicht");
+    meldung("The checksum does not match");
+
+    // Z166: auf Deutsch, auch im offenen Fenster
+    desktop::konfig::sprache_setzen(kern::sprache::Sprache::Deutsch);
+    bis(|| titel_da("Prüfsummen - andere.bin"), 5, "Titel auf Deutsch");
+    knopf(40);
+    bis(|| titel_da("@notify: Die Prüfsumme stimmt nicht"), 5, "Meldung auf Deutsch");
+    foto("z166_pruefsummen");
     std::fs::remove_dir_all(&ordner).ok();
 }

@@ -50,7 +50,7 @@ fn passwordgen_und_notify_per_touch() {
     kern::fenster::bildschirm(640, 360);
     // Knöpfe: 10 „Generate“, 20 „Copy“, 30–33 die Zeichensätze
     kern::starte_name("passwordgen").unwrap();
-    bis(|| fenster_da("PasswordGen"), 5, "Fenster");
+    bis(|| fenster_da("Passwords"), 5, "Fenster");
     foto("z3_passwordgen_start");
 
     knopf(10);

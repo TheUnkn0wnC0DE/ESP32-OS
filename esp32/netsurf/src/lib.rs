@@ -107,7 +107,7 @@ pub fn programm() {
 /// im 32-Bit-Programm an den Kern (Bildschirmtastatur erscheint und
 /// verdeckt das Feld nicht), am PC (64 Bit) für die Tests festgehalten.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_tastatur_fokus(an: i32, x: i32, y: i32, hoehe: i32) {
+pub extern "C-unwind" fn ns_tastatur_fokus(an: i32, x: i32, y: i32, hoehe: i32) {
     #[cfg(target_pointer_width = "32")]
     {
         kern::sys::textfeld_fokus(an != 0);
@@ -156,7 +156,7 @@ static TASTATUR: std::sync::Mutex<Vec<(bool, i32, i32, i32)>> = std::sync::Mutex
 /// (Arbeitsbereich), damit Markieren dort beginnt, wo der Finger aufsetzte.
 #[cfg(target_pointer_width = "32")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_druck_lage_holen(x: *mut i32, y: *mut i32) -> bool {
+pub extern "C-unwind" fn ns_druck_lage_holen(x: *mut i32, y: *mut i32) -> bool {
     match kern::sys::druck_lage_holen() {
         Some((dx, dy)) => {
             // SAFETY: Zeiger vom Aufrufer (lokale Variablen).
@@ -174,7 +174,7 @@ pub extern "C" fn ns_druck_lage_holen(x: *mut i32, y: *mut i32) -> bool {
 /// Unicode (Umlaute u. a.).
 #[cfg(target_pointer_width = "32")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_cp866_zu_uni(c: u8) -> u32 {
+pub extern "C-unwind" fn ns_cp866_zu_uni(c: u8) -> u32 {
     kern::schrift::cp866_zu_uni(c)
 }
 
@@ -183,7 +183,7 @@ pub extern "C" fn ns_cp866_zu_uni(c: u8) -> u32 {
 /// (dauerte beim Laden bis 4,7 s, Extremtest 7.12.).
 #[cfg(target_pointer_width = "32")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_fenster_entfernen() {
+pub extern "C-unwind" fn ns_fenster_entfernen() {
     kern::sys::fenster_entfernen();
 }
 
@@ -191,7 +191,7 @@ pub extern "C" fn ns_fenster_entfernen() {
 /// Abholen, Mittelpunkt) für die Fläche des Browsers (c/flaeche_esp32os.c).
 #[cfg(target_pointer_width = "32")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_zoom_holen(faktor: *mut u32, x: *mut i32, y: *mut i32) {
+pub extern "C-unwind" fn ns_zoom_holen(faktor: *mut u32, x: *mut i32, y: *mut i32) {
     let (f, mx, my) = kern::sys::zoom_holen();
     // SAFETY: Zeiger vom Aufrufer (lokale Variablen).
     unsafe {
@@ -205,7 +205,7 @@ pub extern "C" fn ns_zoom_holen(faktor: *mut u32, x: *mut i32, y: *mut i32) {
 /// des Kerns – Warten auf die Sperre und Arbeit (µs), Anzahl.
 #[cfg(target_os = "espidf")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_kern_zeichnen_messung(warten: *mut u32, arbeit: *mut u32, aufrufe: *mut u32) {
+pub extern "C-unwind" fn ns_kern_zeichnen_messung(warten: *mut u32, arbeit: *mut u32, aufrufe: *mut u32) {
     let (w, a, n) = kern::sys::zeichnen_messung_nehmen();
     // SAFETY: Zeiger vom Aufrufer (lokale Variablen).
     unsafe {
@@ -219,7 +219,7 @@ pub extern "C" fn ns_kern_zeichnen_messung(warten: *mut u32, arbeit: *mut u32, a
 /// Byte – JavaScript darf ihn nur bis auf eine Reserve für die Seite
 /// verbrauchen. Ausserhalb eines Programms (64-Bit-Tests): unbegrenzt.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_programm_frei() -> usize {
+pub extern "C-unwind" fn ns_programm_frei() -> usize {
     #[cfg(target_pointer_width = "32")]
     return kern::sys::programm_speicher_frei().unwrap_or(usize::MAX);
     #[cfg(not(target_pointer_width = "32"))]
@@ -230,7 +230,7 @@ pub extern "C" fn ns_programm_frei() -> usize {
 /// i686-Tests: im Heap des Programms; 64 Bit ohne Programm-Heap: nichts zu
 /// tun, gilt als vorhanden).
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_notreserve_anlegen(groesse: usize) -> bool {
+pub extern "C-unwind" fn ns_notreserve_anlegen(groesse: usize) -> bool {
     #[cfg(target_pointer_width = "32")]
     return kern::sys::notreserve_anlegen(groesse) || kern::sys::programm_speicher_frei().is_none();
     #[cfg(not(target_pointer_width = "32"))]
@@ -242,7 +242,7 @@ pub extern "C" fn ns_notreserve_anlegen(groesse: usize) -> bool {
 
 /// Y2 (c/spaet.c): wie oft der Kern die Notreserve schon freigab.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_notreserve_benutzt() -> u32 {
+pub extern "C-unwind" fn ns_notreserve_benutzt() -> u32 {
     #[cfg(target_pointer_width = "32")]
     return kern::sys::notreserve_benutzt() as u32;
     #[cfg(not(target_pointer_width = "32"))]
@@ -253,7 +253,7 @@ pub extern "C" fn ns_notreserve_benutzt() -> u32 {
 /// des Browsers und Höchststand in KB.
 #[cfg(target_os = "espidf")]
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_heap_stand_kb(belegt: *mut u32, spitze: *mut u32) {
+pub extern "C-unwind" fn ns_heap_stand_kb(belegt: *mut u32, spitze: *mut u32) {
     let (b, s) = kern::prozess::liste()
         .iter()
         .find(|p| p.name == "browser")
@@ -290,7 +290,7 @@ fn ablage_passt(n: usize) -> bool {
 /// # Safety
 /// `text` zeigt auf `laenge` lesbare Bytes (UTF-8).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_ablage_setzen(text: *const u8, laenge: usize) {
+pub unsafe extern "C-unwind" fn ns_ablage_setzen(text: *const u8, laenge: usize) {
     if text.is_null() {
         return;
     }
@@ -331,7 +331,7 @@ static ABLAGE_ZAEHLER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 /// Wie oft der Browser schon etwas in die Zwischenablage gelegt hat (die
 /// gui.c-Kopie meldet „Text kopiert“ nur, wenn es mehr geworden sind).
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_ablage_zaehler() -> u32 {
+pub extern "C-unwind" fn ns_ablage_zaehler() -> u32 {
     ABLAGE_ZAEHLER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -363,7 +363,7 @@ fn ablage_rohlaenge() -> usize {
 /// einfügen) über ABLAGE_MAX oder bei knappem Heap – erst die Länge, dann
 /// die Kopie.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_ablage_laenge() -> usize {
+pub extern "C-unwind" fn ns_ablage_laenge() -> usize {
     let roh = ablage_rohlaenge();
     // die Umwandlung (CP866/CP1251, ungültiges UTF-8) macht aus einem Byte
     // bis zu 3: vorher dafür Platz, danach die Grenze prüfen
@@ -382,7 +382,7 @@ pub extern "C" fn ns_ablage_laenge() -> usize {
 /// # Safety
 /// `ziel` zeigt auf `max` beschreibbare Bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_ablage_kopieren(ziel: *mut u8, max: usize) -> usize {
+pub unsafe extern "C-unwind" fn ns_ablage_kopieren(ziel: *mut u8, max: usize) -> usize {
     if ziel.is_null() {
         return 0;
     }
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn ns_ablage_kopieren(ziel: *mut u8, max: usize) -> usize 
 /// # Safety
 /// `daten` zeigt auf `laenge` lesbare Bytes, `breite`/`hoehe` sind gültig.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_bild_masse(daten: *const u8, laenge: usize, breite: *mut u32, hoehe: *mut u32) -> bool {
+pub unsafe extern "C-unwind" fn ns_bild_masse(daten: *const u8, laenge: usize, breite: *mut u32, hoehe: *mut u32) -> bool {
     if daten.is_null() || laenge == 0 {
         return false;
     }
@@ -465,7 +465,7 @@ fn bild_budget() -> u64 {
 /// beschreibbare Bytes (`zeile` ≥ 4 · `breite`).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ns_bild_dekodieren(
+pub unsafe extern "C-unwind" fn ns_bild_dekodieren(
     daten: *const u8,
     laenge: usize,
     ziel: *mut u8,

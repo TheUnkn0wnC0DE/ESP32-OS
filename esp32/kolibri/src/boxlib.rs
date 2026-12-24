@@ -590,7 +590,18 @@ pub fn check_box_draw2(cb: &mut CheckBox) {
     }
     let th = if klein(cb.text_color) { 9 } else { 16 };
     let t = als_text(ctext(cb.text), cb.text_color);
-    text_feld(x + w + cb.ch_text_margin as i32, y + (h - th) / 2, &t, cb.text_color);
+    let tx = x + w + cb.ch_text_margin as i32;
+    let breite = cb.size_of_str as i32;
+    // glatt, wenn der Text in seinen Platz passt (das Programm rechnet mit 8
+    // Punkten je Zeichen)
+    if kern::thema::oldschool() || klein(cb.text_color) || kern::glatt::breite(crate::ui::Schrift::Text, &t) > breite + 6 {
+        text_feld(tx, y + (h - th) / 2, &t, cb.text_color);
+    } else {
+        sys::malen(|z| {
+            let farbe = z.textfarbe(cb.text_color & 0xFF_FFFF, tx, y + h / 2);
+            crate::ui::z_text(z, tx, y + h / 2, breite + 6, crate::ui::Schrift::Text, &t, farbe);
+        });
+    }
 }
 
 pub fn check_box_mouse2(cb: &mut CheckBox) {
@@ -891,7 +902,7 @@ mod c {
     macro_rules! export {
         ($name:ident, $typ:ty, $f:path) => {
             #[unsafe(no_mangle)]
-            pub unsafe extern "system" fn $name(p: *mut $typ) {
+            pub unsafe extern "system-unwind" fn $name(p: *mut $typ) {
                 if let Some(p) = unsafe { p.as_mut() } {
                     $f(p);
                 }
@@ -912,7 +923,7 @@ mod c {
     export!(frame_draw, Frame, super::frame_draw);
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn edit_box_key(p: *mut EditBox, key: u32) {
+    pub unsafe extern "system-unwind" fn edit_box_key(p: *mut EditBox, key: u32) {
         if let Some(p) = unsafe { p.as_mut() } {
             super::edit_box_key(p, key);
         }
@@ -920,26 +931,27 @@ mod c {
 
     /// `ksys_oskey_t` ist ein 32-Bit-Wert wie Funktion 2.
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn edit_box_key_safe(p: *mut EditBox, key: u32) {
+    pub unsafe extern "system-unwind" fn edit_box_key_safe(p: *mut EditBox, key: u32) {
         if let Some(p) = unsafe { p.as_mut() } {
             super::edit_box_key(p, key);
         }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn edit_box_set_text(p: *mut EditBox, t: *const u8) {
+    pub unsafe extern "system-unwind" fn edit_box_set_text(p: *mut EditBox, t: *const u8) {
         if let Some(p) = unsafe { p.as_mut() } {
-            super::edit_box_set_text(p, ctext(t));
+            // eigene Kopie: „Prüfsummen“ übergibt den Puffer des Felds selbst
+            super::edit_box_set_text(p, &ctext(t).to_vec());
         }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn option_box_draw(l: *mut *mut OptionBox) {
+    pub unsafe extern "system-unwind" fn option_box_draw(l: *mut *mut OptionBox) {
         unsafe { super::option_box_draw(l) }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn option_box_mouse(l: *mut *mut OptionBox) {
+    pub unsafe extern "system-unwind" fn option_box_mouse(l: *mut *mut OptionBox) {
         unsafe { super::option_box_mouse(l) }
     }
 }

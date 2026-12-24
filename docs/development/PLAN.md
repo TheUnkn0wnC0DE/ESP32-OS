@@ -5849,6 +5849,56 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Tests vorher rot, jetzt grün (`taskmanager_speicher`, `rss`; `umschalten`
   prüft beide Programme mit).
 
+- [x] **Z166 Passwörter und Prüfsummen wie der Rest:** Beide schrieben noch in
+  der Pixelschrift, immer englisch, mit Titeln wie „/rd/1/x.bin - thashview
+  2.6.2“. Jetzt glatte Schrift, die Sprache des Systems (auch im offenen
+  Fenster) und Titel wie im Startmenü. Im Stil „KolibriOS“ bleibt jeder
+  Bildpunkt wie vorher (Bilder mit altem und neuem Code verglichen: nur die
+  Uhr anders). Dabei gefunden: „Einfügen“ in den Prüfsummen kopierte einen
+  Puffer auf sich selbst (im Debug-Bau ein Abbruch, behoben). Nachweis:
+  `thashview`, `c_programme`, `umschalten` (jetzt auch in 32 Bit in der
+  Testreihe), Bild `z166_pruefsummen`.
+- [x] **Z167 Paare mit den neuen Symbolen:** Mit neuen Symbolen zeigen auch die
+  Karten zwanzig farbige Formen statt der alten KolibriOS-Bilder. Nachweis:
+  Test `formen_verschieden`, Bild `paare_gewonnen`.
+- [x] **Z168 Vorschaubilder in „Datei öffnen“:** Bilder zeigen, was darin ist,
+  im Hintergrund geladen wie in „Dateien“. Der Titel des Dialogs folgt jetzt
+  einem Sprachwechsel. Nachweis: Test `einstellungen` (alle drei sichtbaren
+  Bilder haben eine Vorschau), Bild `z81_dateidialog`.
+
+- [x] **Z169 Fenster heissen wie ihr Symbol:** Fünf Programme hiessen im
+  Fenster anders als im Startmenü („Vier in einer Reihe“ statt „Viererreihe“,
+  „Nachrichten (RSS)“, „Internetradio“, „Netzwerk-Werkzeuge“, die Konsole
+  „SHELL 0.8.4“; diese im Stil „KolibriOS“ weiterhin). Nachweis: `umschalten`
+  prüft den Namen aller Programme in beiden Sprachen (vorher rot).
+
+- [x] **Z170 Konsole: Eingabezeile bleibt sichtbar:** Nach einer längeren
+  Ausgabe stand die Eingabe hinter der Bildschirmtastatur, man tippte blind.
+  Ursache: Die Tastatur ist höher als der halbe Schirm; eine Zeile im
+  mittleren Streifen kommt weder oben noch unten an ihr vorbei. Jetzt rückt
+  die Konsole ihre Zeilen darüber und zeigt ohne Tastatur wieder alles. In
+  allen Stilen. Nachweis: Test `konsole_sicht` (vorher rot: Zeile bei 205,
+  Tastatur ab 126), Bilder `z170_konsole`, `z170_konsole_ganz`. Alle anderen
+  Textfelder in 29 Tests mit Eingaben nachgemessen: Nur ein Beispielprogramm
+  (4 Punkte) liegt noch teilweise dahinter.
+  Beim Ansehen am Guition gefunden: Nach der Ausgabe rutschte die Tastatur
+  48 Punkte tiefer, der nächste Buchstabe traf die falsche Taste („u3p“ statt
+  „help“). Die Konsole meldet jetzt wie die Notizen den ganzen Bereich über
+  der Tastatur; sie steht von Anfang an fest. Test vorher rot (78 → 126).
+
+- [x] **Z171 Beenden mitten im Dialog (nur PC):** Der Affentest brach etwa in
+  einem von zwanzig Läufen ab. Am PC beendet der Kern ein Programm, indem er
+  dessen Stapel zurückrollt; die C-Schnittstellen von Dialogen, Feldern,
+  Dateien, Netz und Browser liessen das nicht durch. Am Gerät endet ein
+  Programm anders, dort trat es nicht auf. Nachweis: Test `c_beenden`
+  (Prüfsummen im Datei-Dialog und Browser mit offenem Menü beenden; vorher
+  rot), Affentest 32 Läufe grün.
+
+  Gemeinsamer Nachweis Z166–Z171 (24.12.): volle Testreihe, 1195 Tests grün
+  (die beiden Kern-Teile nach einer Korrektur an einem Kern-Test einzeln
+  wiederholt), drei Boards gebaut (5 983 808 von 6 094 848 Byte am Guition),
+  Szenen `c_programme` und `konsole` am Guition: 8 Bilder, 0 Abstürze.
+
 ## Abweichungen
 
 - **Z70 QR-Code noch nicht mit einem Handy gescannt** (21.12.): geprüft

@@ -13,7 +13,9 @@ static A: KernAlloc = KernAlloc;
 
 /// Greifen am PC ins Netz, öffnen einen Port oder sind keine Fenster. Das
 /// Wetter fragt ohne Ort zuerst nach ihm und zeichnet sich erst danach neu.
-const OHNE: &[&str] = &["netzwerk", "wol", "fern", "dateiserver", "meshtastic", "http_tcp_demo", "netz_laden", "absturz_test", "endlostest", "browser", "wetter", "doom", "quake", "pudding", "wuerfelwelt"];
+/// „Prüfsummen“ (nur in 32 Bit) fragt zuerst nach einer Datei; dabei lässt sich
+/// ein C-Programm am PC nicht gewaltsam beenden.
+const OHNE: &[&str] = &["netzwerk", "wol", "fern", "dateiserver", "meshtastic", "http_tcp_demo", "netz_laden", "absturz_test", "endlostest", "browser", "wetter", "thashview", "doom", "quake", "pudding", "wuerfelwelt"];
 
 fn warten(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
@@ -35,7 +37,11 @@ fn titel(pid: u32) -> Option<String> {
 }
 
 /// Neue Karten, Zahlen und Futter bei jedem Start, laufende Sekunden.
-const ANDERS: &[&str] = &["zahlenschieber", "sudoku", "schlange", "solitaer", "uhr"];
+const ANDERS: &[&str] = &["zahlenschieber", "sudoku", "schlange", "solitaer", "uhr", "matrix"];
+
+/// Zeigen im Titel anderes als ihren Namen: „Über …“, die offene Notiz, zuerst
+/// den Datei-Dialog; dazu zwei Beispiele aus KolibriOS.
+const EIGENER_NAME: &[&str] = &["info", "notizen", "pdfbetrachter", "basic_gui", "boxlib_demo"];
 
 /// Bildpunkte über der Taskleiste, die deutlich anders sind.
 fn unterschied(a: &[u32], b: &[u32]) -> usize {
@@ -97,6 +103,10 @@ fn umschalten_bei_offenem_fenster() {
         warten(800);
         let (_, _, nachher) = sys::foto();
         zu(pid);
+        // Z169: Das Fenster heisst wie sein Symbol
+        if !EIGENER_NAME.contains(&a.programm) && (englisch != a.titel || frisch.as_deref() != Some(a.titel_de)) {
+            falsch.push(format!("{}: heisst {englisch:?}, {frisch:?} statt {:?}, {:?}", a.programm, a.titel, a.titel_de));
+        }
         geprueft += 1;
         let punkte = unterschied(&vorher, &nachher);
         if punkte > 250 && !ANDERS.contains(&a.programm) {

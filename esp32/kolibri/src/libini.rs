@@ -479,7 +479,7 @@ mod c {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_get_str(
+    pub unsafe extern "system-unwind" fn ini_get_str(
         f: *const c_char,
         sek: *const c_char,
         key: *const c_char,
@@ -502,7 +502,7 @@ mod c {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_set_str(f: *const c_char, sek: *const c_char, key: *const c_char, buf: *const u8, len: u32) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_set_str(f: *const c_char, sek: *const c_char, key: *const c_char, buf: *const u8, len: u32) -> i32 {
         // SAFETY: len Bytes vom Programm.
         let w = unsafe { core::slice::from_raw_parts(buf, len as usize) };
         let w = datei::pfad_text(w, 0);
@@ -510,32 +510,32 @@ mod c {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_get_int(f: *const c_char, sek: *const c_char, key: *const c_char, def: i32) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_get_int(f: *const c_char, sek: *const c_char, key: *const c_char, def: i32) -> i32 {
         unsafe { zahl(&s(f), &s(sek), &s(key), def) }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_set_int(f: *const c_char, sek: *const c_char, key: *const c_char, v: i32) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_set_int(f: *const c_char, sek: *const c_char, key: *const c_char, v: i32) -> i32 {
         if unsafe { zahl_setzen(&s(f), &s(sek), &s(key), v) } { 0 } else { -1 }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_get_color(f: *const c_char, sek: *const c_char, key: *const c_char, def: u32) -> u32 {
+    pub unsafe extern "system-unwind" fn ini_get_color(f: *const c_char, sek: *const c_char, key: *const c_char, def: u32) -> u32 {
         unsafe { farbe(&s(f), &s(sek), &s(key), def) }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_set_color(f: *const c_char, sek: *const c_char, key: *const c_char, v: u32) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_set_color(f: *const c_char, sek: *const c_char, key: *const c_char, v: u32) -> i32 {
         if unsafe { farbe_setzen(&s(f), &s(sek), &s(key), v) } { 0 } else { -1 }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_del_section(f: *const c_char, sek: *const c_char) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_del_section(f: *const c_char, sek: *const c_char) -> i32 {
         if unsafe { sektion_loeschen(&s(f), &s(sek)) } { 0 } else { -1 }
     }
 
-    type SekRueckruf = unsafe extern "system" fn(*const c_char, *const c_char) -> i32;
-    type KeyRueckruf = unsafe extern "system" fn(*const c_char, *const c_char, *const c_char, *const c_char) -> i32;
+    type SekRueckruf = unsafe extern "system-unwind" fn(*const c_char, *const c_char) -> i32;
+    type KeyRueckruf = unsafe extern "system-unwind" fn(*const c_char, *const c_char, *const c_char, *const c_char) -> i32;
 
     fn cstr(t: &str) -> Vec<u8> {
         t.chars().map(kern::schrift::uni_zu_cp866).chain([0]).collect()
@@ -543,7 +543,7 @@ mod c {
 
     /// Ruft `cb(datei, sektion)` je Sektion; Rückgabe 0 beendet.
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_enum_sections(f: *const c_char, cb: SekRueckruf) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_enum_sections(f: *const c_char, cb: SekRueckruf) -> i32 {
         for sek in sektionen(&unsafe { s(f) }) {
             let c = cstr(&sek);
             if unsafe { cb(f, c.as_ptr().cast()) } == 0 {
@@ -555,7 +555,7 @@ mod c {
 
     /// Ruft `cb(datei, sektion, schlüssel, wert)` je Eintrag; Rückgabe 0 beendet.
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn ini_enum_keys(f: *const c_char, sek: *const c_char, cb: KeyRueckruf) -> i32 {
+    pub unsafe extern "system-unwind" fn ini_enum_keys(f: *const c_char, sek: *const c_char, cb: KeyRueckruf) -> i32 {
         for (k, v) in eintraege(&unsafe { s(f) }, &unsafe { s(sek) }) {
             let (ck, cv) = (cstr(&k), cstr(&v));
             if unsafe { cb(f, sek, ck.as_ptr().cast(), cv.as_ptr().cast()) } == 0 {

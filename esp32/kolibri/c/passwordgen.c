@@ -27,6 +27,12 @@
 
 const char WINDOW_TITLE[] = "PasswordGen v0.2";
 
+/* ESP32-OS (kolibri/src/ctext.rs): Text in der Sprache des Systems und in der
+ * glatten Schrift; im Stil "KolibriOS" wie im Original. */
+extern const char *esp32os_t(const char *englisch, const char *deutsch);
+extern int esp32os_alt(void);
+extern void esp32os_text(int x, int y, int breite, unsigned farbe, const char *text);
+
 ksys_colors_table_t sys_color_table;
 const color_t DRAWTEXT_FLAG_DEFAULT = 0x90000000;
 
@@ -110,7 +116,7 @@ void copy_to_clipboard(char *text) {
     DATA(char,temp_buffer,8) = KSYS_CLIP_CP866; /* CP866 */
     strncpy(temp_buffer+12, text, EDIT_BOX_PASSWORD_GENERATED_MAXLEN - 1);
     _ksys_clip_set(strlen(text) + 12, temp_buffer);
-    notify_show("'Copied to clipboard!' -I");
+    notify_show((char*)esp32os_t("'Copied to clipboard!' -I", "'In die Zwischenablage kopiert' -I"));
     free(temp_buffer);
 }
 
@@ -153,11 +159,11 @@ check_box* create_check_box(unsigned int left_s, unsigned int top_s, unsigned in
 }
 /* ---------------------------------------------------------- */
 
-/* Knopf mit mittiger Beschriftung (Schrift 8 x 16). */
+/* Knopf mit mittiger Beschriftung. */
 static void knopf(int x, int y, int w, int h, int id, ksys_color_t farbe, ksys_color_t schrift, const char *text)
 {
     _ksys_define_button(x, y, w, h, id, farbe);
-    _ksys_draw_text(text, x + (w - 8 * (int)strlen(text)) / 2, y + (h - 16) / 2, 0, 0x90000000 | schrift);
+    esp32os_text(x, y + (h - 16) / 2, w, schrift, text);
 }
 
 static check_box *satz(int i)
@@ -202,11 +208,12 @@ void redraw_window() {
     int i;
     ksys_pos_t schirm = _ksys_screen_size();
     _ksys_start_draw();
-    _ksys_create_window((schirm.x + 1 - WINDOW_WIDTH) / 2, 20, WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_TITLE, GRUND, 0x14);
+    _ksys_create_window((schirm.x + 1 - WINDOW_WIDTH) / 2, 20, WINDOW_WIDTH, WINDOW_HEIGHT,
+        esp32os_alt() ? WINDOW_TITLE : esp32os_t("Passwords", "\3Passw\303\266rter"), GRUND, 0x14);
 
-    _ksys_draw_text("Password length", RAND, ZEILE_Y(0) + 14, 0, DRAWTEXT_FLAG_DEFAULT | SCHRIFT);
-    _ksys_draw_text("Characters", RAND, ZEILE_Y(1) + 14, 0, DRAWTEXT_FLAG_DEFAULT | SCHRIFT);
-    _ksys_draw_text("Generated password", RAND, ZEILE_Y(2) + 14, 0, DRAWTEXT_FLAG_DEFAULT | SCHRIFT);
+    esp32os_text(RAND, ZEILE_Y(0) + 14, 0, SCHRIFT, esp32os_t("Password length", "Passwortl\303\244nge"));
+    esp32os_text(RAND, ZEILE_Y(1) + 14, 0, SCHRIFT, esp32os_t("Characters", "Zeichen"));
+    esp32os_text(RAND, ZEILE_Y(2) + 14, 0, SCHRIFT, esp32os_t("Generated password", "Erzeugtes Passwort"));
 
     edit_box_draw(edit_box_password_len);
     for (i = 0; i < 4; i++) {
@@ -216,8 +223,8 @@ void redraw_window() {
     }
     edit_box_draw(edit_box_password_generated);
 
-    knopf(SPALTE, UNTEN_Y, 148, 44, BTN_GENERATE, HAUPT, WHITE, "Generate");
-    knopf(SPALTE + 156, UNTEN_Y, 100, 44, BTN_COPY, KNOPF, SCHRIFT, "Copy");
+    knopf(SPALTE, UNTEN_Y, 148, 44, BTN_GENERATE, HAUPT, WHITE, esp32os_t("Generate", "Erzeugen"));
+    knopf(SPALTE + 156, UNTEN_Y, 100, 44, BTN_COPY, KNOPF, SCHRIFT, esp32os_t("Copy", "Kopieren"));
 
     _ksys_end_draw();
 }
@@ -248,14 +255,14 @@ void create_components() {
 void generate_and_show_password() {
     int f_az, f_AZ, f_09, f_spec, psw_len = atoi(edit_box_password_len_buf);
     if (psw_len == 0 || psw_len >= EDIT_BOX_PASSWORD_GENERATED_MAXLEN - 2) {
-        notify_show("'Incorrect password length' -E");
+        notify_show((char*)esp32os_t("'Incorrect password length' -E", "'Diese L\303\244nge geht nicht' -E"));
     } else {
         f_az = check_box_az->flags & CHECKBOX_ENABLED;
         f_AZ = check_box_AZ->flags & CHECKBOX_ENABLED;
         f_09 = check_box_09->flags & CHECKBOX_ENABLED;
         f_spec = check_box_spec_char->flags & CHECKBOX_ENABLED;
         if (f_az == 0 && f_AZ == 0 && f_09 == 0 && f_spec == 0) {
-            notify_show("'You must choose at least one character set' -E");
+            notify_show((char*)esp32os_t("'You must choose at least one character set' -E", "'Mindestens eine Zeichenart w\303\244hlen' -E"));
             return;
         }
         generate_password_internal(password_generated, psw_len, f_az, f_AZ, f_09, f_spec);

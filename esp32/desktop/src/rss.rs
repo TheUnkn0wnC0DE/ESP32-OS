@@ -471,7 +471,7 @@ fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     }
     sys::neuzeichnen(1);
     if alles {
-        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F5F7, t("News (RSS)", "Nachrichten (RSS)"));
+        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F5F7, t("News", "Nachrichten"));
         ui::seite();
     } else {
         sys::malbereich(Some(SICHT));

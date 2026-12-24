@@ -703,6 +703,7 @@ pub fn dienst() {
     let g = sys::bildschirmgroesse();
     let (w, h) = ((g >> 16) as i32 + 1, (g & 0xFFFF) as i32 + 1);
     let y_unten = h - LEISTE_H - HOEHE;
+    sys::tastatur_hoehe_setzen(HOEHE as u32);
     let eigen = kern::eigene_tid().unwrap_or(0);
     let mut s = Stand { w, ebene: Ebene::Normal, fest: false, lage: Vec::new(), gezeigt: Vec::new(), griffe: [None, None], umschalt_um: None };
     let mut sichtbar = false;

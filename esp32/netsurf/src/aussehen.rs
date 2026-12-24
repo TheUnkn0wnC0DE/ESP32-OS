@@ -22,7 +22,7 @@ pub struct Glyphe {
 /// Geglättete Schrift und neue Bedienelemente? Im Stil „KolibriOS“ bleibt
 /// der Browser bei der Pixelschrift.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_glatt() -> bool {
+pub extern "C-unwind" fn ns_glatt() -> bool {
     !thema::oldschool() && kern::glatt::vorbereiten()
 }
 
@@ -31,7 +31,7 @@ pub extern "C" fn ns_glatt() -> bool {
 /// # Safety
 /// `aus` zeigt auf eine `struct ns_glyphe`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_glyphe_holen(kennung: u8, c: u32, aus: *mut Glyphe) -> bool {
+pub unsafe extern "C-unwind" fn ns_glyphe_holen(kennung: u8, c: u32, aus: *mut Glyphe) -> bool {
     let Some(g) = kern::glatt::glyphe(kennung, c) else { return false };
     let grund = kern::glatt::grund_von(kennung);
     // SAFETY: Zeiger vom Aufrufer; die Bilddaten leben bis zum Ausschalten.
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn ns_glyphe_holen(kennung: u8, c: u32, aus: *mut Glyphe) 
 /// # Safety
 /// `aus` fasst 16 Byte.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_pixel_glyphe(c: u32, fett: bool, aus: *mut u8) -> bool {
+pub unsafe extern "C-unwind" fn ns_pixel_glyphe(c: u32, fett: bool, aus: *mut u8) -> bool {
     // Satzzeichen, die die Schrift nicht kennt
     let c = match char::from_u32(c).unwrap_or('\u{FFFD}') {
         '„' | '“' | '”' | '«' | '»' => '"',
@@ -76,14 +76,14 @@ fn abgr(c: u32) -> u32 {
 
 /// Schriftfarbe (0) und Akzentfarbe (1) der Bedienelemente.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_farbe(welche: i32) -> u32 {
+pub extern "C-unwind" fn ns_farbe(welche: i32) -> u32 {
     abgr(if welche == 1 { thema::akzent() } else { ui::farben().text })
 }
 
 /// Kennung des jetzigen Aussehens (nie 0): ändert sie sich, zeichnet
 /// c/aussehen.c alle Bedienelemente neu.
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_aussehen_stand() -> u32 {
+pub extern "C-unwind" fn ns_aussehen_stand() -> u32 {
     use core::sync::atomic::Ordering::Relaxed;
     let teile = [u32::from(thema::STIL.load(Relaxed)), u32::from(ui::farben().dunkel), u32::from(thema::KLARHEIT.load(Relaxed)), u32::from(thema::AKZENT.load(Relaxed)), kern::glas::DESKTOP_STAND.load(Relaxed)];
     teile.iter().fold(1, |h: u32, t| h.wrapping_mul(31).wrapping_add(*t)) | 1 << 31
@@ -97,7 +97,7 @@ static ZURUECK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool:
 /// Gibt es eine Seite zurück? `an` < 0: noch einmal melden (nach 12.1 ist es
 /// vergessen).
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_zurueck_melden(an: i32) {
+pub extern "C-unwind" fn ns_zurueck_melden(an: i32) {
     use core::sync::atomic::Ordering::Relaxed;
     if an >= 0 {
         ZURUECK.store(an > 0, Relaxed);
@@ -107,7 +107,7 @@ pub extern "C" fn ns_zurueck_melden(an: i32) {
 
 /// Dunkles Design (für die eigenen Seiten des Browsers)?
 #[unsafe(no_mangle)]
-pub extern "C" fn ns_dunkel() -> bool {
+pub extern "C-unwind" fn ns_dunkel() -> bool {
     ui::farben().dunkel
 }
 
@@ -131,7 +131,7 @@ const HINWEIS: u32 = 16;
 /// `text` ist null oder nullterminiert, `aus` fasst `w * h` Punkte.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ns_malen(art: i32, zeichen: i32, zustand: u32, text: *const c_char, x: i32, y: i32, w: i32, h: i32, t0: i32, t1: i32, aus: *mut u16) {
+pub unsafe extern "C-unwind" fn ns_malen(art: i32, zeichen: i32, zustand: u32, text: *const c_char, x: i32, y: i32, w: i32, h: i32, t0: i32, t1: i32, aus: *mut u16) {
     if w <= 0 || h <= 0 {
         return;
     }
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn ns_malen(art: i32, zeichen: i32, zustand: u32, text: *c
 /// `texte` ist nullterminiert.
 #[cfg(target_pointer_width = "32")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ns_menue(texte: *const c_char, x: i32, y: i32) -> i32 {
+pub unsafe extern "C-unwind" fn ns_menue(texte: *const c_char, x: i32, y: i32) -> i32 {
     // SAFETY: siehe oben.
     let t = unsafe { CStr::from_ptr(texte) }.to_string_lossy().into_owned();
     let eintraege: Vec<&str> = t.lines().collect();

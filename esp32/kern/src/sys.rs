@@ -1017,6 +1017,32 @@ pub fn textfeld_lage(x: i32, y: i32, w: i32, h: i32) {
     });
 }
 
+static TASTATUR_HOEHE: AtomicU32 = AtomicU32::new(0);
+
+/// Höhe der Bildschirmtastatur (setzt ihr Dienst).
+pub fn tastatur_hoehe_setzen(h: u32) {
+    TASTATUR_HOEHE.store(h, Relaxed);
+}
+
+/// Z170: So viele Bildpunkte bleiben dem Fenster des Fadens über der
+/// Bildschirmtastatur, wenn sie ganz unten steht (ab dem Ursprung seiner
+/// Zeichenfunktionen). Ob sie gerade zu sehen ist, sagt [`tastatur_soll`].
+pub fn platz_ueber_tastatur() -> Option<i32> {
+    let tid = eigene_tid()?;
+    let hoehe = TASTATUR_HOEHE.load(Relaxed) as i32;
+    if hoehe == 0 {
+        return None;
+    }
+    let unten = (bildschirmgroesse() & 0xFFFF) as i32 + 1 - hoehe;
+    kern_abschnitt(|| {
+        fenster::mit_welt(|w| {
+            let skin = w.skin.clone();
+            let f = w.faden(tid)?.fenster.as_ref()?;
+            Some(unten - f.y - f.ursprung(&skin).1)
+        })
+    })
+}
+
 /// Bildschirmtastatur von Hand ein- bzw. ausblenden (Taskleiste).
 pub fn tastatur_umschalten() {
     kern_abschnitt(|| {

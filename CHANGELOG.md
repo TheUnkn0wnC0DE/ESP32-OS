@@ -38,6 +38,9 @@
 - **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
 - **Readable on any wallpaper:** with a dark wallpaper in the light design, widgets and the taskbar now switch to dark glass with white text, and windows get just enough cover for their text. Your own photos too, and the lock screen over a bright picture. Icon names get an outline where light and dark meet behind them.
 - **Files over Wi-Fi:** create folders in the browser, and rename and delete there too. The last two only after you switch them on in the window on the device, and they are off again the next time. Deleted files go to the recycle bin of the microSD card.
+- **Open file:** shows thumbnails of your pictures, also when you choose a wallpaper.
+- **Passwords, Checksums and Pairs** now match the rest: smooth text in English or German, and the cards of Pairs show the new icons if you use them. The style KolibriOS stays as it was.
+- **Console:** the line you type in stays visible above the on-screen keyboard, also after long output.
 - **Room temperature (new):** with an SHT3x sensor on the I²C pins, Weather also shows the temperature and humidity of your room, even without a place or Wi-Fi. Contributed by erni4711; not tried with a real sensor here yet.
 - **Free memory in the taskbar (new):** Settings > Personalise, off at first. Tap it to open the task manager. Not in the style KolibriOS. After an idea by erni4711.
 - **Third board, experimental:** the Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (800×1280) can be built from source, with a printable stand. Contributed by erni4711, who runs it; there are no release files.

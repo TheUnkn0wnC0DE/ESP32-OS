@@ -448,7 +448,7 @@ fn inhalt_zeichnen(w: &Werkzeug, knoepfe: bool) {
 
 fn zeichnen(w: &Werkzeug) {
     sys::neuzeichnen(1);
-    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Network tools", "Netzwerk-Werkzeuge"));
+    sys::fenster_fuellend((FX, FY, FW, FH), 0xF0F0F0, t("Network tools", "Netzwerk-Tools"));
     ui::seite();
     let f = ui::farben();
     ui::reiter(K_REITER, REITER, &["Info", "Ping", t("Devices", "Geräte"), "Ports", t("Speed", "Tempo")], w.reiter as usize);

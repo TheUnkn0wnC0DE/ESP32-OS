@@ -842,7 +842,7 @@ fn zeichnen(z: &mut Zustand) {
 fn zeichnen_teil(z: &mut Zustand, alles: bool) {
     sys::neuzeichnen(1);
     if alles {
-        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F4F4, t("Internet radio", "Internetradio"));
+        sys::fenster_fuellend((FX, FY, FW, FH), 0xF4F4F4, "Radio");
         ui::seite();
     } else {
         sys::malbereich(Some(LISTE));

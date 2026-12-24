@@ -1538,6 +1538,7 @@ mod tests {
     /// wenn er fertig ist – oder zu Ende, ohne aufzuräumen (Board).
     #[test]
     fn desktop_griffe() {
+        let _allein = SPEICHER.lock().unwrap_or_else(|e| e.into_inner());
         let neu = |c: u32| Kulisse::neu(bild(16, 16, |_, _| c), 0, 0, 4);
         desktop_setzen(neu(0xFF0000));
         let a = desktop().unwrap();

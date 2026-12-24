@@ -110,7 +110,7 @@ const HALTEN: usize = 64;
 /// So viel bleibt dem Programm mit der Liste beim Laden frei.
 const RESERVE: u64 = 256 * 1024;
 /// Seite eines Vorschaubilds in einer Liste.
-pub const SEITE: i32 = 34;
+pub const SEITE: i32 = kolibri::dialog::VORSCHAU_SEITE;
 
 /// Was der ladende Faden und die Liste gemeinsam haben.
 #[derive(Default)]
@@ -176,6 +176,25 @@ impl Listenbilder {
         let da = neu.iter().any(|n| n.1.is_some());
         self.bilder.extend(neu);
         da
+    }
+}
+
+/// Z168: für „Datei öffnen“ (der Pfad allein genügt, solange er offen ist).
+impl kolibri::dialog::Vorschau for Listenbilder {
+    fn zeigen(&mut self, pfade: Vec<String>) {
+        Listenbilder::zeigen(self, pfade.into_iter().map(|p| (p.clone(), p)).collect());
+    }
+
+    fn bild(&self, pfad: &str) -> Option<&[u16]> {
+        Listenbilder::bild(self, pfad)
+    }
+
+    fn laedt(&self) -> bool {
+        Listenbilder::laedt(self)
+    }
+
+    fn abholen(&mut self) -> bool {
+        Listenbilder::abholen(self)
     }
 }
 
