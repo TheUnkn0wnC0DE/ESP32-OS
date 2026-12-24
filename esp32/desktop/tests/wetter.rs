@@ -152,6 +152,15 @@ fn wetter_per_touch() {
     tipp(&mut g, &mut t, x, y);
     std::thread::sleep(Duration::from_millis(600));
     foto("q2_wetter");
+    // Z163: ein Fühler im Raum – seine Werte stehen rechts und gehen wieder
+    let ohne = sys::foto().2;
+    let raum = |z: i32, p: u32| desktop::fuehler::setzen(Some(desktop::fuehler::Messung { zehntelgrad: z, prozent: p }));
+    raum(214, 48);
+    bis(|| sys::foto().2 != ohne, "Werte im Raum");
+    foto("z163_raum");
+    desktop::fuehler::setzen(None);
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(desktop::ui::knopf_mitte("wetter", K_ORT).is_some());
     if std::env::var_os("Q2_AUTOPILOT_NEU").is_some() {
         // Board: 8 s auf die Vorhersage warten, dann Foto
         let foto_s = (BOARD_MS.fetch_add(20_000, Ordering::SeqCst) + 8000) / 1000;

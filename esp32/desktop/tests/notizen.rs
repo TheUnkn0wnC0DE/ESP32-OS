@@ -70,6 +70,10 @@ impl Finger {
     }
 }
 
+fn knopf_da(id: u32) -> bool {
+    desktop::ui::knopf_mitte("notizen", id).is_some()
+}
+
 fn foto(name: &str) {
     std::thread::sleep(Duration::from_millis(300));
     let (w, h, px) = sys::foto();
@@ -426,6 +430,29 @@ fn notizen_oeffnen_bearbeiten_speichern() {
     assert!(sys::tastatur_soll().0, "kein zweites Mal");
     std::fs::remove_dir_all(&sperre).unwrap();
     bis(|| lesen("Einkauf (Copy).txt").len() == 23, "gespeichert, sobald es geht");
+    // Z157: Nach „gar“ kam eine Pause – der Name folgt der ersten Zeile,
+    // solange er aus ihr stammt; ein eigener („Einkauf (Copy)“) bleibt
+    f.tippen(wx, tastatur_oben() + wy);
+    bis(|| !sys::tastatur_soll().0, "Tastatur zu");
+    std::thread::sleep(Duration::from_millis(400));
+    f.knopf(K_NEU);
+    bis(|| hat("New note"), "neue Notiz");
+    let vorher = std::fs::read_dir(&eigene).unwrap().count();
+    tasten("gar");
+    // (eine neue Notiz ohne zweite Zeile wartet länger)
+    std::thread::sleep(Duration::from_secs(8));
+    bis(|| lesen("gar.txt") == "gar" && hat("gar"), "nach langer Pause gespeichert");
+    tasten("ten");
+    bis(|| lesen("garten.txt") == "garten" && hat("garten"), "Name folgt der ersten Zeile");
+    tasten("\rhecke");
+    bis(|| lesen("garten.txt") == "garten\nhecke", "zweite Zeile: gleicher Name");
+    assert_eq!(std::fs::read_dir(&eigene).unwrap().count(), vorher + 1, "eine einzige Datei");
+    // Z158: Die Liste rollt zu ihr (vorher stand sie unsichtbar weiter unten)
+    let davor = std::fs::read_dir(&eigene).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().to_lowercase().as_str() < "garten.txt").count();
+    assert!(davor >= 4, "weiter unten als die sichtbaren Zeilen: {davor}");
+    assert!(knopf_da(K_EINTRAG + davor as u32), "die offene Notiz ist in der Liste zu sehen");
+    std::thread::sleep(Duration::from_millis(400));
+    foto("z158_liste");
     for p in kern::liste().iter().filter(|p| p.name == "notizen") {
         kern::beende(p.pid);
     }

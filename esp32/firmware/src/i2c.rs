@@ -57,6 +57,11 @@ impl Device {
         esp!(unsafe { sys::i2c_master_transmit(self.handle, data.as_ptr(), data.len(), TIMEOUT_MS) }).is_ok()
     }
 
+    pub fn read(&self, r: &mut [u8]) -> bool {
+        // SAFETY: wie oben.
+        esp!(unsafe { sys::i2c_master_receive(self.handle, r.as_mut_ptr(), r.len(), TIMEOUT_MS) }).is_ok()
+    }
+
     pub fn write_read(&self, w: &[u8], r: &mut [u8]) -> bool {
         // SAFETY: wie oben.
         esp!(unsafe {

@@ -101,6 +101,8 @@ struct Zustand {
     getippt: u64,
     /// Name der geöffneten Notiz (None = neu, noch nicht gespeichert)
     name: Option<String>,
+    /// Z157: Er stammt aus der ersten Zeile und folgt ihr ([`benannt`])
+    folgt: bool,
     text: Vec<char>,
     marke: usize,
     geaendert: bool,
@@ -209,6 +211,13 @@ fn liste_neu(z: &mut Zustand) {
     z.oben = z.oben.min(z.notizen.len().saturating_sub(LISTE_ZEILEN));
 }
 
+/// Z158: So weit blättern, dass die geöffnete Notiz in der Liste zu sehen ist.
+fn liste_zeigen(z: &mut Zustand) {
+    if let Some(i) = z.notizen.iter().position(|n| z.name.as_ref() == Some(&n.name)).filter(|_| !kern::thema::oldschool()) {
+        z.oben = z.oben.clamp((i + 1).saturating_sub(LISTE_ZEILEN), i);
+    }
+}
+
 /// Anfang der sichtbaren Notizen lesen (erst nach dem Zeichnen: das Fenster
 /// steht sofort da); true = es kam etwas dazu.
 fn kurz_lesen(z: &mut Zustand) -> bool {
@@ -295,6 +304,30 @@ fn name_aus_text(text: &[char]) -> String {
         n = t("Note", "Notiz").into();
     }
     format!("{n}.txt")
+}
+
+/// Z157: Heisst die Datei `name` wie ihre erste Zeile (`zeile` aus
+/// [`name_aus_text`]), auch mit einer Zahl dahinter („Einkauf 2.txt“)?
+fn benannt(name: &str, zeile: &str) -> bool {
+    let (Some(n), Some(z)) = (name.strip_suffix(".txt"), zeile.strip_suffix(".txt")) else { return false };
+    let zahl = |r: &str| r.strip_prefix(' ').is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()));
+    n.strip_prefix(z).is_some_and(|r| r.is_empty() || zahl(r))
+}
+
+/// Z157: Die erste Zeile heisst jetzt anders – die gespeicherte Datei auch.
+/// Gespeichert wurde oft schon in einer Pause mitten im Wort. Liefert den
+/// Namen, den sie danach hat.
+fn nachbenennen(ordner: &str, name: String, text: &[char]) -> String {
+    let neu = name_aus_text(text);
+    if benannt(&name, &neu) || text.iter().all(|c| c.is_whitespace()) {
+        return name;
+    }
+    // (nur Gross und Klein anders: Der Name ist nicht belegt, er ist es selbst)
+    let frei = if neu.to_lowercase() == name.to_lowercase() { Some(neu) } else { dateimanager::neuer_name(ordner, &neu) };
+    match frei {
+        Some(n) if datei::umbenennen(&verbinden(ordner, &name), &n) == datei::OK => n,
+        _ => name,
+    }
 }
 
 impl Zustand {
@@ -589,6 +622,8 @@ fn oeffnen(z: &mut Zustand, name: &str) {
                 crate::notizkachel::benutzt(&verbinden(&z.ordner, name));
             }
             z.name = Some(name.into());
+            z.folgt = benannt(name, &name_aus_text(&z.text));
+            liste_zeigen(z);
             z.datei = (datei_stand(&verbinden(&z.ordner, name)), pruefsumme(&s));
             z.geaendert = false;
             z.nur_lesen = gelesen != Gelesen::Ganz;
@@ -716,6 +751,8 @@ fn speichern(z: &mut Zustand) {
             }
         }
     };
+    // eben aus der ersten Zeile benannt, oder weiter wie bisher
+    z.folgt = z.name.is_none() || z.folgt && !doppelt;
     let pfad = verbinden(&z.ordner, &name);
     let inhalt = inhalt(&z.text, z.crlf);
     let c = dateimanager::ersetzen(&pfad, inhalt.as_bytes());
@@ -723,14 +760,19 @@ fn speichern(z: &mut Zustand) {
         z.status = Some((format!("{} ({})", t("Save failed", "Speichern fehlgeschlagen"), dateimanager::fehlertext(c)), false));
         return;
     }
+    let name = if z.folgt && selbst(z) { nachbenennen(&z.ordner, name, &z.text) } else { name };
+    let pfad = verbinden(&z.ordner, &name);
     sys::debug_text(&format!("Notizen: gespeichert {pfad} ({} Byte)", inhalt.len()));
     if z.ordner == standard_ordner() {
         crate::notizkachel::benutzt(&pfad);
     }
-    z.name = Some(name.clone());
+    let anders = z.name.replace(name.clone()) != Some(name.clone());
     z.datei = (datei_stand(&pfad), pruefsumme(&inhalt));
     (z.geaendert, z.gewarnt) = (false, false);
     liste_neu(z);
+    if anders {
+        liste_zeigen(z);
+    }
     z.status = match () {
         _ if doppelt => Some((t("Changed elsewhere: this is a copy", "Anderswo geändert: hier eine Kopie").into(), false)),
         _ if selbst(z) => None,
@@ -803,7 +845,7 @@ pub fn programm() {
     } else {
         (standard_ordner(), None)
     };
-    let mut z = Zustand { notizen: notizen_lesen(&ordner), eigen: ordner.trim_end_matches('/') == standard_ordner(), getippt: 0, datei: ([0; 16], 0), gewarnt: false, gezeichnet: std::cell::Cell::new(false), ordner, name: None, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None, modus: std::cell::Cell::new(false), satz: Satz::fuer(&[]), lauf: Bildlauf::default(), tippt: false, listenweg: 0 };
+    let mut z = Zustand { notizen: notizen_lesen(&ordner), eigen: ordner.trim_end_matches('/') == standard_ordner(), getippt: 0, datei: ([0; 16], 0), gewarnt: false, gezeichnet: std::cell::Cell::new(false), ordner, name: None, folgt: false, text: Vec::new(), marke: 0, geaendert: false, status: None, fokus: false, oben: 0, nur_lesen: false, crlf: false, verwerfen: None, modus: std::cell::Cell::new(false), satz: Satz::fuer(&[]), lauf: Bildlauf::default(), tippt: false, listenweg: 0 };
     // Ereignisse: Neuzeichnen, Tasten, Knöpfe, Maus (Wischen = Scrollen)
     sys::maske(0x27);
     if let Some(n) = datei_name {
@@ -1010,6 +1052,13 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_folgt_der_ersten_zeile() {
+        for (name, zeile, ja) in [("Ein.txt", "Ein.txt", true), ("Ein 2.txt", "Ein.txt", true), ("Ein.txt", "Einkauf.txt", false), ("Einkauf.txt", "Ein.txt", false), ("Ein (Copy).txt", "Ein.txt", false), ("Ein 2b.txt", "Ein.txt", false), ("Ein.md", "Ein.txt", false)] {
+            assert_eq!(benannt(name, zeile), ja, "{name} {zeile}");
+        }
+    }
 
     #[test]
     fn kodierung_und_zeilenenden() {

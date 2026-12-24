@@ -1868,10 +1868,12 @@ pub fn absturz_melden(programm: &str, grund: &str) {
 
 // ------------------------------------------------------------ info
 
-#[cfg(not(feature = "guition"))]
+#[cfg(not(any(feature = "guition", feature = "waveshare-lcd-x")))]
 const BOARD_NAME: &str = "Waveshare ESP32-P4-WIFI6-Touch-LCD-5";
 #[cfg(feature = "guition")]
 const BOARD_NAME: &str = "Guition JC4880P443C_I_W";
+#[cfg(all(feature = "waveshare-lcd-x", not(feature = "guition")))]
+const BOARD_NAME: &str = "Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1";
 
 /// „Läuft seit 2 h 05 min“ aus Sekunden seit dem Start.
 pub fn laufzeit_text(s: u64) -> String {

@@ -9,12 +9,34 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 24.12. – Alle Pull Requests durchgearbeitet (Z161–Z164)
+
+- Übernommen, jeweils auf den heutigen Stand gebracht: Symlink-Fehler im
+  Quellen-Skript (#9), freier Speicher in der Taskleiste (#11, Z161), das
+  10.1-Zoll-Board (#6, Z162), der Raumfühler im Wetter (#10, Z163).
+- Statt des FTP-Servers (#8) kann „Dateien über WLAN“ jetzt Ordner anlegen,
+  umbenennen und löschen (Z164).
+- Review durch einen Subagenten: sechs Befunde, alle behoben (PLAN, unter
+  Z164), darunter der Papierkorb der Karte, der von aussen noch zu füllen war.
+- **Testreihe zu Z157–Z164:** 1188 Tests, FEHLER=0; alle drei Boards gebaut
+  (LCD-X 5 968 752 B, Waveshare 5 984 736 B, Guition 5 976 096 B).
+- Offen beim Nutzer: Antworten posten, #12 (Programme von der SD-Karte) und
+  #14 (Update über ESPHome). Empfehlung: beides nicht in die Releases.
+
 ## 23.12. (Nacht) – Ein Fenster je Programm, Affentest (Z154–Z156)
 
-- Neuer Test `affe`: zufällige Finger in allen Programmen. 28 600 Schritte,
+- Neuer Test `affe`: zufällige Finger in allen Programmen. 31 800 Schritte,
   kein Absturz, kein Hänger. Beim Ansehen seiner Bilder fielen vier gleiche
   Uhren in der Taskleiste auf; daraus wurden Z154 und das Menü der
-  Taskleiste (Z156).
+  Taskleiste (Z156). Später fiel noch eine Notiz auf, die nach einer Pause
+  mitten im Wort nur „j“ hiess (Z157), und dass die offene Notiz in der Liste
+  oft nicht zu sehen war (Z158).
+- Neuer Test `umschalten`: Jedes Programm muss nach einem Wechsel von Sprache,
+  Design, Akzentfarbe und Symbolen aussehen wie frisch geöffnet. Er fand die
+  alten Titel nach dem Sprachwechsel (Z159).
+- **Update von 1.3 über WLAN geprüft** (Guition): 1.3 lud den Stand Z156 und
+  startete daraus, Einstellungen erhalten, Platz B Byte für Byte gleich
+  (`nachweise/o8/update_1.3_auf_z156.txt`).
 - **Testreihe zu Z154–Z156:** 1174 Tests, FEHLER=0 (auch Z151–Z153).
 
 ## 23.12. (Abend) – Lesbar auf jedem Hintergrund (Z151–Z153)

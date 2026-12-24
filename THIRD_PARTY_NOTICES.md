@@ -62,6 +62,8 @@ check and are compiled into the firmware.
 | **zlib 1.4** | same | Jean-loup Gailly, Mark Adler | zlib license |
 | **ESP-IDF v5.5.5** | esp-idf-sys (Cargo build) | Espressif Systems | Apache-2.0 (components with their own licenses) |
 | **esp_hosted 3.1.0**, **esp_wifi_remote 1.6.5** | `esp32/firmware/werkzeuge/komponenten_holen.py`, ESP component manager | Espressif Systems | Apache-2.0 |
+| **esp_lcd_hx8394 2.1.0** (LCD driver), **esp_lcd_touch_gt911 1.2.1**, **esp_lcd_touch 1.2.1** | ESP component manager | Waveshare (hx8394); Espressif Systems | MIT (hx8394); Apache-2.0 |
+| **Only in the experimental 10.1-inch build** (`-Board waveshare-lcd-x`, no release files): board package esp32_p4_wifi6_touch_lcd_x 2.0.4 with esp_lcd_ili9881c, esp_lcd_jd9365, esp_codec_dev, esp_lvgl_adapter, LVGL 9.6.1, FreeType, libpng, zlib, qoi, esp_new_jpeg and helpers (all versions: `esp32/firmware/components_lcd_x.lock`) | ESP component manager | Waveshare; Espressif Systems; LVGL Kft; the FreeType, libpng and zlib authors; Dominic Szablewski | Apache-2.0, MIT, FreeType, libpng and zlib licenses; esp_new_jpeg: Espressif MIT (for Espressif chips only). Each component is downloaded with its license text |
 | **nanomp3 0.2.0**, **nanomp3-core 0.2.0** (MP3 decoder of the music player, a Rust port of minimp3) | Cargo (`Cargo.lock`) | Robert B. Langer; minimp3: lieff (CC0-1.0) | MIT OR Apache-2.0 |
 | Rust crates (esp-idf-svc, esp-idf-hal, esp-idf-sys, log, …) | Cargo (`Cargo.lock`) | their authors | mostly MIT OR Apache-2.0 – see each crate |
 

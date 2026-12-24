@@ -222,6 +222,7 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
                 arbeit: edx & 0x80FF_FFFF,
                 kopf: esi,
                 titel: titel.unwrap_or("").into(),
+                titel_zuletzt: titel.unwrap_or("").into(),
                 buf: fenster::bild_aus(buf),
                 rahmen_offen: false,
                 knoepfe: Vec::new(),
@@ -258,10 +259,15 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
         f.grund = grund;
         f.innenrand = fz.innenrand;
         fenster::lage_neu();
-        if f.titel.is_empty()
-            && let Some(t) = titel
+        // Z159: Ein anderer Titel als beim letzten Mal gilt (die Sprache hat
+        // gewechselt); derselbe überschreibt keinen, den das Programm
+        // inzwischen mit Funktion 71 gesetzt hat
+        let mut titel_neu = false;
+        if let Some(t) = titel
+            && (f.titel.is_empty() || f.titel_zuletzt != t)
         {
-            f.titel = t.into();
+            titel_neu = f.titel != t;
+            (f.titel, f.titel_zuletzt) = (t.into(), t.into());
         }
         // Z95: zeichnen, ohne die Welt zu sperren (Glas in Fenstergrösse, am
         // Board 20–60 ms); das Bild wird noch unter ihr gesperrt
@@ -290,6 +296,9 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
         }
         w.markiere_fenster(s);
         w.rahmen_nachholen(s);
+        if titel_neu {
+            w.liste_geaendert();
+        }
     });
     if kein_speicher.is_some() && crate::glas::speicher_schaffen() {
         // ein Zwischenspeicher (Glas, Symbole) war im Weg: noch einmal

@@ -322,7 +322,7 @@ pub fn programm() {
             let (x, y) = ((p >> 16) as i32, (p & 0xFFFF) as i32);
             // die Leiste startet uns bei WLAN/Akku ein zweites Mal – das
             // schliesst dann (oben)
-            let leiste = y >= 312 && crate::leiste::zustand_mitte().is_some_and(|m| (x - m.0).abs() < 40);
+            let leiste = y >= 312 && crate::leiste::auf_zustand(x);
             // (ein Tipp auf die Uhr öffnet dann wieder den Kalender: zu)
             if !leiste && !(FX - dx..FX + FW).contains(&x) || !leiste && !(FY..FY + FH).contains(&y) {
                 return;

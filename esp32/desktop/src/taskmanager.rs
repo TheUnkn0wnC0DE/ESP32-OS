@@ -24,6 +24,13 @@ pub fn speicher_quelle_setzen(f: SpeicherQuelle) {
     let _ = SPEICHER.set(f);
 }
 
+/// Freier Arbeitsspeicher (PSRAM) in Byte: was das System hat und was für
+/// Programme bereitliegt. None ohne Quelle (am PC).
+pub fn frei() -> Option<usize> {
+    let [_, (system, _)] = SPEICHER.get()?();
+    Some(system.saturating_add(kern::bereichspool::stand().map_or(0, |s| s.0)))
+}
+
 // Fenster und Aufbau (Arbeitsbereich-Koordinaten)
 pub const FX: i32 = 20;
 pub const FY: i32 = 4;

@@ -5608,6 +5608,11 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   (Firmware ohne Prüfung der Herkunft übers WLAN?). #14 nimmt ausserdem die
   Z21-Absicherung in `libini.rs` zurück, #12 baut für das Board nicht
   (`natives_abbild_setzen` fehlt).
+  Stand 24.12. („arbeite alle Pull Requests durch“): übernommen #9, #11
+  (Z161), #6 (Z162), #10 (Z163); für #8 gibt es Z164. #7 wartet auf eine
+  Fassung über dem neuen `main`, #13 ist erledigt (Texte gehören zu #14 bzw.
+  #12), Entscheid des Nutzers zu #12 und #14. Antworten angepasst, nichts
+  gepostet.
 - Nutzerwünsche 20.12. (Reihenfolge nach Rücksprache): **Widgets auf dem
   Desktop** (Uhr, Wetter, Akku), **Sperrbildschirm** mit Always-on-Anzeige
   (gedimmt: Uhr, Datum, Akku, nächster Wecker/Termin) und **PIN**,
@@ -5771,14 +5776,72 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
 - [x] **Z155 Affentest:** tippt, wischt, hält, zieht und trommelt zufällig in
   allen Programmen, Menüs, Einstellungen und auf der Tastatur
   (`tests/affe.rs`, 64 und 32 Bit, bei jeder Testreihe 250 Schritte). Zum
-  Einstand 18 Läufe mit verschiedener Saat in allen drei Stilen, hell und
-  dunkel, 28 600 Schritte: kein Absturz, kein Hänger; Bilder daraus
-  durchgesehen, ohne Befund (Z154 fiel dabei auf).
+  Einstand 32 Läufe mit verschiedener Saat in allen drei Stilen, hell und
+  dunkel, 31 800 Schritte: kein Absturz, kein Hänger; Bilder daraus
+  durchgesehen (Z154 und Z157 fielen dabei auf).
 - [x] **Z156 Menü in der Taskleiste:** Langer Druck auf ein Programm in der
   Taskleiste zeigt seinen Namen, „Neues Fenster“ und „Schliessen“ (vorher wie
   ein Tipp; die Symbole stehen dort ohne Namen). Im Stil „KolibriOS“ wie
   früher. Nachweis: `tests/einmal_offen.rs`, Bild `z156_leistenmenue`;
   Z154 und Z156 am Guition getippt: `nachweise/z81/guition_einmal.jpg`.
+- [x] **Z157 Name der Notiz folgt der ersten Zeile:** Eine neue Notiz speichert
+  sich in einer Pause oder beim Zuklappen der Tastatur; war das mitten im
+  Wort, hiess sie danach für immer „Ein“ statt „Einkauf“. Jetzt benennt das
+  Speichern die Datei mit um, solange ihr Name aus der ersten Zeile stammt
+  (auch „Einkauf 2“). Wer der Datei selbst einen Namen gibt, behält ihn. Im
+  Stil „KolibriOS“ wie früher. Nachweis: `tests/notizen.rs` (vorher rot); am
+  Guition im internen Speicher getippt, Log: `gespeichert …/zei.txt (3 Byte)`,
+  dann `…/zeit.txt (4 Byte)`, sieben Notizen vorher und nachher.
+- [x] **Z158 Offene Notiz in der Liste:** Bei mehr als vier Notizen stand die
+  eben geschriebene oder über Widget und Suche geöffnete Notiz oft ausserhalb
+  der Liste. Die Liste rollt jetzt zu ihr. Nachweis: `tests/notizen.rs`
+  (vorher rot), Bild `z158_liste`.
+- [x] **Z159 Offene Fenster wechseln ganz mit:** Nach einem Wechsel der Sprache
+  behielten 19 von 23 Programmen den alten Titel („Clock“ über deutschem
+  Inhalt): Der Kern nahm einen Titel nur an, solange das Fenster keinen hatte.
+  Jetzt gilt ein neuer Titel; einer aus Funktion 71 bleibt. Der App-Store
+  zeigte seine Symbole nach einem Wechsel der Akzentfarbe weiter in der alten.
+  Nachweis: `tests/umschalten.rs` vergleicht jedes Programm nach dem Wechsel
+  von Sprache, Design, Akzentfarbe und Symbolen mit einem frisch geöffneten
+  (beides vorher rot). Offen: Die Meldung vom letzten Laden in Nachrichten
+  und WLAN-Analyse bleibt bis zum nächsten Laden in der alten Sprache.
+- [x] **Z160 Warnungen im dunklen Stil „KolibriOS“ lesbar:** „Nicht
+  gespeichert“ stand dunkelrot auf Dunkelgrau (Kontrast 2,5); jetzt hellrot
+  (6,3). Sonst ist der Stil unverändert.
+- [x] **Z161 Freier Speicher in der Taskleiste (PR 11, geändert):** Schalter
+  in Personalisieren, zuerst aus; zwei Zeilen „5.0 MB / frei“ zwischen
+  Tastatur und WLAN, ein Tipp öffnet den Task-Manager, nie im Stil
+  „KolibriOS“. Nicht übernommen: zwei Zahlen SYS und POOL. Nachweis:
+  `tests/speicheranzeige.rs` (Finger), Bild `z161_speicher`.
+- [x] **Z162 Drittes Board, Waveshare 10.1 Zoll (PR 6):** auf den heutigen
+  Stand gebracht (Akku und LoRa je Board, alle Komponenten fest in
+  `components_lcd_x.lock`), Ständer mit Lizenzangabe in
+  `esp32/gehaeuse/lcd-x-stand/`. Nur aus dem Quelltext, keine Release-Dateien.
+  Nachweis: baut, 5 968 096 von 6 225 920 Byte; die beiden anderen Boards
+  bauen weiter (Waveshare 5 984 080, Guition 5 975 312 von 6 094 848 Byte);
+  Tests zu Bildlage und Touch in `pudding-core`. Nicht am Gerät geprüft: das
+  Board ist nicht hier, erni4711 soll es nachsehen.
+- [x] **Z163 Temperatur und Feuchte im Raum (PR 10):** Fühler SHT3x am
+  I²C-Bus, einmal beim Start gesucht; ohne ihn läuft kein Faden. Das Wetter
+  zeigt die Werte rechts neben dem Wetter von draussen, auch ohne Ort und
+  WLAN. Nachweis: Prüfsumme und Umrechnung mit den Werten des Datenblatts,
+  `tests/wetter.rs`, `tests/wetter_raum.rs`, Bilder `z163_*`. Mit einem
+  echten Fühler nicht geprüft (keiner da).
+- [x] **Z164 Dateien über WLAN: Ordner anlegen, umbenennen, löschen (statt
+  FTP, PR 8):** Umbenennen und Löschen erst nach dem Schalter am Gerät, beim
+  nächsten Öffnen wieder aus; Gelöschtes liegt im Papierkorb der Karte, der
+  von aussen gesperrt ist. Nachweis: `tests/dateiserver_aendern.rs`, Seite im
+  Browser bedient (Rückfrage, Fehlertext), Bilder `z164_*`. Am Board nicht
+  geprüft (keine SD-Karte da).
+- Review (24.12., Subagent, Z161–Z164): sechs Befunde, alle im Code
+  nachgesehen und behoben. Der Papierkorb war von aussen noch zu füllen und
+  liess sich durch eine Datei ersetzen; eine gefälschte Herkunftsliste auf der
+  Karte konnte beim Wiederherstellen in den internen Speicher führen (jetzt
+  nie von der Karte dorthin); der Schalter verlor Tipps, solange ein Browser
+  eine Verbindung auf Vorrat offen hielt (Test vorher rot); das dritte Board
+  trug die Kennung des ersten (jetzt `esp32os-lcd-x`); das Quellen-Skript
+  brach mit Entwicklermodus an einem Link im Link ab; die Schnelleinstellungen
+  blieben offen, wenn man auf den rechten Teil der Speicheranzeige tippte.
 
 ## Abweichungen
 

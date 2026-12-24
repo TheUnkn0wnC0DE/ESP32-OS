@@ -96,16 +96,16 @@ pub fn lesen(pfad: &str) -> Result<Vec<Eintrag>, u32> {
     Ok(v)
 }
 
-fn verbinden(ordner: &str, name: &str) -> String {
+pub(crate) fn verbinden(ordner: &str, name: &str) -> String {
     format!("{}/{}", ordner.trim_end_matches('/'), name)
 }
 
-fn eltern(p: &str) -> String {
+pub(crate) fn eltern(p: &str) -> String {
     let t = datei::normalisieren(p, "/");
     format!("/{}", t[..t.len().saturating_sub(1)].join("/"))
 }
 
-fn name_von(p: &str) -> &str {
+pub(crate) fn name_von(p: &str) -> &str {
     p.trim_end_matches('/').rsplit('/').next().unwrap_or("")
 }
 
@@ -281,6 +281,15 @@ pub fn papierkorb_von(p: &str) -> Option<String> {
     }
 }
 
+/// Liegt `p` im Papierkorb, oder enthält es ihn?
+pub(crate) fn beim_korb(p: &str) -> bool {
+    papierkorb_von(p).is_some_and(|k| beruehrt(p, &k))
+}
+
+pub(crate) fn beruehrt(p: &str, korb: &str) -> bool {
+    liegt_in(p, korb) || liegt_in(korb, p)
+}
+
 /// Ist `p` selbst ein Papierkorb?
 fn ist_korb(p: &str) -> bool {
     papierkorb_von(p).is_some_and(|k| liegt_in(p, &k) && liegt_in(&k, p))
@@ -336,7 +345,10 @@ pub(crate) fn ordner_pfad_anlegen(p: &str) -> Result<(), u32> {
 /// Liefert den Namen im Papierkorb.
 pub fn in_papierkorb(p: &str, korb: &str) -> Result<String, u32> {
     ordner_pfad_anlegen(korb)?;
-    let name = freier_name(korb, name_von(p)).ok_or(datei::VERWEIGERT)?;
+    // (eine Datei, die heisst wie die Herkunftsliste, würde sonst zu ihr)
+    let name = name_von(p);
+    let name = if name.eq_ignore_ascii_case(HERKUNFT) { &name[1..] } else { name };
+    let name = freier_name(korb, name).ok_or(datei::VERWEIGERT)?;
     verschieben(p, &verbinden(korb, &name))?;
     let mut h = herkunft_lesen(korb);
     h.retain(|(n, _)| n != &name);
@@ -355,6 +367,11 @@ pub fn in_papierkorb(p: &str, korb: &str) -> Result<String, u32> {
 pub fn wiederherstellen(korb: &str, name: &str) -> Result<String, u32> {
     let mut h = herkunft_lesen(korb);
     let orig = h.iter().find(|(n, _)| n == name).map(|(_, p)| p.clone()).ok_or(datei::NICHT_GEFUNDEN)?;
+    // Die Liste auf der Karte kann von irgendwo stammen: nie von dort in den
+    // internen Speicher
+    if liegt_in(&orig, "/sd0/1") != liegt_in(korb, "/sd0/1") {
+        return Err(datei::VERWEIGERT);
+    }
     let ordner = eltern(&orig);
     ordner_pfad_anlegen(&ordner)?;
     let ziel = verbinden(&ordner, &freier_name(&ordner, name_von(&orig)).ok_or(datei::VERWEIGERT)?);

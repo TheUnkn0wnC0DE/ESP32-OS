@@ -13,6 +13,7 @@
 //! Z124: Beim Öffnen steht gleich der letzte Stand da, während der neue
 //! lädt; ohne WLAN führt ein Knopf zum Einrichten, danach lädt es von selbst.
 
+use crate::fuehler::{Messung, messung};
 use kern::sprache::t;
 use kern::sys;
 
@@ -553,6 +554,8 @@ struct Zustand {
     tag: Option<usize>,
     /// Z128: seit wann sich das grosse Symbol bewegt (1/100 s)
     beginn: u32,
+    /// Z163: gezeigte Messung im Raum
+    innen: Option<Messung>,
 }
 
 /// Das grosse Symbol der Wetteranzeige.
@@ -716,6 +719,9 @@ fn alt_zeichnen(z: &Zustand, w: i32) {
         if let Some(s) = &wt.stand {
             text(w - 236, 44, &format!("{} {s}", t("As of", "Stand")), 0x707880);
         }
+        if let Some(m) = &z.innen {
+            text(w - 236, 64, &innen_text(m), 0x404040);
+        }
         let sw = (w - 24) / 5;
         for (i, tag) in wt.tage.iter().take(5).enumerate() {
             let (x, y) = (12 + i as i32 * sw, 150);
@@ -731,9 +737,19 @@ fn alt_zeichnen(z: &Zustand, w: i32) {
         let farbe = if m.ends_with("...") { 0x1A5A9A } else { 0xB03020 };
         text(12, if z.wetter.is_some() { 134 } else { 48 }, &kuerzen(m, ((w - 24) / 8) as usize), farbe);
     }
+    if let Some(m) = z.innen.filter(|_| z.wetter.is_none()) {
+        text(12, 72, &innen_text(&m), 0x202020);
+    }
     let name = if z.ort.is_some() { t("Place", "Ort") } else { t("Choose place", "Ort wählen") };
     knopf(K_ORT, (w - 236, 4, 110, 32), blau, name, 0xFFFFFF);
     knopf(K_NEU, (w - 120, 4, 110, 32), blau, t("Refresh", "Neu laden"), 0xFFFFFF);
+}
+
+/// Breite der Werte im Raum neben dem Wetter von draussen.
+const INNEN_B: i32 = 110;
+
+fn innen_text(m: &Messung) -> String {
+    format!("{} {}, {} %", t("Indoors", "Drinnen"), m.grad(), m.prozent)
 }
 
 fn zeichnen(z: &Zustand) {
@@ -769,14 +785,20 @@ fn zeichnen(z: &Zustand) {
     let platz = w - 60 - ob - 30;
     let laeuft = |m: &str| m.ends_with("...");
     match (&z.ort, &z.wetter) {
-        (None, _) => ui::text(18, 20, platz, Schrift::Titel, t("No place chosen yet", "Noch kein Ort gewählt"), f.text),
+        (None, _) => {
+            ui::text(18, if z.innen.is_some() { 12 } else { 20 }, platz, Schrift::Titel, t("No place chosen yet", "Noch kein Ort gewählt"), f.text);
+            if let Some(m) = &z.innen {
+                ui::text(18, 32, platz, Schrift::Klein, &innen_text(m), f.text2);
+            }
+        }
         (Some(o), wt) => {
             // von wann die Werte sind; was gerade läuft oder nicht ging
             let stand = wt.as_ref().and_then(|w| w.stand.as_ref()).map(|s| format!("{} {s}", t("As of", "Stand")));
+            let innen = z.innen.filter(|_| wt.is_none()).map(|m| (innen_text(&m), f.text2));
             let zeile = match (&z.meldung, stand) {
                 (Some(m), Some(s)) if wt.is_some() && !laeuft(m) => Some((format!("{s} · {m}"), f.orange)),
                 (Some(m), _) if wt.is_some() => Some((m.clone(), if laeuft(m) { f.text2 } else { f.orange })),
-                (_, s) => s.map(|s| (s, f.text2)),
+                (_, s) => s.map(|s| (s, f.text2)).or(innen),
             };
             ui::text(18, if zeile.is_some() { 12 } else { 20 }, platz, Schrift::Titel, &o.name, f.text);
             if let Some((s, farbe)) = zeile {
@@ -789,9 +811,15 @@ fn zeichnen(z: &Zustand) {
         sys::malen(|m| {
             crate::wetterbild::malen(m, BILD, wt.code, wt.nacht, seit);
             let b = ui::z_text(m, 118, 84, 160, Schrift::Uhr, &temperatur, f.text);
-            ui::z_text(m, 118 + b + 14, 72, w - 150 - b, Schrift::Titel, art_text(wt.code), f.text);
+            // Z163: rechts die Werte im Raum
+            let innen = if z.innen.is_some() { INNEN_B } else { 0 };
+            ui::z_text(m, 118 + b + 14, 72, w - 150 - b - innen, Schrift::Titel, art_text(wt.code), f.text);
             let details = format!("{} {} km/h, {} {} %", t("Wind", "Wind"), wt.wind.round() as i64, t("humidity", "Feuchte"), wt.feuchte.round() as i64);
-            ui::z_text(m, 118 + b + 14, 96, w - 150 - b, Schrift::Klein, &details, f.text2);
+            ui::z_text(m, 118 + b + 14, 96, w - 150 - b - innen, Schrift::Klein, &details, f.text2);
+            if let Some(i) = &z.innen {
+                ui::z_rechts(m, w - 20, 72, INNEN_B, Schrift::Titel, &i.grad(), f.text);
+                ui::z_rechts(m, w - 20, 96, INNEN_B, Schrift::Klein, &format!("{} · {} %", t("Indoors", "Drinnen"), i.prozent), f.text2);
+            }
         });
         // Vorschau: je Tag Symbol, Höchst- und Tiefstwert mit Balken in der
         // Spanne aller Tage
@@ -933,28 +961,36 @@ fn ort_aus_argument(a: &str) -> Option<Ort> {
 /// Programm „wetter“ (Argument „ort“: gleich die Ortssuche, „zeigen:…“ siehe
 /// [`ort_aus_argument`], sonst der Ort aus den Einstellungen).
 pub fn programm() {
-    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), beginn: sys::zeitzaehler(), ..Default::default() };
+    let mut z = Zustand { ort: ort_aus_argument(&kern::argumente()).or_else(crate::konfig::wetter_ort), beginn: sys::zeitzaehler(), innen: messung(), ..Default::default() };
     sys::maske(0x27);
     // Wischen im Verlauf: ein Tag je Bewegung
     let (mut wisch, mut wisch_t, mut fertig) = (0i32, 0u32, false);
     let mut netz = kern::wlan::zustand().verbunden;
     z.erinnern();
-    if kern::argumente().trim() == "ort" || z.ort.is_none() {
+    // (mit einem Fühler gibt es auch ohne Ort etwas zu zeigen)
+    if kern::argumente().trim() == "ort" || z.ort.is_none() && z.innen.is_none() {
         zeichnen(&z);
         // erste Suche ohne gespeicherten Ort abgebrochen: nichts anzuzeigen,
         // die App endet (Dauertest 26.11.: das leere Fenster blieb offen)
-        if !suchen(&mut z) && z.ort.is_none() {
+        // (mit einem Fühler bleibt der Raum zu zeigen)
+        if !suchen(&mut z) && z.ort.is_none() && z.innen.is_none() {
             return;
         }
         zeichnen(&z);
     } else {
-        laden(&mut z);
+        if z.ort.is_some() {
+            laden(&mut z);
+        }
         zeichnen(&z);
     }
     loop {
         match sys::warte_ereignis_max(if z.bewegt().is_some() { BILD_TAKT } else { 100 }) {
             0 => {
                 z.bild_weiter();
+                if z.innen != messung() {
+                    z.innen = messung();
+                    zeichnen(&z);
+                }
                 // das WLAN ist da, und der letzte Versuch ging daneben
                 let da = kern::wlan::zustand().verbunden;
                 let vorher = core::mem::replace(&mut netz, da);

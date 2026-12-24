@@ -35,6 +35,7 @@ Measured on the board (Waveshare ESP32-P4-WIFI6-Touch-LCD-5, chip revision v1.x,
 |---|---|---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (default) | 5" 720×1280 | 32 MB | releases or build from source |
 | Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | release files starting with `guition-` and the web flasher (choose the board); or build from source ([Building](#building)) |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (experimental, by erni4711) | 10.1" 800×1280 | 32 MB | build from source on Windows ([firmware README](esp32/firmware/README.md)); no release files, no updates over Wi-Fi |
 
 The screenshots and measurements above are from the Waveshare board.
 
@@ -104,6 +105,8 @@ In the source code, not in a release yet ([Building](#building)).
 - **Music** with title, artist and cover, a bar to skip within a track, and a widget for the desktop
 - **Notes** that save themselves, with the first words of every note in the list
 - **Search** for programs, settings, notes, appointments and files, and it calculates too
+- **Files over Wi-Fi** also creates folders in the browser, and renames and deletes (into the recycle bin) once you allow it on the device
+- **Room temperature** and humidity in Weather, with an SHT3x sensor on the I²C pins; free memory in the taskbar as an option (both ideas by erni4711)
 
 ### New in 1.3
 

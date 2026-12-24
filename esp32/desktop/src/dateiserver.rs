@@ -5,9 +5,13 @@
 //! Schutz: nur die SD-Karte (nie `/sys` mit den Einstellungen und
 //! WLAN-Passwörtern), kein „..“ im Pfad, und jede Adresse enthält einen
 //! zufälligen Schlüssel, der nur auf dem Bildschirm steht
-//! (`http://IP:8080/schluessel/`) – andere Pfade bekommen 403. Löschen und
-//! Überschreiben gibt es nicht: eine hochgeladene Datei mit vorhandenem
-//! Namen bekommt „ (1)“ usw. Ein Abbruch beim Hochladen löscht den Rest.
+//! (`http://IP:8080/schluessel/`) – andere Pfade bekommen 403. Überschreiben
+//! gibt es nicht: eine hochgeladene Datei mit vorhandenem Namen bekommt
+//! „ (1)“ usw. Ein Abbruch beim Hochladen löscht den Rest.
+//!
+//! Z164: Ordner anlegen geht immer, Umbenennen und Löschen erst nach dem
+//! Schalter im Fenster (nach jedem Öffnen wieder aus). Gelöschtes kommt in
+//! den Papierkorb der Karte; ihn selbst ändert von aussen niemand.
 
 use crate::ui::{self, Art, Lage, Schrift, Zeichen};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -43,6 +47,8 @@ pub const K_STOPP: u32 = 2;
 /// Z70: Knopf „Gross zeigen“ (Adresse über die ganze Breite, zum Abtippen am
 /// PC) / „QR-Code“.
 pub const QR_KNOPF: u32 = 3;
+/// Z164: Schalter „Umbenennen und Löschen erlauben“
+pub const K_AENDERN: u32 = 5;
 /// „WLAN einrichten“ (nur ohne WLAN)
 pub const K_WLAN: u32 = 4;
 
@@ -190,11 +196,12 @@ pub fn pfad_sicher(rel: &str) -> Option<String> {
 }
 
 /// Dateiname beim Hochladen: ohne Pfad, ohne Steuerzeichen, höchstens 120
-/// Zeichen; leer → None.
+/// Zeichen, ohne Punkt am Ende (den lässt das Dateisystem weg); leer → None.
 pub fn name_sicher(n: &str) -> Option<String> {
     let n = n.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let n: String = n.chars().filter(|c| !c.is_control() && *c != ':').take(120).collect();
-    (!n.is_empty() && n != "." && n != "..").then_some(n)
+    let n = n.trim_end_matches(['.', ' ']);
+    (!n.is_empty()).then(|| n.to_string())
 }
 
 /// Freier Name im Ordner: „a.txt“, „a (1).txt“, „a (2).txt“ …
@@ -230,20 +237,24 @@ li{position:relative;display:flex;align-items:center;gap:12px;min-height:48px;pa
 a{flex:1;min-width:0;color:inherit;text-decoration:none;overflow-wrap:anywhere}a:after{content:'';position:absolute;inset:0 -16px}li:active{opacity:.6}\
 .g{color:var(--u);font-size:14px;white-space:nowrap}svg{width:22px;flex:none;fill:none;stroke:var(--b);stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}\
 .b{position:sticky;bottom:12px;padding:16px;-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6)}\
+li button{position:relative;z-index:1;flex:none;width:44px;padding:0;background:none}li button svg{vertical-align:middle;stroke:var(--u)}\
 b{display:block;margin-bottom:10px}.r{display:flex;flex-wrap:wrap;gap:10px}input{flex:99 1 280px;min-width:0;font:14px system-ui,sans-serif;color:var(--u)}\
 button,::file-selector-button{min-height:44px;padding:0 18px;border:0;border-radius:13px;font:600 15px system-ui,sans-serif;background:var(--l);color:var(--t)}\
-button{flex:1 0 auto;background:var(--a);color:#fff}::file-selector-button{margin-right:12px}button:disabled{opacity:.5}\
+button{flex:1 0 auto;background:var(--a);color:#fff}::file-selector-button{margin-right:12px}button:disabled{opacity:.5}.n{background:var(--l);color:var(--t)}\
 progress{display:none;width:100%;height:8px;margin:14px 0 8px;border:0;border-radius:4px;overflow:hidden;appearance:none;background:var(--l)}\
 ::-webkit-progress-bar{background:var(--l)}::-webkit-progress-value{background:var(--a)}::-moz-progress-bar{background:var(--a)}#s{margin:0}";
 
 /// Liste eines Ordners als Seite. `werkzeuge/board/dateiserver_pruefen.py`
 /// liest die Zeilen der Dateien (`<a href="f?p=…">…</a><span class=g>…`).
-fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag]) -> String {
+/// Z164: `aendern` = mit Knöpfen zum Umbenennen und Löschen.
+fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag], aendern: bool) -> String {
+    use crate::dateimanager::{beruehrt, papierkorb_von};
     let rel = rel.trim_matches('/');
     let mut s = format!(
         "<!doctype html><html lang={}><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>ESP32-OS</title><style>{SEITE_CSS}</style></head><body>\
 <svg style=display:none><path id=o d=\"M3 8V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z\"/>\
-<path id=d d=\"M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5\"/><path id=z d=\"M12 19V6M6 11l6-6 6 6\"/></svg>\
+<path id=d d=\"M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5\"/><path id=z d=\"M12 19V6M6 11l6-6 6 6\"/>\
+<path id=u d=\"M4 20l1-4L16.5 4.5l3 3L8 19zM14.5 6.5l3 3\"/><path id=l d=\"M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5\"/></svg>\
 <h1>{}</h1><p>ESP32-OS /{}</p><ul>",
         t("en", "de"),
         t("SD card", "SD-Karte"),
@@ -254,19 +265,28 @@ fn seite(rel: &str, eintraege: &[crate::dateimanager::Eintrag]) -> String {
         let oben = rel.rsplit_once('/').map_or("", |(a, _)| a);
         s.push_str(&format!("<li>{}<a href=\"?d={}\">{}</a></li>", zeichen("z"), url_kodieren(oben), t("Up one folder", "Eine Ebene höher")));
     }
+    // einmal, nicht je Zeile: Es sieht auf der Karte nach
+    let korb = papierkorb_von(&format!("{WURZEL}/x"));
     for e in eintraege {
         let voll = if rel.is_empty() { e.name.clone() } else { format!("{rel}/{}", e.name) };
+        s.push_str(&format!("<li data-n=\"{}\">", html(&e.name)));
         if e.ordner {
-            s.push_str(&format!("<li>{}<a href=\"?d={}\">{}</a></li>", zeichen("o"), url_kodieren(&voll), html(&e.name)));
+            s.push_str(&format!("{}<a href=\"?d={}\">{}</a>", zeichen("o"), url_kodieren(&voll), html(&e.name)));
         } else {
-            s.push_str(&format!("<li>{}<a href=\"f?p={}\">{}</a><span class=g>{}</span></li>", zeichen("d"), url_kodieren(&voll), html(&e.name), groesse_text(e.groesse)));
+            s.push_str(&format!("{}<a href=\"f?p={}\">{}</a><span class=g>{}</span>", zeichen("d"), url_kodieren(&voll), html(&e.name), groesse_text(e.groesse)));
         }
+        if aendern && !korb.as_ref().is_some_and(|k| beruehrt(&format!("{WURZEL}/{voll}"), k)) {
+            for (was, id, name) in [("um", "u", t("Rename", "Umbenennen")), ("weg", "l", t("Delete", "Löschen"))] {
+                s.push_str(&format!("<button onclick={was}(this) title=\"{name}\" aria-label=\"{name}\">{}</button>", zeichen(id)));
+            }
+        }
+        s.push_str("</li>");
     }
     if eintraege.is_empty() {
         s.push_str(&format!("<li>{}</li>", t("(empty folder)", "(leerer Ordner)")));
     }
     s.push_str(&format!(
-        "</ul><div class=b><b>{}</b><div class=r><input type=file id=f multiple><button id=b onclick=hoch()>{}</button></div>\
+        "</ul><div class=b><b>{}</b><div class=r><input type=file id=f multiple><button id=b onclick=hoch()>{}</button><button class=n onclick=neu()>{}</button></div>\
 <progress id=p max=100 value=0></progress><p id=s></p></div>\
 <script>const D={};function put(x,i,n,p,s){{return new Promise(ok=>{{const q=new XMLHttpRequest(),t0=Date.now();\
 q.open('PUT','u?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(x.name));\
@@ -276,14 +296,32 @@ q.onload=()=>ok(q.status);q.onerror=()=>ok(0);q.send(x)}})}}\
 async function hoch(){{const f=document.getElementById('f').files,s=document.getElementById('s'),p=document.getElementById('p');if(!f.length)return;p.style.display='block';\
 document.getElementById('b').disabled=true;\
 for(let i=0;i<f.length;i++){{const x=f[i];p.value=0;s.textContent='{} '+(i+1)+'/'+f.length+': '+x.name;const st=await put(x,i+1,f.length,p,s);\
-if(st<200||st>299){{s.textContent='{} '+x.name+' ('+st+')';document.getElementById('b').disabled=false;return}}}}location.reload()}}</script></body></html>",
+if(st<200||st>299){{s.textContent='{} '+x.name+' ('+st+')';document.getElementById('b').disabled=false;return}}}}location.reload()}}</script>",
         t("Upload to this folder", "In diesen Ordner hochladen"),
         t("Upload", "Hochladen"),
+        t("New folder", "Neuer Ordner"),
         json_text(rel),
         t("File", "Datei"),
         t("File", "Datei"),
         t("Error:", "Fehler:"),
     ));
+    s.push_str(&format!(
+        "<script>async function tu(w,q){{const r=await fetch(w+q,{{method:'POST'}});if(r.ok)location.reload();else alert({}+' '+await r.text())}}\
+function neu(){{const n=prompt({});if(n)tu('o','?d='+encodeURIComponent(D)+'&n='+encodeURIComponent(n))}}",
+        json_text(t("Error:", "Fehler:")),
+        json_text(t("Name of the new folder", "Name des neuen Ordners")),
+    ));
+    if aendern {
+        let frage = if korb.is_some() { t("Move to the recycle bin?", "In den Papierkorb legen?") } else { t("Delete permanently?", "Endgültig löschen?") };
+        s.push_str(&format!(
+            "const v=k=>k.closest('li').dataset.n,p=n=>'?p='+encodeURIComponent((D?D+'/':'')+n);\
+function um(k){{const a=v(k),n=prompt({},a);if(n&&n!=a)tu('n',p(a)+'&n='+encodeURIComponent(n))}}\
+function weg(k){{const a=v(k);if(confirm(a+'\\n\\n'+{}))tu('l',p(a))}}",
+            json_text(t("New name", "Neuer Name")),
+            json_text(frage),
+        ));
+    }
+    s.push_str("</script></body></html>");
     s
 }
 
@@ -320,6 +358,8 @@ struct Zustand {
     hoch: u32,
     zuletzt: String,
     fehler: Option<String>,
+    /// Z164: Umbenennen und Löschen im Browser erlaubt
+    aendern: bool,
     /// Z90: empfangen, aber noch nicht gemeldet
     ungemeldet: u32,
     /// letzte empfangene Datei und wann (Hundertstel)
@@ -344,6 +384,8 @@ pub(crate) struct Verbindung {
     pub(crate) stopp: bool,
     /// „Gross zeigen“/„QR-Code“ während der Übertragung: wirkt danach.
     umschalten: bool,
+    /// Z164: Schalter „Umbenennen und Löschen“ angetippt
+    aendern: bool,
     /// Das Fenster wollte während der Übertragung neu gezeichnet werden.
     pub(crate) neu: bool,
     /// Letzter Blick auf die Fensterereignisse.
@@ -352,7 +394,7 @@ pub(crate) struct Verbindung {
 
 impl Verbindung {
     pub(crate) fn neu(nr: u32) -> Self {
-        Verbindung { nr, stopp: false, umschalten: false, neu: false, geschaut: Instant::now() }
+        Verbindung { nr, stopp: false, umschalten: false, aendern: false, neu: false, geschaut: Instant::now() }
     }
 
     /// Kurz warten (1 ms, damit volle Sendepuffer die Rate nicht drücken)
@@ -376,6 +418,12 @@ impl Verbindung {
                 3 => match sys::knopf_id() >> 8 {
                     1 | K_STOPP => self.stopp = true,
                     QR_KNOPF => self.umschalten = !self.umschalten,
+                    // sofort, auch wenn ein Browser eine Verbindung offen
+                    // hält; unter dem Fortschritt ist er nicht zu sehen
+                    K_AENDERN if FORTSCHRITT.holen().is_empty() => {
+                        self.aendern = true;
+                        self.stopp = true;
+                    }
                     _ => {}
                 },
                 _ => {}
@@ -553,7 +601,7 @@ fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
                 return;
             };
             match crate::dateimanager::lesen(&voll) {
-                Ok(e) => antwort(s, "200 OK", "text/html; charset=utf-8", seite(&rel, &e).as_bytes()),
+                Ok(e) => antwort(s, "200 OK", "text/html; charset=utf-8", seite(&rel, &e, z.aendern).as_bytes()),
                 Err(_) => antwort(s, "404 Not Found", "text/plain; charset=utf-8", t("Folder not found (SD card inserted?)", "Ordner nicht gefunden (SD-Karte drin?)").as_bytes()),
             }
         }
@@ -576,7 +624,84 @@ fn bearbeiten(s: &mut Verbindung, schluessel: &str, z: &mut Zustand) {
             };
             empfangen(s, &ordner, &name, laenge, rest, z);
         }
+        ("POST", "/o" | "/n" | "/l") => {
+            let (status, text) = aendern(&rest_pfad[1..], q, z);
+            antwort(s, status, "text/plain; charset=utf-8", text.as_bytes());
+        }
         _ => antwort(s, "404 Not Found", "text/plain", b""),
+    }
+}
+
+/// Eintrag, der genau so heisst: Ordner? Das Dateisystem findet einen auch
+/// unter „Name.“ oder dem Kurznamen „PAPIER~1“; daran erkennt aber niemand den
+/// Papierkorb, und er käme in sich selbst.
+fn genau(pfad: &str) -> Option<bool> {
+    let (mut ordner, mut art) = (WURZEL.to_string(), true);
+    for teil in pfad.strip_prefix(WURZEL)?.split('/').filter(|t| !t.is_empty()) {
+        let e = crate::dateimanager::lesen(&ordner).ok()?.into_iter().find(|e| e.name.to_lowercase() == teil.to_lowercase())?;
+        ordner = format!("{ordner}/{}", e.name);
+        art = e.ordner;
+    }
+    Some(art)
+}
+
+/// Z164: Ordner anlegen (`o?d=Ordner&n=Name`), umbenennen (`n?p=Pfad&n=Name`),
+/// löschen (`l?p=Pfad`): Status und Text der Antwort.
+fn aendern(was: &str, q: &str, z: &mut Zustand) -> (&'static str, String) {
+    use crate::dateimanager::{art, beim_korb, eltern, fehlertext, in_papierkorb, loeschen, name_von, papierkorb_von, verbinden};
+    const FALSCH: &str = "400 Bad Request";
+    const VERBOTEN: &str = "403 Forbidden";
+    let pfad = abfrage(q, if was == "o" { "d" } else { "p" }).and_then(|p| pfad_sicher(&p));
+    let Some(pfad) = pfad.filter(|p| was == "o" || p != WURZEL) else { return (FALSCH, "path".into()) };
+    if was != "o" && !z.aendern {
+        return (VERBOTEN, t("Allow renaming and deleting on the device first", "Zuerst am Gerät Umbenennen und Löschen erlauben").into());
+    }
+    let am_geraet = || (VERBOTEN, t("Only on the device", "Nur am Gerät").to_string());
+    if was != "o" && beim_korb(&pfad) {
+        return am_geraet();
+    }
+    match genau(&pfad) {
+        Some(ordner) if ordner || was != "o" => {}
+        _ => return ("404 Not Found", t("Not found", "Nicht gefunden").into()),
+    }
+    let mut name = name_von(&pfad).to_string();
+    let c = if was == "l" {
+        match papierkorb_von(&pfad) {
+            Some(korb) => in_papierkorb(&pfad, &korb).map(drop),
+            None => loeschen(&pfad),
+        }
+    } else {
+        let gewollt = abfrage(q, "n").unwrap_or_default();
+        let Some(neu) = name_sicher(&gewollt).filter(|n| n == gewollt.trim()) else {
+            return (FALSCH, t("This name is not possible", "Dieser Name geht nicht").into());
+        };
+        let ziel = verbinden(&if was == "o" { pfad.clone() } else { eltern(&pfad) }, &neu);
+        if beim_korb(&ziel) {
+            return am_geraet();
+        }
+        // (nur anders gross geschrieben ist es dieselbe Datei)
+        if art(&ziel).is_some() && (was == "o" || neu.to_lowercase() != name.to_lowercase()) {
+            return ("409 Conflict", format!("{neu} {}", t("already exists", "gibt es schon")));
+        }
+        name = neu;
+        match if was == "o" { kern::datei::ordner_erstellen(&ziel) } else { kern::datei::umbenennen(&pfad, &name) } {
+            kern::datei::OK => Ok(()),
+            c => Err(c),
+        }
+    };
+    let titel = match was {
+        "o" => t("New folder:", "Neuer Ordner:"),
+        "n" => t("Renamed:", "Umbenannt:"),
+        _ => t("Deleted:", "Gelöscht:"),
+    };
+    sys::debug_text(&format!("Dateiserver: {was} {pfad} ({name}): {c:?}"));
+    match c {
+        Ok(()) => {
+            z.zuletzt = format!("{titel} {name}");
+            z.fehler = None;
+            ("200 OK", "ok".into())
+        }
+        Err(c) => ("500 Internal Server Error", fehlertext(c).into()),
     }
 }
 
@@ -621,9 +746,13 @@ fn senden(s: &mut Verbindung, voll: &str, z: &mut Zustand) {
 
 /// Hochgeladene Datei schreiben (`laenge` Bytes; `anfang` schon gelesen).
 fn empfangen(s: &mut Verbindung, ordner: &str, name: &str, laenge: u64, anfang: Vec<u8>, z: &mut Zustand) {
-    let mut bdfe = [0u8; 40];
-    if kern::datei::info(ordner, &mut bdfe) != kern::datei::OK || bdfe[0] & 0x10 == 0 {
+    if genau(ordner) != Some(true) {
         antwort(s, "404 Not Found", "text/plain", b"folder");
+        return;
+    }
+    // in den Papierkorb und an seine Stelle legt nur das Gerät etwas
+    if crate::dateimanager::beim_korb(&format!("{ordner}/{name}")) {
+        antwort(s, "403 Forbidden", "text/plain; charset=utf-8", t("Only on the device", "Nur am Gerät").as_bytes());
         return;
     }
     let name = frei(ordner, name);
@@ -795,21 +924,23 @@ fn stand_zeichnen(z: &Zustand, sd: bool) {
     let zahlen = format!("{} {}   {} {}", t("Downloads:", "Heruntergeladen:"), z.laden, t("Uploads:", "Hochgeladen:"), z.hoch);
     sys::malen(|m| {
         if sd {
-            z_punkt(m, x, y + 9, w, t("Access to the SD card only", "Zugriff nur auf die SD-Karte"), true);
+            z_punkt(m, x, y + 7, w, t("SD card only, until this window closes", "Nur SD-Karte, endet mit dem Fenster"), true);
         } else {
-            ui::z_zeichen(m, x + 8, y + 9, 16, Zeichen::Warnung, f.orange);
-            ui::z_text(m, x + 22, y + 9, w - 22, Schrift::Text, t("No SD card - nothing to share", "Keine SD-Karte, nichts freigegeben"), f.text);
+            ui::z_zeichen(m, x + 8, y + 7, 16, Zeichen::Warnung, f.orange);
+            ui::z_text(m, x + 22, y + 7, w - 22, Schrift::Text, t("No SD card - nothing to share", "Keine SD-Karte, nichts freigegeben"), f.text);
         }
-        ui::z_text(m, x, y + 30, w, Schrift::Klein, t("Ends when this window closes.", "Endet mit diesem Fenster."), f.text2);
-        ui::z_text(m, x, y + 48, w, Schrift::Klein, &zahlen, f.text2);
+        ui::z_text(m, x, y + 53, w, Schrift::Klein, &zahlen, f.text2);
         if let Some(s) = &z.fehler {
-            ui::z_zeichen(m, x + 8, y + 67, 16, Zeichen::Warnung, f.orange);
-            ui::z_text(m, x + 22, y + 67, w - 22, Schrift::Klein, s, f.text);
+            ui::z_zeichen(m, x + 8, y + 70, 16, Zeichen::Warnung, f.orange);
+            ui::z_text(m, x + 22, y + 70, w - 22, Schrift::Klein, s, f.text);
         } else if !z.zuletzt.is_empty() {
-            ui::z_zeichen(m, x + 8, y + 67, 16, Zeichen::Haken, f.gruen);
-            ui::z_text(m, x + 22, y + 67, w - 22, Schrift::Klein, &z.zuletzt, f.text);
+            ui::z_zeichen(m, x + 8, y + 70, 16, Zeichen::Haken, f.gruen);
+            ui::z_text(m, x + 22, y + 70, w - 22, Schrift::Klein, &z.zuletzt, f.text);
         }
     });
+    if sd {
+        ui::schalter_zeile(K_AENDERN, (x, y + 15, w.min(SPALTE.1), 32), t("Allow rename and delete", "Umbenennen und Löschen"), z.aendern, false);
+    }
 }
 
 fn zeichnen(adresse: Option<&str>, port: u16, schluessel: &str, z: &Zustand, sd: bool, fehler_start: Option<&str>) {
@@ -864,8 +995,8 @@ pub fn programm() {
             2 => while sys::taste() & 0xFF != 1 {},
             3 => {
                 let id = sys::knopf_id() >> 8;
-                if id == QR_KNOPF {
-                    z.gross = !z.gross;
+                if matches!(id, QR_KNOPF | K_AENDERN) {
+                    *(if id == QR_KNOPF { &mut z.gross } else { &mut z.aendern }) ^= true;
                     zeichnen(adresse().as_deref(), port, &schluessel, &z, sd, fehler_start.as_deref());
                 } else if id == K_WLAN {
                     crate::einstellungen::oeffnen("wifi");
@@ -891,8 +1022,9 @@ pub fn programm() {
         if let Ok((nr, _)) = netz::annehmen(l) {
             let mut v = Verbindung::neu(nr);
             bearbeiten(&mut v, &schluessel, &mut z);
-            let stopp = v.stopp;
+            let stopp = v.stopp && !v.aendern;
             z.gross ^= v.umschalten;
+            z.aendern ^= v.aendern;
             drop(v);
             if stopp {
                 // „Beenden“ während einer Übertragung

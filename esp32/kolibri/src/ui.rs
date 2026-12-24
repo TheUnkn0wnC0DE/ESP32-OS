@@ -740,7 +740,7 @@ pub fn meldung(l: Lage, t: &str, gut: bool) {
     sys::malen(|z| {
         let (was, farbe) = if gut { (Zeichen::Info, akzent_text()) } else { (Zeichen::Warnung, f.orange) };
         if thema::oldschool() {
-            z_text(z, x + 4, y + h / 2, w - 8, Stil::Text, t, if gut { farbe } else { f.rot });
+            z_text(z, x + 4, y + h / 2, w - 8, Stil::Text, t, if gut { farbe } else if f.dunkel { 0xFF8A80 } else { f.rot });
             return;
         }
         z_schleier(z, l, 12, (farbe, if f.dunkel { 44 } else { 26 }));

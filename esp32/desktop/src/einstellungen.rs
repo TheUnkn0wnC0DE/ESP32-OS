@@ -40,6 +40,8 @@ pub const LAYOUT: u32 = 70;
 pub const DREHEN: u32 = 62;
 /// Z85: Glas-Insel in der Taskleiste
 pub const INSEL: u32 = 63;
+/// Z161: freier Arbeitsspeicher in der Taskleiste
+pub const LEISTE_SPEICHER: u32 = 168;
 /// Z140: Weckton (Reihe `toene::NAMEN`); leise beginnen, Tasten, Mitteilungen.
 pub const WECKTON: u32 = 400;
 pub const TON: u32 = 64;
@@ -439,6 +441,9 @@ fn personalisieren(v: &mut Vec<Zeile>) {
     if stil != thema::OLDSCHOOL {
         v.push(Zeile::Schalter { id: BEWEGUNG, name: t("Animations", "Animationen"), an: kern::fenster::BEWEGUNG.load(Relaxed) });
         v.push(Zeile::Schalter { id: INSEL, name: t("Music and timer in the taskbar", "Musik und Timer in der Taskleiste"), an: crate::insel::AN.load(Relaxed) });
+        if crate::taskmanager::frei().is_some() {
+            v.push(Zeile::Schalter { id: LEISTE_SPEICHER, name: t("Free memory in the taskbar", "Freier Speicher in der Taskleiste"), an: crate::leiste::SPEICHER.load(Relaxed) });
+        }
     }
     v.push(Zeile::Titel(t("Accent colour", "Akzentfarbe")));
     let auto = crate::akzent::automatisch();
@@ -1218,6 +1223,7 @@ fn einzeln(z: &mut Zustand, k: &mut Kleinbilder, id: u32, frage: bool) {
         }
         DREHEN => z.meldung = gespeichert(konfig::gedreht_setzen(!konfig::GEDREHT.load(Relaxed))),
         INSEL => z.meldung = gespeichert(konfig::insel_setzen(!crate::insel::AN.load(Relaxed))),
+        LEISTE_SPEICHER => z.meldung = gespeichert(konfig::leiste_speicher_setzen(!crate::leiste::SPEICHER.load(Relaxed))),
         BEWEGUNG => z.meldung = gespeichert(konfig::bewegung_setzen(!kern::fenster::BEWEGUNG.load(Relaxed))),
         TOUCHPAD => z.meldung = gespeichert(konfig::touchpad_setzen(!sys::eingabe::touchpad())),
         JETZT_SPERREN => crate::sperre::sperren(),
@@ -1536,7 +1542,7 @@ mod tests {
         ] {
             alle.extend(ab..ab + n as u32);
         }
-        alle.extend([MINUS, PLUS, NTP, UEBERNEHMEN, TOUCHPAD, BEWEGUNG, INSEL, DREHEN, UPDATE_SUCHEN, UPDATE_INSTALLIEREN, SICHERN, ZURUECKHOLEN, AUTO_SICHERN, WETTER_ORT, PIN, JETZT_SPERREN, BILD]);
+        alle.extend([MINUS, PLUS, NTP, UEBERNEHMEN, TOUCHPAD, BEWEGUNG, INSEL, LEISTE_SPEICHER, DREHEN, UPDATE_SUCHEN, UPDATE_INSTALLIEREN, SICHERN, ZURUECKHOLEN, AUTO_SICHERN, WETTER_ORT, PIN, JETZT_SPERREN, BILD]);
         let n = alle.len();
         alle.sort_unstable();
         alle.dedup();

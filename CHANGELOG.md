@@ -37,6 +37,13 @@
 - **Storage almost full (new):** a notification tells you when less than 24 KB of the internal storage is left. Tap it to open the storage page.
 - **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
 - **Readable on any wallpaper:** with a dark wallpaper in the light design, widgets and the taskbar now switch to dark glass with white text, and windows get just enough cover for their text. Your own photos too, and the lock screen over a bright picture. Icon names get an outline where light and dark meet behind them.
+- **Files over Wi-Fi:** create folders in the browser, and rename and delete there too. The last two only after you switch them on in the window on the device, and they are off again the next time. Deleted files go to the recycle bin of the microSD card.
+- **Room temperature (new):** with an SHT3x sensor on the I²C pins, Weather also shows the temperature and humidity of your room, even without a place or Wi-Fi. Contributed by erni4711; not tried with a real sensor here yet.
+- **Free memory in the taskbar (new):** Settings > Personalise, off at first. Tap it to open the task manager. Not in the style KolibriOS. After an idea by erni4711.
+- **Third board, experimental:** the Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (800×1280) can be built from source, with a printable stand. Contributed by erni4711, who runs it; there are no release files.
+- **Fixed:** restoring a file from the recycle bin of a microSD card can no longer write to the internal storage, even if the list on the card was changed.
+- **Fixed:** the script that fetches the sources stopped when Windows could not resolve a symbolic link. Found and fixed by erni4711.
+- **Fixed:** after changing the language, open windows kept their old title.
 - **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
 - **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.
@@ -50,7 +57,7 @@
 - **Weather and News without Wi-Fi:** Weather opens with the last forecast at once and says how old it is. Both offer a button to set up Wi-Fi and load by themselves as soon as it is connected.
 - **Start menu:** long program names use two lines instead of being cut off.
 - **Music and radio move:** waves run outwards from the play button, computed from the real sound. The glass island shows them too while music plays in the background. Off when animations are off.
-- **Notes (new look):** the list shows the name and the first words of every note, the text stands on glass and has more room, also while typing. Your notes now save themselves: when the keyboard closes, when you open another note, when you close the window, and when you pause. Files opened from Files (for example an .ini) still have a Save button. Smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Unchanged in the style KolibriOS. Search, name and password fields use the smooth font as well.
+- **Notes (new look):** the list shows the name and the first words of every note, the text stands on glass and has more room, also while typing. Your notes now save themselves: when the keyboard closes, when you open another note, when you close the window, and when you pause. A note is named after its first line, also when you change that line later, and the list scrolls to the open one. Files opened from Files (for example an .ini) still have a Save button. Smooth font with word wrap, tap into the text to place the cursor, swipe to scroll long notes. Unchanged in the style KolibriOS. Search, name and password fields use the smooth font as well.
 - **Waveshare:** diagonal edges are smoothed when the picture is doubled to 1280 x 720, so text and round corners lose their steps.
 - **Files:** shows where you are in plain words, and the list uses the chosen icon set. Long names are shortened in the middle. The open dialog lists only files that fit (pictures, PDF).
 - **Thumbnails in Files (new):** pictures show a small preview in the list, in the styles Liquid Glass and Plain.

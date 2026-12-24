@@ -147,7 +147,7 @@ struct Zustand {
     laedt: Option<(usize, u32)>,
     /// Programmsymbole und das Aussehen, für das sie gelten
     symbole: Vec<Rgba>,
-    aussehen: (u8, u32),
+    aussehen: u32,
     /// Zeilen mit Knopf im letzten Bild
     gezeichnet: (usize, usize),
 }
@@ -159,7 +159,7 @@ impl Zustand {
     }
 
     fn symbole_laden(&mut self) {
-        let aussehen = (crate::symbole::ART.load(Ordering::Relaxed), ui::farben().text);
+        let aussehen = crate::leiste::aussehen_stand();
         if self.symbole.is_empty() || self.aussehen != aussehen {
             self.symbole = Vec::new();
             self.symbole = KATALOG.iter().map(|e| crate::symbole::holen(e.symbol, SYMBOL)).collect();
@@ -359,7 +359,7 @@ fn umschalten(l: &mut Zustand, i: usize) {
 /// Programm „appstore“.
 pub fn programm() {
     let abbilder = KATALOG.iter().map(|e| e.abbild.and_then(|(platz, _)| kern::aktualisierung::abbild_vorhanden(platz))).collect();
-    let mut l = Zustand { lauf: Bildlauf::default(), abbilder, status: None, bestaetigen: None, laedt: None, symbole: Vec::new(), aussehen: (0, 0), gezeichnet: (0, 0) };
+    let mut l = Zustand { lauf: Bildlauf::default(), abbilder, status: None, bestaetigen: None, laedt: None, symbole: Vec::new(), aussehen: 0, gezeichnet: (0, 0) };
     // Neuzeichnen, Tasten, Knöpfe, Maus (Wischen)
     sys::maske(0x27);
     loop {

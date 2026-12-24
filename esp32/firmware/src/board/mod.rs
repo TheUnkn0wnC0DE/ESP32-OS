@@ -3,19 +3,24 @@
 //!
 //! * `waveshare` (default): Waveshare ESP32-P4-WIFI6-Touch-LCD-5
 //! * with the Cargo feature `guition`: Guition JC4880P443C_I_W
+//! * with `waveshare-lcd-x`: Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1
 //!
-//! Buttons and battery gauge (below) describe the Waveshare board's 40-pin
-//! header; both are off on both boards.
+//! Optional buttons describe the Waveshare board's 40-pin header and are off.
 
-#[cfg(not(feature = "guition"))]
+#[cfg(not(any(feature = "guition", feature = "waveshare-lcd-x")))]
 mod waveshare;
-#[cfg(not(feature = "guition"))]
+#[cfg(not(any(feature = "guition", feature = "waveshare-lcd-x")))]
 pub use waveshare::*;
 
 #[cfg(feature = "guition")]
 mod guition;
 #[cfg(feature = "guition")]
 pub use guition::*;
+
+#[cfg(feature = "waveshare-lcd-x")]
+mod waveshare_lcd_x;
+#[cfg(feature = "waveshare-lcd-x")]
+pub use waveshare_lcd_x::*;
 
 /// I²C-Bus 1 (wie im Board-Support-Paket, 400 kHz).
 pub const I2C_PORT: i32 = 1;
@@ -86,7 +91,7 @@ pub struct LoraPins {
     pub rf: i32,
 }
 
-// LoRa: `LORA` steht je Board in `waveshare.rs` / `guition.rs`.
+// LoRa: `LORA` steht je Board in seiner Datei.
 
-// Akkuanzeige: `BATTERY` steht je Board in `waveshare.rs` / `guition.rs`
-// (Z48: das Waveshare misst den Akku selbst an GPIO 20).
+// Akkuanzeige: `BATTERY` steht je Board in seiner Datei (Z48: beide Waveshare
+// messen den Akku selbst an GPIO 20).

@@ -12,6 +12,7 @@ pub mod einstellungen;
 pub mod ersteinrichtung;
 /// Z79: Always-on mit Fotos von der SD-Karte
 pub mod fotorahmen;
+pub mod fuehler;
 mod fundus;
 pub mod galerie;
 pub mod gesten;
@@ -584,12 +585,14 @@ impl Desktop {
             // Knopf `id` im obersten Fenster des Programms `name` antippen –
             // die Lage wird erst jetzt bestimmt (wie ein Finger, der den
             // Knopf dort trifft, wo er gerade ist): Update-Tests am Board
-            "knopf" => {
+            // („holen“ rollt das Fenster vorher zu ihm)
+            "knopf" | "holen" => {
                 let (prog, id) = arg.split_once(' ').unwrap_or((arg, ""));
                 let id: u32 = id.trim().parse().unwrap_or(u32::MAX);
                 let lage = match prog {
                     // Z144: Taste des Musik-Widgets auf dem Desktop
                     "widget" => shell::widget_mitte(widgets::Kachel::Musik).map(|(x, y)| widgets::musik_taste((x - widgets::BREITE / 2, y - 76), id as i32)),
+                    _ if name == "holen" => ui::knopf_holen(prog, id),
                     _ => ui::knopf_mitte(prog, id),
                 };
                 kern::sys::debug_text(&format!("Autopilot: Knopf {prog} {id}: {lage:?}"));

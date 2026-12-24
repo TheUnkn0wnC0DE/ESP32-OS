@@ -106,6 +106,8 @@ pub struct Fenster {
     pub arbeit: u32,
     pub kopf: u32,
     pub titel: String,
+    /// Z159: Titel, mit dem das Programm das Fenster zuletzt definiert hat
+    pub titel_zuletzt: String,
     /// Bild des Fensters, mit eigener Sperre (Z95): Sein Programm zeichnet
     /// hinein, ohne die Fensterwelt zu sperren – Anzeige und Finger laufen
     /// weiter. Reihenfolge: erst die Welt, dann das Bild, nie umgekehrt.
@@ -254,7 +256,7 @@ impl Fenster {
 
     /// Abbild zum Zeichnen ohne Sperre der Welt: dasselbe Bild, ohne Knöpfe.
     pub(crate) fn abbild(&self) -> Fenster {
-        Fenster { titel: self.titel.clone(), buf: self.buf.clone(), knoepfe: Vec::new(), knoepfe_vorher: Vec::new(), ..*self }
+        Fenster { titel: self.titel.clone(), titel_zuletzt: String::new(), buf: self.buf.clone(), knoepfe: Vec::new(), knoepfe_vorher: Vec::new(), ..*self }
     }
 
     /// Z81: Umriss auf dem Bildschirm; Dienste und Fenster ohne Titelleiste

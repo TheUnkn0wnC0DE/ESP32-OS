@@ -208,6 +208,12 @@ pub fn insel_setzen(an: bool) -> bool {
     speichern("island", if an { "1" } else { "0" })
 }
 
+/// Z161: freier Arbeitsspeicher in der Taskleiste.
+pub fn leiste_speicher_setzen(an: bool) -> bool {
+    crate::leiste::SPEICHER.store(an, Ordering::Relaxed);
+    speichern("taskbar_memory", if an { "1" } else { "0" })
+}
+
 /// Z81: Akzentfarbe (Index in `thema::AKZENTE`); eins dahinter =
 /// automatisch, passend zum Hintergrund (Z94).
 pub fn akzent_setzen(i: u8) -> bool {
@@ -472,6 +478,7 @@ pub fn laden() {
     kern::thema::KLARHEIT.store(z("glass", 2), Ordering::Relaxed);
     kern::fenster::BEWEGUNG.store(oder("motion", 1, u8::from(cfg!(target_os = "espidf"))) == 1, Ordering::Relaxed);
     crate::insel::AN.store(oder("island", 1, 1) == 1, Ordering::Relaxed);
+    crate::leiste::SPEICHER.store(oder("taskbar_memory", 1, 0) == 1, Ordering::Relaxed);
     let wahl = match lesen("accent") {
         None => crate::akzent::OFFEN,
         Some(a) if a.trim() == "auto" => crate::akzent::AUTO,

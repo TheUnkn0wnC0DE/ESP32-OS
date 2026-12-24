@@ -56,6 +56,12 @@ fn desktop_startet_mit_taskleiste_menue_und_info() {
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();
     desktop::shell::anwendungen_setzen(&desktop::anwendungen());
+    // (ohne Ordner für die Einstellungen kam manchmal die Meldung ins Bild,
+    // dass sie sich nicht speichern lassen)
+    let wurzel = std::env::temp_dir().join(format!("esp32os_shell_{}", std::process::id()));
+    std::fs::create_dir_all(wurzel.join("settings")).unwrap();
+    std::fs::write(wurzel.join("settings/esp32os.ini"), "[system]\nsetup=1\n").unwrap();
+    kern::datei::einhaengen("/sys", &wurzel);
     kern::starte_name("@start").unwrap();
     std::thread::sleep(Duration::from_millis(0));
     bild("d1_startbild");

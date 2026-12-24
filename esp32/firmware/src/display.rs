@@ -12,6 +12,7 @@
 //!   Bildwiederholrate des Panels begrenzt.
 
 use crate::board::*;
+#[cfg(not(feature = "waveshare-lcd-x"))]
 use crate::hw::zeroed;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
@@ -86,49 +87,63 @@ impl Display {
         // Waveshare; Konfigurationen leben bis zum Ende der Aufrufe, Handles
         // bis zum Programmende.
         unsafe {
-            // 1) Versorgung der MIPI-D-PHY (LDO-Kanal 3, 2,5 V).
-            let mut ldo_cfg: sys::esp_ldo_channel_config_t = zeroed();
-            ldo_cfg.chan_id = DSI_PHY_LDO_CHAN;
-            ldo_cfg.voltage_mv = DSI_PHY_LDO_MV;
-            let mut ldo = core::ptr::null_mut();
-            esp!(sys::esp_ldo_acquire_channel(&ldo_cfg, &mut ldo))?;
+            #[cfg(feature = "waveshare-lcd-x")]
+            let (panel, io) = {
+                const _: () = assert!(sys::CONFIG_BSP_LCD_DPI_BUFFER_NUMS == FB_COUNT as u32);
+                const _: () = assert!(sys::CONFIG_BSP_LCD_COLOR_FORMAT_RGB565 == 1);
+                const _: () = assert!(sys::CONFIG_BSP_DISPLAY_BRIGHTNESS_LEDC_CH == 1);
+                let mut panel = core::ptr::null_mut();
+                let mut io = core::ptr::null_mut();
+                esp!(sys::bsp_display_new(core::ptr::null(), &mut panel, &mut io))?;
+                (panel, io)
+            };
+            #[cfg(not(feature = "waveshare-lcd-x"))]
+            let (panel, io) = {
+                // 1) Versorgung der MIPI-D-PHY (LDO-Kanal 3, 2,5 V).
+                let mut ldo_cfg: sys::esp_ldo_channel_config_t = zeroed();
+                ldo_cfg.chan_id = DSI_PHY_LDO_CHAN;
+                ldo_cfg.voltage_mv = DSI_PHY_LDO_MV;
+                let mut ldo = core::ptr::null_mut();
+                esp!(sys::esp_ldo_acquire_channel(&ldo_cfg, &mut ldo))?;
 
-            // 2) DSI-Bus und Befehlskanal (DBI) für die Initialisierung.
-            let mut bus_cfg: sys::esp_lcd_dsi_bus_config_t = zeroed();
-            bus_cfg.bus_id = 0;
-            bus_cfg.num_data_lanes = DSI_LANES;
-            bus_cfg.lane_bit_rate_mbps = DSI_LANE_MBPS as _; // ESP-IDF 5.5: f32
-            let mut bus = core::ptr::null_mut();
-            esp!(sys::esp_lcd_new_dsi_bus(&bus_cfg, &mut bus))?;
-            let mut io_cfg: sys::esp_lcd_dbi_io_config_t = zeroed();
-            io_cfg.virtual_channel = 0;
-            io_cfg.lcd_cmd_bits = 8;
-            io_cfg.lcd_param_bits = 8;
-            let mut io = core::ptr::null_mut();
-            esp!(sys::esp_lcd_new_panel_io_dbi(bus, &io_cfg, &mut io))?;
+                // 2) DSI-Bus und Befehlskanal (DBI) für die Initialisierung.
+                let mut bus_cfg: sys::esp_lcd_dsi_bus_config_t = zeroed();
+                bus_cfg.bus_id = 0;
+                bus_cfg.num_data_lanes = DSI_LANES;
+                bus_cfg.lane_bit_rate_mbps = DSI_LANE_MBPS as _; // ESP-IDF 5.5: f32
+                let mut bus = core::ptr::null_mut();
+                esp!(sys::esp_lcd_new_dsi_bus(&bus_cfg, &mut bus))?;
+                let mut io_cfg: sys::esp_lcd_dbi_io_config_t = zeroed();
+                io_cfg.virtual_channel = 0;
+                io_cfg.lcd_cmd_bits = 8;
+                io_cfg.lcd_param_bits = 8;
+                let mut io = core::ptr::null_mut();
+                esp!(sys::esp_lcd_new_panel_io_dbi(bus, &io_cfg, &mut io))?;
 
-            // 3) Videotakt und Bildspeicher (DPI), RGB565, drei Puffer.
-            let mut dpi: sys::esp_lcd_dpi_panel_config_t = zeroed();
-            dpi.virtual_channel = 0;
-            dpi.dpi_clk_src = sys::soc_periph_mipi_dsi_dpi_clk_src_t_MIPI_DSI_DPI_CLK_SRC_DEFAULT;
-            dpi.dpi_clock_freq_mhz = DPI_CLOCK_MHZ as _;
-            dpi.pixel_format = sys::lcd_color_rgb_pixel_format_t_LCD_COLOR_PIXEL_FORMAT_RGB565;
-            dpi.num_fbs = FB_COUNT as u8;
-            dpi.video_timing.h_size = LCD_W as u32;
-            dpi.video_timing.v_size = LCD_H as u32;
-            dpi.video_timing.hsync_pulse_width = HSYNC_PULSE;
-            dpi.video_timing.hsync_back_porch = HSYNC_BACK;
-            dpi.video_timing.hsync_front_porch = HSYNC_FRONT;
-            dpi.video_timing.vsync_pulse_width = VSYNC_PULSE;
-            dpi.video_timing.vsync_back_porch = VSYNC_BACK;
-            dpi.video_timing.vsync_front_porch = VSYNC_FRONT;
+                // 3) Videotakt und Bildspeicher (DPI), RGB565, drei Puffer.
+                let mut dpi: sys::esp_lcd_dpi_panel_config_t = zeroed();
+                dpi.virtual_channel = 0;
+                dpi.dpi_clk_src = sys::soc_periph_mipi_dsi_dpi_clk_src_t_MIPI_DSI_DPI_CLK_SRC_DEFAULT;
+                dpi.dpi_clock_freq_mhz = DPI_CLOCK_MHZ as _;
+                dpi.pixel_format = sys::lcd_color_rgb_pixel_format_t_LCD_COLOR_PIXEL_FORMAT_RGB565;
+                dpi.num_fbs = FB_COUNT as u8;
+                dpi.video_timing.h_size = LCD_W as u32;
+                dpi.video_timing.v_size = LCD_H as u32;
+                dpi.video_timing.hsync_pulse_width = HSYNC_PULSE;
+                dpi.video_timing.hsync_back_porch = HSYNC_BACK;
+                dpi.video_timing.hsync_front_porch = HSYNC_FRONT;
+                dpi.video_timing.vsync_pulse_width = VSYNC_PULSE;
+                dpi.video_timing.vsync_back_porch = VSYNC_BACK;
+                dpi.video_timing.vsync_front_porch = VSYNC_FRONT;
 
-            // 4) Panel driver (sends the init sequence).
-            let panel = create_panel(bus, io, &dpi)?;
-            esp!(sys::esp_lcd_panel_reset(panel))?;
-            esp!(sys::esp_lcd_panel_init(panel))?;
-            // Nicht jeder Treiber kennt An/Aus – ein Fehler hier ist egal.
-            let _ = sys::esp_lcd_panel_disp_on_off(panel, true);
+                // 4) Panel driver (sends the init sequence).
+                let panel = create_panel(bus, io, &dpi)?;
+                esp!(sys::esp_lcd_panel_reset(panel))?;
+                esp!(sys::esp_lcd_panel_init(panel))?;
+                // Nicht jeder Treiber kennt An/Aus – ein Fehler hier ist egal.
+                let _ = sys::esp_lcd_panel_disp_on_off(panel, true);
+                (panel, io)
+            };
 
             // 5) Bildspeicher holen und mit der Hintergrundfarbe füllen.
             let mut fb: [*mut c_void; FB_COUNT] = [core::ptr::null_mut(); FB_COUNT];
@@ -156,14 +171,20 @@ impl Display {
             };
             esp!(sys::esp_lcd_dpi_panel_register_event_callbacks(panel, &cbs, core::ptr::null_mut()))?;
 
-            let mut d = Self { panel, io, fbs, shown: 0, target: 0, last_switch: 0, prev_switch: 0, brightness: 0 };
-            d.backlight_init()?;
+            let d = Self { panel, io, fbs, shown: 0, target: 0, last_switch: 0, prev_switch: 0, brightness: 0 };
+            #[cfg(not(feature = "waveshare-lcd-x"))]
+            let d = {
+                let mut d = d;
+                d.backlight_init()?;
+                d
+            };
             Ok(d)
         }
     }
 
     /// Hintergrundlicht per PWM (LEDC, 5 kHz, 10 Bit, Timer 1, Kanal 1) –
     /// wie im Board-Support-Paket.
+    #[cfg(not(feature = "waveshare-lcd-x"))]
     fn backlight_init(&mut self) -> Result<(), EspError> {
         let mut timer: sys::ledc_timer_config_t = zeroed();
         timer.speed_mode = sys::ledc_mode_t_LEDC_LOW_SPEED_MODE;

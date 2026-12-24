@@ -47,8 +47,9 @@
 param(
     [ValidateSet('pudding-p4', 'hwtest')][string]$Bin = 'pudding-p4',
     # Board (PR #3): waveshare (ESP32-P4-WIFI6-Touch-LCD-5, 32 MB) oder
-    # guition (JC4880P443C_I_W, 16 MB, USB-Serial/JTAG) – wie build_flash.sh
-    [ValidateSet('waveshare', 'guition')][string]$Board = 'waveshare',
+    # guition (JC4880P443C_I_W, 16 MB, USB-Serial/JTAG) oder
+    # waveshare-lcd-x (10.1 Zoll, experimentell, 32 MB)
+    [ValidateSet('waveshare', 'guition', 'waveshare-lcd-x')][string]$Board = 'waveshare',
     [string]$Port = 'COM3',
     [ValidateSet('alle', 'esp32os', 'factory', 'doomapp', 'quakeapp')][string]$Nur = 'alle',
     [switch]$NurBauen,
@@ -155,16 +156,36 @@ Get-ChildItem Env: | Where-Object { $_.Name -like 'CARGO_PROFILE_*' -or $_.Name 
     Remove-Item "Env:$($_.Name)"
 }
 # Jedes Board baut in einen eigenen Ordner (nie das Abbild des anderen)
-$eo = if ($Board -eq 'guition') { 'C:\eo_guition' } else { 'C:\eo' }
+$eo = if ($Board -eq 'guition') { 'C:\eo_guition' } elseif ($Board -eq 'waveshare-lcd-x') { 'C:\eo_lcd_x' } else { 'C:\eo' }
 $groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }
 $tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } else { 'partitions.csv' }
 if ($Board -eq 'guition') {
     $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'sdkconfig.defaults;sdkconfig.defaults.rev1_3;sdkconfig.defaults.guition'
+} elseif ($Board -eq 'waveshare-lcd-x') {
+    $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'O:\esp32\firmware\sdkconfig.defaults;O:\esp32\firmware\sdkconfig.defaults.rev1_3;O:\esp32\firmware\sdkconfig.defaults.lcd-x'
 } else {
     Remove-Item Env:ESP_IDF_SDKCONFIG_DEFAULTS -ErrorAction SilentlyContinue
 }
+if ($Board -eq 'waveshare-lcd-x') {
+    $env:ESP_IDF_SYS_EXTRA_COMPONENTS_FILE = 'O:\esp32\firmware\extra_components_lcd_x.toml'
+} else {
+    Remove-Item Env:ESP_IDF_SYS_EXTRA_COMPONENTS_FILE -ErrorAction SilentlyContinue
+}
 $env:CARGO_TARGET_DIR = $eo
-$env:CARGO_WORKSPACE_DIR = 'O:\esp32\firmware'
+if ($Board -eq 'waveshare-lcd-x') {
+    # esp-idf-sys writes its dependency lock in PROJECT_DIR (= workspace).
+    # Keep the LCD-X lock separate from the existing boards' lock.
+    $env:CARGO_WORKSPACE_DIR = 'O:\esp32\firmware\target\lcd-x-project'
+    New-Item -ItemType Directory -Force $env:CARGO_WORKSPACE_DIR | Out-Null
+    # immer dieselben Fassungen der Komponenten
+    $sperre = "$env:CARGO_WORKSPACE_DIR\components_esp32p4.lock"
+    $soll = 'O:\esp32\firmware\components_lcd_x.lock'
+    # (nur bei anderem Inhalt: eine neue Datei liesse ESP-IDF ganz neu bauen)
+    $inhalt = { param($p) if (Test-Path $p) { (Get-Content -Raw $p) -replace "`r", '' } }
+    if ((& $inhalt $sperre) -ne (& $inhalt $soll)) { Copy-Item $soll $sperre -Force }
+} else {
+    $env:CARGO_WORKSPACE_DIR = 'O:\esp32\firmware'
+}
 # Zwischenspeicher des Komponenten-Managers mit kurzem Pfad: esp_hosted
 # enthält Beispiele mit sehr tiefen Ordnern (Windows-Grenze 260 Zeichen).
 $env:IDF_COMPONENT_CACHE_PATH = 'C:\ec'
@@ -189,6 +210,8 @@ $programme = @(
 )
 if ($Board -eq 'guition') {
     foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
+} elseif ($Board -eq 'waveshare-lcd-x') {
+    foreach ($p in $programme) { $p.Merkmal = (@('waveshare-lcd-x') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
 }
 if ($Nur -eq 'factory') { $Nur = 'esp32os' }
 if ($Bin -ne 'pudding-p4') { $programme = @($programme[0]) }
@@ -203,6 +226,7 @@ try {
     # esp-idf-sys bemerkt Änderungen am C-Code der Komponenten (Doom, Quake)
     # nicht: dann sdkconfig.defaults anfassen – ESP-IDF baut neu (nur Geändertes).
     $stempel = "$eo\doom_c.stamp"
+    New-Item -ItemType Directory -Force $eo | Out-Null
     # (auch die angepasste esp_hosted-Kopie unter C:\ec, siehe komponenten_holen.py)
     $neuste = Get-ChildItem O:\esp32\doom\doomgeneric, O:\esp32\quake\quakegeneric, O:\esp32\firmware\komponenten, O:\esp32\kolibri\kolibri_c, O:\esp32\kolibri\c, O:\esp32\kolibri\include, O:\esp32\netsurf\c, C:\ec\v3.1.0 -File -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not (Test-Path $stempel) -or $neuste.LastWriteTime -gt (Get-Item $stempel).LastWriteTime) {

@@ -17,7 +17,7 @@ copyright, is listed in [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)
 | [`Zlib.txt`](Zlib.txt) | zlib 1.4 (zlib license) |
 | [`MIT-nanomp3.txt`](MIT-nanomp3.txt), [`Apache-2.0.txt`](Apache-2.0.txt) | nanomp3 / nanomp3-core 0.2.0, the MP3 decoder of the music player (MIT OR Apache-2.0) |
 | [`CC0-1.0.txt`](CC0-1.0.txt) | minimp3, on which nanomp3 is based (CC0-1.0) |
-| [`Apache-2.0.txt`](Apache-2.0.txt) | ESP-IDF, esp_hosted, esp_wifi_remote (Apache-2.0; linked into the firmware, not contained in this repository) |
+| [`Apache-2.0.txt`](Apache-2.0.txt) | ESP-IDF, esp_hosted, esp_wifi_remote, esp_lcd_touch_gt911 (Apache-2.0; linked into the firmware, not contained in this repository); the printable stand for the 10.1-inch board in `esp32/gehaeuse/lcd-x-stand/` (© erni4711) |
 
 Game data (`DOOM1.WAD`, `pak0.pak`) is never contained or distributed; the
 shareware files stay under id Software's shareware license and are loaded

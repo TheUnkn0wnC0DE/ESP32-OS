@@ -5,7 +5,7 @@
 
 use crate::shell::{self, Anwendung, LEISTE_H, bildschirm, starten};
 use crate::ui::{self, Schrift, Zeichen};
-use core::sync::atomic::Ordering::Relaxed;
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use kern::glatt;
 use kern::sys;
 use kolibri::dekoder::Rgba;
@@ -19,6 +19,8 @@ pub(crate) const KNOPF_UHR: u32 = 4;
 pub(crate) const KNOPF_ZUSTAND: u32 = 5;
 /// Z18: „+N“ – mehr Fenster als Platz; jeder Tipp holt das nächste davon.
 pub const KNOPF_MEHR: u32 = 6;
+/// Z161: freier Arbeitsspeicher – ein Tipp öffnet den Taskmanager.
+const KNOPF_SPEICHER: u32 = 7;
 pub(crate) const KNOPF_FENSTER: u32 = 100;
 
 /// Logo unter den gemerkten Symbolen (hinter allen in icons32.png).
@@ -32,6 +34,35 @@ const OBEN: i32 = 4;
 const HOCH: i32 = 40;
 /// Kantenlänge der Symbole.
 const SYMBOL: i32 = 28;
+
+/// Z161: freien Arbeitsspeicher zeigen (Einstellungen → Personalisieren; ab
+/// Werk aus, im Stil „KolibriOS“ nie). Idee und erste Fassung: erni4711.
+pub static SPEICHER: AtomicBool = AtomicBool::new(false);
+/// Breite der Anzeige und Abstand zwischen zwei Messungen (ms).
+const SPEICHER_B: i32 = 46;
+const SPEICHER_TAKT: u32 = 2000;
+
+/// Freier Arbeitsspeicher in Zehntel-MB, wenn die Leiste ihn zeigen soll.
+fn speicher_jetzt() -> Option<usize> {
+    if !SPEICHER.load(Relaxed) || kern::thema::oldschool() {
+        return None;
+    }
+    Some(zehntel(crate::taskmanager::frei()?))
+}
+
+fn zehntel(bytes: usize) -> usize {
+    const MB: usize = 1024 * 1024;
+    bytes / MB * 10 + bytes % MB * 10 / MB
+}
+
+/// „4,2 MB“, ab 10 MB ohne Nachkommastelle – so springt die Zahl nicht
+/// ständig.
+fn speicher_text(zehntel: usize) -> String {
+    match zehntel {
+        0..100 => format!("{}{}{} MB", zehntel / 10, kern::sprache::t(".", ","), zehntel % 10),
+        _ => format!("{} MB", zehntel / 10),
+    }
+}
 
 /// WLAN-Zustand für die Taskleiste: 0 = kein WLAN, sonst Bit 0 = vorhanden,
 /// 1 = verbunden, 2 = verbindet, 3..5 = Balken.
@@ -69,19 +100,29 @@ pub fn zustand_mitte() -> Option<(i32, i32)> {
         return crate::alt::zustand_mitte();
     }
     let (w, h) = bildschirm();
-    let r = rechts(w, crate::konfig::AKKU.load(Relaxed) <= 100, wlan_stand() != 0);
+    let r = rechts(w, crate::konfig::AKKU.load(Relaxed) <= 100, wlan_stand() != 0, false);
     r.wlan.or(r.akku).map(|x| ((x + r.uhr) / 2 - 4, h - LEISTE_H / 2))
+}
+
+/// Liegt `x` auf der Taste mit WLAN und Akku?
+pub(crate) fn auf_zustand(x: i32) -> bool {
+    if kern::thema::oldschool() {
+        return crate::alt::zustand_mitte().is_some_and(|m| (x - m.0).abs() < 40);
+    }
+    let r = rechts(bildschirm().0, crate::konfig::AKKU.load(Relaxed) <= 100, wlan_stand() != 0, false);
+    r.wlan.or(r.akku).is_some_and(|l| (l - 5..r.uhr - 5).contains(&x))
 }
 
 /// Lage der rechten Kapsel und ihrer Teile (x im Fenster der Leiste).
 struct Rechts {
     x: i32,
+    speicher: Option<i32>,
     wlan: Option<i32>,
     akku: Option<i32>,
     uhr: i32,
 }
 
-fn rechts(w: i32, akku: bool, wlan: bool) -> Rechts {
+fn rechts(w: i32, akku: bool, wlan: bool, speicher: bool) -> Rechts {
     // Breite der Uhr fest nach „00:00“: sonst rückt alles jede Minute
     let mut x = w - 4 - 14 - glatt::breite(Schrift::TextFett, "00:00");
     let uhr = x;
@@ -93,7 +134,8 @@ fn rechts(w: i32, akku: bool, wlan: bool) -> Rechts {
     };
     let akku = teil(akku, 28);
     let wlan = teil(wlan, 20);
-    Rechts { x: x - 9 - 42, wlan, akku, uhr }
+    let speicher = teil(speicher, SPEICHER_B);
+    Rechts { x: x - 9 - 42, speicher, wlan, akku, uhr }
 }
 
 /// Kennung des Aussehens (Stil, Design, Glas, Akzent, Symbole, Bild): ändert
@@ -189,7 +231,7 @@ pub(crate) fn farben_hier(k: Option<&kern::glas::Kulisse>, w: i32, y0: i32) -> &
 /// Fenster ohne eigenen Eintrag (hinter „+N“).
 /// `symbole`: schon vergrösserte Programmsymbole (Index, Bild) im Heap der
 /// Taskleiste, siehe [`aufraeumen`].
-fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel: bool) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
+fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel: bool, speicher: Option<&str>) -> (Vec<kern::fenster::FensterInfo>, Vec<usize>) {
     if kern::thema::oldschool() {
         return crate::alt::leiste_zeichnen(w, y0, eigen, symbole);
     }
@@ -200,7 +242,7 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
     let liste = programmfenster(eigen);
     let akku = crate::konfig::AKKU.load(Relaxed);
     let wlan = wlan_stand();
-    let r = rechts(w, akku <= 100, wlan != 0);
+    let r = rechts(w, akku <= 100, wlan != 0, speicher.is_some());
     let reserve = if insel { crate::insel::RESERVE } else { 0 };
     let platz = ((r.x - 6 - KAPSEL_X - 4 - reserve) / FELD).max(1) as usize;
     // Z18: passen nicht alle, wird der letzte Platz „+N“
@@ -263,6 +305,10 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
         ui::z_glas(z, (r.x, OBEN, w - 4 - r.x, HOCH), HOCH / 2, &f.leiste, k, schirm, true);
         ui::z_zeichen(z, r.x + 24, cy, 20, Zeichen::Tastatur, f.text);
         ui::z_senkrecht(z, f, r.x + 43, cy - 8, 16);
+        if let (Some(x), Some(s)) = (r.speicher, speicher) {
+            ui::z_mitte(z, x, cy - 7, SPEICHER_B, Schrift::KleinFett, s, f.text);
+            ui::z_mitte(z, x, cy + 8, SPEICHER_B, Schrift::Klein, kern::sprache::t("free", "frei"), f.text2);
+        }
         if let Some(x) = r.wlan {
             ui::z_zeichen(z, x + 10, cy - 1, 20, wlan_zeichen(wlan), if wlan & 2 != 0 { f.text } else { f.text2 });
         }
@@ -286,6 +332,9 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
         ui::ziel(KNOPF_MEHR, (KAPSEL_X + 2 + sichtbar as i32 * FELD, 2, FELD, LEISTE_H - 4));
     }
     ui::ziel(KNOPF_TASTATUR, (r.x, 2, 44, LEISTE_H - 4));
+    if let Some(x) = r.speicher {
+        ui::ziel(KNOPF_SPEICHER, (x - 5, 2, SPEICHER_B + 9, LEISTE_H - 4));
+    }
     if let Some(x) = r.wlan.or(r.akku) {
         ui::ziel(KNOPF_ZUSTAND, (x - 5, 2, r.uhr - x, LEISTE_H - 4));
     }
@@ -428,7 +477,9 @@ pub fn taskbar() {
     let mut liste = Vec::new();
     let mut verdeckt: Vec<usize> = Vec::new();
     let mut erst = true;
-    let mut letzte = (u32::MAX, Vec::new(), 0, (false, false));
+    let mut letzte = (u32::MAX, Vec::new(), 0, (false, false), None);
+    // Z161: Anzeige des freien Speichers und wann zuletzt gemessen
+    let (mut speicher, mut gemessen) = (None, None);
     let mut symbole: Vec<(usize, Rgba)> = Vec::new();
     // Symbole des Startmenüs, die noch auszupacken sind
     let mut vorrat = Vec::new();
@@ -475,6 +526,12 @@ pub fn taskbar() {
         hinweis_stapel();
         // Z85: Glas-Insel starten, wenn im Hintergrund etwas läuft
         let insel = crate::insel::pflegen();
+        let jetzt = (sys::zeit_ns() / 1_000_000) as u32;
+        let an = SPEICHER.load(Relaxed) && !kern::thema::oldschool();
+        if an != speicher.is_some() || gemessen.is_none_or(|g| jetzt.wrapping_sub(g) >= SPEICHER_TAKT) {
+            speicher = speicher_jetzt().map(speicher_text);
+            gemessen = Some(jetzt);
+        }
         // Uhrzeit 0x00SSMMHH: nur Stunden und Minuten zählen
         let stand = (
             sys::uhrzeit() & 0xFFFF | u32::from(crate::konfig::AKKU.load(Relaxed)) << 16 | wlan_stand() << 24,
@@ -485,6 +542,7 @@ pub fn taskbar() {
             programmfenster(eigen).iter().map(|f| (f.slot, f.aktiv, f.minimiert)).collect::<Vec<_>>(),
             aussehen_stand(),
             (insel, crate::notify::UNGELESEN.load(Relaxed) != 0),
+            speicher.clone(),
         );
         ruhe.pruefen(&stand.1, stand.2);
         match e {
@@ -503,7 +561,7 @@ pub fn taskbar() {
                     rahmen_teil = 0;
                     vorrat = if kern::thema::oldschool() { Vec::new() } else { crate::startmenue::vorrat() };
                 }
-                (liste, verdeckt) = zeichnen(w, y0, eigen, &mut symbole, insel);
+                (liste, verdeckt) = zeichnen(w, y0, eigen, &mut symbole, insel, speicher.as_deref());
                 letzte = stand.clone();
                 // S1-Messung: Eintrag gezeichnet – wie lange nach der
                 // Änderung der Fensterliste (Log, am Board ausgewertet)
@@ -537,6 +595,11 @@ pub fn taskbar() {
                         let _ = crate::einstellungen::oeffnen("wifi");
                     }
                     KNOPF_ZUSTAND => starten("@schnell"),
+                    KNOPF_SPEICHER => {
+                        if !nach_vorn("taskmanager") {
+                            starten("taskmanager");
+                        }
+                    }
                     KNOPF_MEHR if !kern::thema::oldschool() => starten("@uebersicht"),
                     KNOPF_MEHR => {
                         // nach dem aktiven der verdeckten Fenster das nächste
@@ -578,7 +641,7 @@ pub fn taskbar() {
                 symbole.clear();
             }
             letzte = stand;
-            (liste, verdeckt) = zeichnen(w, y0, eigen, &mut symbole, insel);
+            (liste, verdeckt) = zeichnen(w, y0, eigen, &mut symbole, insel, speicher.as_deref());
         }
     }
 }
@@ -597,9 +660,23 @@ mod tests {
 
     #[test]
     fn rechte_kapsel_passt() {
-        let r = rechts(640, true, true);
+        let r = rechts(640, true, true, false);
         assert!(r.x > 640 - 200 && r.wlan.unwrap() < r.akku.unwrap() && r.akku.unwrap() < r.uhr);
         // ohne Akku und WLAN rückt alles nach rechts
-        assert!(rechts(640, false, false).x > r.x + 60);
+        assert!(rechts(640, false, false, false).x > r.x + 60);
+        // mit dem freien Speicher bleiben die übrigen Teile stehen
+        let s = rechts(640, true, true, true);
+        assert_eq!((s.wlan, s.akku, s.uhr), (r.wlan, r.akku, r.uhr));
+        assert_eq!(s.speicher.unwrap(), s.wlan.unwrap() - 9 - SPEICHER_B);
+    }
+
+    #[test]
+    fn freier_speicher_passt_in_sein_feld() {
+        assert_eq!((zehntel(0), zehntel(1024 * 1024), zehntel(4_404_019)), (0, 10, 41));
+        assert_eq!((speicher_text(42), speicher_text(99), speicher_text(100), speicher_text(318)), ("4.2 MB".into(), "9.9 MB".into(), "10 MB".into(), "31 MB".into()));
+        for n in 0..320 {
+            let b = glatt::breite(Schrift::KleinFett, &speicher_text(n));
+            assert!(b <= SPEICHER_B, "{n}: {b}");
+        }
     }
 }

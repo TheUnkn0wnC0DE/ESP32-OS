@@ -44,6 +44,12 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
     -O2 -w -fno-common -msmall-data-limit=0
     -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration)
 
+# The LCD-X BSP also links Espressif's zlib; keep NetSurf's internal
+# allocation hooks separate from that library.
+if(CONFIG_BSP_LCD_TYPE_800_1280_10_1_INCH)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE zcalloc=netsurf_zcalloc zcfree=netsurf_zcfree)
+endif()
+
 # Auf Grösse übersetzt, was nicht dauernd läuft: QuickJS (740 KB Code, -Os
 # spart ~260 KB) und seit der neuen Oberfläche (Z81) auch NetSurf selbst –
 # sonst passen die Abbilder nicht mehr in die OS-Plätze (Guition 5,8 MB,
