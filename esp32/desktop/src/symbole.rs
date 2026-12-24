@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use crate::ui::Zeichen;
 use kern::glas::{Kulisse, Material};
 use kern::grafik::Zeichner;
+use kern::thema::Farben;
 use kolibri::dekoder::Rgba;
 
 pub const KLASSISCH: u8 = 0;
@@ -215,6 +216,12 @@ pub fn holen(i: usize, g: i32) -> Rgba {
 
 /// Wie [`holen`] in der Darstellung `art` (Vorschau beim Personalisieren).
 pub fn holen_als(art: u8, i: usize, g: i32) -> Rgba {
+    holen_auf(kern::thema::farben(), art, i, g)
+}
+
+/// Wie [`holen_als`] für Glas mit den Farben `f`
+/// ([`kern::thema::farben_ueber`]).
+fn holen_auf(f: &Farben, art: u8, i: usize, g: i32) -> Rgba {
     match art {
         NEU => match SATZ.iter().find(|s| s.0 == i) {
             Some(s) => neu(s.1, s.2, g),
@@ -223,11 +230,11 @@ pub fn holen_als(art: u8, i: usize, g: i32) -> Rgba {
         AUF_GLAS | EINFARBIG if g >= 26 => {
             let mut b = crate::shell::symbol_eigen(i, (g * 2 / 3) as u32);
             if art == EINFARBIG {
-                einfarbig(&mut b, kern::thema::farben().text, kern::thema::farben().dunkel);
+                einfarbig(&mut b, f.text, f.dunkel);
             }
             b
         }
-        GLAS..=GLAS_BUNT => glas(art, i, g),
+        GLAS..=GLAS_BUNT => glas(f, art, i, g),
         _ => crate::shell::symbol(i, g as u32),
     }
 }
@@ -273,50 +280,55 @@ pub fn bereit(i: usize, g: i32) -> Merkbild {
 
 /// Wie [`holen_als`], ohne Kopie.
 pub fn bereit_als(art: u8, i: usize, g: i32) -> Merkbild {
+    bereit_auf(kern::thema::farben(), art, i, g)
+}
+
+/// Wie [`bereit_als`] für Glas mit den Farben `f`.
+pub fn bereit_auf(f: &Farben, art: u8, i: usize, g: i32) -> Merkbild {
     let schluessel = match art {
         NEU if SATZ.iter().any(|s| s.0 == i) => None,
         AUF_GLAS | EINFARBIG if g >= 26 => None,
-        GLAS..=GLAS_BUNT => Some(glas_schluessel(art, i)),
+        GLAS..=GLAS_BUNT => Some(glas_schluessel(f, art, i)),
         _ => Some(crate::shell::symbol_schluessel(i)),
     };
-    Merkbild::neu(schluessel, g, || holen_als(art, i, g))
+    Merkbild::neu(schluessel, g, || holen_auf(f, art, i, g))
 }
 
 /// Wie [`ohne_platte`], ohne Kopie.
 pub fn bereit_ohne_platte(i: usize, g: i32) -> Merkbild {
     let schluessel = match ART.load(Relaxed) {
-        a @ GLAS..=GLAS_BUNT => Some(glas_schluessel(a, i)),
+        a @ GLAS..=GLAS_BUNT => Some(glas_schluessel(kern::thema::farben(), a, i)),
         _ => None,
     };
-    Merkbild::neu(schluessel, g, || ohne_platte(i, g))
+    Merkbild::neu(schluessel, g, || ohne_platte(kern::thema::farben(), i, g))
 }
 
 /// Je Farbe, Design und Akzentfarbe ein eigenes Bild.
-fn glas_schluessel(art: u8, i: usize) -> usize {
+fn glas_schluessel(f: &Farben, art: u8, i: usize) -> usize {
     let akzent = if art == GLAS_AKZENT { usize::from(kern::thema::AKZENT.load(Relaxed)) } else { 0 };
-    i + 1000 * (1 + usize::from(art - GLAS) + 3 * usize::from(kern::thema::farben().dunkel) + 6 * akzent)
+    i + 1000 * (1 + usize::from(art - GLAS) + 3 * usize::from(f.dunkel) + 6 * akzent)
 }
 
 /// Form der Glas-Symbole, aus dem gemeinsamen Zwischenspeicher.
-fn glas(art: u8, i: usize, g: i32) -> Rgba {
+fn glas(f: &Farben, art: u8, i: usize, g: i32) -> Rgba {
     use crate::glassymbole::Farbe;
     let farbe = match art {
         GLAS => Farbe::Schlicht,
         GLAS_AKZENT => Farbe::Akzent,
         _ => Farbe::Bunt,
     };
-    crate::shell::gemerkt(glas_schluessel(art, i), g as u32, || crate::glassymbole::holen(i, g, farbe).unwrap_or_else(|| crate::shell::symbol_eigen(i, g as u32)))
+    crate::shell::gemerkt(glas_schluessel(f, art, i), g as u32, || crate::glassymbole::holen(i, g, farbe, f.dunkel).unwrap_or_else(|| crate::shell::symbol_eigen(i, g as u32)))
 }
 
 /// Symbol für eine Stelle, die schon Glas ist (Taskleiste, Ordner): ohne
-/// eigene Platte aus Glas.
-pub fn ohne_platte(i: usize, g: i32) -> Rgba {
+/// eigene Platte aus Glas. `f` = Farben dieses Glases.
+pub fn ohne_platte(f: &Farben, i: usize, g: i32) -> Rgba {
     match ART.load(Relaxed) {
         NEU => holen_als(NEU, i, g),
-        a @ GLAS..=GLAS_BUNT => glas(a, i, g),
+        a @ GLAS..=GLAS_BUNT => glas(f, a, i, g),
         EINFARBIG => {
             let mut b = crate::shell::symbol_eigen(i, g as u32);
-            einfarbig(&mut b, kern::thema::farben().text, kern::thema::farben().dunkel);
+            einfarbig(&mut b, f.text, f.dunkel);
             b
         }
         _ => crate::shell::symbol_eigen(i, g as u32),
@@ -324,9 +336,8 @@ pub fn ohne_platte(i: usize, g: i32) -> Rgba {
 }
 
 /// Glas der Platte unter einem Symbol.
-fn platte() -> Material {
-    let f = kern::thema::farben();
-    Material { deckung: if f.dunkel { 70 } else { 90 }, rand: 9, brechung: 16, ..f.leiste }
+fn platte(f: &Farben) -> Material {
+    Material { deckung: if f.dunkel { 70 } else { 90 }, rand: 9, brechung: 16, lesbar: 0, ..f.leiste }
 }
 
 /// Symbol aus [`holen`] mittig um (`cx`, `cy`), `g` Punkte gross. `k` =
@@ -338,15 +349,25 @@ pub fn zeichnen(z: &mut Zeichner<'_>, b: &Rgba, cx: i32, cy: i32, g: i32, k: Opt
     zeichnen_als(ART.load(Relaxed), z, b, cx, cy, g, k, schirm, auf_glas);
 }
 
+/// Symbol aus [`bereit_auf`] direkt auf dem Hintergrundbild.
+pub fn zeichnen_auf(f: &Farben, z: &mut Zeichner<'_>, b: &Rgba, (cx, cy): (i32, i32), g: i32, k: Option<&Kulisse>) {
+    kachel_und_bild(f, ART.load(Relaxed), z, b, (cx, cy), g, k, (0, 0), false);
+}
+
 /// Wie [`zeichnen`] in der Darstellung `art`.
 #[allow(clippy::too_many_arguments)]
 pub fn zeichnen_als(art: u8, z: &mut Zeichner<'_>, b: &Rgba, cx: i32, cy: i32, g: i32, k: Option<&Kulisse>, schirm: (i32, i32), auf_glas: bool) {
+    kachel_und_bild(kern::thema::farben(), art, z, b, (cx, cy), g, k, schirm, auf_glas);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn kachel_und_bild(f: &Farben, art: u8, z: &mut Zeichner<'_>, b: &Rgba, (cx, cy): (i32, i32), g: i32, k: Option<&Kulisse>, schirm: (i32, i32), auf_glas: bool) {
     let glas = |m: Material| if auf_glas { Material { scharf: 0, ..m } } else { m };
     if matches!(art, AUF_GLAS | EINFARBIG) && g >= 26 {
-        crate::ui::z_glas(z, (cx - g / 2, cy - g / 2, g, g), g * 27 / 100, &glas(platte()), k, schirm, g >= 40);
+        crate::ui::z_glas(z, (cx - g / 2, cy - g / 2, g, g), g * 27 / 100, &glas(platte(f)), k, schirm, g >= 40);
     }
     if art >= GLAS && g >= 26 {
-        crate::glassymbole::kachel(z, (cx, cy), g);
+        crate::glassymbole::kachel(z, f, (cx, cy), g);
     }
     z.bild_alpha(&b.px, b.w as i32, b.h as i32, cx - b.w as i32 / 2, cy - b.h as i32 / 2);
 }

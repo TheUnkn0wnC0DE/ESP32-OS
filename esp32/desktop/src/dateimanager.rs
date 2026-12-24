@@ -727,7 +727,7 @@ impl Zustand {
         if let Some((_, b)) = self.symbole.iter().find(|(k, _)| *k == schluessel) {
             return Some(b.clone());
         }
-        let b = crate::symbole::ohne_platte(i, 32);
+        let b = crate::symbole::ohne_platte(ui::farben(), i, 32);
         self.symbole.retain(|(k, _)| k >> 8 == schluessel >> 8 || k >> 8 == 0);
         self.symbole.push((schluessel, b.clone()));
         Some(b)
@@ -1171,10 +1171,10 @@ pub(crate) fn loeschen_fragen(p: &str, name: &str, ordner: bool) -> Option<Resul
         return frage(titel, &f, titel).then(|| in_papierkorb(p, &korb).map(|_| format!("{}: {name}", t("In the recycle bin", "Im Papierkorb"))).map_err(gescheitert));
     }
     let f = match (kern::sprache::aktuell(), ordner) {
-        (Sprache::Englisch, true) => format!("Delete folder \"{name}\"?"),
-        (Sprache::Englisch, false) => format!("Delete file \"{name}\"?"),
-        (Sprache::Deutsch, true) => format!("Ordner \"{name}\" löschen?"),
-        (Sprache::Deutsch, false) => format!("Datei \"{name}\" löschen?"),
+        (Sprache::Englisch, true) => format!("Delete the folder \"{name}\" permanently?"),
+        (Sprache::Englisch, false) => format!("Delete \"{name}\" permanently?"),
+        (Sprache::Deutsch, true) => format!("Ordner \"{name}\" endgültig löschen?"),
+        (Sprache::Deutsch, false) => format!("\"{name}\" endgültig löschen?"),
     };
     frage(titel, &f, titel).then(|| loeschen(p).map(|()| format!("{}: {name}", t("Deleted", "Gelöscht"))).map_err(gescheitert))
 }

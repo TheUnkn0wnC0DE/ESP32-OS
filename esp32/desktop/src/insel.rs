@@ -16,6 +16,7 @@ use kern::glatt;
 use kern::grafik::Zeichner;
 use kern::sprache::t;
 use kern::sys;
+use kern::thema::Farben;
 
 /// Eingeschaltet (Einstellungen, Personalisieren).
 pub static AN: AtomicBool = AtomicBool::new(true);
@@ -239,8 +240,7 @@ fn klingt(a: &Taetigkeit) -> bool {
 
 /// Runde Marke mit dem Zeichen der Tätigkeit, mittig um (cx, cy); läuft Ton,
 /// bewegt sich dort das Klangbild (Z96).
-fn marke(z: &mut Zeichner<'_>, cx: i32, cy: i32, d: i32, a: &Taetigkeit, klang: &Klangbild) {
-    let f = ui::farben();
+fn marke(z: &mut Zeichner<'_>, f: &Farben, cx: i32, cy: i32, d: i32, a: &Taetigkeit, klang: &Klangbild) {
     if a.laeuft {
         z.scheibe(cx, cy, d, kern::thema::akzent());
     } else {
@@ -253,9 +253,8 @@ fn marke(z: &mut Zeichner<'_>, cx: i32, cy: i32, d: i32, a: &Taetigkeit, klang: 
     }
 }
 
-fn pille_malen(z: &mut Zeichner<'_>, x: i32, y: i32, w: i32, alle: &[Taetigkeit], klang: &Klangbild) {
+fn pille_malen(z: &mut Zeichner<'_>, f: &Farben, x: i32, y: i32, w: i32, alle: &[Taetigkeit], klang: &Klangbild) {
     let Some(a) = alle.first() else { return };
-    let f = ui::farben();
     let cy = y + PILLE_H / 2;
     // Fortschritt füllt die Pille von links
     if let Some(p) = a.anteil.filter(|_| w > PILLE_H) {
@@ -265,12 +264,12 @@ fn pille_malen(z: &mut Zeichner<'_>, x: i32, y: i32, w: i32, alle: &[Taetigkeit]
         ui::z_schleier(z, (x + 1, y + 1, w - 2, PILLE_H - 2), PILLE_H / 2 - 1, (kern::thema::akzent(), if f.dunkel { 90 } else { 56 }));
         z.clip = alt;
     }
-    marke(z, x + PILLE_H / 2, cy, 30, a, klang);
+    marke(z, f, x + PILLE_H / 2, cy, 30, a, klang);
     if w > PILLE_H {
         // läuft noch etwas: kleine Marke am rechten Ende
         let ende = match alle.get(1).filter(|_| w >= PILLE_TEXT + 24) {
             Some(b) => {
-                marke(z, x + w - 18, cy, 22, b, klang);
+                marke(z, f, x + w - 18, cy, 22, b, klang);
                 w - 34
             }
             None => w - 14,
@@ -311,7 +310,8 @@ pub fn dienst() {
         if e == 0 && ton && klang.schritt(true) {
             sys::neuzeichnen(3);
             let (cx, cy) = (4 + PILLE_H / 2, OBEN + PILLE_H / 2);
-            sys::malen(|z| if da { klang.balken_weiter(z, cx, cy, 30) } else { gezeigt.iter().for_each(|(_, a, _)| marke(z, cx, cy, 30, &a[0], &klang)) });
+            let f = crate::leiste::farben_hier(kern::glas::desktop().as_deref(), bildschirm().0, y0);
+            sys::malen(|z| if da { klang.balken_weiter(z, cx, cy, 30) } else { gezeigt.iter().for_each(|(_, a, _)| marke(z, f, cx, cy, 30, &a[0], &klang)) });
             sys::neuzeichnen(2);
             runde += 1;
             if runde % 3 != 0 {
@@ -377,15 +377,16 @@ pub fn dienst() {
         }
         sys::maske(STEHT);
         let k = kern::glas::desktop();
+        // (nicht in `malen`: `bildschirm` fragt die Fensterwelt)
+        let f = crate::leiste::farben_hier(k.as_deref(), bildschirm().0, y0);
         sys::malen(|z| {
-            let f = ui::farben();
             let k = k.as_deref();
             match k {
                 Some(k) => k.einsetzen(z, (0, 0, fw, LEISTE_H), (x - 4, y0)),
                 None => z.fuellen565(0, 0, fw, LEISTE_H, kern::grafik::zu565(f.grund)),
             }
             ui::z_glas(z, (4, OBEN, w, PILLE_H), PILLE_H / 2, &f.leiste, k, (x - 4, y0), true);
-            pille_malen(z, 4, OBEN, w, &alle, &klang);
+            pille_malen(z, f, 4, OBEN, w, &alle, &klang);
         });
         drop(k);
         ui::ziel(K_OEFFNEN, (4, OBEN, w, PILLE_H));
@@ -435,6 +436,10 @@ pub(crate) fn cover_malen(z: &mut Zeichner<'_>, cx: i32, cy: i32) {
 struct Karte {
     /// Fenster auf dem Bildschirm
     f: Lage,
+    /// Höhe des Bildschirms
+    sh: i32,
+    /// dieselben Farben wie die Pille, aus der sie wächst
+    farben: &'static kern::thema::Farben,
     k: Option<Kulisse>,
     /// Lage der Pille im Fenster
     pille: Lage,
@@ -444,7 +449,7 @@ impl Karte {
     /// Platte der Karte mit `n` Zeilen im Fenster.
     fn platte(&self, n: usize) -> Lage {
         let h = karte_hoehe(n);
-        (KX - self.f.0, bildschirm().1 - LEISTE_H - UNTEN - h - self.f.1, KB, h)
+        (KX - self.f.0, self.sh - LEISTE_H - UNTEN - h - self.f.1, KB, h)
     }
 
     fn fenster(&self) {
@@ -453,7 +458,7 @@ impl Karte {
     }
 
     fn glas(&self, z: &mut Zeichner<'_>, l: Lage) {
-        let f = ui::farben();
+        let f = self.farben;
         let k = self.k.as_ref();
         match k {
             Some(k) => k.einsetzen(z, (0, 0, self.f.2, self.f.3), (self.f.0, self.f.1)),
@@ -493,7 +498,7 @@ impl Karte {
         let (px, py, _, _) = self.platte(n);
         let (cx, cy) = (px + 34, py + LUFT + i as i32 * ZEILE_H + ZEILE_H / 2);
         if a.cover == 0 {
-            marke(z, cx, cy, 40, a, klang);
+            marke(z, self.farben, cx, cy, 40, a, klang);
         } else {
             cover_malen(z, cx, cy);
         }
@@ -511,7 +516,7 @@ impl Karte {
             let ta = tasten(a);
             let breit = ta.len() as i32 * TASTE;
             sys::malen(|z| {
-                let f = ui::farben();
+                let f = self.farben;
                 if i > 0 {
                     ui::z_linie(z, f, px + 20, y, KB - 40);
                 }
@@ -546,7 +551,7 @@ pub fn karte() {
         return ende();
     }
     let platz = alle.len();
-    let (_, h) = bildschirm();
+    let (w, h) = bildschirm();
     let v = PILLE.load(Relaxed);
     let (px, pw) = ((v >> 16) as i32, (v & 0xFFFF) as i32);
     let x0 = KX.min(px) - RAND;
@@ -555,7 +560,8 @@ pub fn karte() {
     let f = (x0, y0, x1 - x0, h - y0);
     sys::maske(0x25);
     sys::klappe();
-    let k = Karte { f, k: sys::unterlage(f.0, f.1, f.2, f.3, 12), pille: (px - x0, h - LEISTE_H + OBEN - y0, pw, PILLE_H) };
+    let farben = crate::leiste::farben_hier(kern::glas::desktop().as_deref(), w, h - LEISTE_H);
+    let k = Karte { f, sh: h, farben, k: sys::unterlage(f.0, f.1, f.2, f.3, 12), pille: (px - x0, h - LEISTE_H + OBEN - y0, pw, PILLE_H) };
     sys::neuzeichnen(1);
     k.fenster();
     sys::fensterebene(2, u32::MAX, 1);

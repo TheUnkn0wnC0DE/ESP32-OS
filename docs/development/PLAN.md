@@ -5695,6 +5695,46 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   geöffneten Menü; vorher rot, für beide Fenster einzeln geprüft. Dazu zeigt
   das Klangbild einen einzelnen Ton als Hügel statt als Pfahl hinter den
   Tasten (Test `ein_ton_ist_ein_huegel`).
+- [x] **Z151 Lesbar auf jedem Hintergrund** – Der Kontrast jedes Textes gegen
+  seinen echten Untergrund, gemessen über alle Hintergründe in Hell und Dunkel
+  (31 Ansichten je Hintergrund, rund 10 000 Texte): Im hellen Design stand
+  über den dunklen Verläufen dunkle Schrift auf dunklem Glas, in Widgets,
+  Taskleiste, Seitenleisten und bei den Kalenderwochen bis 1,2 : 1. Mit einem
+  eigenen dunklen Foto ebenso.
+  - Widgets, Taskleiste, Insel und App-Übersicht nehmen über einer dunklen
+    Stelle dunkles Glas mit heller Schrift, auch im hellen Design. Weisses
+    Glas müsste dort so stark decken, dass es milchig würde.
+  - Fenster, Menüs und Seitenleisten decken örtlich nur so viel mehr, wie die
+    Schrift braucht (`Material::lesbar`). Über den mitgelieferten hellen
+    Bildern bleibt das Glas so klar wie bisher.
+  - Nebentext etwas kräftiger, nicht gewählte Reiter, Kalenderwochen und
+    Rechenzeichen des Taschenrechners auch. Sperrbildschirm: über hellen
+    Bildern dunkler, die Farben bleiben.
+  - Namen unter den Symbolen haben einen dunklen Saum, wenn darunter Hell und
+    Dunkel aneinanderstossen.
+  - Symbole auf dem Desktop wählen Kachel und Zeichen nach ihrer Stelle:
+    „Glas, schlicht“ und „Einfarbig“ standen dunkel auf dunkel.
+  - Der Sperrbildschirm zeigt Wetter nur noch mit gewähltem Ort, wie das
+    Widget (am Guition gesehen).
+  - Nachweis: `tests/glas_lesbar.rs` (Widget, Leiste, Symbol und Name über
+    hellem, dunklem und gestreiftem Bild; ohne den Saum rot) und
+    `schrift_auf_glas_hat_kontrast` im Kern (216 Farben: Text ab 6,5 : 1,
+    Nebentext ab 3,7 : 1, über Grau ab 4,3 : 1). Guition, Szene `lesbar`:
+    `nachweise/z81/guition_lesbar.jpg`. Das Tempo blieb (Startmenü 53 ms,
+    Dateien 105 ms bis zum fertigen Bild).
+  - Dabei geprüft, ohne Befund: abgeschnittene oder gekürzte Texte in allen
+    Programmen (rund 6000 Texte) und Tippflächen unter 34 Punkten (nur die
+    Kalendertage mit 62 × 32).
+- [x] **Z152 Beim Malen nie nach der Fensterwelt fragen** – Fund der Prüfung
+  zu Z151: Die Insel fragte beim Zeichnen nach der Bildschirmgrösse. Wer
+  malt, hält das Bild seines Fensters; wer den Bildschirm zusammensetzt, hält
+  die Fensterwelt und wartet auf dieses Bild. Beide zugleich: Das ganze
+  System steht. Sehr selten, aber ohne Ausweg; an einer zweiten Stelle (Karte
+  der Insel) schon länger so. Beide behoben. Am PC bricht jetzt jeder Test
+  ab, der beim Malen nach der Fensterwelt fragt. Nachweis: Die Testreihe
+  läuft mit dieser Prüfung durch, keine dritte Stelle. Auch fünf weitere
+  Funde sind behoben: dunkle Symbole in der Taskleiste, Punkte gestapelter
+  Widgets, rote Akkuanzeige, Logo und Karte der Insel auf dunklem Glas.
 - **Achtes Review (23.12., Z141–Z144):** acht Befunde, alle behoben.
   Notizen: Schreiben ohne Tipp in den Text (Tastatur aus der Taskleiste,
   Fernbedienung) speichert jetzt auch, eine einzeilige Notiz nach einer
@@ -5715,6 +5755,30 @@ oder Messwert). Reihenfolge nach Nutzen pro Aufwand.
   Lautstärkeregler des Radios und in den Reglern der Einstellungen; er ist
   überall behoben. Jeder der drei neuen Testschritte (`musik_spulen`,
   `einstellungen`) ist ohne die Korrektur rot.
+- [x] **Z153 Automatisch dunkel ohne halb gewechselte Fenster:** Schaltet das
+  Design abends um, während ein Programm auf eine Antwort wartet („Datei
+  öffnen“, „Löschen?“), konnte sich dessen Fenster erst nach der Antwort neu
+  zeichnen. Der Wechsel wartet jetzt so lange. Nachweis: `tests/dunkel.rs`
+  (vorher rot).
+- [x] **Z154 Ein Fenster je Programm:** Ein Doppeltipp auf ein Symbol öffnete
+  das Programm zweimal, und ein Tipp auf ein schon offenes Programm noch
+  einmal; auf dem kleinen Bildschirm verdeckte das zweite nur das erste. Jetzt
+  kommt das offene nach vorn, auch verkleinert, vom Desktop, aus Startmenü,
+  Ordner und Suche. Ein weiteres Fenster öffnet „Neues Fenster“ im Menü des
+  langen Drucks. Im Stil „KolibriOS“ wie früher. Schliesst sich das Programm
+  gerade noch (es speichert), öffnet der Tipp es neu, statt das verschwindende
+  Fenster zu holen. Nachweis: `tests/einmal_offen.rs` (vorher rot).
+- [x] **Z155 Affentest:** tippt, wischt, hält, zieht und trommelt zufällig in
+  allen Programmen, Menüs, Einstellungen und auf der Tastatur
+  (`tests/affe.rs`, 64 und 32 Bit, bei jeder Testreihe 250 Schritte). Zum
+  Einstand 18 Läufe mit verschiedener Saat in allen drei Stilen, hell und
+  dunkel, 28 600 Schritte: kein Absturz, kein Hänger; Bilder daraus
+  durchgesehen, ohne Befund (Z154 fiel dabei auf).
+- [x] **Z156 Menü in der Taskleiste:** Langer Druck auf ein Programm in der
+  Taskleiste zeigt seinen Namen, „Neues Fenster“ und „Schliessen“ (vorher wie
+  ein Tipp; die Symbole stehen dort ohne Namen). Im Stil „KolibriOS“ wie
+  früher. Nachweis: `tests/einmal_offen.rs`, Bild `z156_leistenmenue`;
+  Z154 und Z156 am Guition getippt: `nachweise/z81/guition_einmal.jpg`.
 
 ## Abweichungen
 

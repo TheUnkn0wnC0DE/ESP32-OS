@@ -21,6 +21,7 @@
 - **Settings react at once:** a tap takes effect immediately and is saved a moment later in the background. Changing the style, or light and dark, takes well under a second.
 - **Weather, day by day (new):** tap a day of the forecast to see its temperature curve, chance of rain and the sky every three hours. Swipe to the next day.
 - **Quick settings** sit on one glass panel and stay readable over widgets and windows.
+- **One window per program:** tapping a program that is already open brings it to the front instead of opening it again, also with a double tap. For a second one, press and hold the icon and choose *New window*. Press and hold a program in the taskbar to see its name, open another window or close it. Unchanged in the style KolibriOS.
 - **One taskbar entry per program:** a question such as "Delete?" no longer adds a second entry to the taskbar and the app overview, and it stays in front of its program until you answer it.
 - **Wi-Fi list:** swipe through all networks instead of paging with arrows, in Settings and in the first-run setup. Known networks come first.
 - **Folders on the desktop (new):** press and hold the desktop, choose *Arrange desktop* and drag one icon onto the middle of another. Drag more icons in, up to twelve. Tap the folder to open it, press and hold it to rename or dissolve it. In Liquid Glass and Plain.
@@ -35,6 +36,7 @@
 - **Menus** have symbols, and what deletes something is red. In Liquid Glass and Plain.
 - **Storage almost full (new):** a notification tells you when less than 24 KB of the internal storage is left. Tap it to open the storage page.
 - **Games in your language:** Pudding Panic (menus, story, hints) and the block names in Cube World follow the language of the desktop, English or German.
+- **Readable on any wallpaper:** with a dark wallpaper in the light design, widgets and the taskbar now switch to dark glass with white text, and windows get just enough cover for their text. Your own photos too, and the lock screen over a bright picture. Icon names get an outline where light and dark meet behind them.
 - **Fixed:** a program that asked for a picture millions of pixels wide could crash the system.
 - **Fixed:** a tap in one window could move the volume of the radio or the brightness in Settings if one of them was open behind it.
 - **Faster downloads:** 13.5 instead of 4.0 Mbit/s down and 8.9 instead of 4.0 Mbit/s up, measured with the new speed test on the Guition. Applies to everything that loads from the internet.

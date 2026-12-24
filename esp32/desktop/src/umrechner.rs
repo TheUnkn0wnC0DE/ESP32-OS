@@ -367,7 +367,7 @@ fn reiter_zeichnen(u: &Umrechner) {
                 let farbe = if kern::thema::oldschool() { f.perle } else { (0xFFFFFF, if f.dunkel { 52 } else { 225 }) };
                 ui::z_perle(z, l, l.3 / 2, farbe);
             }
-            ui::z_mitte(z, l.0, l.1 + l.3 / 2, l.2, if an { Schrift::TextFett } else { Schrift::Text }, t(b.name.0, b.name.1), if an { f.text } else { f.text2 });
+            ui::z_mitte(z, l.0, l.1 + l.3 / 2, l.2, if an { Schrift::TextFett } else { Schrift::Text }, t(b.name.0, b.name.1), if an { f.text } else { kern::thema::text_schiene(f) });
         }
     });
 }

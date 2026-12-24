@@ -179,6 +179,12 @@ pub(crate) fn aufraeumen(symbole: &mut Vec<(usize, Rgba)>, noetig: impl Fn(usize
     }
 }
 
+/// Farben der ganzen Leiste samt Insel: dunkles Glas über einem dunklen
+/// Hintergrundbild, auch im hellen Design.
+pub(crate) fn farben_hier(k: Option<&kern::glas::Kulisse>, w: i32, y0: i32) -> &'static kern::thema::Farben {
+    kern::thema::farben_ueber(k, (0, y0, w, LEISTE_H))
+}
+
 /// Zeichnet die Leiste; liefert alle Fenster der Liste und die Slots der
 /// Fenster ohne eigenen Eintrag (hinter „+N“).
 /// `symbole`: schon vergrösserte Programmsymbole (Index, Bild) im Heap der
@@ -187,9 +193,9 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
     if kern::thema::oldschool() {
         return crate::alt::leiste_zeichnen(w, y0, eigen, symbole);
     }
-    let f = ui::farben();
     let k = kern::glas::desktop();
     let k = k.as_deref();
+    let f = farben_hier(k, w, y0);
     let schirm = (0, y0);
     let liste = programmfenster(eigen);
     let akku = crate::konfig::AKKU.load(Relaxed);
@@ -210,7 +216,7 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
         Some(p) => p,
         None => {
             // Startknopf: Logo von ESP32-OS (LOGO, im dunklen Design LOGO + 1)
-            symbole.push((i, if i >= LOGO { shell::logo(SYMBOL as u32) } else { crate::symbole::ohne_platte(i, SYMBOL) }));
+            symbole.push((i, if i >= LOGO { shell::logo_auf(f, SYMBOL as u32) } else { crate::symbole::ohne_platte(f, i, SYMBOL) }));
             symbole.len() - 1
         }
     };
@@ -242,7 +248,7 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
             ui::z_symbol(z, b, cx - b.w as i32 / 2, OBEN + 4 + (SYMBOL - b.h as i32) / 2);
             // aktiv: Strich darunter; offen: Punkt; minimiert: nichts
             if fe.aktiv && !fe.minimiert {
-                ui::z_schleier(z, (cx - 7, OBEN + 34, 14, 3), 1, (kern::thema::akzent_text(), 256));
+                ui::z_schleier(z, (cx - 7, OBEN + 34, 14, 3), 1, (kern::thema::akzent_text_auf(f), 256));
             } else if !fe.minimiert {
                 ui::z_schleier(z, (cx - 1, OBEN + 34, 3, 3), 1, (f.text, 150));
             }
@@ -292,13 +298,48 @@ fn zeichnen(w: i32, y0: i32, eigen: u32, symbole: &mut Vec<(usize, Rgba)>, insel
 /// Am Programm erkannt, nicht am Titel (der hängt an der Sprache beim letzten
 /// Zeichnen).
 pub fn nach_vorn(name: &str) -> bool {
+    let slot = fenster_von(name);
+    slot.into_iter().for_each(fenster_nach_vorn);
+    slot.is_some()
+}
+
+/// Hat das Programm `name` ein Fenster (das sich nicht gerade schliesst)?
+pub(crate) fn offen(name: &str) -> bool {
+    fenster_von(name).is_some()
+}
+
+fn fenster_von(name: &str) -> Option<usize> {
     let pids: Vec<u32> = kern::liste().into_iter().filter(|p| p.name == name && !p.endet).map(|p| p.pid).collect();
-    match sys::fenster_liste().into_iter().find(|f| pids.contains(&f.pid)) {
-        Some(f) => {
-            sys::minimieren(2, f.slot as u32);
-            true
-        }
-        None => false,
+    sys::fenster_liste().into_iter().find(|f| pids.contains(&f.pid) && !kern::fenster::schliesst(f.slot)).map(|f| f.slot)
+}
+
+/// Z156: Menü des Eintrags in der Taskleiste (langer Druck): nach vorn, neues
+/// Fenster, schliessen. Argument: Slot des Fensters. Ein eigenes Programm, die
+/// Leiste mit der Uhr läuft weiter.
+pub fn eintrag_menue() {
+    use kern::sprache::t;
+    let Ok(slot) = kern::argumente().trim().parse::<usize>() else { return };
+    let von = |slot: usize| sys::fenster_liste().into_iter().find(|f| f.slot == slot);
+    let Some(f) = von(slot) else { return };
+    let programm = kern::liste().iter().find(|p| p.pid == f.pid).map_or("", |p| p.name);
+    let app = shell::anwendungen().into_iter().find(|a| a.programm == programm);
+    let name = app.as_ref().map_or(f.titel.clone(), |a| a.name().to_string());
+    let mut eintraege = vec![name.as_str()];
+    eintraege.extend(app.is_some().then(|| t("New window", "Neues Fenster")));
+    // (zuunterst, gleich über dem Finger)
+    eintraege.push(t("Close", "Schliessen"));
+    let (_, h) = bildschirm();
+    let hoch = kolibri::dialog::kontextmenue_lage(0, 0, &eintraege).3;
+    let wahl = kolibri::dialog::kontextmenue((sys::maus(0) >> 16) as i32 - 40, h - LEISTE_H - 4 - hoch, &eintraege);
+    // (im Slot kann inzwischen ein anderes Programm sein)
+    if von(slot).is_none_or(|g| g.pid != f.pid) {
+        return;
+    }
+    match (wahl, app) {
+        (Some(0), _) => fenster_nach_vorn(slot),
+        (Some(1), Some(a)) => shell::neu_starten(a.programm),
+        (Some(_), _) => schliessen(slot),
+        _ => {}
     }
 }
 
@@ -511,7 +552,9 @@ pub fn taskbar() {
                         // aktiv → minimieren, sonst nach vorne – nach dem
                         // Stand von jetzt, nicht dem der letzten Zeichnung
                         let slot = (id - KNOPF_FENSTER) as usize;
-                        if liste.iter().any(|f| f.slot == slot) {
+                        if rechts && !kern::thema::oldschool() {
+                            let _ = kern::datei::starten("/sys/@leistenmenue", &slot.to_string());
+                        } else if liste.iter().any(|f| f.slot == slot) {
                             let alle = zusammen(slot);
                             if alle.iter().any(|f| f.aktiv && !f.minimiert) {
                                 alle.iter().rev().for_each(|f| _ = sys::minimieren(0, f.slot as u32));

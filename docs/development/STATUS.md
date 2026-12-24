@@ -9,6 +9,40 @@ Stabilitätsrunde und ein Release-Vorschlag. Plan: PLAN.md, „Gesamtauftrag
 Repo: dieser Ordner, Branch `esp32-os`; öffentlich wird nur `main`
 gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 
+## 23.12. (Nacht) – Ein Fenster je Programm, Affentest (Z154–Z156)
+
+- Neuer Test `affe`: zufällige Finger in allen Programmen. 28 600 Schritte,
+  kein Absturz, kein Hänger. Beim Ansehen seiner Bilder fielen vier gleiche
+  Uhren in der Taskleiste auf; daraus wurden Z154 und das Menü der
+  Taskleiste (Z156).
+- **Testreihe zu Z154–Z156:** 1174 Tests, FEHLER=0 (auch Z151–Z153).
+
+## 23.12. (Abend) – Lesbar auf jedem Hintergrund (Z151–Z153)
+
+- Kontrast jedes Textes über allen Hintergründen gemessen, auch über eigenen
+  Fotos (Nacht, Schnee, halb hell und halb dunkel). Im hellen Design stand
+  über dunklen Bildern dunkle Schrift auf dunklem Glas. Widgets, Leiste,
+  Insel, Übersicht und Symbole nehmen dort jetzt dunkles Glas mit heller
+  Schrift; Fenster decken örtlich nur so viel mehr, wie die Schrift braucht.
+  Am Guition geprüft (`nachweise/z81/guition_lesbar.jpg`).
+- **Review zu Z151:** sieben Funde, alle behoben. Der wichtigste (Z152): Beim
+  Zeichnen der Insel konnte das ganze System sehr selten stehen bleiben.
+- **Lehre:** Die falsche Reihenfolge zweier Sperren sieht kein Test, solange
+  sie nicht zufällig zusammentrifft. Am PC prüft der Kern sie jetzt bei jedem
+  Zugriff; so fällt sie im ersten Lauf auf.
+- „Automatisch“ dunkel wartet jetzt, bis eine offene Rückfrage beantwortet ist
+  (Z153); vorher blieb das Fenster dahinter so lange im alten Aussehen.
+- Ein neuer Test war einmal rot und danach über hundertmal grün (auch 16-fach
+  gleichzeitig). Belegt ist die Ursache nicht; wahrscheinlich räumte dasselbe im
+  Temp-Ordner auf (siehe unten). Das Lesen des Hintergrundbilds wird trotzdem
+  zweimal wiederholt, statt bis zum Neustart ein fremdes Bild zu zeigen.
+- **Lehre:** In der ersten Testreihe war `bild_menue` (32 Bit) einmal rot: Das
+  Foto fehlte im Papierkorb. In derselben Sekunde hatte etwas ausserhalb in
+  allen Testordnern im Temp-Ordner die leeren Unterordner gelöscht, auch den
+  Ordner `ESP32-OS` der Testkarte; ohne ihn gibt es dort keinen Papierkorb.
+  `alle_tests.sh` nimmt jetzt einen eigenen Ordner (`target/tmp`). Und fehlt
+  der Papierkorb, sagt die Rückfrage jetzt „endgültig löschen?“.
+
 ## 23.12. (Nachmittag) – Musik, Notizen, Suche, Spiele auf Englisch (Z136–Z150)
 
 - Neu: Musik mit Titel, Interpret und Cover, Spulen am Balken, Titelliste

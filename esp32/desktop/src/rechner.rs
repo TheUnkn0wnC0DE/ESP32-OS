@@ -295,7 +295,9 @@ fn zeichnen(r: &Rechner) {
                     }
                     '+' | '-' | '*' | '/' => {
                         ui::z_schleier(z, l, 14, (kern::thema::akzent(), if f.dunkel { 84 } else { 36 }));
-                        kern::thema::akzent_text()
+                        // (dunkler: die Taste trägt schon einen Hauch davon)
+                        let a = kern::thema::akzent_text();
+                        if f.dunkel || kern::thema::oldschool() { a } else { kern::thema::misch(a, f.text, 100) }
                     }
                     'C' | '<' | '%' | 'n' => {
                         ui::z_schleier(z, l, 14, f.fuellung);

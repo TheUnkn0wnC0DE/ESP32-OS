@@ -412,10 +412,10 @@ fn km_zeichen(text: &str) -> Option<ui::Zeichen> {
         "Ungroup" | "Auflösen" => Z::Vollbild,
         "Take out of the folder" | "Aus dem Ordner nehmen" => Z::Ordner,
         "Bookmarks and history" | "Lesezeichen und Verlauf" => Z::Stern,
-        "New tab" | "Neuer Tab" => Z::Plus,
+        "New tab" | "Neuer Tab" | "New window" | "Neues Fenster" => Z::Plus,
         "Home page" | "Startseite" => Z::Welt,
         "Load with JavaScript" | "Mit JavaScript laden" | "Load without JavaScript" | "Ohne JavaScript laden" => Z::Konsole,
-        "Cancel" | "Abbrechen" => Z::Zu,
+        "Cancel" | "Abbrechen" | "Close" | "Schliessen" => Z::Zu,
         "Delete" | "Löschen" | "Delete permanently" | "Endgültig löschen" | "Remove station" | "Sender entfernen" | "Remove feed" | "Feed entfernen" => Z::Papierkorb,
         _ => return None,
     })

@@ -521,9 +521,11 @@ impl Desktop {
                 let ok = konfig::widgets_setzen(arg.trim().parse().unwrap_or(0));
                 kern::sys::debug_text(&format!("Autopilot: Widgets {arg} (gespeichert {ok})"));
             }
-            // Hintergrund (Stelle in `shell::MOTIVE`), gespeichert
+            // Hintergrund (Stelle in `shell::MOTIVE`; -1, -2, … = Verlauf
+            // aus `konfig::VERLAEUFE`), gespeichert
             "bild" => {
-                let ok = konfig::hintergrund_setzen(konfig::Hintergrund::Motiv(arg.trim().parse().unwrap_or(0)));
+                let n: isize = arg.trim().parse().unwrap_or(0);
+                let ok = konfig::hintergrund_setzen(if n < 0 { konfig::Hintergrund::Verlauf(n.unsigned_abs() - 1) } else { konfig::Hintergrund::Motiv(n as usize) });
                 kern::sys::debug_text(&format!("Autopilot: Bild {arg} (gespeichert {ok})"));
             }
             "start" => {
@@ -849,7 +851,7 @@ pub mod messung {
         zeit("Menüplatte", &mut || kern::glas::flaeche(&mut Zeichner::neu(&mut p), (4, 4, 552, 300), Ecken::rund(24), &f.feld, &k, (0, 0)));
         zeit("Leiste 140x40", &mut || kern::glas::flaeche(&mut Zeichner::neu(&mut p), (4, 4, 140, 40), Ecken::rund(20), &f.leiste, &k, (0, 0)));
         zeit("Schatten Fenster", &mut || Zeichner::neu(&mut p).schatten(20, 20, 600, 270, 16, 18, 6, f.schatten));
-        zeit("Symbolkachel", &mut || crate::glassymbole::kachel(&mut Zeichner::neu(&mut p), (100, 100), 48));
+        zeit("Symbolkachel", &mut || crate::glassymbole::kachel(&mut Zeichner::neu(&mut p), kern::thema::farben(), (100, 100), 48));
         zeit("Text 40 Zeichen", &mut || {
             crate::ui::z_text(&mut Zeichner::neu(&mut p), 20, 200, 600, crate::ui::Schrift::Text, "Einstellungen Personalisieren Hintergrund", f.text);
         });
@@ -913,7 +915,7 @@ macro_rules! eintrag {
 }
 
 /// Shell-Programme (ohne C-Programme).
-const SHELL: [kern::ProgrammEintrag; 53] = [
+const SHELL: [kern::ProgrammEintrag; 54] = [
     eintrag!("@meldung", shell::meldung, 256),
     // Dienste: Spitze am Board (M4, 24.11.) @tastatur 56 KB, @taskbar
     // 54 KB, @menu 56 KB – vorher 512/512/1024 KB; der Browser (10,6 MB am
@@ -925,6 +927,7 @@ const SHELL: [kern::ProgrammEintrag; 53] = [
     // 2,5 MB Reserve; davor 4 MB, die im Programm-Pool fehlten, M4)
     eintrag!("@icon", shell::icon, 1792),
     eintrag!("@taskbar", leiste::taskbar, 256),
+    eintrag!("@leistenmenue", leiste::eintrag_menue, 512),
     // Z81: Bild unter dem Glas (560 × 312 × 2 = 350 KB), Symbole einzeln
     eintrag!("@menu", startmenue::menu, 640),
     // Z122: zeichnet dessen Bild vor (dasselbe ohne Fenster)

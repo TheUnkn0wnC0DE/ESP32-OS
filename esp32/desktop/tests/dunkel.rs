@@ -176,4 +176,16 @@ fn dunkles_design_per_touch() {
     assert!(wieder > 150, "wieder hell: {wieder}");
     let ini = desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).unwrap();
     assert!(ini.contains("dark=0"), "{ini}");
+
+    // Z153: „Automatisch“ wartet mit dem Umschalten auf eine offene Frage: Das
+    // Programm dahinter könnte sich sonst erst nach der Antwort neu zeichnen
+    f.tippen(desktop::ui::knopf_holen("einstellungen", DESIGN + 2).expect("Automatisch"));
+    bis(|| desktop::konfig::nachsehen(&wurzel.join("settings/esp32os.ini")).is_ok_and(|i| i.contains("dark=2")), "Automatisch gespeichert");
+    starten("pdfbetrachter", "");
+    bis(|| offen("Open file"), "Datei öffnen");
+    kern::zeit::unix_setzen(kern::zeit::utc_aus_lokal(kern::zeit::tage_aus_datum(2026, 12, 21) * 86_400 + 19 * 3600 + 30 * 60));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(offen("Open file") && !kern::dunkel::AN.load(Relaxed), "umgeschaltet, während eine Frage offen ist");
+    f.tippen(knopf("Open file", 1));
+    bis(|| kern::dunkel::AN.load(Relaxed), "nach der Antwort dunkel");
 }

@@ -11,6 +11,7 @@ use crate::ui::{self, Schrift, Zeichen};
 use kern::glas::Kulisse;
 use kern::grafik::Zeichner;
 use kern::sprache::t;
+use kern::thema::Farben;
 use std::sync::Mutex;
 
 /// Breite einer Kachel (zwei Zellen des Rasters).
@@ -378,9 +379,10 @@ pub fn malen(art: Kachel, l: ui::Lage, s: &Stand, k: Option<&Kulisse>) {
             return crate::einstellungen::z_bild_rund(z, p, l.0, l.1, RUND);
         }
         zeichnen(z, art, l, s, k, (0, 0));
-        z_notiz(z, l, &zeilen);
+        let f = farben_bei(l, k, (0, 0));
+        z_notiz(z, f, l, &zeilen);
         if let Some((m, titel, cover)) = &musik {
-            z_musik(z, l, m, titel, cover.as_deref());
+            z_musik(z, f, l, m, titel, cover.as_deref());
         }
     });
 }
@@ -405,15 +407,14 @@ const MUSIK_TEXT: i32 = MUSIK_RAND + COVER + 10;
 
 /// Musik oder Radio: Cover, daneben Titel (höchstens zwei Zeilen) und
 /// Interpret, darunter die drei Tasten.
-fn z_musik(z: &mut Zeichner<'_>, (x, y, w, _): ui::Lage, m: &crate::insel::Taetigkeit, titel: &[String], cover: Option<&[u16]>) {
-    let f = ui::farben();
+fn z_musik(z: &mut Zeichner<'_>, f: &Farben, (x, y, w, _): ui::Lage, m: &crate::insel::Taetigkeit, titel: &[String], cover: Option<&[u16]>) {
     let (cx, cy) = (x + MUSIK_RAND, y + MUSIK_RAND);
     match cover {
         Some(px) => z.bild_rund(cx, cy, COVER, px, 14),
         None => {
             let was = if m.art == crate::insel::Art::Radio { Zeichen::Funk } else { Zeichen::Note };
             ui::z_schleier(z, (cx, cy, COVER, COVER), 14, (kern::thema::akzent(), if f.dunkel { 90 } else { 40 }));
-            ui::z_zeichen(z, cx + COVER / 2, cy + COVER / 2, 30, was, kern::thema::akzent_text());
+            ui::z_zeichen(z, cx + COVER / 2, cy + COVER / 2, 30, was, kern::thema::akzent_text_auf(f));
         }
     }
     let (tx, platz) = (x + MUSIK_TEXT, w - MUSIK_TEXT - MUSIK_RAND_R);
@@ -449,18 +450,23 @@ pub fn musik_taste_bei((x, y): (i32, i32)) -> Option<usize> {
 const NOTIZ_ZEILE: i32 = 17;
 
 /// Text der Notiz unter die Überschrift; was nicht mehr passt, zeigt „…“.
-fn z_notiz(z: &mut Zeichner<'_>, (x, y, w, h): ui::Lage, zeilen: &[String]) {
+fn z_notiz(z: &mut Zeichner<'_>, f: &Farben, (x, y, w, h): ui::Lage, zeilen: &[String]) {
     let platz = ((h - 40) / NOTIZ_ZEILE) as usize;
     let mehr = zeilen.len() > platz;
     // „…“ steht hinter der letzten Zeile mit Text, nicht allein
     let n = if mehr { zeilen[..platz].iter().rposition(|s| !s.trim().is_empty()).map_or(0, |i| i + 1) } else { zeilen.len() };
     for (i, s) in zeilen[..n].iter().enumerate() {
         let cy = y + 41 + i as i32 * NOTIZ_ZEILE;
-        let b = ui::z_text(z, x + 16, cy, w - 32, Schrift::Klein, s, ui::farben().text);
+        let b = ui::z_text(z, x + 16, cy, w - 32, Schrift::Klein, s, f.text);
         if i + 1 == n && mehr {
-            ui::z_text(z, x + 17 + b.min(w - 46), cy, 14, Schrift::Klein, "…", ui::farben().text2);
+            ui::z_text(z, x + 17 + b.min(w - 46), cy, 14, Schrift::Klein, "…", f.text2);
         }
     }
+}
+
+/// Farben der Kachel `l`: je nach dem, was dort unter dem Glas liegt.
+fn farben_bei((x, y, w, h): ui::Lage, k: Option<&Kulisse>, schirm: (i32, i32)) -> &'static Farben {
+    kern::thema::farben_ueber(k, (x + schirm.0, y + schirm.1, w, h))
 }
 
 /// Kachel zeichnen; `schirm` = Bildschirmpunkt des Zeichner-Ursprungs.
@@ -468,7 +474,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
     if kern::thema::oldschool() {
         return crate::alt::widget_zeichnen(z, art, l, s);
     }
-    let f = ui::farben();
+    let f = farben_bei(l, k, schirm);
     let (x, y, w, h) = l;
     ui::z_glas(z, l, RUND, &f.leiste, k, schirm, false);
     let (tx, oben, unten) = (x + 16, y + 17, y + h - 27);
@@ -492,7 +498,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
                 let tt = crate::wetter::temp(w0.temp);
                 let b = ui::z_text(z, tx - 1, unten, 90, Schrift::Riesig, &tt, f.text);
                 ui::z_text(z, tx + b + 6, unten + 4, platz - b - 62, Schrift::Klein, crate::wetter::art_text(w0.code), f.text2);
-                crate::wetterbild::malen(z, (x + w - 64, y + (h - 52) / 2, 52), w0.code, w0.nacht, None);
+                crate::wetterbild::malen_mit(z, (x + w - 64, y + (h - 52) / 2, 52), w0.code, w0.nacht, None, crate::wetter::farbsatz(f));
             }
             (Some(o), None) => {
                 kopf(z, o, platz);
@@ -518,22 +524,22 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
             let m = s.wecker.unwrap_or(0);
             kopf(z, &format!("{} {}", t("Alarm", "Wecker"), wecker_tag(s)), platz);
             ui::z_text(z, tx - 1, unten, 120, Schrift::Riesig, &format!("{:02}:{:02}", m / 60, m % 60), f.text);
-            ui::z_zeichen(z, x + w - 40, y + h / 2, 24, Zeichen::Glocke, kern::thema::akzent_text());
+            ui::z_zeichen(z, x + w - 40, y + h / 2, 24, Zeichen::Glocke, kern::thema::akzent_text_auf(f));
         }
         Kachel::Termin => {
             let Some(e) = &s.termin else { return };
             kopf(z, &format!("{} {}", if e.morgen { t("Tomorrow", "Morgen") } else { t("Today", "Heute") }, e.zeit), platz - 34);
             ui::z_text(z, tx, unten, platz, Schrift::Titel, &e.titel, f.text);
-            ui::z_zeichen(z, x + w - 26, oben + 1, 20, Zeichen::Kalender, kern::thema::akzent_text());
+            ui::z_zeichen(z, x + w - 26, oben + 1, 20, Zeichen::Kalender, kern::thema::akzent_text_auf(f));
         }
         Kachel::Monat => {
             let Some((heute, termine)) = s.monat else { return };
-            z_monat(z, (x + 12, y + 8, w - 24, h - 14), heute, termine);
+            z_monat(z, f, (x + 12, y + 8, w - 24, h - 14), heute, termine);
         }
         // (der Text darunter: [`z_notiz`])
         Kachel::Notiz => {
             kopf(z, s.notiz.as_ref().map_or(t("Notes", "Notizen"), |n| n.titel.as_str()), platz - 24);
-            ui::z_zeichen(z, x + w - 24, oben + 1, 18, Zeichen::Stift, kern::thema::akzent_text());
+            ui::z_zeichen(z, x + w - 24, oben + 1, 18, Zeichen::Stift, kern::thema::akzent_text_auf(f));
             if s.notiz.as_ref().is_none_or(|n| n.text.is_empty()) {
                 let hinweis = if s.notiz.is_some() { t("Empty note", "Leere Notiz") } else { t("Tap to write one", "Tippen zum Schreiben") };
                 ui::z_text(z, tx, oben + 24, platz, Schrift::Klein, hinweis, f.text2);
@@ -561,8 +567,7 @@ pub fn zeichnen(z: &mut Zeichner<'_>, art: Kachel, l: ui::Lage, s: &Stand, k: Op
 
 /// Monatsblatt: Name, Wochentage, Tage; heute in der Akzentfarbe hinterlegt,
 /// Tage mit Terminen (Bits in `termine`) farbig, vergangene blass.
-fn z_monat(z: &mut Zeichner<'_>, (x, y, w, h): ui::Lage, heute: i64, termine: u32) {
-    let f = ui::farben();
+fn z_monat(z: &mut Zeichner<'_>, f: &Farben, (x, y, w, h): ui::Lage, heute: i64, termine: u32) {
     let (j, m, tag) = kern::zeit::datum_aus_tagen(heute);
     let (en, de) = crate::kalender::MONATE[(m as usize).clamp(1, 12) - 1];
     ui::z_text(z, x + 4, y + 9, w - 8, Schrift::KleinFett, t(en, de), f.text);
@@ -584,7 +589,7 @@ fn z_monat(z: &mut Zeichner<'_>, (x, y, w, h): ui::Lage, heute: i64, termine: u3
             z.scheibe(cx, cy, 20, kern::thema::akzent());
             (Schrift::KleinFett, 0xFFFFFF)
         } else if termine >> (d - 1) & 1 != 0 {
-            (Schrift::KleinFett, kern::thema::akzent_text())
+            (Schrift::KleinFett, kern::thema::akzent_text_auf(f))
         } else {
             (Schrift::Klein, if d < tag as i32 { f.text2 } else { f.text })
         };

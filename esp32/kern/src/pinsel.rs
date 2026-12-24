@@ -95,7 +95,11 @@ impl Pinsel {
         if let Some((mx, my, mw, mh)) = self.malbereich {
             z.clip = z.clip.schnitt(Clip { x0: z.ox + mx, y0: z.oy + my, x1: z.ox + mx + mw, y1: z.oy + my + mh });
         }
-        f(&mut z);
+        {
+            #[cfg(not(target_os = "espidf"))]
+            let _malt = crate::fenster::Malt::neu();
+            f(&mut z);
+        }
         let (neu, rollt) = (z.beruehrt, z.rollt);
         self.merken(neu);
         self.rollt |= rollt;

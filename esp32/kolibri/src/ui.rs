@@ -348,7 +348,7 @@ pub fn z_haken(z: &mut Zeichner<'_>, f: &Farben, cx: i32, cy: i32, an: bool) {
 
 /// Akku: Rahmen mit Füllstand (28 × 12), links bei `x`; rot unter 20 %.
 pub fn z_akku(z: &mut Zeichner<'_>, f: &Farben, x: i32, cy: i32, prozent: u8) {
-    let c = if prozent < 20 { thema::rot_text() } else { f.text };
+    let c = if prozent < 20 { thema::rot_text_auf(f) } else { f.text };
     z.rund(x, cy - 6, 25, 12, Ecken::rund(4), thema::misch(z.lesen(x + 12, cy - 5), c, 130));
     // Innenraum wieder so, wie es daneben aussieht
     let innen = z.lesen(x + 26, cy - 5);
@@ -642,7 +642,7 @@ pub fn reiter_in(id: u32, l: Lage, texte: &[&str], gewaehlt: Option<usize>, akti
                 });
             }
             let stil = if glatt::breite(Stil::TextFett, t) + 8 <= k.2 { if an { Stil::TextFett } else { Stil::Text } } else { Stil::Klein };
-            z_mitte(z, k.0 + 2, k.1 + k.3 / 2, k.2 - 4, stil, t, if !aktiv { f.text3 } else if an { f.text } else { f.text2 });
+            z_mitte(z, k.0 + 2, k.1 + k.3 / 2, k.2 - 4, stil, t, if !aktiv { f.text3 } else if an { f.text } else { thema::text_schiene(f) });
         }
     });
     for i in 0..if aktiv { texte.len() } else { 0 } {

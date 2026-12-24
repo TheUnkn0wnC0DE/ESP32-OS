@@ -622,19 +622,24 @@ impl Ruhe {
     }
 }
 
-/// Einträge des Kontextmenüs für ein Programm.
-pub fn desktop_menue(da: bool) -> [&'static str; 3] {
-    [t("Open", "Öffnen"), if da { t("Remove from desktop", "Vom Desktop nehmen") } else { t("Add to desktop", "Auf den Desktop") }, t("Cancel", "Abbrechen")]
+/// Einträge des Kontextmenüs für ein Programm (`offen`: hat ein Fenster).
+pub fn desktop_menue(da: bool, offen: bool) -> Vec<&'static str> {
+    let mut v = vec![t("Open", "Öffnen"), if da { t("Remove from desktop", "Vom Desktop nehmen") } else { t("Add to desktop", "Auf den Desktop") }];
+    v.extend(offen.then(|| t("New window", "Neues Fenster")));
+    v.push(t("Cancel", "Abbrechen"));
+    v
 }
 
-/// Z125: Kontextmenü für ein Programm; true = öffnen.
-fn desktop_wahl(programm: &str) -> bool {
+/// Z125: Kontextmenü für ein Programm; Some = öffnen (true: neues Fenster).
+fn desktop_wahl(programm: &str) -> Option<bool> {
     let alle = shell::anwendungen();
-    let Some(a) = alle.iter().find(|a| a.programm == programm) else { return false };
+    let a = alle.iter().find(|a| a.programm == programm)?;
+    let offen = crate::leiste::offen(programm);
     let da = crate::ordner::auf_desktop(a);
     let m = sys::maus(0);
-    match kolibri::dialog::kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &desktop_menue(da)) {
-        Some(0) => return true,
+    match kolibri::dialog::kontextmenue((m >> 16) as i32, (m & 0xFFFF) as i32, &desktop_menue(da, offen)) {
+        Some(0) => return Some(false),
+        Some(2) if offen => return Some(true),
         Some(1) if da => {
             crate::ordner::legen(a, false);
             crate::notify::erledigt(&format!("{} {}", a.name(), t("is no longer on the desktop", "liegt nicht mehr auf dem Desktop")), "");
@@ -645,7 +650,7 @@ fn desktop_wahl(programm: &str) -> bool {
         }
         _ => {}
     }
-    false
+    None
 }
 
 /// Startmenü.
@@ -774,8 +779,13 @@ pub fn menu() {
                                 zeichnen(&a, k.as_ref());
                             }
                             Some((p, None)) if rechts && !alt && shell::anwendungen().iter().any(|a| a.programm == p) => {
-                                if desktop_wahl(p) {
-                                    return zu_und_starten(p);
+                                match desktop_wahl(p) {
+                                    Some(false) => return zu_und_starten(p),
+                                    Some(true) => {
+                                        MENUE_ZUSTAND.store(MENUE_SCHLIESST, R);
+                                        return shell::neu_starten(p);
+                                    }
+                                    None => {}
                                 }
                                 // Tipps im Kontextmenü gelten nicht dem Menü
                                 let _ = sys::maus(3);

@@ -47,15 +47,21 @@ pub struct Farben {
     pub schatten: u32,
 }
 
-const fn glas(ton: u32, deckung: i32, saettigung: i32, rand: i32, brechung: i32, scharf: i32, randklar: i32, licht: i32, glanz: i32) -> Material {
-    Material { ton, deckung, randklar, saettigung, rand, brechung, scharf, farbig: 12, licht, glanz }
+const fn glas(ton: u32, deckung: i32, saettigung: i32, rand: i32, brechung: i32, scharf: i32, randklar: i32, licht: i32, glanz: i32, lesbar: i32) -> Material {
+    Material { ton, deckung, randklar, saettigung, rand, brechung, scharf, farbig: 12, licht, glanz, lesbar }
 }
+
+/// So hell (0–255) ist helles Glas mindestens, so hell dunkles höchstens:
+/// Darauf hat `text2` 4,5 : 1, auch über einem Bild, das nicht zum Design
+/// passt (dunkles Foto im hellen Design und umgekehrt).
+const HELL_AB: i32 = 182;
+const DUNKEL_BIS: i32 = 70;
 
 const HELL_VORLAGE: Farben = Farben {
     dunkel: false,
     text: 0x101624,
-    text2: 0x4C5464,
-    text3: 0x838B99,
+    text2: 0x414959,
+    text3: 0x6A7282,
     linie: (0x0A1120, 28),
     fuellung: (0x0A1120, 19),
     druck: (0x0A1120, 28),
@@ -67,12 +73,12 @@ const HELL_VORLAGE: Farben = Farben {
     gruen: 0x1E7F46,
     grund: 0xF1F4F9,
     flaeche: 0xFFFFFF,
-    leiste: glas(0xFFFFFF, 46, 300, 15, 28, 243, 141, 256, 8),
-    feld: glas(0xFFFFFF, 100, 340, 14, 24, 96, 90, 256, 8),
+    leiste: glas(0xFFFFFF, 46, 300, 15, 28, 243, 141, 256, 8, HELL_AB),
+    feld: glas(0xFFFFFF, 100, 340, 14, 24, 96, 90, 256, 8, HELL_AB),
     // (ohne Glanz: das Innere hängt so nur von der Stelle auf dem Schirm ab,
     // siehe `glas::GRUNDBILD`)
-    fenster: glas(0xFBFCFE, 112, 340, 12, 22, 218, 115, 256, 0),
-    seite: glas(0xFFFFFF, 44, 340, 8, 14, 205, 51, 200, 5),
+    fenster: glas(0xFBFCFE, 112, 340, 12, 22, 218, 115, 256, 0, 192),
+    seite: glas(0xFFFFFF, 44, 340, 8, 14, 205, 51, 200, 5, HELL_AB),
     schatten: 6,
 };
 
@@ -95,10 +101,10 @@ pub static DUNKEL: Farben = Farben {
     gruen: 0x55C98A,
     grund: 0x121A2A,
     flaeche: 0x1C2638,
-    leiste: glas(0x0B1324, 102, 333, 15, 28, 243, 128, 141, 13),
-    feld: glas(0x0E172A, 158, 358, 14, 24, 96, 84, 128, 10),
-    fenster: glas(0x111A2C, 195, 384, 12, 22, 218, 102, 128, 0),
-    seite: glas(0x1A2540, 102, 410, 8, 14, 205, 51, 128, 10),
+    leiste: glas(0x0B1324, 102, 333, 15, 28, 243, 128, 141, 13, DUNKEL_BIS),
+    feld: glas(0x0E172A, 158, 358, 14, 24, 96, 84, 128, 10, DUNKEL_BIS),
+    fenster: glas(0x111A2C, 195, 384, 12, 22, 218, 102, 128, 0, DUNKEL_BIS),
+    seite: glas(0x1A2540, 102, 410, 8, 14, 205, 51, 128, 10, DUNKEL_BIS),
     schatten: 12,
 };
 
@@ -223,6 +229,21 @@ pub fn farben() -> &'static Farben {
     }
 }
 
+/// Farben für Glas, das direkt auf dem Hintergrundbild liegt (Leiste,
+/// Widgets, Insel): Über einer dunklen Stelle nimmt das helle Design dort
+/// dunkles Glas mit heller Schrift. Weisses Glas müsste so stark decken, dass
+/// es milchig würde. `l` = Rechteck auf dem Bildschirm.
+pub fn farben_ueber(k: Option<&crate::glas::Kulisse>, l: (i32, i32, i32, i32)) -> &'static Farben {
+    let f = farben();
+    let (Some(k), false, Some(m)) = (k, f.dunkel, klarheit(&f.leiste)) else { return f };
+    let h = k.helligkeit(l);
+    if h + (255 - h) * m.deckung / 256 < UMSCHLAG { &DUNKEL } else { f }
+}
+
+/// Helligkeit des getönten Glases, unter der es dunkel wird: Dort bräuchten
+/// helles und dunkles Glas etwa gleich viel Deckung.
+const UMSCHLAG: i32 = 142;
+
 /// Feste Farbe der alten Programme im Stil „KolibriOS“ (im dunklen Design
 /// umgerechnet wie damals) – für [`crate::sys::malen`], das selbst nichts
 /// umrechnet.
@@ -255,16 +276,31 @@ pub fn akzent() -> u32 {
 /// Akzentfarbe als Schrift- und Zeichenfarbe auf Glas (im dunklen Design
 /// heller).
 pub fn akzent_text() -> u32 {
-    if alt_blau() && !crate::dunkel::AN.load(Relaxed) {
+    akzent_text_auf(farben())
+}
+
+/// Nebentext in einer dunkleren Schiene (nicht gewählter Reiter): kräftiger
+/// als `text2`, das ist für das blanke Glas gerechnet.
+pub fn text_schiene(f: &Farben) -> u32 {
+    if oldschool() { f.text2 } else { misch(f.text2, f.text, 110) }
+}
+
+/// Dasselbe auf Glas mit den Farben `f` ([`farben_ueber`]).
+pub fn akzent_text_auf(f: &Farben) -> u32 {
+    if alt_blau() && !f.dunkel {
         return 0x1A4A8A;
     }
-    if crate::dunkel::AN.load(Relaxed) { misch(akzent(), 0xFFFFFF, 110) } else { akzent() }
+    if f.dunkel { misch(akzent(), 0xFFFFFF, 110) } else { akzent() }
 }
 
 /// Rot als Schrift- und Zeichenfarbe (im dunklen Design heller; `Farben::rot`
 /// ist eine Fläche für weisse Schrift).
 pub fn rot_text() -> u32 {
-    let f = farben();
+    rot_text_auf(farben())
+}
+
+/// Dasselbe auf Glas mit den Farben `f` ([`farben_ueber`]).
+pub fn rot_text_auf(f: &Farben) -> u32 {
     if f.dunkel { misch(f.rot, 0xFFFFFF, 90) } else { f.rot }
 }
 
@@ -323,7 +359,7 @@ pub fn grund_art(c: u32, w: Farbwelt) -> Grundart {
 
 /// Grautöne: (Helligkeit der alten Farbe, neue Farbe), dazwischen gemischt.
 const GRAU_HELL: [(i32, u32); 8] =
-    [(0, 0x0A1120), (32, 0x101624), (92, 0x4C5464), (136, 0x7A8291), (176, 0xABB2BF), (216, 0xDCE1E9), (241, 0xF1F4F9), (255, 0xFFFFFF)];
+    [(0, 0x0A1120), (32, 0x101624), (92, 0x414959), (136, 0x757D8C), (176, 0xABB2BF), (216, 0xDCE1E9), (241, 0xF1F4F9), (255, 0xFFFFFF)];
 const GRAU_DUNKEL: [(i32, u32); 8] =
     [(0, 0xFFFFFF), (32, 0xF4F6FA), (92, 0xB4BCCB), (136, 0x8C96A8), (176, 0x4C576C), (216, 0x2B364A), (241, 0x121A2A), (255, 0x1C2638)];
 

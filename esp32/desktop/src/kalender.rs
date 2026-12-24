@@ -181,10 +181,10 @@ fn zeichnen(j: i64, m: u32, termine: &[Termin]) {
         }
         ui::z_mitte(z, 76, KOPF_Y + KOPF_H / 2, IW - 152, if alt { Schrift::Riesig } else { Schrift::Titel }, &titel, f.text);
         for (i, (en, de)) in WOCHENTAGE.iter().enumerate() {
-            ui::z_mitte(z, RASTER_X + i as i32 * ZELLE_W, TAGE_Y, ZELLE_W, Schrift::KleinFett, kern::sprache::t(en, de), if i >= 5 { f.text3 } else { f.text2 });
+            ui::z_mitte(z, RASTER_X + i as i32 * ZELLE_W, TAGE_Y, ZELLE_W, Schrift::KleinFett, kern::sprache::t(en, de), if i >= 5 && alt { f.text3 } else { f.text2 });
         }
         // Kalenderwochen: Kopf und je Zeile die Woche ihres Montags
-        ui::z_mitte(z, KW_X, TAGE_Y, KW_W, Schrift::Klein, kern::sprache::t("Wk", "KW"), f.text3);
+        ui::z_mitte(z, KW_X, TAGE_Y, KW_W, Schrift::Klein, kern::sprache::t("Wk", "KW"), if alt { f.text3 } else { f.text2 });
         for ze in 0..zeilen {
             let montag = tag1 - i64::from(erster) + i64::from(ze) * 7;
             let y = RASTER_Y + ze * ZELLE_H;
@@ -194,7 +194,7 @@ fn zeichnen(j: i64, m: u32, termine: &[Termin]) {
                 ui::z_mitte(z, KW_X, y + ZELLE_H / 2, KW_W, Schrift::Klein, &woche, kern::thema::alt(0x5A6A86));
                 continue;
             }
-            ui::z_mitte(z, KW_X, y + ZELLE_H / 2, KW_W, Schrift::Klein, &woche, f.text3);
+            ui::z_mitte(z, KW_X, y + ZELLE_H / 2, KW_W, Schrift::Klein, &woche, f.text2);
             ui::z_linie(z, f, RASTER_X, y, 7 * ZELLE_W);
         }
     });

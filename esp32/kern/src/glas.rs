@@ -292,6 +292,51 @@ pub struct Material {
     /// Lichtkante mit innerem Schein; Aufhellung der oberen Hälfte
     pub licht: i32,
     pub glanz: i32,
+    /// Helligkeit (0–255), die der getönte Grund für die Schrift braucht:
+    /// helles Glas wird mindestens, dunkles höchstens so hell. Wo es nicht
+    /// reicht, deckt die Tönung mehr, sonst bleibt das Glas klar. 0 = egal
+    pub lesbar: i32,
+}
+
+/// So hell wie dieses Grau (0–4080) wirkt eine Farbe: aus der Leuchtdichte,
+/// nicht aus dem Mittel der Kanäle – kräftiges Rot ist heller, als es dort
+/// aussieht.
+#[inline]
+fn helle(c: &[i32; 3]) -> f32 {
+    let q = |v: i32| {
+        let v = v.clamp(0, 4080) as f32;
+        v * v
+    };
+    (q(c[0]) * 0.2126 + q(c[1]) * 0.7152 + q(c[2]) * 0.0722).sqrt()
+}
+
+/// Kühler Ton in [`lesbar`] (mal 16), im Ganzen so hell wie keiner.
+const KUEHL: [i32; 3] = [-8 * 16, 0, 20 * 16];
+
+/// Getönter Grund `s` (mal 16), wo nötig weiter zur Tönung hin
+/// ([`Material::lesbar`]); am Rand, wo sie weniger deckt, auch davon weniger.
+#[inline]
+fn lesbar(s: [i32; 3], ton: &[i32; 3], m: &Material, deckung: i32) -> [i32; 3] {
+    if m.lesbar == 0 {
+        return s;
+    }
+    // Meist reicht es. Das zeigen schon ganze Zahlen: So hell wie das Mittel
+    // der Kanäle ist eine Farbe mindestens, höchstens so hell wie ihr
+    // hellster (genau gerechnet kostete jedes Fenster am Board 13 ms mehr).
+    let g = m.lesbar * 16;
+    let mittel = (s[0].min(4080) * 54 + s[1].min(4080) * 183 + s[2].min(4080) * 18) / 256;
+    if if ton[1] > g { mittel >= g } else { s[0].max(s[1]).max(s[2]) <= g } {
+        return s;
+    }
+    let (l, t, g) = (helle(&s), helle(ton), g as f32);
+    // helles Glas (t > g) zu dunkel oder dunkles zu hell? Dann ist t != l
+    if !(t > g && l < g || t < g && l > g) {
+        return s;
+    }
+    let a = ((g - l) * 256.0 / (t - l)) as i32 * deckung.min(m.deckung) / m.deckung.max(1);
+    // Weiss über Schwarz gäbe mattes Grau: ein Hauch Blau, gleich hell
+    let blau = if t > g { KUEHL } else { [0; 3] };
+    core::array::from_fn(|n| s[n] + (ton[n] + blau[n] - s[n]) * a / 256)
 }
 
 /// Vorgerechnet je Viertelpunkt Abstand von der Kante.
@@ -336,15 +381,21 @@ fn randstufen(m: &Material, rand: i32, saum: i32) -> Vec<Randstufe> {
         .collect()
 }
 
+/// Untergrund `c` (mal 16), kräftiger, getönt und hell (dunkel) genug.
+#[inline]
+fn getoent_roh(c: [i32; 3], ton: &[i32; 3], m: &Material, deckung: i32) -> [i32; 3] {
+    let grau = (c[0] * 77 + c[1] * 150 + c[2] * 29) / 256;
+    let s = core::array::from_fn(|n| {
+        let s = grau + (c[n] - grau) * m.saettigung / 256;
+        s + (ton[n] - s) * deckung / 256
+    });
+    lesbar(s, ton, m, deckung)
+}
+
 /// Getönter Untergrund `c` (mal 16) mit Glanz, Ergebnis 0–255.
 #[inline]
 fn getoent(c: [i32; 3], ton: &[i32; 3], m: &Material, deckung: i32, glanz: i32) -> [i32; 3] {
-    let grau = (c[0] * 77 + c[1] * 150 + c[2] * 29) / 256;
-    core::array::from_fn(|n| {
-        let s = grau + (c[n] - grau) * m.saettigung / 256;
-        let s = s + (ton[n] - s) * deckung / 256;
-        (s + (4080 - s) * glanz / 256) / 16
-    })
+    getoent_roh(c, ton, m, deckung).map(|s| (s + (4080 - s) * glanz / 256) / 16)
 }
 
 /// Knoten für [`weiche_zeile`]: Rot und Blau in einem Wort (je 16 Bit), Grün,
@@ -408,9 +459,10 @@ fn weiche_zeile(ziel: &mut [u16], knoten: &[Knoten], k: &Kulisse, x0: i32, x: i3
                 continue;
             }
         }
-        // Rest: einzeln
+        // Rest: einzeln, gerundet wie oben (sonst hinge ein Punkt davon ab, wo
+        // die Zeile beginnt)
         let (a, b) = (knoten[j], knoten[(j + 1).min(knoten.len() - 1)]);
-        let m = |a: u32, b: u32| (a * (8 - f as u32) + b * f as u32) >> 3;
+        let m = |a: u32, b: u32| (a as i32 + ((b as i32 - a as i32) >> 3) * f) as u32;
         let rb = m(a.rb >> 16, b.rb >> 16) << 16 | m(a.rb & 0xFFFF, b.rb & 0xFFFF);
         ziel[i] = punkt(rb, m(a.g, b.g), bayer[(x as usize).wrapping_add(i) & 3]);
         i += 1;
@@ -420,12 +472,7 @@ fn weiche_zeile(ziel: &mut [u16], knoten: &[Knoten], k: &Kulisse, x0: i32, x: i3
 /// Wie [`getoent`], Ergebnis mal 16 und im Bereich 0–4080.
 #[inline]
 fn getoent16(c: [i32; 3], ton: &[i32; 3], m: &Material, deckung: i32, glanz: i32) -> [i32; 3] {
-    let grau = (c[0] * 77 + c[1] * 150 + c[2] * 29) / 256;
-    core::array::from_fn(|n| {
-        let s = grau + (c[n] - grau) * m.saettigung / 256;
-        let s = s + (ton[n] - s) * deckung / 256;
-        (s + (4080 - s) * glanz / 256).clamp(0, 4080)
-    })
+    getoent_roh(c, ton, m, deckung).map(|s| (s + (4080 - s) * glanz / 256).clamp(0, 4080))
 }
 
 /// [`Randstufe`] für eine Richtung nach aussen, fertig in ganzen Zahlen: an
@@ -1125,16 +1172,12 @@ fn aus_grundbild(p: &mut Puffer, s: Clip, lage: (i32, i32), m: &Material, k: &Ku
 /// Knoten einer Zeile im Innern: weicher Untergrund, getönt mit `m`, darüber
 /// `dazu`.
 fn grundreihe(spalten: &[[i32; 3]], m: &Material, dazu: (u32, i32), reihe: &mut Vec<Knoten>) {
-    let (ton, oben) = (kanaele(m.ton), kanaele(dazu.0));
-    // Tönung und Auflage zusammengefasst: c * a + b
-    let a = (256 - m.deckung) * (256 - dazu.1) / 256;
-    let b: [i32; 3] = core::array::from_fn(|n| (ton[n] * m.deckung / 16 * (256 - dazu.1) / 256 + oben[n] * dazu.1 / 16) * 16);
+    let (ton, oben) = (kanaele(m.ton).map(|v| v * 16), kanaele(dazu.0).map(|v| v * 16));
     reihe.clear();
     reihe.extend(spalten.iter().map(|c| {
         // Viertelpunkte (mal 8) → getönt (mal 16)
-        let q = c.map(|v| v * 2);
-        let grau = (q[0] * 77 + q[1] * 150 + q[2] * 29) / 256;
-        knoten(core::array::from_fn(|n| (((grau + (q[n] - grau) * m.saettigung / 256) * a + b[n] * 16) / 256).clamp(0, 4080)))
+        let s = getoent_roh(c.map(|v| v * 2), &ton, m, m.deckung);
+        knoten(core::array::from_fn(|n| (s[n] + (oben[n] - s[n]) * dazu.1 / 256).clamp(0, 4080)))
     }));
 }
 
@@ -1377,7 +1420,7 @@ mod tests {
             *q = crate::grafik::zu565(((x * 2) as u32) << 16 | ((y * 4) as u32) << 8 | (255 - x as u32));
         }
         let k = Kulisse::neu(p, 10, 20, 6).unwrap();
-        let m = Material { ton: 0xF0F4FF, deckung: 90, randklar: 60, saettigung: 300, rand: 10, brechung: 12, scharf: 0, farbig: 10, licht: 256, glanz: 50 };
+        let m = Material { ton: 0xF0F4FF, deckung: 90, randklar: 60, saettigung: 300, rand: 10, brechung: 12, scharf: 0, farbig: 10, licht: 256, glanz: 50, lesbar: 0 };
         let ton = kanaele(m.ton).map(|t| t * 16);
         let stufen = randstufen(&m, 10, 12);
         let n = (0.0, -1.0);
@@ -1403,7 +1446,93 @@ mod tests {
         Puffer { w, h, px: (0..w * h).map(|i| zu565(f((i % w) as i32, (i / w) as i32))).collect() }
     }
 
-    const KLAR: Material = Material { ton: 0xFFFFFF, deckung: 0, randklar: 0, saettigung: 256, rand: 0, brechung: 0, scharf: 256, farbig: 0, licht: 0, glanz: 0 };
+    const KLAR: Material = Material { ton: 0xFFFFFF, deckung: 0, randklar: 0, saettigung: 256, rand: 0, brechung: 0, scharf: 256, farbig: 0, licht: 0, glanz: 0, lesbar: 0 };
+
+    /// Helles Glas wird über dunklem Grund so hell, wie es die Schrift braucht,
+    /// dunkles über hellem so dunkel; wo es ohnehin reicht, ändert sich
+    /// nichts – auch nicht, wenn der Grund so hell ist wie die Tönung.
+    #[test]
+    fn glas_bleibt_lesbar() {
+        let hell = |c: [i32; 3]| (helle(&c.map(|v| v * 16)) / 16.0) as i32;
+        for f in [&crate::thema::HELL, &crate::thema::DUNKEL] {
+            for m in [f.leiste, f.feld, f.fenster, f.seite] {
+                let ohne = Material { lesbar: 0, ..m };
+                let ton = kanaele(m.ton).map(|t| t * 16);
+                for v in 0..=255 {
+                    for c in [[v, v, v], [v / 2, v / 3, v], [v, v / 2, v / 4]] {
+                        let c = c.map(|k| k * 16);
+                        let (a, b) = (hell(getoent(c, &ton, &m, m.deckung, 0)), hell(getoent(c, &ton, &ohne, m.deckung, 0)));
+                        let gut = if f.dunkel { b <= m.lesbar } else { b >= m.lesbar };
+                        if gut {
+                            assert!((a - b).abs() <= 1, "{c:?}: {b} -> {a}");
+                        } else {
+                            assert!((a - m.lesbar).abs() <= 14, "{c:?}: {b} -> {a}, soll {}", m.lesbar);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Die Abkürzung in [`lesbar`] lässt nichts durch, was es nötig hätte.
+    #[test]
+    fn lesbar_kurz_wie_genau() {
+        for f in [&crate::thema::HELL, &crate::thema::DUNKEL] {
+            let (m, g) = (f.fenster, (f.fenster.lesbar * 16) as f32);
+            let ton = kanaele(m.ton).map(|t| t * 16);
+            let mut noetig = 0;
+            for r in (-600..5000).step_by(280) {
+                for gr in (-600..5000).step_by(280) {
+                    for b in (-600..5000).step_by(280) {
+                        let s = [r, gr, b];
+                        let fehlt = if f.dunkel { helle(&s) > g + 1.0 } else { helle(&s) < g - 1.0 };
+                        let anders = lesbar(s, &ton, &m, m.deckung) != s;
+                        assert!(anders || !fehlt || (helle(&s) - g).abs() < 24.0, "{s:?}: {} gegen {g}", helle(&s));
+                        noetig += i32::from(fehlt);
+                    }
+                }
+            }
+            assert!(noetig > 500);
+        }
+    }
+
+    /// Text und Nebentext auf Glas über jeder Farbe: Fenster, Menü und
+    /// Seitenleiste in beiden Designs, Leiste und Widgets mit den Farben, die
+    /// [`crate::thema::farben_ueber`] dort wählt.
+    #[test]
+    fn schrift_auf_glas_hat_kontrast() {
+        let leuchtdichte = |c: [i32; 3]| {
+            let l = |v: i32| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * l(c[0]) + 0.7152 * l(c[1]) + 0.0722 * l(c[2])
+        };
+        let kontrast = |a: [i32; 3], b: [i32; 3]| {
+            let (a, b) = (leuchtdichte(a), leuchtdichte(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        let _stil = crate::thema::STIL_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let stufen = [0, 51, 102, 153, 204, 255];
+        for r in stufen {
+            for g in stufen {
+                for b in stufen {
+                    let c = [r, g, b];
+                    let bild = Kulisse::neu(Puffer::neu(32, 32, (r << 16 | g << 8 | b) as u32), 0, 0, 4).unwrap();
+                    let auf_bild = crate::thema::farben_ueber(Some(&bild), (0, 0, 32, 32));
+                    for (f, m) in [&crate::thema::HELL, &crate::thema::DUNKEL].iter().flat_map(|f| [f.feld, f.fenster, f.seite].map(|m| (*f, m))).chain([(auf_bild, auf_bild.leiste)]) {
+                        let grund = getoent(c.map(|v| v * 16), &kanaele(m.ton).map(|t| t * 16), &m, m.deckung, 0).map(|v| v.clamp(0, 255));
+                        for (was, farbe, soll) in [("Text", f.text, 6.5), ("Nebentext", f.text2, 3.7)] {
+                            let k = kontrast(kanaele(farbe), grund);
+                            // über Grau genauer als über reinen Farben
+                            let soll = if r == g && g == b && soll < 4.0 { 4.3 } else { soll };
+                            assert!(k >= soll, "{was} auf {c:?} ({}): {k:.2}, Grund {grund:?}", if f.dunkel { "dunkel" } else { "hell" });
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// Die alte Kulisse bleibt, solange sie jemand benutzt, und fällt weg,
     /// wenn er fertig ist – oder zu Ende, ohne aufzuräumen (Board).

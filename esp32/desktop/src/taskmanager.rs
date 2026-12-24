@@ -113,7 +113,7 @@ fn anzeige(name: &'static str) -> &'static str {
     }
     match name {
         "@icon" => t("Desktop", "Desktop"),
-        "@taskbar" => t("Taskbar", "Taskleiste"),
+        "@taskbar" | "@leistenmenue" => t("Taskbar", "Taskleiste"),
         "@tastatur" => t("On-screen keyboard", "Bildschirmtastatur"),
         "@menu" | "@menubild" => t("Start menu", "Startmenü"),
         "@notify" | "@meldung" => t("Notifications", "Mitteilungen"),
@@ -223,7 +223,7 @@ fn liste_malen(l: &mut Stand, v: &[kern::ProzessInfo]) {
             let p = &v[i];
             let bild = (!p.name.starts_with('@')).then(|| crate::leiste::symbol_des(p.name));
             if let Some(b) = bild.filter(|b| !l.bilder.1.iter().any(|(n, _)| n == b)) {
-                l.bilder.1.push((b, crate::symbole::ohne_platte(b, BILD)));
+                l.bilder.1.push((b, crate::symbole::ohne_platte(ui::farben(), b, BILD)));
             }
             (bild, anzeige(p.name), p.pid.to_string(), p.faeden.to_string(), speicher_text(p))
         })

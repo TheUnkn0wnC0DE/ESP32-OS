@@ -149,6 +149,12 @@ $alle = [ordered]@{
     # Z94: Akzentfarbe richtet sich nach dem Hintergrund (danach wieder der
     # erste)
     'akzent'       = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,16000:!bild 1,20000:!start einstellungen style,30000:!bild 2,42000:!stil 0 1,52000:!bild 4,60000:!stil 0 0,64000:!ende einstellungen,66000:!bild 0' }; Bilder = '26,38,49,58,72'; Sek = 80 }
+    # Z151: helles Design über dunklen Verläufen (danach wieder der erste
+    # Hintergrund)
+    'lesbar'       = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,14000:!bild -4,22000:!start @menu,28000:!ende @menu,29000:!start dateimanager /sys,35000:!ende dateimanager,36000:!start @schnell,42000:!ende @schnell,43000:!start @sperre,50000:!ende @sperre,51000:!bild 0,58000:!start @sperre,64000:!ende @sperre' }; Bilder = '20,26,33,40,48,56,62'; Sek = 85 }
+    # Z154/Z156: Doppeltipp öffnet ein Fenster, ein Tipp auf das Symbol holt es
+    # nach vorn; langer Druck in der Taskleiste, „Schliessen“
+    'einmal'       = @{ Umg = @{ ESP32OS_AUTOPILOT = '12000:!stil 0 0,16000:60:34:1,16080:60:34:0,16300:60:34:1,16380:60:34:0,21000:!start rechner,25000:60:34:1,25080:60:34:0,28000:118:336:1,28900:118:336:0,32000:138:281:1,32080:138:281:0' }; Bilder = '19,24,27,31,34'; Sek = 50 }
     # Z97, Z100, Z101, Z103: Notiz über die Bildschirmtastatur, Zeichnung,
     # beide als Widget einschalten (bleiben an) und antippen, vom Rand zurück;
     # Z104: langer Druck auf eine freie Stelle, Widgets wählen

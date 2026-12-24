@@ -55,11 +55,11 @@ fn mische(a: u32, b: u32, t: f32) -> u32 {
 }
 
 /// Symbol `i` für die Kachel `g`; None, wenn es keine Form hat. Ab 24
-/// Punkten mit Schatten (das Bild ist dann grösser als die Form).
-pub fn holen(i: usize, g: i32, farbe: Farbe) -> Option<Rgba> {
+/// Punkten mit Schatten (das Bild ist dann grösser als die Form). `dunkel` =
+/// für dunkles Glas.
+pub fn holen(i: usize, g: i32, farbe: Farbe, dunkel: bool) -> Option<Rgba> {
     let k = formgroesse(g);
     let q = formen()?.glyphe(k as u8, i as u32)?;
-    let dunkel = thema::farben().dunkel;
     let rand = if k > 16 { RAND } else { 0 };
     let n = (k + 2 * rand).max(if rand == 0 { g } else { 0 });
     let versatz = (n - k) / 2;
@@ -80,6 +80,8 @@ pub fn holen(i: usize, g: i32, farbe: Farbe) -> Option<Rgba> {
     let toene = match thema::AKZENT.load(core::sync::atomic::Ordering::Relaxed) {
         0 => [0x2BD0FF, 0x0A96F0, 0x005CB0],
         1 => [0x38DCD2, 0x10A5AE, 0x0A6480],
+        // auf dunklem Glas heller: Violett auf Violett verschwände sonst
+        _ if dunkel => [thema::misch(akzent, 0xFFFFFF, 160), thema::misch(akzent, 0xFFFFFF, 80), akzent],
         _ => [thema::misch(akzent, 0xFFFFFF, 110), akzent, thema::misch(akzent, 0x000000, 84)],
     };
     let ton = |x: i32, y: i32| {
@@ -137,8 +139,7 @@ pub fn holen(i: usize, g: i32, farbe: Farbe) -> Option<Rgba> {
 /// Klare Kachel `g` × `g` mittig um (`cx`, `cy`): fast kein Weiss, dafür ein
 /// feiner heller Rand mit Licht in zwei Ecken und ein weicher Schatten
 /// aussen.
-pub fn kachel(z: &mut Zeichner<'_>, (cx, cy): (i32, i32), g: i32) {
-    let f = thema::farben();
+pub fn kachel(z: &mut Zeichner<'_>, f: &thema::Farben, (cx, cy): (i32, i32), g: i32) {
     let (x, y) = (cx - g / 2, cy - g / 2);
     let r = g * 27 / 100;
     if thema::oldschool() {
@@ -232,7 +233,7 @@ mod tests {
         for a in crate::anwendungen() {
             for g in [17, 28, 36, 40, 48] {
                 for farbe in [Farbe::Schlicht, Farbe::Akzent, Farbe::Bunt] {
-                    let b = holen(a.symbol, g, farbe).unwrap_or_else(|| panic!("{}: Symbol {} bei {g}", a.programm, a.symbol));
+                    let b = holen(a.symbol, g, farbe, false).unwrap_or_else(|| panic!("{}: Symbol {} bei {g}", a.programm, a.symbol));
                     assert_eq!(b.px.len(), (b.w * b.h) as usize);
                     // (ab halber Deckung: schmale Formen wie „<>“ haben klein fast
                     // nur weiche Ränder)
@@ -243,7 +244,7 @@ mod tests {
             }
         }
         // drei Töne beim Akzent
-        let b = holen(0, 48, Farbe::Akzent).unwrap();
+        let b = holen(0, 48, Farbe::Akzent, false).unwrap();
         for ton in [0x2BD0FF, 0x0A96F0, 0x005CB0u32] {
             assert!(b.px.iter().filter(|p| (**p & 0xFF_FFFF) == ton).count() > 40, "{ton:06x}");
         }

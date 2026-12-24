@@ -352,6 +352,8 @@ pub struct FadenZ {
     pub rueckfrage: bool,
     /// Menü oder Karte, die ein Tipp daneben schliesst ([`crate::sys::klappe`]).
     pub klappe: bool,
+    /// Z154: „Schliessen“ gedrückt (1/100 s), siehe [`schliesst`].
+    pub zu_ab: Option<u32>,
     /// Z129: nimmt die Finger einzeln entgegen ([`crate::sys::finger_selbst`]),
     /// statt Klicks zu bekommen; noch nicht abgeholte Ereignisse
     pub finger_selbst: bool,
@@ -406,6 +408,19 @@ pub struct FadenZ {
     /// Programm bleibt im dunklen Design hell (Spiele mit festen Farben).
     pub hell: bool,
     pub fenster: Option<Fenster>,
+}
+
+impl FadenZ {
+    /// Knopfdruck für das Programm (`id << 8`); ist es zu langsam, geht er
+    /// verloren.
+    fn knopf_melden(&mut self, wert: u32) {
+        if self.gedrueckte_knoepfe.len() < KNOPF_PUFFER {
+            self.gedrueckte_knoepfe.push_back(wert);
+        }
+        if wert >> 8 == 1 {
+            self.zu_ab = Some(crate::zeit::hundertstel());
+        }
+    }
 }
 
 /// Z129: Finger `nr` (0 oder 1) setzt auf, bewegt sich oder geht weg; Lage im
@@ -515,8 +530,37 @@ pub(crate) fn lage_neu() {
 static WELT: Mutex<Option<Welt>> = Mutex::new(None);
 static WECKER: Condvar = Condvar::new();
 
+/// Solange ein Faden malt, hält er die Sperre seines Fensterbilds. Fragt er
+/// dabei die Fensterwelt, wartet er womöglich auf jemanden, der mit der Welt
+/// in der Hand auf dieses Bild wartet: Beide stehen für immer. Am Gerät ist
+/// das sehr selten, darum fällt es hier jedes Mal auf (Tests am PC).
+#[cfg(not(target_os = "espidf"))]
+pub(crate) struct Malt(());
+
+#[cfg(not(target_os = "espidf"))]
+thread_local! {
+    static MALT: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+#[cfg(not(target_os = "espidf"))]
+impl Malt {
+    pub(crate) fn neu() -> Malt {
+        MALT.set(true);
+        Malt(())
+    }
+}
+
+#[cfg(not(target_os = "espidf"))]
+impl Drop for Malt {
+    fn drop(&mut self) {
+        MALT.set(false);
+    }
+}
+
 pub(crate) fn welt() -> MutexGuard<'static, Option<Welt>> {
     use core::sync::atomic::Ordering::Relaxed;
+    #[cfg(not(target_os = "espidf"))]
+    assert!(!MALT.get() || std::thread::panicking(), "beim Malen nach der Fensterwelt gefragt");
     if !MESSEN.load(Relaxed) {
         return WELT.lock().unwrap_or_else(|e| e.into_inner());
     }
@@ -643,14 +687,28 @@ fn knopf_schicken(id: u32, welcher: impl Fn(usize, &FadenZ) -> bool) -> bool {
     let da = crate::prozess::kern_abschnitt(|| {
         mit_welt(|w| {
             let Some(f) = w.slots.iter_mut().enumerate().filter_map(|(i, f)| Some((i, f.as_mut()?))).find(|(i, f)| f.fenster.is_some() && welcher(*i, f)).map(|f| f.1) else { return false };
-            if f.gedrueckte_knoepfe.len() < KNOPF_PUFFER {
-                f.gedrueckte_knoepfe.push_back(id << 8);
-            }
+            f.knopf_melden(id << 8);
             true
         })
     });
     wecken();
     da
+}
+
+/// Z154: Schliesst sich das Fenster gerade (Kreuz vor weniger als 2 s, keine
+/// Rückfrage offen)? Es nach vorn zu holen zeigte nur noch sein Ende.
+pub fn schliesst(slot: usize) -> bool {
+    crate::prozess::kern_abschnitt(|| {
+        mit_welt(|w| {
+            let Some(f) = w.slots.get(slot).and_then(|f| f.as_ref()) else { return true };
+            f.zu_ab.is_some_and(|t| crate::zeit::hundertstel().wrapping_sub(t) < 200) && !w.slots.iter().flatten().any(|g| g.pid == f.pid && g.rueckfrage && g.fenster.is_some())
+        })
+    })
+}
+
+/// Z154: Hatte das Programm `pid` noch kein Fenster (es startet erst)?
+pub fn noch_ohne_fenster(pid: u32) -> bool {
+    crate::prozess::kern_abschnitt(|| mit_welt(|w| w.slots.iter().flatten().filter(|f| f.pid == pid).all(|f| f.fenster.is_none() && f.zu_ab.is_none())))
 }
 
 /// Z81: Die Fenster des Programms `pid` neu zeichnen lassen (Ereignis 1).
@@ -925,6 +983,7 @@ impl Welt {
             innenrand: (0, 0, 0, 0),
             rueckfrage: false,
             klappe: false,
+            zu_ab: None,
             finger_selbst: false,
             finger: VecDeque::new(),
             geboren: MESSEN.load(core::sync::atomic::Ordering::Relaxed).then(crate::zeit::nanos),
@@ -1083,6 +1142,11 @@ impl Welt {
         let f = self.slots.get(s)?.as_ref().filter(|f| !f.rueckfrage && !crate::thema::oldschool())?;
         let i = self.stapel.iter().rposition(|&i| i != s && self.slots.get(i).and_then(|g| g.as_ref()).is_some_and(|g| g.pid == f.pid && g.rueckfrage && g.fenster.is_some()))?;
         (!f.klappe || !self.stapel[i..].contains(&s)).then_some(self.stapel[i])
+    }
+
+    /// Z153: Wartet irgendein Programm auf die Antwort einer Rückfrage?
+    pub fn frage_offen(&self) -> bool {
+        self.slots.iter().flatten().any(|f| f.rueckfrage && f.fenster.is_some())
     }
 
     /// Z125: Das oberste offene Menü: seine Stelle im Stapel.
@@ -1666,7 +1730,7 @@ impl Welt {
                 } else if let Some(fz) = self.slots[s].as_mut()
                     && fz.gedrueckte_knoepfe.len() < KNOPF_PUFFER
                 {
-                    fz.gedrueckte_knoepfe.push_back(id << 8 | (t & !1 & 0xFF));
+                    fz.knopf_melden(id << 8 | (t & !1 & 0xFF));
                     fz.knopf_um = Some(crate::zeit::nanos());
                 }
             }

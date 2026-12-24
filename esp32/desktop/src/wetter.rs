@@ -448,11 +448,16 @@ impl Farbsatz {
     }
     /// Passend zum Design.
     pub fn jetzt() -> &'static Farbsatz {
-        if kern::thema::farben().dunkel { &AUF_DUNKEL } else { &AUF_HELL }
+        farbsatz(kern::thema::farben())
     }
 }
 
 /// Auf weissen Karten und hellem Glas muss die Wolke zu sehen sein.
+/// Farben der Wetterbilder zu den Farben der Fläche darunter.
+pub(crate) fn farbsatz(f: &kern::thema::Farben) -> &'static Farbsatz {
+    if f.dunkel { &AUF_DUNKEL } else { &AUF_HELL }
+}
+
 static AUF_HELL: Farbsatz = Farbsatz { wolke: (0x8E9FB8, 0xC6D1DF), trueb: (0x8D9AAD, 0xB9C4D3), nass: 0x2C6FDA, nebel: kern::thema::HELL.text2, mond: 0xF6B73C };
 pub(crate) static AUF_DUNKEL: Farbsatz = Farbsatz { wolke: (0x9FB0C8, 0xE6EDF7), trueb: (0x66748A, 0x93A1B6), nass: 0x7DB4FF, nebel: kern::thema::DUNKEL.text2, mond: 0xFFCB57 };
 /// Klein auf Fotos und Glas (Sperrbildschirm): fast weiss.

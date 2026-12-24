@@ -32,10 +32,15 @@ pub fn name() -> &'static str {
 
 /// Logo dazu, `g` × `g` Punkte: der Kolibri bzw. das Logo von ESP32-OS.
 pub fn logo(g: u32) -> Rgba {
+    logo_auf(ui::farben(), g)
+}
+
+/// Wie [`logo`] für Glas mit den Farben `f`.
+pub fn logo_auf(f: &kern::thema::Farben, g: u32) -> Rgba {
     if kern::thema::oldschool() {
         return symbol(49, g);
     }
-    gemerkt(100_000 + usize::from(ui::farben().dunkel), g, || crate::logo::logo(g as i32))
+    gemerkt(100_000 + usize::from(f.dunkel), g, || crate::logo::in_toenen(g as i32, f.dunkel))
 }
 
 /// Eintrag im Startmenü und auf dem Desktop.
@@ -331,8 +336,35 @@ pub fn fenster_eintrag_mitte(i: usize, _anzahl: usize) -> (i32, i32) {
     crate::leiste::fenster_eintrag_mitte(i)
 }
 
-/// Programm starten (wie Funktion 70.7 mit /sys/<name>).
+/// Z154: zuletzt gestartetes Programm (PID) und wann (1/100 s).
+static EBEN: (core::sync::atomic::AtomicU32, core::sync::atomic::AtomicU32) = (core::sync::atomic::AtomicU32::new(0), core::sync::atomic::AtomicU32::new(0));
+
+/// Z154: Ist das Programm schon offen, nach vorn damit – auf dem kleinen
+/// Bildschirm verdeckte ein zweites Fenster nur das erste. Auch der zweite Tipp
+/// eines Doppeltipps öffnet keines, solange das Programm noch startet. Im Stil
+/// „KolibriOS“ startet es wie früher jedes Mal neu.
+fn schon_offen(programm: &str) -> bool {
+    if kern::thema::oldschool() || programm.starts_with('@') || !anwendungen().iter().any(|a| a.programm == programm) {
+        return false;
+    }
+    if crate::leiste::nach_vorn(programm) {
+        crate::konfig::zuletzt_merken(programm);
+        return true;
+    }
+    let pid = EBEN.0.load(R);
+    sys::zeitzaehler().wrapping_sub(EBEN.1.load(R)) < 300 && kern::liste().iter().any(|p| p.pid == pid && p.name == programm && !p.endet) && kern::fenster::noch_ohne_fenster(pid)
+}
+
+/// Programm starten (wie Funktion 70.7 mit /sys/<name>); ist es schon offen,
+/// nach vorn holen.
 pub fn starten(programm: &str) {
+    if !schon_offen(programm) {
+        neu_starten(programm);
+    }
+}
+
+/// Programm starten, auch wenn es schon offen ist.
+pub(crate) fn neu_starten(programm: &str) {
     if programm == "@menu" {
         crate::startmenue::umschalten();
         return;
@@ -398,6 +430,10 @@ pub fn starten(programm: &str) {
         }
         p => {
             let r = kern::datei::starten(&format!("/sys/{p}"), "");
+            if r > 0 {
+                EBEN.1.store(sys::zeitzaehler(), R);
+                EBEN.0.store(r as u32, R);
+            }
             // Z54: für die Suche (nur Programme aus Menü/Desktop)
             if r >= 0 && !p.starts_with('@') && anwendungen().iter().any(|a| a.programm == p) {
                 crate::konfig::zuletzt_merken(p);
@@ -569,10 +605,10 @@ impl Platz {
     /// Kachel zeichnen, bei einem Stapel mit Punkten am rechten Rand.
     fn malen(&self, stand: &crate::widgets::Stand, k: Option<&kern::glas::Kulisse>) {
         crate::widgets::malen(self.art(), self.l, stand, k);
-        sys::malen(|z| self.punkte(z));
+        sys::malen(|z| self.punkte(z, k));
     }
 
-    fn punkte(&self, z: &mut kern::grafik::Zeichner<'_>) {
+    fn punkte(&self, z: &mut kern::grafik::Zeichner<'_>, k: Option<&kern::glas::Kulisse>) {
         let n = self.arten.len() as i32;
         if n < 2 {
             return;
@@ -581,7 +617,7 @@ impl Platz {
         // der gewählte ist länglich
         let (px, mut py) = (x + w - 10, y + (h - (n * 5 + 6 + (n - 1) * 4)) / 2);
         let foto = self.art() == crate::widgets::Kachel::Foto;
-        let (farbe, blass) = if foto { (0xFFFFFF, 140) } else { (ui::farben().text, 90) };
+        let (farbe, blass) = if foto { (0xFFFFFF, 140) } else { (kern::thema::farben_ueber(k, self.l).text, 90) };
         if foto {
             // auch auf einem weissen Bild zu sehen
             ui::z_schleier(z, (px - 4, py - 5, 13, n * 9 + 12), 6, (0, 110));
@@ -642,7 +678,7 @@ fn stapel_schieben(p: &Platz, alt: crate::widgets::Kachel, stand: &crate::widget
             k.einsetzen(z, p.l, (0, 0));
             z.bild_rund(x, y - dir * s, w, &bilder[0], crate::widgets::RUND);
             z.bild_rund(x, y + dir * (weg - s), w, &bilder[1], crate::widgets::RUND);
-            p.punkte(z);
+            p.punkte(z, Some(k));
         });
         sys::neuzeichnen(2);
         if ms >= DAUER_MS {
@@ -843,12 +879,18 @@ pub fn hintergrund_puffer(hg: &crate::konfig::Hintergrund, dunkel: bool, w: i32,
             return p;
         }
         Hintergrund::Bild(datei) => {
-            eigen = crate::konfig::hintergrund_jpeg();
-            if eigen.is_none() {
-                match crate::konfig::hintergrund_lesen(w as u32, h as u32) {
-                    Some(b) => return kern::grafik::Puffer { w: bw, h: bh, px: b.px },
-                    None => sys::debug_text(&format!("Hintergrund {datei}: vorbereitetes Bild fehlt\n")),
+            // Geht das Lesen einmal schief (Speicher, Karte), stünde sonst bis
+            // zum Neustart ein fremdes Bild da
+            for versuch in 0..3 {
+                eigen = crate::konfig::hintergrund_jpeg();
+                if eigen.is_some() {
+                    break;
                 }
+                if let Some(b) = crate::konfig::hintergrund_lesen(w as u32, h as u32) {
+                    return kern::grafik::Puffer { w: bw, h: bh, px: b.px };
+                }
+                sys::debug_text(&format!("Hintergrund {datei}: vorbereitetes Bild fehlt ({versuch})\n"));
+                sys::warten(10);
             }
             0
         }
@@ -1023,6 +1065,25 @@ fn name_farbe(k: Option<&kern::glas::Kulisse>, (x, y, w, _): ui::Lage) -> u32 {
 /// Name unter dem Symbol der Zelle `l`.
 fn z_name(z: &mut kern::grafik::Zeichner<'_>, (x, y, w, _): ui::Lage, name: &str, farbe: u32) {
     let ty = y + 8 + SYM + 10;
+    // Geht darunter eine Kante zwischen hell und dunkel durch (Skyline vor
+    // Abendhimmel), ist keine Farbe überall lesbar: weiss mit dunklem Saum
+    let b = kern::glatt::breite(ui::Schrift::Klein, name).min(w - 2);
+    let (mut hell, mut dunkel, mut n) = (0, 0, 0);
+    for j in (ty - 5..ty + 7).step_by(3) {
+        for i in (x + (w - b) / 2..x + (w + b) / 2).step_by(3) {
+            let l = kern::dunkel::helligkeit(z.lesen(i, j));
+            hell += i32::from(l > 165);
+            dunkel += i32::from(l < 105);
+            n += 1;
+        }
+    }
+    if hell.min(dunkel) * 12 > n {
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)] {
+            ui::z_mitte(z, x + 1 + dx, ty + dy, w - 2, ui::Schrift::Klein, name, 0x141C2C);
+        }
+        ui::z_mitte(z, x + 1, ty, w - 2, ui::Schrift::Klein, name, 0xFFFFFF);
+        return;
+    }
     if farbe == 0xFFFFFF {
         // leichter Schatten: auch über unruhigen Bildern lesbar
         let schatten = kern::thema::misch(z.lesen(x + w / 2, ty + 9), 0, 150);
@@ -1088,14 +1149,16 @@ fn icon_zeichnen(w: i32, h: i32, stand: &crate::widgets::Stand, lage: &Lage, ord
         if ordnen.is_none() {
             knoepfe.push((10 + i as u32, (x, y, zw, zh)));
         }
-        let s = crate::symbole::bereit(a.symbol, SYM);
+        // über einer dunklen Stelle dunkle Kachel und helles Zeichen
+        let sf = if alt { f } else { kern::thema::farben_ueber(k, (x + zw / 2 - SYM / 2, y + 6, SYM, SYM)) };
+        let s = crate::symbole::bereit_auf(sf, crate::symbole::ART.load(R), a.symbol, SYM);
         if alt {
             sys::malen(|z| s.mit(|s| crate::alt::zelle_zeichnen(z, s, a.name(), (x, y, zw, zh))));
             continue;
         }
         let farbe = name_farbe(k, (x, y, zw, zh));
         sys::malen(|z| {
-            s.mit(|s| crate::symbole::zeichnen(z, s, x + zw / 2, y + 6 + SYM / 2, SYM, k, (0, 0), false));
+            s.mit(|s| crate::symbole::zeichnen_auf(sf, z, s, (x + zw / 2, y + 6 + SYM / 2), SYM, k));
             z_name(z, (x, y, zw, zh), a.name(), farbe);
         });
     }
@@ -1427,8 +1490,10 @@ pub fn icon() {
                     oben_fest = oben;
                 }
                 oben_zuletzt = oben;
-                // Z81: Design „Automatisch“ – abends dunkel, morgens hell
-                if crate::konfig::dunkel_soll() != kern::dunkel::AN.load(R) {
+                // Z81: Design „Automatisch“ – abends dunkel, morgens hell. Eine
+                // offene Rückfrage abwarten (Z153): das Programm dahinter kann
+                // sich erst nach der Antwort neu zeichnen
+                if crate::konfig::dunkel_soll() != kern::dunkel::AN.load(R) && !kern::kern_abschnitt(|| kern::fenster::mit_welt(|w| w.frage_offen())) {
                     aussehen_aufbauen(&mut aufbau, &mut ersatz, w, h);
                     continue;
                 }
@@ -1564,11 +1629,13 @@ pub fn icon() {
                     }
                 } else if let Some(a) = id.checked_sub(10).and_then(|i| liste.get(i as usize)) {
                     // (im Stil „KolibriOS“ das Menü von früher)
-                    let weg = [kern::sprache::t("Remove from desktop", "Vom Desktop nehmen")];
-                    match if rechts { wahl(if kern::thema::oldschool() { &[] } else { &weg }) } else { Some(0) } {
+                    let weg = [kern::sprache::t("Remove from desktop", "Vom Desktop nehmen"), kern::sprache::t("New window", "Neues Fenster")];
+                    let n = if kern::thema::oldschool() { 0 } else { 1 + usize::from(crate::leiste::offen(a.programm)) };
+                    match if rechts { wahl(&weg[..n]) } else { Some(0) } {
                         Some(0) => starten(a.programm),
                         Some(1) => ordnen = Some(ordnen_beginnen(&stand)),
-                        Some(2) if !kern::thema::oldschool() => crate::ordner::legen(a, false),
+                        Some(2) if n > 0 => crate::ordner::legen(a, false),
+                        Some(3) if n > 1 => neu_starten(a.programm),
                         _ => {}
                     }
                 }

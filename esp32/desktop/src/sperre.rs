@@ -251,7 +251,8 @@ fn termin_zeile(z: &mut Zustand, minute: Option<i64>) -> Option<String> {
 
 /// Z80: Wetter kurz („7° Regen“), wenn das Widget an ist und Werte hat.
 pub(crate) fn wetter_kurz(s: &crate::widgets::Stand) -> Option<String> {
-    let w = s.wetter.as_ref().filter(|_| s.an & crate::widgets::Kachel::Wetter.bit() != 0)?;
+    // (ohne gewählten Ort zeigt auch das Widget keins)
+    let w = s.wetter.as_ref().filter(|_| s.ort.is_some() && s.an & crate::widgets::Kachel::Wetter.bit() != 0)?;
     Some(format!("{} {}", crate::wetter::temp(w.temp), crate::wetter::art_text(w.code)))
 }
 
@@ -327,7 +328,7 @@ const WEISS: u32 = 0xFFFFFF;
 
 /// Glas auf dem abgedunkelten Bild: hell getönt, unabhängig vom Design.
 fn glas() -> Material {
-    Material { ton: WEISS, deckung: 44, randklar: 60, ..kern::thema::HELL.leiste }
+    Material { ton: WEISS, deckung: 44, randklar: 60, lesbar: 0, ..kern::thema::HELL.leiste }
 }
 
 /// Glasfläche; ohne Kulisse (Speicher) oder im Stil ohne Glas ein Schleier.
@@ -357,7 +358,7 @@ fn z_grosse_uhr(z: &mut Zeichner<'_>, cx: i32, y: i32, zeit: &str, k: Option<&Ku
                 }
             }
         }
-        let m = Material { ton: WEISS, deckung: 200, randklar: 90, saettigung: 300, rand: 7, brechung: 14, scharf: 200, farbig: 12, licht: 256, glanz: 60 };
+        let m = Material { ton: WEISS, deckung: 200, randklar: 90, saettigung: 300, rand: 7, brechung: 14, scharf: 200, farbig: 12, licht: 256, glanz: 60, lesbar: 0 };
         kern::glas::maske(z, (x, oben, b, h), &form, &m, k, (0, 0));
         return;
     }
@@ -384,14 +385,35 @@ fn grund(w: i32, h: i32, foto: Option<Puffer>, stark: bool) -> Puffer {
         // noch kein Desktop (Tests): Bild selbst rechnen
         _ => crate::shell::hintergrund_puffer(&crate::konfig::hintergrund(), crate::konfig::dunkel_soll(), w, h),
     };
+    // Wie viel mehr es unten (kleine Schrift) und oben (Datum) braucht, damit
+    // weisse Schrift auch über einem hellen Bild lesbar ist
+    let mehr = |von: i32, bis: i32| {
+        let (mut s, mut n) = (0i64, 0i64);
+        for y in (von.max(0)..bis.min(h)).step_by(6) {
+            for x in (w / 4..w * 3 / 4).step_by(6) {
+                s += i64::from(kern::dunkel::helligkeit(kern::grafik::von565(p.px[(y * w + x) as usize])));
+                n += 1;
+            }
+        }
+        let l = (s / n.max(1)) as i32;
+        // was nach dem Schleier noch zu hell ist
+        const GENUG: i32 = 90;
+        let l = l + (28 - l) * 110 / 256;
+        ((l - GENUG) * 256 / l.max(1)).clamp(0, 256)
+    };
+    let (oben, unten) = (mehr(20, 70), mehr(h - 180, h - 40));
     for (y, zeile) in p.px.chunks_exact_mut(w.max(1) as usize).enumerate() {
         // Mitte offen, oben und unten kräftiger: dort steht kleine Schrift;
         // gerastert, sonst sieht man die Stufen
         let y = y as i32;
         let rand = (110 - y).max(y - (h - 120)).clamp(0, 110);
         let a = if stark { 150 } else { 76 } + rand * 56 / 110;
+        // von oben nach unten weich hinüber; fast gegen Schwarz, so bleiben die
+        // Farben kräftig
+        let t = ((y - 60) * 256 / (h - 240).max(1)).clamp(0, 256);
+        let schwarz = oben + (unten - oben) * t / 256;
         for (x, q) in zeile.iter_mut().enumerate() {
-            let c = kern::thema::misch(kern::grafik::von565(*q), 0x0A1C46, a);
+            let c = kern::thema::misch(kern::thema::misch(kern::grafik::von565(*q), 0x0A1C46, a), 0x060C1E, schwarz);
             *q = kern::glas::raster565((c >> 16 & 255) as i32, (c >> 8 & 255) as i32, (c & 255) as i32, x as i32, y);
         }
     }

@@ -93,6 +93,8 @@ struct Uebersicht {
     h: i32,
     /// fertiger Hintergrund (Glas über dem Bild)
     grund: Option<Puffer>,
+    /// Farben dazu: über einem dunklen Bild auch im hellen Design die dunklen
+    farben: &'static kern::thema::Farben,
     karten: Vec<Karte>,
 }
 
@@ -116,7 +118,7 @@ impl Uebersicht {
                 let jetzt = alt.as_ref().map_or(if f.minimiert { klein } else { l }, |k| k.jetzt);
                 let symbol = match alt {
                     Some(k) => core::mem::replace(&mut k.symbol, Rgba { w: 0, h: 0, px: Vec::new(), delay: 0 }),
-                    None => crate::symbole::ohne_platte(crate::leiste::symbol_von(f.pid), 20),
+                    None => crate::symbole::ohne_platte(self.farben, crate::leiste::symbol_von(f.pid), 20),
                 };
                 Some(Karte { slot: f.slot, titel: f.titel.clone(), symbol, aktiv: f.aktiv, fenster: if f.minimiert { klein } else { l }, minimiert: f.minimiert, ziel: l, jetzt })
             })
@@ -138,7 +140,7 @@ impl Uebersicht {
                 z.p.px.copy_from_slice(&g.px);
                 z.alles_beruehrt();
             }
-            None => z.fuellen565(0, 0, self.b, self.h, kern::grafik::zu565(ui::farben().grund)),
+            None => z.fuellen565(0, 0, self.b, self.h, kern::grafik::zu565(self.farben.grund)),
         }
     }
 
@@ -193,8 +195,8 @@ impl Uebersicht {
     /// Das ruhende Bild; `zug` = Karte, die der Finger hält, und ihr Weg nach
     /// oben; `druck` = Karte oder Taste unter dem Finger.
     fn zeichnen(&self, zug: Option<(usize, i32)>) {
-        let f = ui::farben();
         let k = kern::glas::desktop();
+        let f = self.farben;
         sys::neuzeichnen(1);
         self.fenster();
         vorschau::malen(|z, fm| {
@@ -257,7 +259,8 @@ pub fn programm() {
     }
     let (b, sh) = bildschirm();
     let h = sh - LEISTE_H;
-    let mut u = Uebersicht { b, h, grund: None, karten: Vec::new() };
+    let farben = kern::thema::farben_ueber(kern::glas::desktop().as_deref(), (0, 0, b, h));
+    let mut u = Uebersicht { b, h, grund: None, farben, karten: Vec::new() };
     u.lesen(eigen);
     if u.karten.is_empty() {
         return;
@@ -266,11 +269,12 @@ pub fn programm() {
     // Hintergrund einmal rechnen, dann nur noch kopieren
     let mut g = Puffer { w: b as usize, h: h as usize, px: Vec::new() };
     if g.px.try_reserve_exact(g.w * g.h).is_ok() {
-        g.px.resize(g.w * g.h, kern::grafik::zu565(ui::farben().grund));
+        g.px.resize(g.w * g.h, kern::grafik::zu565(u.farben.grund));
         let k = kern::glas::desktop();
+        let f = u.farben;
         // etwas grösser als der Bildschirm: ohne Kanten
         let mut z = Zeichner::neu(&mut g);
-        ui::z_glas(&mut z, (-24, -24, b + 48, h + 48), 0, &ui::farben().leiste, k.as_deref(), (0, 0), false);
+        ui::z_glas(&mut z, (-24, -24, b + 48, h + 48), 0, &f.leiste, k.as_deref(), (0, 0), false);
         if kern::thema::STIL.load(Relaxed) != kern::thema::GLAS {
             // „Schlicht“: deckend – etwas dunkler, damit sich die Fenster abheben
             ui::z_schleier(&mut z, (0, 0, b, h), 0, (ui::farben().text, 30));

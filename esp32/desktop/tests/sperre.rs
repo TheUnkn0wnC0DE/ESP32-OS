@@ -94,7 +94,7 @@ fn sperrbildschirm_per_touch() {
     let wurzel = std::env::temp_dir().join(format!("esp32os_z51_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&wurzel);
     std::fs::create_dir_all(wurzel.join("settings")).unwrap();
-    std::fs::write(wurzel.join("settings/esp32os.ini"), "[system]\nsetup=1\nalarm=06:45\nalarm_on=1\nwidgets=15\n").unwrap();
+    std::fs::write(wurzel.join("settings/esp32os.ini"), "[system]\nsetup=1\nalarm=06:45\nalarm_on=1\nwidgets=15\nwetter_ort=Musterdorf\nwetter_lat=47.0\nwetter_lon=8.0\n").unwrap();
     kern::init(&kern::PC, desktop::PROGRAMME);
     kern::fenster::bildschirm(640, 360);
     kern::skin::anwenden(kern::skin::STANDARD, 2).unwrap();

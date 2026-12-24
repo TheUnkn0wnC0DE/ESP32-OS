@@ -82,12 +82,14 @@ In the source code, not in a release yet ([Building](#building)).
 
   ![Three looks: KolibriOS (default), Liquid Glass light and dark, each with desktop and start menu (rendered on a PC from the same code)](docs/images/styles.png)
 
+- **Readable on any wallpaper**, your own photos too: over dark places the glass turns dark and the text white
 - **Glass island:** music, radio, a running timer or a file transfer in the background shows as a pill in the taskbar; tap it for pause, next and stop
 - **Clock:** a timer with a ring, quick choice from 1 to 30 minutes and repeat; an alarm by weekday or just once
 - **App overview:** swipe up from the taskbar to see all open windows side by side
 
   ![App overview with four windows, and the glass island as a card with a running timer (rendered on a PC from the same code)](docs/images/overview_island.png)
 
+- **One window per program:** tapping an open program brings it to the front; press and hold it in the taskbar for a second window or to close it
 - **Wi-Fi map:** draw your walls, walk around and tap where you stand; the map shows where the signal is good or weak
 - **More widgets:** the next appointment, a month sheet, your last note and a photo; when there is no room they form a stack, swipe on it to see the next one
 - **Folders on the desktop:** when arranging, drag one icon onto the middle of another; press and hold a program in the start menu to put it on the desktop or take it off
