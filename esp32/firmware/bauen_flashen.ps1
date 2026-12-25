@@ -18,6 +18,8 @@
 #     Liest SSID=… und PASSWORT=… aus wlan.local im Repo-Wurzelordner (in
 #     .gitignore). Die Werte gehen nur als Build-Variablen in die Firmware,
 #     dieses Skript gibt sie nie aus.
+#   powershell -File esp32\firmware\bauen_flashen.ps1 -Board waveshare-lcd-x -ChipRevision rev3_x
+#     LCD-X mit ESP32-P4-Chiprevision v3.x (Standard: rev1_3 für v1.x).
 #   powershell -File esp32\firmware\bauen_flashen.ps1 -Release -NurBauen  # Release-Firmware (O8)
 #     Release-Firmware darf NIE WLAN-Zugangsdaten enthalten. -Release prüft das
 #     dreifach und bricht sonst ab:
@@ -60,12 +62,16 @@ param(
     # Board nach dem Aufspielen nicht starten (erster Start erst beim
     # Mitschnitt, z. B. bildschirmfoto.py --reset)
     [switch]$Anhalten,
-    [int]$Monitor = 0
+    [int]$Monitor = 0,
+    [ValidateSet('rev1_3', 'rev3_x')][string]$ChipRevision = 'rev1_3'
 )
 $danach = @()
 if ($Anhalten) { $danach = @('--after', 'no-reset') }
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if ($ChipRevision -eq 'rev3_x' -and $Board -ne 'waveshare-lcd-x') {
+    throw 'ChipRevision rev3_x is supported only for waveshare-lcd-x'
+}
 
 # Release (O8): nie mit WLAN-Zugangsdaten (Prüfungen 1 und 2, siehe Kopf)
 if ($Release) {
@@ -155,14 +161,16 @@ Get-ChildItem Env: | Where-Object { $_.Name -like 'CARGO_PROFILE_*' -or $_.Name 
     Write-Warning "$($_.Name)=$($_.Value) gilt für die Firmware nicht"
     Remove-Item "Env:$($_.Name)"
 }
-# Jedes Board baut in einen eigenen Ordner (nie das Abbild des anderen)
-$eo = if ($Board -eq 'guition') { 'C:\eo_guition' } elseif ($Board -eq 'waveshare-lcd-x') { 'C:\eo_lcd_x' } else { 'C:\eo' }
+# Jedes Board und jede LCD-X-Chiprevision baut in einen eigenen Ordner
+# (nie ein Abbild mit einer anderen ESP-IDF-Konfiguration mischen).
+$eo = if ($Board -eq 'guition') { 'C:\eo_guition' } elseif ($Board -eq 'waveshare-lcd-x' -and $ChipRevision -eq 'rev3_x') { 'C:\eo_lcd_x3' } elseif ($Board -eq 'waveshare-lcd-x') { 'C:\eo_lcd_x' } else { 'C:\eo' }
 $groesse = if ($Board -eq 'guition') { '16mb' } else { '32mb' }
-$tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } else { 'partitions.csv' }
+$tabelle = if ($Board -eq 'guition') { 'partitions_guition.csv' } elseif ($Board -eq 'waveshare-lcd-x') { 'partitions_lcd_x.csv' } else { 'partitions.csv' }
+$chip_args = if ($ChipRevision -eq 'rev3_x') { @('--min-chip-rev', '3.0') } else { @() }
 if ($Board -eq 'guition') {
     $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'sdkconfig.defaults;sdkconfig.defaults.rev1_3;sdkconfig.defaults.guition'
 } elseif ($Board -eq 'waveshare-lcd-x') {
-    $env:ESP_IDF_SDKCONFIG_DEFAULTS = 'O:\esp32\firmware\sdkconfig.defaults;O:\esp32\firmware\sdkconfig.defaults.rev1_3;O:\esp32\firmware\sdkconfig.defaults.lcd-x'
+    $env:ESP_IDF_SDKCONFIG_DEFAULTS = "O:\esp32\firmware\sdkconfig.defaults;O:\esp32\firmware\sdkconfig.defaults.$ChipRevision;O:\esp32\firmware\sdkconfig.defaults.lcd-x"
 } else {
     Remove-Item Env:ESP_IDF_SDKCONFIG_DEFAULTS -ErrorAction SilentlyContinue
 }
@@ -174,8 +182,8 @@ if ($Board -eq 'waveshare-lcd-x') {
 $env:CARGO_TARGET_DIR = $eo
 if ($Board -eq 'waveshare-lcd-x') {
     # esp-idf-sys writes its dependency lock in PROJECT_DIR (= workspace).
-    # Keep the LCD-X lock separate from the existing boards' lock.
-    $env:CARGO_WORKSPACE_DIR = 'O:\esp32\firmware\target\lcd-x-project'
+    # Keep revision-specific LCD-X locks separate from every other build.
+    $env:CARGO_WORKSPACE_DIR = if ($ChipRevision -eq 'rev3_x') { 'O:\esp32\firmware\target\lcd-x-v3-project' } else { 'O:\esp32\firmware\target\lcd-x-project' }
     New-Item -ItemType Directory -Force $env:CARGO_WORKSPACE_DIR | Out-Null
     # immer dieselben Fassungen der Komponenten
     $sperre = "$env:CARGO_WORKSPACE_DIR\components_esp32p4.lock"
@@ -203,10 +211,13 @@ if ($Wlan) {
 }
 
 # Programm → Cargo-Merkmal und Adresse der App-Partition.
+$doomAdresse = if ($Board -eq 'guition') { '0xBC0000' } elseif ($Board -eq 'waveshare-lcd-x') { '0x1000000' } else { '0xC00000' }
+$quakeAdresse = if ($Board -eq 'guition') { '0xD80000' } elseif ($Board -eq 'waveshare-lcd-x') { '0x1200000' } else { '0xE00000' }
+$datenAdresse = if ($Board -eq 'guition') { '0xF40000' } elseif ($Board -eq 'waveshare-lcd-x') { '0x1400000' } else { '0x1000000' }
 $programme = @(
     @{ Name = 'esp32os';  Merkmal = '';      Adresse = '0x20000' },
-    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = $(if ($Board -eq 'guition') { '0xBC0000' } else { '0xC00000' }) },
-    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = $(if ($Board -eq 'guition') { '0xD80000' } else { '0xE00000' }) }
+    @{ Name = 'doomapp';  Merkmal = 'doom';  Adresse = $doomAdresse },
+    @{ Name = 'quakeapp'; Merkmal = 'quake'; Adresse = $quakeAdresse }
 )
 if ($Board -eq 'guition') {
     foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
@@ -264,7 +275,7 @@ try {
     foreach ($p in $programme) {
         if ($p.Name -eq 'esp32os') {
             # Mit Bootloader und Partitionstabelle; otadata löschen → Start in esp32os_a.
-            espflash flash --port $Port --baud 921600 --flash-size $groesse --bootloader $boot.FullName --partition-table $tabelle --target-app-partition esp32os_a --erase-parts otadata --non-interactive @danach "$eo\esp32os.elf"
+            espflash flash --port $Port --baud 921600 --flash-size $groesse @chip_args --bootloader $boot.FullName --partition-table $tabelle --target-app-partition esp32os_a --erase-parts otadata --non-interactive @danach "$eo\esp32os.elf"
         } else {
             espflash write-bin --port $Port --baud 921600 --non-interactive @danach $p.Adresse "$eo\$($p.Name).bin"
         }
@@ -275,7 +286,7 @@ try {
         # Das Journal davor löschen: es gehört zum alten Inhalt (Z77)
         espflash erase-region --port $Port --baud 921600 --non-interactive --after no-reset 0x12000 0xE000
         if ($LASTEXITCODE -ne 0) { throw 'Journal löschen fehlgeschlagen' }
-        espflash write-bin --port $Port --baud 921600 --non-interactive $(if ($Board -eq 'guition') { '0xF40000' } else { '0x1000000' }) $Daten
+        espflash write-bin --port $Port --baud 921600 --non-interactive $datenAdresse $Daten
         if ($LASTEXITCODE -ne 0) { throw 'Daten-Abbild aufspielen fehlgeschlagen' }
     }
     if ($Monitor -gt 0) {

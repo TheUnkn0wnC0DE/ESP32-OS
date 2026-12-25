@@ -13,7 +13,7 @@ ESP-IDF firmware for the Waveshare ESP32-P4-WIFI6-Touch-LCD-5: display (MIPI-DSI
 
 Board differences live in `src/board/` and `src/serial/`. The Guition build also needs `sdkconfig.defaults.guition`; a mismatch with the Cargo feature is a compile error.
 
-**Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1** (experimental, contributed by erni4711): JD9365 panel, 800×1280, 32 MB flash. The desktop is drawn ×2 with 40-pixel bars. It builds only with `bauen_flashen.ps1 -Board waveshare-lcd-x` (Cargo feature `waveshare-lcd-x`, `sdkconfig.defaults.lcd-x`, `extra_components_lcd_x.toml`) into its own folder and uses Waveshare's board package for the display. The contributor checked display and touch on one board; the maintainer has only built it. The battery level is estimated from the voltage at GPIO 20 (divider 200 kΩ / 100 kΩ); a plausible value does not prove that a battery is connected. There are no release files, and updates over Wi-Fi are off. Never flash the images of another board. A printable stand is in [`../gehaeuse/lcd-x-stand`](../gehaeuse/lcd-x-stand).
+**Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1** (experimental, contributed by erni4711): JD9365 panel, 800×1280, 32 MB flash. The desktop is drawn ×2 with 40-pixel bars. It builds only with `bauen_flashen.ps1 -Board waveshare-lcd-x` (Cargo feature `waveshare-lcd-x`, `sdkconfig.defaults.lcd-x`, `extra_components_lcd_x.toml`) into its own folder and uses Waveshare's board package for the display. `-ChipRevision rev1_3` is the default for v1.x chips; use `-ChipRevision rev3_x` for v3.x chips. It uses `partitions_lcd_x.csv`: two 8 MB OS slots, Doom and Quake at `0x1000000` and `0x1200000`, and a 12 MB FAT `daten` partition at `0x1400000`. The contributor checked display and touch on one board; the maintainer has only built it. The battery level is estimated from the voltage at GPIO 20 (divider 200 kΩ / 100 kΩ); a plausible value does not prove that a battery is connected. There are no release files, and updates over Wi-Fi are off. Never flash the images of another board. A printable stand is in [`../gehaeuse/lcd-x-stand`](../gehaeuse/lcd-x-stand).
 
 **Room sensor (optional, all boards):** an SHT3x (SHT30/31/35 module) on the I²C pins (GPIO 7 SDA, GPIO 8 SCL, 3.3 V, address 0x44) shows the temperature and humidity of the room in Weather. It is looked for once at start-up; without it nothing runs. Contributed by erni4711.
 
@@ -37,6 +37,7 @@ Build and flash for Waveshare on Windows (PowerShell):
 powershell -File esp32\firmware\bauen_flashen.ps1 -NurBauen              # build all images
 powershell -File esp32\firmware\bauen_flashen.ps1 -Nur esp32os -Port COM3 # build and flash the OS only
 powershell -File esp32\firmware\bauen_flashen.ps1 -Board waveshare-lcd-x -Nur esp32os -NurBauen # experimental 10.1-inch board
+powershell -File esp32\firmware\bauen_flashen.ps1 -Board waveshare-lcd-x -ChipRevision rev3_x -Nur esp32os -Port COM5 # LCD-X, P4 v3.x
 powershell -File esp32\firmware\release_paket.ps1 -Version 1.0           # release package into release\
 ```
 
