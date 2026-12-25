@@ -6,3 +6,7 @@ CONFIG_SPIRAM_SPEED=250
 # 400 MHz – nur Revision v3.x kann das. Nicht aus den Waveshare-Beispielen;
 # das Programm `hwtest` zeigt beim Start den tatsächlichen Takt an.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_400=y
+
+# The v3.x flash mapping grows the bootloader beyond the 0x6000 bytes
+# available before the partition table; retain warnings and errors, not info logs.
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
