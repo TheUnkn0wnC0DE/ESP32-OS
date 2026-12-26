@@ -103,10 +103,10 @@ fn uebersicht() {
 }
 
 static PROGRAMME: [ProgrammEintrag; 4] = [
-    ProgrammEintrag { name: "langsam", heap_kb: 256, stapel_kb: 64, start: langsam },
-    ProgrammEintrag { name: "flink", heap_kb: 256, stapel_kb: 64, start: flink },
-    ProgrammEintrag { name: "unruhig", heap_kb: 256, stapel_kb: 64, start: unruhig },
-    ProgrammEintrag { name: "uebersicht", heap_kb: 512, stapel_kb: 64, start: uebersicht },
+    ProgrammEintrag { name: "langsam", heap_kb: 256, bild_kb: 0, stapel_kb: 64, start: langsam },
+    ProgrammEintrag { name: "flink", heap_kb: 256, bild_kb: 0, stapel_kb: 64, start: flink },
+    ProgrammEintrag { name: "unruhig", heap_kb: 256, bild_kb: 0, stapel_kb: 64, start: unruhig },
+    ProgrammEintrag { name: "uebersicht", heap_kb: 512, bild_kb: 0, stapel_kb: 64, start: uebersicht },
 ];
 
 fn bis(sek: f32, was: &str, mut f: impl FnMut() -> bool) {

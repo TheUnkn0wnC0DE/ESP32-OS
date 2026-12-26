@@ -115,6 +115,11 @@ fn weg(g: usize) -> bool {
     unsafe { sys::eTaskGetState(g.handle) == sys::eTaskState_eSuspended }
 }
 
+unsafe extern "C" {
+    /// komponenten/esp32os/faden_ende.c
+    fn esp32os_faden_werte_weg(tot: sys::TaskHandle_t);
+}
+
 fn freigeben(g: usize) {
     // SAFETY: Griff aus `starten`, Task angehalten.
     let g = unsafe { Box::from_raw(g as *mut Griff) };
@@ -122,6 +127,7 @@ fn freigeben(g: usize) {
     // Rückrufe in diesem Faden); danach sind TCB und Stapel frei. Der Heap
     // des Programms lebt noch (Bereich wird danach freigegeben).
     unsafe {
+        esp32os_faden_werte_weg(g.handle);
         sys::vTaskDelete(g.handle);
         sys::heap_caps_free(g.tcb.cast());
         (*g.heap).free(g.stapel);
@@ -161,16 +167,6 @@ fn fortsetzen(g: usize) {
     unsafe { sys::vTaskResume(g.handle) };
 }
 
-/// M4: Pool für Programmbereiche (kern::bereichspool) – einmal reserviert
-/// (`pool_anlegen`, nach Anzeige und Pipeline): grösster freier PSRAM-Block minus
-/// `POOL_RESERVE` für das System (Fenster, Abrufe, Bilder). Ohne Pool lagen
-/// die Bereiche zwischen den System-Belegungen, der PSRAM zerfiel (Dauertest:
-/// 10 MB frei, grösster Block 6 MB, Browser startete nicht). Reserve 6 MB:
-/// mit 4 MB blieben dem System im Dauertest nur 0,4–1,3 MB (Fensterpuffer,
-/// WLAN, Kern) – zu knapp für neue Fenster und Notzuteilungen.
-/// Z119: Zerfällt der System-Heap trotzdem, weichen grosse Blöcke des Systems
-/// in den Pool aus (`kern::bereichspool::gross_holen`).
-const POOL_RESERVE: usize = 6 * 1024 * 1024;
 const POOL_MIN: usize = 8 * 1024 * 1024;
 /// So viel grösster freier PSRAM-Block bleibt dem System, wenn ein Bereich
 /// am Pool vorbei aus dem System-Heap kommt.
@@ -184,18 +180,27 @@ pub fn pool_stand() -> Option<(usize, usize, usize, usize)> {
 }
 static POOL_GROESSE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
-/// Pool anlegen – nach Anzeige und Pipeline (deren Bildspeicher müssen
+/// M4: Pool für Programmbereiche (kern::bereichspool) – einmal reserviert:
+/// grösster freier PSRAM-Block ohne das, was dem System bleibt
+/// (`kern::bereichspool::system_reserve`). Ohne Pool lagen die Bereiche
+/// zwischen den System-Belegungen, der PSRAM zerfiel (Dauertest: 10 MB frei,
+/// grösster Block 6 MB, Browser startete nicht).
+///
+/// Angelegt wird er nach Anzeige und Pipeline (deren Bildspeicher müssen
 /// vorher liegen, sonst bliebe dem System zu wenig; erster Versuch am
 /// Board: Pool beim ersten Programmstart nach 2,9 s, danach nur 1,3 MB PSRAM
 /// für das System). Programme, die vorher starten, kommen aus dem
 /// System-Heap.
-pub fn pool_anlegen() {
+///
+/// `vorab`: Bytes, die schon liegen und sonst erst danach kämen; sie zählen
+/// zum Teil des Systems.
+pub fn pool_anlegen(vorab: usize) {
     if kern::bereichspool::angelegt() {
         return;
     }
     // SAFETY: reine Abfrage.
     let block = unsafe { sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_SPIRAM) };
-    let groesse = block.saturating_sub(POOL_RESERVE) / 1024 * 1024;
+    let groesse = kern::bereichspool::groesse(block + vorab).min(block);
     if groesse < POOL_MIN {
         log::warn!("Programm-Pool: PSRAM-Block nur {} KB – ohne Pool", block / 1024);
         return;
@@ -205,7 +210,7 @@ pub fn pool_anlegen() {
     if !p.is_null() {
         kern::bereichspool::anlegen(p as usize, groesse);
         POOL_GROESSE.store(groesse, core::sync::atomic::Ordering::Relaxed);
-        log::info!("Programm-Pool: {} KB reserviert (PSRAM-Block war {} KB)", groesse / 1024, block / 1024);
+        log::info!("Programm-Pool: {} KB reserviert (PSRAM-Block war {} KB, davor {} KB)", groesse / 1024, block / 1024, vorab / 1024);
     }
 }
 
@@ -337,11 +342,11 @@ pub mod selbsttest {
     }
 
     pub static PROGRAMME: &[ProgrammEintrag] = &[
-        ProgrammEintrag { name: "faeden", heap_kb: 256, stapel_kb: 16, start: faeden },
-        ProgrammEintrag { name: "normal", heap_kb: 256, stapel_kb: 16, start: normal },
-        ProgrammEintrag { name: "absturz", heap_kb: 32, stapel_kb: 16, start: absturz },
-        ProgrammEintrag { name: "endlos", heap_kb: 32, stapel_kb: 16, start: endlos },
-        ProgrammEintrag { name: "gierig", heap_kb: 256, stapel_kb: 16, start: gierig },
+        ProgrammEintrag { name: "faeden", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: faeden },
+        ProgrammEintrag { name: "normal", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: normal },
+        ProgrammEintrag { name: "absturz", heap_kb: 32, bild_kb: 0, stapel_kb: 16, start: absturz },
+        ProgrammEintrag { name: "endlos", heap_kb: 32, bild_kb: 0, stapel_kb: 16, start: endlos },
+        ProgrammEintrag { name: "gierig", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: gierig },
     ];
 
     fn warte(pid: u32) -> Option<Ende> {
@@ -469,7 +474,7 @@ pub mod dateitest {
         FERTIG.store(1, Ordering::SeqCst);
     }
 
-    pub static PROGRAMME: &[ProgrammEintrag] = &[ProgrammEintrag { name: "dateitest", heap_kb: 256, stapel_kb: 32, start: prog }];
+    pub static PROGRAMME: &[ProgrammEintrag] = &[ProgrammEintrag { name: "dateitest", heap_kb: 256, bild_kb: 0, stapel_kb: 32, start: prog }];
 
     pub fn laufen() {
         let t = Instant::now();

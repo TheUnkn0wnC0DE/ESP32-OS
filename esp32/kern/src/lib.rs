@@ -18,38 +18,74 @@ pub mod abgang;
 #[cfg(target_pointer_width = "32")]
 pub mod abi;
 pub mod bereichspool;
+pub mod bewegung;
+pub mod bildtakt;
+pub mod blaettern;
+mod blende;
 pub mod abruf;
 pub mod aktualisierung;
+pub mod ablegen;
+mod aufsatz;
 mod alloc;
 pub mod datei;
 pub mod dunkel;
 pub mod fat_verlorene;
 pub mod fenster;
+pub mod gepackt;
 pub mod glas;
+pub mod glasbild;
 pub mod glatt;
+pub mod kopierer;
 pub mod grafik;
+#[cfg(not(target_os = "espidf"))]
+pub mod handuhr;
+/// Am Gerät gibt es nur die echte Uhr.
+#[cfg(target_os = "espidf")]
+mod handuhr {
+    #[inline(always)]
+    pub fn legt_sich() {}
+    #[inline(always)]
+    pub fn wach() {}
+    #[inline(always)]
+    pub fn warten(_ms: u64) -> bool {
+        false
+    }
+}
+pub mod kacheln;
+pub mod mass;
+pub mod umriss;
 pub(crate) mod pinsel;
 pub mod heap;
 pub mod journal;
 pub mod netz;
-mod packen;
+pub mod ordnen;
+pub mod dicht;
+pub mod packen;
 mod plattform;
 pub mod prozess;
+pub mod rollflaeche;
+pub mod schau;
+pub mod schloss;
 pub mod schrift;
 pub mod sicher;
 pub mod skin;
 pub mod sprache;
+pub mod startbild;
 pub mod sys;
 pub mod thema;
 pub mod ton;
 pub mod vorschau;
+pub mod vorrat;
 pub mod wlan;
+pub mod zahl;
 pub mod zeit;
 pub mod zeiger;
+pub mod zufall;
+pub mod zuzweit;
 
-pub use alloc::{KernAlloc, letzte_volle_belegung, notbelegungen, regionen, system_belegt};
+pub use alloc::{KernAlloc, grosse_bloecke, im_pool_hoeher, letzte_volle_belegung, notbelegungen, regionen, system_belegt};
 #[cfg(not(target_os = "espidf"))]
-pub use alloc::spur::{AB_GROESSE as SPUR_AB_GROESSE, pc_plattform_belegt, spur_offen, spur_starten};
+pub use alloc::spur::{AB_GROESSE as SPUR_AB_GROESSE, BEOBACHTER as SPUR_BEOBACHTER, pc_plattform_belegt, spur_offen, spur_starten};
 
 /// Q4 (PC-Tests): Programme enden ohne Abwickeln wie am Board (Plattform
 /// `PC`: der Faden parkt, keine Destruktoren) – findet Kopien im
@@ -60,6 +96,6 @@ pub use plattform::PC;
 pub use plattform::{Lauf, Plattform, ProzessEnde};
 pub use prozess::system_frei;
 pub use prozess::{
-    Ende, Faden, ProgrammEintrag, ProzessInfo, StartFehler, Zwang, aufraeumen, beende, beende_selbst, eigene_pid, geschuetzt, zwangsbeenden,
-    argumente, bibliothek, bibliothek_setzen, eigene_tid, hw_fehler_abfangen, hw_fehler_beenden, ende_von, ins_programm, neue_abstuerze, starte_mit, faden_starten, init, kern_abschnitt, liste, programme, pruefe_ende, starte, starte_name,
+    Ende, Faden, ProgrammEintrag, ProzessInfo, StartFehler, Zwang, aufraeumen, beende, beende_selbst, eigene_pid, geschuetzt, nach_ende, zwangsbeenden,
+    hilfsfaden, hilfsfaden_setzen, start_laeuft, argumente, bibliothek, bibliothek_setzen, eigene_tid, hw_fehler_abfangen, hw_fehler_beenden, ende_von, ins_programm, neue_abstuerze, starte_mit, faden_starten, init, kern_abschnitt, liste, programme, pruefe_ende, starte, starte_name,
 };

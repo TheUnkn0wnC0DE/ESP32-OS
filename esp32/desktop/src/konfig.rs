@@ -47,6 +47,14 @@ pub static AUTOPILOT_AKTIV: AtomicBool = AtomicBool::new(false);
 pub static AUTOPILOT_MS: AtomicU32 = AtomicU32::new(0);
 /// Extremtest: Bildschirmfoto gewünscht (`!foto n` → n + 1; 0 = keins).
 pub static FOTO_WUNSCH: AtomicU32 = AtomicU32::new(0);
+/// H2: zählt mit, wenn sich ein Finger des Autopiloten bewegt (wie eine neue
+/// Meldung des Touch-Chips).
+pub static AP_BEWEGT: AtomicU32 = AtomicU32::new(0);
+/// H2: Name des Ablaufs, der ab jetzt gemessen wird (`!mess name`); die
+/// Firmware meldet dabei den vorigen ins Log (`MESSUNG …`).
+pub static MESS_WUNSCH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// `!speicher`: Die Firmware schreibt den Speicherstand ins Protokoll.
+pub static SPEICHER_WUNSCH: AtomicBool = AtomicBool::new(false);
 /// Y10, Autopilot `!panel x y`: Tipp in Panel-Koordinaten (Bit 31 = neu,
 /// x in Bit 16..30, y in Bit 0..15); die Firmware nimmt ihn ab und rechnet
 /// ihn wie eine echte Berührung mit der Drehung ins Raster um.
@@ -109,15 +117,39 @@ pub fn dunkel_soll() -> bool {
         Design::Dunkel => true,
         Design::Auto => {
             let t = kern::zeit::unix();
+            if (t as u32) < VORERST.load(Ordering::Relaxed) {
+                return VORERST_DUNKEL.load(Ordering::Relaxed);
+            }
             let stunde = (kern::zeit::lokal(t).rem_euclid(86_400) / 3600) as u32;
             t >= UHR_GUELTIG_AB && (stunde >= NACHT.0 || stunde < NACHT.1)
         }
     }
 }
 
+/// „Automatisch“, von Hand umgeschaltet: gilt bis zum nächsten Wechsel am
+/// Morgen oder Abend (Unix-Sekunden).
+static VORERST: AtomicU32 = AtomicU32::new(0);
+static VORERST_DUNKEL: AtomicBool = AtomicBool::new(false);
+
+/// Hell ↔ dunkel (Schnelleinstellungen). „Automatisch“ bleibt eingestellt.
+pub fn design_umschalten() {
+    let (dunkel, t) = (!dunkel_soll(), kern::zeit::unix());
+    if design() != Design::Auto || t < UHR_GUELTIG_AB {
+        design_setzen(if dunkel { Design::Dunkel } else { Design::Hell });
+        return;
+    }
+    let s = kern::zeit::lokal(t).rem_euclid(86_400);
+    let bis = |h: u32| (i64::from(h) * 3600 - s - 1).rem_euclid(86_400) + 1;
+    kern::sys::vorhang(false);
+    VORERST_DUNKEL.store(dunkel, Ordering::Relaxed);
+    VORERST.store((t + bis(NACHT.0).min(bis(NACHT.1))) as u32, Ordering::Relaxed);
+    crate::shell::aussehen_anwenden();
+}
+
 /// Design einstellen und anwenden.
 pub fn design_setzen(d: Design) -> bool {
     kern::sys::vorhang(false);
+    VORERST.store(0, Ordering::Relaxed);
     DESIGN.store(d as u8, Ordering::Relaxed);
     let ok = speichern("dark", &(d as u8).to_string());
     crate::shell::aussehen_anwenden();
@@ -302,7 +334,7 @@ pub fn sichern_wenn_ruhig() {
         } else {
             WARTEND_T.iter().for_each(|t| t.store(kern::sys::zeitzaehler(), Ordering::Relaxed));
             if !GESCHEITERT.swap(true, Ordering::Relaxed) {
-                crate::notify::erledigt(sprache::t("Settings could not be saved", "Einstellungen nicht gespeichert"), "");
+                crate::notify::warnung(sprache::t("Settings not saved yet", "Einstellungen noch nicht gespeichert"), sprache::t("Trying again in 30 seconds. If this stays, delete some files.", "Neuer Versuch in 30 Sekunden. Bleibt es so, lösche ein paar Dateien."));
             }
         }
     };
@@ -328,7 +360,11 @@ pub fn sichern() -> bool {
         let t0 = kern::sys::zeit_ns();
         let paare: Vec<(&str, &str)> = v.iter().map(|(k, w)| (k.as_str(), w.as_str())).collect();
         let _ = kern::datei::ordner_erstellen(ORDNER);
-        let ok = libini::schreiben_alle(DATEI, SEKTION, &paare);
+        // Sind alle Fassungen der Datei beschädigt, lehnt das Schreiben ab
+        // (vielleicht war es nur ein Lesefehler). Beim zweiten Mal, eine halbe
+        // Minute später, beginnt sie neu: Sonst liesse sich nie wieder etwas
+        // speichern. Die alte bleibt als `.kaputt` liegen.
+        let ok = libini::schreiben_mit(DATEI, GESCHEITERT.load(Ordering::Relaxed), SEKTION, &paare);
         if ok {
             // was sich inzwischen wieder geändert hat, bleibt für das nächste Mal
             WARTEND.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| !v.contains(e));
@@ -440,8 +476,8 @@ fn speichern(schluessel: &str, wert: &str) -> bool {
 /// Q2: Ort der Wetter-App (Name, Breite, Länge), `None` ohne Auswahl.
 pub fn wetter_ort() -> Option<crate::wetter::Ort> {
     let name = lesen("wetter_ort")?;
-    let lat = lesen("wetter_lat")?.trim().parse().ok()?;
-    let lon = lesen("wetter_lon")?.trim().parse().ok()?;
+    let lat = kern::zahl::lesen(lesen("wetter_lat")?.trim())?;
+    let lon = kern::zahl::lesen(lesen("wetter_lon")?.trim())?;
     Some(crate::wetter::Ort { name, lat, lon })
 }
 
@@ -450,6 +486,18 @@ pub fn wetter_ort_setzen(o: &crate::wetter::Ort) -> bool {
     let ok = speichern("wetter_ort", &o.name) && speichern("wetter_lat", &format!("{:.4}", o.lat)) && speichern("wetter_lon", &format!("{:.4}", o.lon));
     crate::widgets::ort_geaendert();
     ok
+}
+
+/// Die Firmware hat die Einstellungen eben geladen; „@start“ liest sie dann
+/// nicht noch einmal (am Board 130 ms). Gilt für einen Start.
+pub static GELADEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Zum Start: laden und die Datei im Speicher halten, bis der Schreibtisch
+/// steht (`shell::start`) – auch er und seine Widgets lesen daraus.
+pub fn laden_zum_start() {
+    libini::vorrat_anlegen(DATEI);
+    laden();
+    GELADEN.store(true, Ordering::Relaxed);
 }
 
 /// Gespeicherte Einstellungen übernehmen (Standard: Englisch, Layout CH,
@@ -464,6 +512,7 @@ pub fn laden() {
         .or_else(|| lesen("language").and_then(|k| sprache::aus_kuerzel(&k)))
         .unwrap_or(Sprache::Englisch);
     sprache::setzen(s);
+    crate::zonen::laden(lesen("timezone"));
     let l = lesen("keyboard").and_then(|k| crate::tastatur::Layout::aus_kuerzel(&k)).unwrap_or(crate::tastatur::Layout::Ch);
     crate::tastatur::layout_setzen(l);
     if let Some(h) = zahl("brightness") {
@@ -525,7 +574,8 @@ pub fn laden() {
         crate::toene::WECKTON.store(i as u8, Ordering::Relaxed);
     }
     for (name, wo) in TOENE {
-        wo.store(zahl(name) == Some(1), Ordering::Relaxed);
+        // (nur die Satzanfänge sind an, solange niemand etwas anderes sagt)
+        wo.store(zahl(name).unwrap_or(i64::from(name == "auto_caps")) == 1, Ordering::Relaxed);
     }
     // Z51: Sperrbildschirm (Standard: aus) und PIN-Prüfsumme
     if let Some(b) = zahl("lock") {
@@ -554,15 +604,49 @@ pub fn laden() {
         kern::sys::eingabe::touchpad_setzen(t != 0 && !TOUCHPAD_GESPERRT.load(Ordering::Relaxed));
     }
     let hg = lesen("wallpaper").map_or_else(hintergrund_vorgabe, hintergrund_aus);
-    kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(hg));
+    // Kopie im System-Heap: „@start“ endet gleich, der Pfad eines eigenen
+    // Bilds zeigte sonst in seinen freigegebenen Speicher
+    kern::kern_abschnitt(|| *HINTERGRUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(hg.clone()));
     // Uhr nach dem Ausschalten (1970) → zuletzt gesicherte Zeit
-    if kern::zeit::unix() < UHR_GUELTIG_AB
-        // „clock“ nur als Rückfall: Ältere Versionen schrieben es, seit Z77
-        // ändert es niemand mehr
-        && let Some(t) = UHR_ABLAGE.get().and_then(|(_, lesen)| lesen()).or_else(|| zahl("clock"))
+    // („clock“ nur als Rückfall: Ältere Versionen schrieben es, seit Z77
+    // ändert es niemand mehr)
+    if let Some(t) = UHR_ABLAGE.get().and_then(|(_, lesen)| lesen()).or_else(|| zahl("clock"))
         && t >= UHR_GUELTIG_AB
     {
-        kern::zeit::unix_setzen(t);
+        GESICHERT.store((t / 60) as u32, Ordering::Relaxed);
+        if kern::zeit::unix() < UHR_GUELTIG_AB {
+            kern::zeit::unix_setzen(t);
+        }
+    }
+}
+
+/// Zeit, die beim Start gesichert war (Minuten seit 1970, UTC; 0 = keine).
+static GESICHERT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Vor einem Neustart: Timer und Schlummern, damit sie danach weiterlaufen
+/// (`uhr::merken`).
+pub(crate) fn weiterlaufen_merken() {
+    let text = crate::uhr::merken();
+    if !text.is_empty() {
+        let _ = speichern("running", &text);
+    }
+}
+
+/// Was [`weiterlaufen_merken`] sich gemerkt hat; gilt nur einmal.
+pub(crate) fn weiterlaufen_nehmen() -> String {
+    let text = lesen("running").unwrap_or_default();
+    if !text.is_empty() {
+        let _ = speichern("running", "");
+    }
+    text
+}
+
+/// Diese Zeit als lokale Minute (0 = keine): Bis dahin lief das Gerät. Was
+/// seither fällig war (Wecker, Termine), hat niemand gemeldet.
+pub(crate) fn gesicherte_minute() -> i64 {
+    match GESICHERT.load(Ordering::Relaxed) {
+        0 => 0,
+        m => kern::zeit::lokal(i64::from(m) * 60).div_euclid(60),
     }
 }
 
@@ -699,10 +783,15 @@ pub fn wecker_setzen(minute: u32, an: bool) -> bool {
 }
 
 /// Z140: schaltbare Töne (Name in der Datei, Merker).
-const TOENE: [(&str, &AtomicBool); 3] =
-    [("alarm_fade", &crate::toene::ANSCHWELLEN), ("key_sound", &crate::toene::TASTENTON), ("notify_sound", &crate::toene::HINWEISTON)];
+/// Zuletzt: Satzanfänge gross.
+const TOENE: [(&str, &AtomicBool); 4] = [
+    ("alarm_fade", &crate::toene::ANSCHWELLEN),
+    ("key_sound", &crate::toene::TASTENTON),
+    ("notify_sound", &crate::toene::HINWEISTON),
+    ("auto_caps", &crate::tastatur::SATZ_GROSS),
+];
 
-/// Einen der Töne umschalten (`i` in [`TOENE`]).
+/// Einen davon umschalten (`i` in [`TOENE`]).
 pub fn ton_umschalten(i: usize) -> bool {
     let (name, wo) = TOENE[i];
     let an = !wo.fetch_xor(true, Ordering::Relaxed);
@@ -747,84 +836,116 @@ pub fn hintergrund() -> Hintergrund {
 }
 
 /// Vorbereitetes Hintergrundbild: JPEG in Bildschirmgrösse (Z113, meist unter
-/// 100 KB: Schreiben in den Flash hält das System auf). Bis 1.3 stand hier
-/// ein Rohbild halber Grösse ([`hintergrund_lesen`]); der Name bleibt, damit
-/// Sicherungen beider Fassungen passen.
+/// 100 KB: Schreiben in den Flash hält das System auf), seit H4 in den
+/// Punkten des Displays. Bis 1.3 stand hier ein Rohbild halber Grösse
+/// ([`hintergrund_roh`]); der Name bleibt, damit Sicherungen beider Fassungen
+/// passen.
 pub const HG_DATEI: &str = "/sys/settings/wallpaper.rgb";
 
-/// Bild füllend auf Bildschirmgrösse bringen und speichern.
+/// H4: Hat [`HG_DATEI`] nicht die Punkte dieses Displays (von früher, anderes
+/// Board) und ist das Original weg, steht hier dasselbe Bild in seinen
+/// Punkten. Die alte Datei bleibt, wie sie ist.
+const HG_PASSEND: &str = "/sys/settings/wallpaper.fit";
+
+/// Bild füllend auf Bildschirmgrösse (`w` × `h` logische Punkte) bringen und
+/// speichern.
 pub fn hintergrund_vorbereiten(b: &kolibri::dekoder::Rgba, w: u32, h: u32) -> bool {
-    let d = kolibri::jpegschreiber::schreiben(w as u16, h as u16, 90, &mut |y, z| crate::shell::fuellend_zeile(b, w, h, y, z));
+    hintergrund_ablegen(&hintergrund_rechnen(b, w, h))
+}
+
+/// Bild füllend auf Bildschirmgrösse als JPEG.
+pub fn hintergrund_rechnen(b: &kolibri::dekoder::Rgba, w: u32, h: u32) -> Vec<u8> {
+    let m = kern::mass::display();
+    let (w, h) = (m.kante(w as i32) as u32, m.kante(h as i32) as u32);
+    kolibri::jpegschreiber::schreiben(w as u16, h as u16, 90, &mut |y, z| crate::shell::fuellend_zeile(b, w, h, y, z))
+}
+
+/// Vorbereitetes Bild (JPEG) speichern.
+pub fn hintergrund_ablegen(d: &[u8]) -> bool {
     let _ = kern::datei::ordner_erstellen(ORDNER);
-    kern::datei::erstellen(HG_DATEI, &d).0 == kern::datei::OK
+    // (reicht der Platz nicht, bleibt das bisherige Bild)
+    let ok = crate::dateimanager::ersetzen(HG_DATEI, d) == kern::datei::OK;
+    if ok {
+        kern::datei::loeschen(HG_PASSEND);
+    }
+    ok
+}
+
+/// Dasselbe Bild in den Punkten dieses Displays daneben legen.
+pub fn hintergrund_passend_ablegen(d: &[u8]) -> bool {
+    crate::dateimanager::ersetzen(HG_PASSEND, d) == kern::datei::OK
+}
+
+/// H4: Hat das vorbereitete Bild `w` × `h` logische Punkte dieses Displays?
+/// Sonst stammt es von früher oder aus der Sicherung eines anderen Boards.
+pub fn hintergrund_passt(w: i32, h: i32) -> bool {
+    passende_datei(w, h).is_some()
+}
+
+fn passende_datei(w: i32, h: i32) -> Option<&'static str> {
+    let m = kern::mass::display();
+    [HG_DATEI, HG_PASSEND].into_iter().find(|pfad| {
+        crate::dateimanager::nachholen(pfad);
+        let mut kopf = [0u8; 1024];
+        let (_, n) = kern::datei::lesen(pfad, 0, &mut kopf);
+        kolibri::dekoder::masse(&kopf[..(n as usize).min(1024)]) == Some((m.kante(w) as u32, m.kante(h) as u32))
+    })
+}
+
+/// Das vorbereitete Bild genau in den Punkten dieses Displays (JPEG).
+pub fn hintergrund_passend(w: i32, h: i32) -> Option<Vec<u8>> {
+    datei_ganz(passende_datei(w, h)?)
 }
 
 /// Das vorbereitete Hintergrundbild als JPEG (`None`: fehlt oder noch das
 /// Rohbild von früher).
 pub fn hintergrund_jpeg() -> Option<Vec<u8>> {
+    crate::dateimanager::nachholen(HG_DATEI);
+    datei_ganz(HG_DATEI).filter(|d| d.starts_with(&[0xFF, 0xD8]))
+}
+
+/// Platz für eine Bilddatei: im eigenen Heap, wenn daneben noch der Dekoder
+/// arbeiten kann, sonst im System-Heap. So reserviert der Schreibtisch nicht
+/// dauernd ein MB für den Augenblick, in dem er sein Bild liest.
+fn datei_platz(n: usize) -> Option<Vec<u8>> {
+    let eigen = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= n + 320 * 1024);
+    let anlegen = || {
+        let mut d = Vec::new();
+        d.try_reserve_exact(n).ok()?;
+        d.resize(n, 0);
+        Some(d)
+    };
+    match eigen {
+        true => anlegen(),
+        false if kern::sys::system_platz_fuer(n, n) => kern::kern_abschnitt(anlegen),
+        false => None,
+    }
+}
+
+fn datei_ganz(pfad: &str) -> Option<Vec<u8>> {
     let mut info = [0u8; 40];
-    if kern::datei::info(HG_DATEI, &mut info) != kern::datei::OK {
+    if kern::datei::info(pfad, &mut info) != kern::datei::OK {
         return None;
     }
     let n = u64::from_le_bytes(info[32..40].try_into().ok()?);
     if n > 1 << 20 {
         return None;
     }
-    let mut d = vec![0u8; n as usize];
-    let (c, gelesen) = kern::datei::lesen(HG_DATEI, 0, &mut d);
-    ((c == kern::datei::OK || c == kern::datei::EOF) && gelesen as usize == d.len() && d.starts_with(&[0xFF, 0xD8])).then_some(d)
+    let mut d = datei_platz(n as usize)?;
+    let (c, gelesen) = kern::datei::lesen(pfad, 0, &mut d);
+    ((c == kern::datei::OK || c == kern::datei::EOF) && gelesen as usize == d.len()).then_some(d)
 }
 
-/// Hintergrundbild in Bildschirmgrösse, RGB565 (wie der Fensterpuffer).
-pub struct Bild565 {
-    pub w: u32,
-    pub h: u32,
-    pub px: Vec<u16>,
-}
-
-/// Vorbereitetes Rohbild (bis 1.3) lesen und auf w×h vergrössern (bilinear,
-/// gleiche Rechnung wie `libimg::skalieren`). M6: direkt in RGB565, ohne
-/// RGBA-Zwischenbilder – vorher hielt `@icon` 800 KB RGBA (mit dem kleinen
-/// RGBA-Bild beim Vergrössern über 1 MB), jetzt 400 KB.
-pub fn hintergrund_lesen(w: u32, h: u32) -> Option<Bild565> {
-    let (bw, bh) = (w / 2, h / 2);
-    let mut d = vec![0u8; 8 + (bw * bh * 2) as usize];
-    let (c, n) = kern::datei::lesen(HG_DATEI, 0, &mut d);
-    if (c != kern::datei::OK && c != kern::datei::EOF) || n as usize != d.len() {
+/// Vorbereitetes Rohbild (bis 1.3): Breite und Höhe, dann RGB565.
+pub fn hintergrund_roh() -> Option<kolibri::dekoder::Rgba> {
+    let d = datei_ganz(HG_DATEI)?;
+    let zahl = |ab: usize| Some(u32::from_le_bytes(d.get(ab..ab + 4)?.try_into().ok()?));
+    let (w, h) = (zahl(0)?, zahl(4)?);
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) * 2 + 8 != d.len() as u64 {
         return None;
     }
-    if u32::from_le_bytes(d[0..4].try_into().ok()?) != bw || u32::from_le_bytes(d[4..8].try_into().ok()?) != bh {
-        return None;
-    }
-    let klein = |x: u32, y: u32| {
-        let i = 8 + 2 * (y * bw + x) as usize;
-        kern::grafik::von565(u16::from_le_bytes([d[i], d[i + 1]]))
-    };
-    let (w, h) = (w.max(1), h.max(1));
-    let mut px = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            if bw < 2 || bh < 2 {
-                px.push(kern::grafik::zu565(klein(x * bw / w, y * bh / h)));
-                continue;
-            }
-            let fx = ((x as f32 + 0.5) * bw as f32 / w as f32 - 0.5).clamp(0.0, (bw - 1) as f32);
-            let fy = ((y as f32 + 0.5) * bh as f32 / h as f32 - 0.5).clamp(0.0, (bh - 1) as f32);
-            let (x0, y0) = (fx as u32, fy as u32);
-            let (x1, y1) = ((x0 + 1).min(bw - 1), (y0 + 1).min(bh - 1));
-            let (ax, ay) = (fx - x0 as f32, fy - y0 as f32);
-            let (a, b, c, e) = (klein(x0, y0), klein(x1, y0), klein(x0, y1), klein(x1, y1));
-            let mut v = 0u32;
-            for s in 0..3 {
-                let k = |q: u32| (q >> (8 * s) & 255) as f32;
-                let o = k(a) * (1.0 - ax) + k(b) * ax;
-                let u = k(c) * (1.0 - ax) + k(e) * ax;
-                v |= ((o * (1.0 - ay) + u * ay).round() as u32 & 255) << (8 * s);
-            }
-            px.push(kern::grafik::zu565(v));
-        }
-    }
-    Some(Bild565 { w, h, px })
+    let px = d[8..].chunks_exact(2).map(|p| kern::grafik::von565(u16::from_le_bytes([p[0], p[1]]))).collect();
+    Some(kolibri::dekoder::Rgba { w, h, px, delay: 0 })
 }
 
 /// Hintergrund setzen, speichern, Desktop neu zeichnen.
@@ -860,9 +981,37 @@ pub fn einrichtung_abschliessen() -> bool {
     speichern("setup", "1")
 }
 
+/// Zeitzone (Kürzel aus `zonen::ZONEN`) speichern.
+pub(crate) fn zone_speichern(kuerzel: &str) -> bool {
+    speichern("timezone", kuerzel)
+}
+
+/// Eine neue Version liegt bereit: Der nächste Start sagt, ob sie läuft.
+pub fn update_merken(version: &str) -> bool {
+    speichern("update", version)
+}
+
+/// Beim Start nach einem Update: „ist installiert“, oder die neue Version kam
+/// nicht hoch und das Gerät ist zur bisherigen zurückgekehrt.
+pub(crate) fn update_melden() {
+    let Some(neu) = lesen("update").filter(|v| !v.trim().is_empty()) else { return };
+    let _ = speichern("update", "");
+    let zahl = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    let jetzt = crate::shell::VERSION;
+    let name = crate::shell::NAME;
+    let (titel, text, zeichen) = if zahl(&neu) == zahl(jetzt) {
+        (format!("{name} {jetzt}"), sprache::t("The update is installed.", "Das Update ist installiert.").to_string(), 'O')
+    } else {
+        (sprache::t("Update did not start", "Update startete nicht").to_string(), format!("{} {jetzt}", sprache::t("The device went back to version", "Das Gerät ist zurück bei Version")), 'W')
+    };
+    let _ = kern::datei::starten("/sys/@notify", &format!("\"{titel}\\n{text}\" -t{zeichen} >einstellungen system"));
+}
+
 /// Uhr stellen (UTC) und die Zeit als Rückfall sichern.
 pub fn uhr_setzen(utc: i64) -> bool {
     kern::zeit::unix_setzen(utc);
+    // (von Hand übersprungen heisst nicht verpasst)
+    crate::uhr::wecker_ab_jetzt();
     uhr_sichern()
 }
 

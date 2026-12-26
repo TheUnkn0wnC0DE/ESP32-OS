@@ -14,9 +14,11 @@ pub mod seitenliste;
 pub mod flash_sperre;
 pub mod doom_board;
 pub mod foto;
+pub mod glas;
 pub mod hw;
 pub mod i2c;
 pub mod jpeg;
+pub mod kacheln;
 pub mod knopfsuche;
 pub mod kern_board;
 pub mod lora;
@@ -33,9 +35,11 @@ pub mod store;
 pub mod stromtest;
 #[cfg(esp32os_testbilder)]
 pub mod testbilder;
+pub mod tls;
 pub mod touch;
 pub mod umzug;
 pub mod update;
+pub mod werkszustand;
 pub mod wlan;
 
 #[cfg(all(feature = "guition", feature = "waveshare-lcd-x"))]
@@ -89,8 +93,14 @@ pub fn read_buttons() -> u8 {
     b
 }
 
-/// Startmeldung: Chip, Takt, Speicher.
+/// Startmeldung: Abbild, Chip, Takt, Speicher.
 pub fn log_chip() {
+    // (die Meldungen von ESP-IDF dazu sind beim Start aus)
+    // SAFETY: Beschreibung des laufenden Abbilds (statisch, nie null), Texte
+    // mit Null am Ende.
+    let (d, text) = unsafe { (&*esp_idf_svc::sys::esp_app_get_description(), |t: &[core::ffi::c_char]| core::ffi::CStr::from_ptr(t.as_ptr()).to_string_lossy().into_owned()) };
+    let [a, b, c, e] = [d.app_elf_sha256[0], d.app_elf_sha256[1], d.app_elf_sha256[2], d.app_elf_sha256[3]];
+    log::info!("Abbild {}, übersetzt {} {}, SHA256 {a:02x}{b:02x}{c:02x}{e:02x}, ESP-IDF {}", text(&d.version), text(&d.date), text(&d.time), text(&d.idf_ver));
     let (rev, cores, mhz, psram_mb) = hw::chip();
     let (int_kb, psram_kb) = hw::free_kb();
     log::info!(
