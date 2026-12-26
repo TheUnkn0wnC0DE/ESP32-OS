@@ -338,6 +338,35 @@ fn eintrag_von(zeile: &str) -> Option<(&str, &str)> {
 
 /// Wert lesen.
 pub fn lesen(datei_pfad: &str, sektion: &str, schluessel: &str) -> Option<String> {
+    let text = laden(datei_pfad)?;
+    wert_lesen(&text, sektion, schluessel)
+}
+
+/// Liest nur die aktuelle Fassung. Vorhandene Sicherungsdateien gelten nicht
+/// als Ersatz, und beschädigte oder unlesbare Fassungen erzeugen einen Fehler.
+pub fn lesen_geprueft(datei_pfad: &str, sektion: &str, schluessel: &str) -> Result<Option<String>, ()> {
+    kern::kern_abschnitt(|| drop(SPERRE.lock()));
+    kern::geschuetzt(|| {
+        let _g = SPERRE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut info = [0u8; 40];
+        match datei::info(datei_pfad, &mut info) {
+            0 => {
+                let text = laden_roh(datei_pfad).and_then(|text| pruefen(&text)).ok_or(())?;
+                return Ok(wert_lesen(&text, sektion, schluessel));
+            }
+            datei::NICHT_GEFUNDEN => {}
+            _ => return Err(()),
+        }
+        for kandidat in [format!("{datei_pfad}.neu"), format!("{datei_pfad}.bak")] {
+            if datei::info(&kandidat, &mut info) != datei::NICHT_GEFUNDEN {
+                return Err(());
+            }
+        }
+        Ok(None)
+    })
+}
+
+fn wert_lesen(text: &str, sektion: &str, schluessel: &str) -> Option<String> {
     let jetzt = kern::sys::zeitzaehler();
     let aus_vorrat = kern::kern_abschnitt(|| {
         let v = VORRAT.lock().unwrap_or_else(|e| e.into_inner());

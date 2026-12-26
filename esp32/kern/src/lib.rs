@@ -30,6 +30,8 @@ mod alloc;
 pub mod datei;
 pub mod dunkel;
 pub mod fat_verlorene;
+#[cfg(feature = "developer")]
+pub mod esphome_ota;
 pub mod fenster;
 pub mod gepackt;
 pub mod glas;

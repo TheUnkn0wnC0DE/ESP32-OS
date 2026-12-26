@@ -39,6 +39,8 @@ pub mod tls;
 pub mod touch;
 pub mod umzug;
 pub mod update;
+#[cfg(feature = "developer")]
+pub mod ota_push;
 pub mod werkszustand;
 pub mod wlan;
 

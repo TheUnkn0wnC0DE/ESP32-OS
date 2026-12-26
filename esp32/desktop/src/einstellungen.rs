@@ -62,6 +62,8 @@ pub const WLAN: u32 = 110;
 pub const WLAN_ZEILEN: usize = 4;
 pub const UPDATE_SUCHEN: u32 = 160;
 pub const UPDATE_INSTALLIEREN: u32 = 161;
+#[cfg(feature = "developer")]
+pub const OTA_PASSWORD: u32 = 163;
 /// Z78: jetzt sichern, zurückholen, automatisch.
 pub const SICHERN: u32 = 165;
 pub const ZURUECKHOLEN: u32 = 166;
@@ -513,6 +515,12 @@ fn aufbau(z: &Zustand) -> Vec<Zeile> {
                     None => (UPDATE_INSTALLIEREN, if frei { Art::Haupt } else { Art::Aus }, text),
                 });
             }
+            #[cfg(feature = "developer")]
+            k.push((OTA_PASSWORD, Art::Normal, match konfig::ota_password() {
+                Ok(Some(_)) => t("OTA password: set", "OTA-Passwort: gesetzt").to_string(),
+                Ok(None) => t("OTA password: off", "OTA-Passwort: aus").to_string(),
+                Err(_) => t("OTA password: error", "OTA-Passwort: Fehler").to_string(),
+            }));
             v.push(Zeile::Knoepfe(k));
             if !geht {
                 v.push(Zeile::Text(t("Updates need Wi-Fi.", "Updates brauchen WLAN.").into()));
@@ -1364,6 +1372,37 @@ fn gespeichert(ok: bool) -> String {
     if ok { String::new() } else { crate::dateimanager::ungespeichert().to_string() }
 }
 
+#[cfg(feature = "developer")]
+fn ota_password_einstellen() -> String {
+    let Some(password) = crate::dateimanager::passwort_dialog(
+        t("OTA password: 16-64 letters/digits; blank disables", "OTA-Passwort: 16-64 Buchstaben/Ziffern; leer schaltet aus"),
+        "",
+    ) else { return String::new() };
+    if password.is_empty() {
+        if !crate::dateimanager::frage(
+            t("Disable OTA", "OTA ausschalten"),
+            t("Disable network firmware uploads?", "Netzwerk-Firmwareupdates ausschalten?"),
+            t("Disable", "Ausschalten"),
+        ) { return String::new() }
+    } else if !konfig::ota_password_valid(&password) {
+        return t("Use 16-64 ASCII letters or digits.", "16-64 ASCII-Buchstaben oder Ziffern eingeben.").to_string();
+    } else {
+        let Some(confirm) = crate::dateimanager::passwort_dialog(t("Repeat OTA password", "OTA-Passwort wiederholen"), "") else {
+            return String::new();
+        };
+        if password != confirm {
+            return t("Passwords do not match.", "Passwoerter stimmen nicht ueberein.").to_string();
+        }
+    }
+    match konfig::ota_password_setzen((!password.is_empty()).then_some(password.as_str())) {
+        Ok(()) => String::new(),
+        Err(error) => {
+            sys::debug_text(&format!("OTA settings: {error}"));
+            t("Could not save OTA password.", "OTA-Passwort nicht gespeichert.").to_string()
+        }
+    }
+}
+
 /// Seite, auf die ein schon offenes Einstellungsfenster springen soll
 /// (Index + 1, ab Bit 8 der Abschnitt; 0 = keine).
 static WUNSCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -1649,6 +1688,8 @@ fn einzeln(z: &mut Zustand, k: &mut Kleinbilder, id: u32, frage: Option<u32>) {
                 z.meldung = t("That did not work. Nothing was deleted.", "Das ging nicht. Es wurde nichts gelöscht.").into();
             }
         }
+        #[cfg(feature = "developer")]
+        OTA_PASSWORD if z.seite == Seite::System => z.meldung = ota_password_einstellen(),
         UPDATE_INSTALLIEREN => {
             if let Some(f) = z.update.clone() {
                 let laden = t("Downloading", "Lade");

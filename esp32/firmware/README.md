@@ -47,3 +47,7 @@ powershell -ExecutionPolicy Bypass -File esp32\firmware\release_paket.ps1 -Versi
 `-ChipRevision rev3_x` is for ESP32-P4 chips with revision v3.x on the two Waveshare boards (`espflash board-info` shows it; the default is v1.x). It builds into its own folder and marks the images, so that a v1.x chip refuses them. On the 5-inch board it has not been tested. Contributed by erni4711.
 
 `-Release` refuses Wi-Fi test credentials and development switches and checks the finished images. Flash layout: `partitions.csv`. Serial tools: `seriell_log.py` (log), `bildschirmfoto.py` (framebuffer screenshots); further helpers are in `werkzeuge/`.
+
+## Developer OTA
+
+Developer builds can enable ESPHome-compatible TCP OTA with `-Developer` in `bauen_flashen.ps1` or `--developer` in `build_flash.sh`. It is not enabled in release builds. The OTA password is stored locally, must be 16-64 ASCII letters/digits, and the network transfer is not encrypted; only use it on a trusted network because an attacker able to redirect traffic could replace firmware after authentication.

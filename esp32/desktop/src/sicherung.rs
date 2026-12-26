@@ -53,7 +53,7 @@ const NOTIZEN: &str = "Notizen";
 pub static PUDDING: std::sync::OnceLock<fn() -> Option<Vec<u8>>> = std::sync::OnceLock::new();
 pub const PUDDING_DATEI: &str = "settings/pudding.partie";
 /// Schlüssel, die am Gerät bleiben (nicht gesichert, nicht überschrieben).
-const LOKAL: [&str; 5] = ["pin", "clock", "setup", "running", "update"];
+const LOKAL: [&str; 4] = ["pin", "clock", "setup", "running", "update", "ota_password"];
 const MAX_DATEI: u64 = 4 << 20;
 const MAX_ZAHL: usize = 500;
 /// Grösste Einstellungsdatei (libini nimmt höchstens 256 KB).
@@ -781,5 +781,18 @@ mod tests {
         let s = "[system]\r\nlock=0\r\n";
         assert_eq!(zusammenfuehren(s, "[system]\npin=00000000\nlock=1\n").as_deref(), Some("[system]\r\npin=00000000\r\nsetup=1\r\nlock=0\r\n"));
         assert_eq!(zusammenfuehren(s, "[system]\npin=000000a1\nlock=1\n").as_deref(), Some("[system]\r\npin=000000a1\r\nlock=1\r\nsetup=1\r\n"));
+    }
+
+    #[test]
+    fn ota_passwort_bleibt_lokal() {
+        let sicherung = "[system]\nOTA_PASSWORD=alt\nvolume=3\n";
+        assert_eq!(
+            zusammenfuehren(sicherung, "[system]\nota_password=neu\n").as_deref(),
+            Some("[system]\r\nota_password=neu\r\nsetup=1\r\nvolume=3\r\n")
+        );
+        assert_eq!(
+            zusammenfuehren(sicherung, "[system]\n").as_deref(),
+            Some("[system]\r\nsetup=1\r\nvolume=3\r\n")
+        );
     }
 }

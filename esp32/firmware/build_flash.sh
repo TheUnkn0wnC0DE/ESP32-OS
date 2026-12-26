@@ -19,12 +19,13 @@
 # Python 3 with Pillow, perl.
 set -euo pipefail
 
-port="" board="" release=""
+port="" board="" release="" developer=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --board) board="${2:?--board needs guition or waveshare}"; shift 2 ;;
         --release) release="${2:?--release needs a version}"; shift 2 ;;
         --port) port="${2:?--port needs a device}"; shift 2 ;;
+        --developer) developer=1; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -52,6 +53,7 @@ target="target/$board"
 remap=()
 if [ -n "$release" ]; then
     [ "$board" = guition ] || { echo "--release is for guition (Waveshare: release_paket.ps1)" >&2; exit 2; }
+    [ -z "$developer" ] || { echo "--release cannot include --developer" >&2; exit 2; }
     [ -z "$port" ] || { echo "--release does not flash; leave out --port" >&2; exit 2; }
     built="$(sed -n 's/.*pub const VERSION: &str = "\([^"]*\)".*/\1/p' ../desktop/src/shell.rs)"
     case "$built" in
@@ -86,6 +88,7 @@ for program in esp32os:"" doomapp:doom quakeapp:quake; do
     name="${program%%:*}" feature="${program#*:}"
     slot="$name"; [ "$name" != esp32os ] || slot=esp32os_a
     features="$board_feature${board_feature:+${feature:+,}}$feature"
+    [ -z "$developer" ] || features="${features:+$features,}developer"
     CARGO_TARGET_DIR="$target" cargo build --release --bin pudding-p4 ${remap[@]+"${remap[@]}"} ${features:+--features "$features"}
     cp "$target/riscv32imafc-esp-espidf/release/pudding-p4" "$target/abbilder/$name.elf"
     # with the partition table espflash refuses an image that does not fit

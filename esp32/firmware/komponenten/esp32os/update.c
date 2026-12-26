@@ -449,6 +449,99 @@ int esp32os_bild_vorhanden(const char *label) {
     return b == 0xE9 ? 1 : 0;
 }
 
+// ---- Entwickler-OTA (ESPHome/TCP). Schreib-Task, OTA-Sperre und Prüfung
+// werden mit den normalen WLAN-Updates geteilt. Das Abbild landet immer in
+// dem zum laufenden ESP32-OS-Platz inaktiven OS-Platz.
+typedef struct {
+    const esp_partition_t *p;
+    esp_ota_handle_t ota;
+} push_sitzung_t;
+
+static void ota_push_aufraeumen(void) {
+    ota_auftrag_t stopp = { .befehl = OTA_STOPP };
+    ota_ausfuehren(&stopp);
+    ota_freigeben();
+}
+
+void *esp32os_ota_push_begin(size_t size) {
+    if (!ota_sperren(portMAX_DELAY)) return NULL;
+    const esp_partition_t *lauf = esp_ota_get_running_partition();
+    const char *ziel = lauf && strcmp(lauf->label, "esp32os_b") == 0
+        ? "esp32os_a" : "esp32os_b";
+    const esp_partition_t *p = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, ziel);
+    if (!p || p == lauf || size == 0 || size > p->size) {
+        ota_freigeben();
+        return NULL;
+    }
+    if (ota_schreiber_starten() != 0) {
+        ota_freigeben();
+        return NULL;
+    }
+    ota_auftrag_t a = {
+        .befehl = OTA_ANFANG,
+        .p = p,
+        .n = size,
+        .startplatz = 1,
+    };
+    esp_err_t r = ota_ausfuehren(&a);
+    if (r != ESP_OK) {
+        ota_push_aufraeumen();
+        return NULL;
+    }
+    push_sitzung_t *s = heap_caps_malloc(sizeof *s, MALLOC_CAP_8BIT);
+    if (!s) {
+        ota_auftrag_t abbruch = { .befehl = OTA_ABBRUCH, .ota = a.ota };
+        ota_ausfuehren(&abbruch);
+        ota_push_aufraeumen();
+        return NULL;
+    }
+    s->p = p;
+    s->ota = a.ota;
+    return s;
+}
+
+int esp32os_ota_push_write(void *griff, const void *daten, size_t size) {
+    push_sitzung_t *s = griff;
+    if (!s || !daten || size == 0) return -1;
+    ota_auftrag_t a = {
+        .befehl = OTA_SCHREIBEN,
+        .p = s->p,
+        .daten = daten,
+        .n = size,
+        .ota = s->ota,
+    };
+    return ota_ausfuehren(&a) == ESP_OK ? 0 : -1;
+}
+
+int esp32os_ota_push_finish(void *griff) {
+    push_sitzung_t *s = griff;
+    if (!s) return -1;
+    ota_auftrag_t a = {
+        .befehl = OTA_ENDE,
+        .p = s->p,
+        .ota = s->ota,
+        .startplatz = 1,
+    };
+    esp_err_t r = ota_ausfuehren(&a);
+    free(s);
+    ota_push_aufraeumen();
+    return r == ESP_OK ? 0 : (int)r;
+}
+
+void esp32os_ota_push_abort(void *griff) {
+    push_sitzung_t *s = griff;
+    if (!s) return;
+    ota_auftrag_t a = {
+        .befehl = OTA_ABBRUCH,
+        .p = s->p,
+        .ota = s->ota,
+    };
+    ota_ausfuehren(&a);
+    free(s);
+    ota_push_aufraeumen();
+}
+
 // ---- Startplatz abfragen: esp_ota_get_boot_partition liest otadata über
 // mmap (Cache wird gesperrt) – nur mit internem Stapel erlaubt. Für Aufrufer
 // mit PSRAM-Stapel (Programme, Update-Faden) in einem kurzlebigen Task.

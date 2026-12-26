@@ -103,6 +103,7 @@ fn sichern_und_zurueckholen() {
     assert!(konfig::wol_setzen("PC=00:11:22:33:44:55"));
     assert!(konfig::pin_setzen(Some("2468")));
     let pin = konfig_zeile(&intern, "pin").expect("PIN gespeichert");
+    assert!(kolibri::libini::schreiben(konfig::DATEI, "system", "ota_password", "TestOnly12345678"));
     let spiel: Vec<u8> = (0..85_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
     std::fs::write(intern.join("settings/termine.txt"), "2026-12-24;18:00;60;Essen\n").unwrap();
     std::fs::write(intern.join("netsurf/Lesezeichen"), "Seite\thttp://example.org/\n").unwrap();
@@ -148,7 +149,7 @@ fn sichern_und_zurueckholen() {
     for einmal in [&b"Essen"[..], b"halbes Sudoku", b"Pudding, Stufe 7"] {
         assert_eq!(d.windows(einmal.len()).filter(|w| *w == einmal).count(), 1, "{:?} genau einmal", String::from_utf8_lossy(einmal));
     }
-    for geheim in [&b"pin="[..], b"geheim", b"Verlauf", b"PACK"] {
+    for geheim in [&b"pin="[..], b"geheim", b"ota_password=", b"Verlauf", b"PACK"] {
         assert!(!enthaelt(geheim), "{:?} gehört nicht in die Sicherung", String::from_utf8_lossy(geheim));
     }
     assert!(!karte.join("ESP32-OS/Sicherung/einstellungen.esb.neu").exists());
@@ -186,6 +187,7 @@ fn sichern_und_zurueckholen() {
     bis(|| NEUSTARTS.load(Relaxed) == 1, "Neustart");
     zurueck("Einstellungen");
     assert_eq!(konfig_zeile(&intern, "pin").as_deref(), Some(pin.as_str()), "PIN bleibt");
+    assert_eq!(konfig_zeile(&intern, "ota_password").as_deref(), Some("ota_password=TestOnly12345678"), "OTA-Passwort bleibt");
     // andere PIN am Gerät: die Sicherung setzt sie nicht zurück
     assert!(konfig::pin_setzen(Some("99999")));
     let pin2 = konfig_zeile(&intern, "pin").unwrap();
