@@ -35,7 +35,7 @@ fn prog() {
     }
 }
 
-static P: &[ProgrammEintrag] = &[ProgrammEintrag { name: "dirty", heap_kb: 256, stapel_kb: 128, start: prog }];
+static P: &[ProgrammEintrag] = &[ProgrammEintrag { name: "dirty", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: prog }];
 
 fn vergleiche(schirm: &mut Schirm) -> i64 {
     // zwei Runden, damit beide Puffer aktuell sind

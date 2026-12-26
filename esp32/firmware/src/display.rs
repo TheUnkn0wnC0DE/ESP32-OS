@@ -2,13 +2,13 @@
 //! [`crate::board`].
 //!
 //! Der DSI-Controller liest das Bild selbstständig aus einem Bildspeicher im
-//! PSRAM (bei den Waveshare-Zeitwerten rechnerisch 55-mal pro Sekunde; der
+//! PSRAM (Waveshare 66-mal, Guition 60-mal pro Sekunde; der
 //! Zähler [`refreshes`] misst den echten Wert). Drei Bildspeicher im Wechsel:
 //!
 //! * [`Display::acquire`] liefert den ältesten, sobald das Display ihn nicht
 //!   mehr ausliest – dorthin schreibt der PPA das neue Bild (streifenweise).
 //! * [`Display::present`] schaltet um; wirksam wird das mit dem nächsten
-//!   Bildanfang (VSync) – kein Zerreißen. Damit ist die Bildrate auch auf die
+//!   Bildanfang (VSync) – kein Zerreissen. Damit ist die Bildrate auch auf die
 //!   Bildwiederholrate des Panels begrenzt.
 
 use crate::board::*;
@@ -23,6 +23,14 @@ pub const FB_BYTES: usize = LCD_W * LCD_H * 2;
 
 /// Fertig ausgelesene Bilder seit dem Start (Interrupt „refresh done“).
 static REFRESHES: AtomicU32 = AtomicU32::new(0);
+/// Zeit des letzten Bildwechsels (µs, die unteren 32 Bit).
+static BILD_UM: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(not(feature = "waveshare-lcd-x"))]
+unsafe extern "C" {
+    /// Quelle des Pixeltakts: 480 MHz / Teiler (komponenten/esp32os/dsi_takt.c).
+    fn esp32os_dsi_takt(teiler: u32) -> u32;
+}
 
 /// Zähler der Bildwechsel des Panels (zum Messen der Wiederholrate).
 pub fn refreshes() -> u32 {
@@ -37,6 +45,8 @@ unsafe extern "C" fn on_refresh_done(
     _edata: *mut sys::esp_lcd_dpi_panel_event_data_t,
     _ctx: *mut c_void,
 ) -> bool {
+    // SAFETY: liest nur die Uhr, auch aus einem Interrupt.
+    BILD_UM.store(unsafe { sys::esp_timer_get_time() } as u32, Ordering::Relaxed);
     REFRESHES.fetch_add(1, Ordering::Release);
     // Wartende Task sofort wecken (statt 1-ms-Abfrage).
     let t = WARTET.swap(core::ptr::null_mut(), Ordering::AcqRel);
@@ -62,6 +72,34 @@ fn warte_auf_bildwechsel(fertig: impl Fn() -> bool) {
             }
             sys::ulTaskGenericNotifyTake(0, 1, 2);
         }
+    }
+}
+
+/// Die Bildspeicher der Anzeige; sie liegen fest, sobald es `panel` gibt.
+fn bildspeicher(panel: sys::esp_lcd_panel_handle_t) -> Result<[*mut u16; FB_COUNT], EspError> {
+    let mut fb: [*mut c_void; FB_COUNT] = [core::ptr::null_mut(); FB_COUNT];
+    // SAFETY: gültiges Panel mit FB_COUNT Bildspeichern, je ein Platz dafür.
+    esp!(unsafe {
+        sys::esp_lcd_dpi_panel_get_frame_buffer(
+            panel,
+            FB_COUNT as u32,
+            &mut fb[0] as *mut *mut c_void,
+            &mut fb[1] as *mut *mut c_void,
+            &mut fb[2] as *mut *mut c_void,
+        )
+    })?;
+    Ok(fb.map(|p| p.cast()))
+}
+
+/// Bildspeicher mit einer Farbe füllen, bis in den PSRAM.
+///
+/// # Safety
+/// `p` ist einer aus [`bildspeicher`], und niemand sonst schreibt darin.
+unsafe fn fuellen(p: *mut u16, farbe: u16) -> Result<(), EspError> {
+    // SAFETY: siehe oben; so gross ist jeder.
+    unsafe {
+        core::slice::from_raw_parts_mut(p, LCD_W * LCD_H).fill(farbe);
+        esp!(sys::esp_cache_msync(p.cast(), FB_BYTES, crate::hw::CACHE_MSYNC_DIR_C2M as _))
     }
 }
 
@@ -125,6 +163,9 @@ impl Display {
                 dpi.virtual_channel = 0;
                 dpi.dpi_clk_src = sys::soc_periph_mipi_dsi_dpi_clk_src_t_MIPI_DSI_DPI_CLK_SRC_DEFAULT;
                 dpi.dpi_clock_freq_mhz = DPI_CLOCK_MHZ as _;
+                if let Some(t) = DPI_PLL_TEILER {
+                    esp32os_dsi_takt(t);
+                }
                 dpi.pixel_format = sys::lcd_color_rgb_pixel_format_t_LCD_COLOR_PIXEL_FORMAT_RGB565;
                 dpi.num_fbs = FB_COUNT as u8;
                 dpi.video_timing.h_size = LCD_W as u32;
@@ -138,27 +179,27 @@ impl Display {
 
                 // 4) Panel driver (sends the init sequence).
                 let panel = create_panel(bus, io, &dpi)?;
+                // Dabei wartet er fast nur (0,3 s): solange füllt der andere
+                // Kern die Bildspeicher (5,5 MB, danach wären es 0,1 s mehr).
+                // Gelesen werden sie erst ab `init`, das Licht ist noch aus.
+                let adressen = bildspeicher(panel)?.map(|p| p as usize);
+                let fuellt = crate::hw::spawn_pinned(c"fuellen", 1, 3, 4096, move || {
+                    let t0 = crate::hw::now_us();
+                    adressen.iter().try_for_each(|&p| fuellen(p as *mut u16, fill)).expect("Bildspeicher");
+                    log::info!("Panel: Bildspeicher gefüllt in {} ms", (crate::hw::now_us() - t0) / 1000);
+                });
                 esp!(sys::esp_lcd_panel_reset(panel))?;
                 esp!(sys::esp_lcd_panel_init(panel))?;
                 // Nicht jeder Treiber kennt An/Aus – ein Fehler hier ist egal.
                 let _ = sys::esp_lcd_panel_disp_on_off(panel, true);
+                fuellt.join().expect("Bildspeicher");
                 (panel, io)
             };
 
-            // 5) Bildspeicher holen und mit der Hintergrundfarbe füllen.
-            let mut fb: [*mut c_void; FB_COUNT] = [core::ptr::null_mut(); FB_COUNT];
-            esp!(sys::esp_lcd_dpi_panel_get_frame_buffer(
-                panel,
-                FB_COUNT as u32,
-                &mut fb[0] as *mut *mut c_void,
-                &mut fb[1] as *mut *mut c_void,
-                &mut fb[2] as *mut *mut c_void,
-            ))?;
-            let fbs = fb.map(|p| p as *mut u16);
-            for &p in &fbs {
-                core::slice::from_raw_parts_mut(p, LCD_W * LCD_H).fill(fill);
-                esp!(sys::esp_cache_msync(p.cast(), FB_BYTES, crate::hw::CACHE_MSYNC_DIR_C2M as _))?;
-            }
+            // 5) Bildspeicher mit der Hintergrundfarbe
+            let fbs = bildspeicher(panel)?;
+            #[cfg(feature = "waveshare-lcd-x")]
+            fbs.iter().try_for_each(|&p| fuellen(p, fill))?;
             // ESP-IDF 5.5: `on_refresh_done` ist veraltet und teilt sich eine
             // Union mit dem Nachfolger `on_frame_buf_complete` (gleiche
             // Bedeutung: Bildspeicher wird nicht mehr gelesen).
@@ -179,6 +220,17 @@ impl Display {
                 d
             };
             Ok(d)
+        }
+    }
+
+    /// Register des Panels lesen (DCS), z. B. 0x05 Fehlerzähler der
+    /// DSI-Strecke, 0x0A Betriebszustand, 0x45 aktuelle Zeile.
+    pub fn lesen<const N: usize>(&self, cmd: i32) -> Result<[u8; N], i32> {
+        let mut b = [0u8; N];
+        // SAFETY: gültiger DBI-Kanal aus `new`; der Puffer hat N Byte.
+        match unsafe { sys::esp_lcd_panel_io_rx_param(self.io, cmd, b.as_mut_ptr().cast(), N) } {
+            0 => Ok(b),
+            e => Err(e),
         }
     }
 
@@ -205,7 +257,7 @@ impl Display {
         Ok(())
     }
 
-    /// Helligkeit 1..=10 (quadratisch, damit die Stufen gleichmäßig wirken).
+    /// Helligkeit 1..=10 (quadratisch, damit die Stufen gleichmässig wirken).
     /// Helligkeit 1..=10; 0 = Hintergrundlicht aus (Bildschirmschoner).
     pub fn set_brightness(&mut self, level: u8) {
         let level = level.min(10);
@@ -253,17 +305,68 @@ impl Display {
         self.fbs[self.target]
     }
 
+    /// Wartet, bis das vorige Bild `n` Bildwechsel lang dran war; liefert die
+    /// Wartezeit in µs. Auch bei `n` = 1: Früher umzuschalten hiesse, dass
+    /// manche Bilder nie zu sehen sind – die Bewegung springt dann, und das
+    /// Spiel rechnet mehr Bilder, als das Display zeigt.
+    pub fn abwarten(&self, n: u32) -> u32 {
+        let t0 = crate::hw::now_us();
+        let last = self.last_switch;
+        warte_auf_bildwechsel(|| refreshes().wrapping_sub(last) >= n.max(1));
+        (crate::hw::now_us() - t0) as u32
+    }
+
     /// Zeigt den mit [`Display::acquire`] geholten Bildspeicher ab dem
-    /// nächsten Bildanfang an. Liefert den Bildwechsel-Zähler, ab dem er zu
-    /// sehen ist (für gleichmäßigen Spieltakt, siehe `FramePacer`).
-    /// Wie [`Display::present`], aber frühestens `n` Bildwechsel nach dem
-    /// vorigen Bild (gleichmäßig halbe Bildrate bei `n` = 2).
+    /// nächsten Bildanfang an, aber frühestens `n` Bildwechsel nach dem
+    /// vorigen Bild. Liefert den Bildwechsel-Zähler, ab dem er zu sehen ist
+    /// (für gleichmässigen Spieltakt, siehe `FramePacer`).
     pub fn present_nach(&mut self, n: u32) -> u32 {
-        if n > 1 {
-            let last = self.last_switch;
-            warte_auf_bildwechsel(|| refreshes().wrapping_sub(last) >= n);
-        }
+        self.abwarten(n);
         self.present()
+    }
+
+    /// H5: Wartet, bis ein Bildspeicher frei ist, und liefert seine Nummer
+    /// und den Zeiger. `gleich`: erst, wenn das vorige Bild zu sehen ist –
+    /// so beginnt die Arbeit kurz nach dem Bildwechsel, mit der neuesten
+    /// Berührung, und das Bild ist beim nächsten Wechsel zu sehen. Sonst
+    /// schon vorher (dritter Bildspeicher, wenn die Arbeit länger dauert).
+    pub fn frei(&mut self, gleich: bool) -> (usize, *mut u16) {
+        let ab = if gleich { self.last_switch } else { self.prev_switch };
+        warte_auf_bildwechsel(|| refreshes().wrapping_sub(ab) != 0);
+        self.target = (self.shown + 1) % FB_COUNT;
+        (self.target, self.fbs[self.target])
+    }
+
+    /// H5: Um wie viele µs ein Bild, das jetzt beginnt, dem Takt voraus ist:
+    /// Wartet das vorige noch auf seinen Bildwechsel, ist es erst einen
+    /// später dran.
+    pub fn voraus(&self, periode_us: u32) -> u32 {
+        if refreshes() != self.last_switch {
+            return 0;
+        }
+        periode_us.saturating_sub((crate::hw::now_us() as u32).wrapping_sub(BILD_UM.load(Ordering::Relaxed)))
+    }
+
+    /// H5: Den Bildspeicher aus [`Display::frei`] zeigen. Die 2D-DMA hat ihn
+    /// geschrieben, im Cache steht nichts davon: Eine Zeile Abgleich genügt
+    /// zum Umschalten (das ganze Bild kostete bis zu 1 ms).
+    pub fn zeigen(&mut self) -> u32 {
+        let last = self.last_switch;
+        // das vorige Bild kommt auf jeden Fall dran
+        warte_auf_bildwechsel(|| refreshes().wrapping_sub(last) != 0);
+        self.umschalten(1)
+    }
+
+    /// Bis zum nächsten Bildwechsel warten.
+    pub fn bildwechsel_abwarten(&self) {
+        let ab = refreshes();
+        warte_auf_bildwechsel(|| refreshes() != ab);
+    }
+
+    /// H5: Ist das letzte Bild zu sehen und nichts unterwegs? Dann der
+    /// gezeigte Bildspeicher und die beiden freien, der nächste zuerst.
+    pub fn ruhig(&self) -> Option<[(usize, *mut u16); FB_COUNT]> {
+        (refreshes().wrapping_sub(self.last_switch) != 0).then(|| core::array::from_fn(|i| (self.shown + i) % FB_COUNT).map(|i| (i, self.fbs[i])))
     }
 
     /// Der gerade angezeigte Bildspeicher (für Bildschirmfotos).
@@ -271,7 +374,22 @@ impl Display {
         self.fbs[self.shown]
     }
 
+    /// … und seine Nummer.
+    pub fn gezeigt_nr(&self) -> usize {
+        self.shown
+    }
+
     pub fn present(&mut self) -> u32 {
+        self.umschalten(LCD_H as i32)
+    }
+
+    /// Dasselbe, wenn im Cache nichts mehr von diesem Bild steht: Eine Zeile
+    /// Abgleich genügt wie bei [`Display::zeigen`].
+    pub fn present_sauber(&mut self) -> u32 {
+        self.umschalten(1)
+    }
+
+    fn umschalten(&mut self, zeilen: i32) -> u32 {
         // SAFETY: Der Zeiger ist ein Bildspeicher des Treibers → er schaltet
         // nur um (kein Kopieren, nur Cache-Abgleich).
         unsafe {
@@ -280,7 +398,7 @@ impl Display {
                 0,
                 0,
                 LCD_W as i32,
-                LCD_H as i32,
+                zeilen,
                 self.fbs[self.target] as *const c_void,
             );
         }
