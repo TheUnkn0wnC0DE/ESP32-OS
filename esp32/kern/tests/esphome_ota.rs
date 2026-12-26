@@ -1,4 +1,4 @@
-#![cfg(feature = "esphome-ota")]
+#![cfg(feature = "developer")]
 
 use kern::esphome_ota::{self, UpdateSink};
 use md5::{Digest, Md5};

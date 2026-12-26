@@ -33,7 +33,7 @@ const EINZELN: [&str; 4] = ["settings/termine.txt", "settings/wallpaper.rgb", "n
 /// Ordner mit Spielständen und die erlaubten Endungen (leer = alle).
 const ORDNER_MIT: [(&str, &[&str]); 2] = [("doom/saves", &[]), ("quake/id1", &["sav", "cfg"])];
 /// Schlüssel, die am Gerät bleiben (nicht gesichert, nicht überschrieben).
-const LOKAL: [&str; 3] = ["pin", "clock", "setup"];
+const LOKAL: [&str; 4] = ["pin", "clock", "setup", "ota_password"];
 const MAX_DATEI: u64 = 4 << 20;
 const MAX_ZAHL: usize = 200;
 /// Grösste Einstellungsdatei (libini nimmt höchstens 256 KB).
@@ -714,5 +714,18 @@ mod tests {
         let s = "[system]\r\nlock=0\r\n";
         assert_eq!(zusammenfuehren(s, "[system]\npin=00000000\nlock=1\n").as_deref(), Some("[system]\r\npin=00000000\r\nsetup=1\r\nlock=0\r\n"));
         assert_eq!(zusammenfuehren(s, "[system]\npin=000000a1\nlock=1\n").as_deref(), Some("[system]\r\npin=000000a1\r\nlock=1\r\nsetup=1\r\n"));
+    }
+
+    #[test]
+    fn ota_passwort_bleibt_lokal() {
+        let sicherung = "[system]\nOTA_PASSWORD=alt\nvolume=3\n";
+        assert_eq!(
+            zusammenfuehren(sicherung, "[system]\nota_password=neu\n").as_deref(),
+            Some("[system]\r\nota_password=neu\r\nsetup=1\r\nvolume=3\r\n")
+        );
+        assert_eq!(
+            zusammenfuehren(sicherung, "[system]\n").as_deref(),
+            Some("[system]\r\nsetup=1\r\nvolume=3\r\n")
+        );
     }
 }

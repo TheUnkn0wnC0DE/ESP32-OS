@@ -1,4 +1,4 @@
-#![cfg(feature = "esphome-ota")]
+#![cfg(feature = "developer")]
 
 use desktop::konfig;
 use kern::KernAlloc;

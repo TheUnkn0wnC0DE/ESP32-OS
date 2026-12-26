@@ -55,6 +55,8 @@ param(
     [switch]$NurBauen,
     [string]$Daten = '',
     [switch]$Wlan,
+    # Nur Entwickler-Build: OTA und andere Entwicklerwerkzeuge.
+    [switch]$Developer,
     # Release-Firmware: ohne WLAN-Zugangsdaten, mit Prüfung (siehe Kopf)
     [switch]$Release,
     # Board nach dem Aufspielen nicht starten (erster Start erst beim
@@ -69,6 +71,7 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 # Release (O8): nie mit WLAN-Zugangsdaten (Prüfungen 1 und 2, siehe Kopf)
 if ($Release) {
+    if ($Developer) { throw 'Release: -Developer ist verboten (Release-Firmware ohne Entwicklerfunktionen)' }
     if ($Wlan) { throw 'Release: -Wlan ist verboten (Release-Firmware ohne WLAN-Zugangsdaten)' }
     $gesetzt = @()
     foreach ($ziel in 'Process', 'User', 'Machine') {
@@ -212,6 +215,9 @@ if ($Board -eq 'guition') {
     foreach ($p in $programme) { $p.Merkmal = (@('guition') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
 } elseif ($Board -eq 'waveshare-lcd-x') {
     foreach ($p in $programme) { $p.Merkmal = (@('waveshare-lcd-x') + @($p.Merkmal | Where-Object { $_ })) -join ',' }
+}
+if ($Developer) {
+    foreach ($p in $programme) { $p.Merkmal = (@($p.Merkmal, 'developer') | Where-Object { $_ }) -join ',' }
 }
 if ($Nur -eq 'factory') { $Nur = 'esp32os' }
 if ($Bin -ne 'pudding-p4') { $programme = @($programme[0]) }

@@ -57,7 +57,7 @@ default = []
 # sdkconfig.defaults.guition and partitions_guition.csv (build_flash.sh).
 guition = ["desktop/guition"]
 waveshare-lcd-x = ["desktop/waveshare-lcd-x"]
-esphome-ota = ["desktop/esphome-ota", "kern/esphome-ota"]
+developer = ["desktop/developer", "kern/developer"]
 
 [build-dependencies]
 embuild = "0.33"

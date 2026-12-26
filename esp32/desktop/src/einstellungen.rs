@@ -56,7 +56,7 @@ pub const WLAN: u32 = 110;
 pub const WLAN_ZEILEN: usize = 4;
 pub const UPDATE_SUCHEN: u32 = 160;
 pub const UPDATE_INSTALLIEREN: u32 = 161;
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub const OTA_PASSWORD: u32 = 163;
 /// Z78: jetzt sichern, zurückholen, automatisch.
 pub const SICHERN: u32 = 165;
@@ -410,7 +410,7 @@ fn aufbau(z: &Zustand) -> Vec<Zeile> {
             if let Some(f) = &z.update {
                 k.push((UPDATE_INSTALLIEREN, Art::Haupt, format!("{} {}", t("Install", "Installieren:"), f.version)));
             }
-            #[cfg(feature = "esphome-ota")]
+            #[cfg(feature = "developer")]
             k.push((OTA_PASSWORD, Art::Normal, match konfig::ota_password() {
                 Ok(Some(_)) => t("OTA password: set", "OTA-Passwort: gesetzt").to_string(),
                 Ok(None) => t("OTA password: off", "OTA-Passwort: aus").to_string(),
@@ -1099,7 +1099,7 @@ fn gespeichert(ok: bool) -> String {
     if ok { String::new() } else { t("Could not save the setting", "Einstellung nicht gespeichert").to_string() }
 }
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 fn ota_password_einstellen() -> String {
     let Some(password) = crate::dateimanager::passwort_dialog(
         t("OTA password: 16-64 letters/digits; blank disables", "OTA-Passwort: 16-64 Buchstaben/Ziffern; leer schaltet aus"),
@@ -1323,7 +1323,7 @@ fn einzeln(z: &mut Zustand, k: &mut Kleinbilder, id: u32, frage: bool) {
             };
             sys::debug_text(&format!("Update: {}\n", z.update_text));
         }
-        #[cfg(feature = "esphome-ota")]
+        #[cfg(feature = "developer")]
         OTA_PASSWORD if z.seite == Seite::System => z.meldung = ota_password_einstellen(),
         UPDATE_INSTALLIEREN => {
             if let Some(f) = z.update.clone() {

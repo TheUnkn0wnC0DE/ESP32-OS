@@ -470,7 +470,7 @@ fn main() {
         // M2: Desktop – Bildstreifen der Anzeige in den PSRAM
         hw::PIXEL_INTERN.store(false, core::sync::atomic::Ordering::Relaxed);
         pudding_fw::wlan::im_hintergrund_starten();
-        #[cfg(feature = "esphome-ota")]
+        #[cfg(feature = "developer")]
         pudding_fw::ota_push::start();
         // M1: Speicherwacht (Log alle 30 s, Stand für die Absturzmeldung)
         pudding_fw::speicherwacht::starten();

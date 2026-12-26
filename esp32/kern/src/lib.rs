@@ -24,20 +24,17 @@ mod alloc;
 pub mod datei;
 pub mod dunkel;
 pub mod fat_verlorene;
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub mod esphome_ota;
 pub mod fenster;
 pub mod glas;
 pub mod glatt;
 pub mod grafik;
 pub(crate) mod pinsel;
-pub mod bitmap_font;
 pub mod heap;
 pub mod journal;
 pub mod netz;
 mod packen;
-pub mod native;
-pub mod native_image;
 mod plattform;
 pub mod prozess;
 pub mod schrift;

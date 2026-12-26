@@ -158,6 +158,7 @@ fn serve(ip: [u8; 4]) -> io::Result<()> {
                 match result {
                     Ok(()) | Err(esphome_ota::Error::CommittedResponseLost(_)) => {
                         log::info!("OTA push: image verified and boot slot selected; restarting");
+                        crate::slots::update_vormerken();
                         std::thread::sleep(Duration::from_secs(2));
                         // SAFETY: a verified update has selected the inactive OS slot.
                         unsafe { esp_idf_svc::sys::esp_restart() };

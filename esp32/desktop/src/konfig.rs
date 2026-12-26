@@ -437,15 +437,15 @@ fn speichern(schluessel: &str, wert: &str) -> bool {
     })
 }
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 static OTA_PASSWORD: Mutex<Option<Option<String>>> = Mutex::new(None);
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub fn ota_password_valid(password: &str) -> bool {
     (16..=64).contains(&password.len()) && password.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub fn ota_password() -> Result<Option<String>, &'static str> {
     crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
     kern::geschuetzt(|| {
@@ -463,7 +463,7 @@ pub fn ota_password() -> Result<Option<String>, &'static str> {
     })
 }
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub fn ota_password_setzen(password: Option<&str>) -> Result<(), &'static str> {
     if password.is_some_and(|value| !ota_password_valid(value)) {
         return Err("OTA password must be 16-64 ASCII letters or digits");
@@ -480,7 +480,7 @@ pub fn ota_password_setzen(password: Option<&str>) -> Result<(), &'static str> {
     })
 }
 
-#[cfg(feature = "esphome-ota")]
+#[cfg(feature = "developer")]
 pub fn ota_password_ausfuehren<R>(password: &str, action: impl FnOnce() -> R) -> Option<R> {
     crate::shell::sperre_vorbereiten(&OTA_PASSWORD);
     kern::geschuetzt(|| {
