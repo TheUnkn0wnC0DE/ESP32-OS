@@ -415,7 +415,9 @@ int ns_probe_lauf(const char *url, int breite, int hoehe, int ms, int js, int m,
 {
 	static bool angemeldet;
 	char wtext[16], htext[16], jstext[32];
-	char *argv[] = { "netsurf", jstext, "-f", "probe", "-w", wtext, "-h", htext, "-b", m == 4 ? "32" : "16", (char *)url, NULL };
+	/* NS_LOG=1: ausführliches Protokoll von NetSurf (stderr) */
+	const int v = getenv("NS_LOG") != NULL;
+	char *argv[] = { "netsurf", "-v", jstext, "-f", "probe", "-w", wtext, "-h", htext, "-b", m == 4 ? "32" : "16", (char *)url, NULL };
 	int r;
 	mass = m;
 	snprintf(jstext, sizeof jstext, "--enable_javascript=%d", js ? 1 : 0);
@@ -432,7 +434,9 @@ int ns_probe_lauf(const char *url, int breite, int hoehe, int ms, int js, int m,
 	ns_transport_probe_beginnt();
 	ende_ms = start_ms + ms;
 	skript_lesen();
-	r = netsurf_fb_main(11, argv);
+	if (!v)
+		argv[1] = argv[0];
+	r = netsurf_fb_main(11 + v, argv + !v);
 	*aus = bild;
 	*b = bild_b;
 	*h = bild_h;

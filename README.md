@@ -82,7 +82,7 @@ The web flasher works too. Leave *Erase device* unticked: ticking it deletes eve
 <details>
 <summary>Doom and Quake, and Guition boards with version 1.0.x</summary>
 
-- **Doom and Quake** are separate programs and not part of the update over Wi-Fi. For their new version, open the *App store*, tap the bin next to the game, then *Remove* and then *Install* (in the style KolibriOS and up to version 1.3: *Remove* twice, then *Install*). Your saved games stay. The web flasher updates them along with everything else.
+- **Doom and Quake** are separate programs and not part of the update over Wi-Fi. If the *App store* shows *New version available* at a game, tap *Update* there (in the style KolibriOS and up to version 1.3: *Remove* twice, then *Install*). Your saved games stay. The web flasher updates them along with everything else.
 - **Guition with 1.0.x:** update once with the web flasher. The memory layout changed in 1.1, so the settings are lost this one time.
 
 </details>

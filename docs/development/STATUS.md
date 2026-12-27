@@ -488,6 +488,29 @@ gepflegt (eigener Anfangscommit, siehe CLAUDE.md).
 - **Mehr Platz im Image** (K239): eingebaute Schriften und Bilder dichter gepackt, nichts gestrichen.
 - **Browser am Board nachgemessen** (K217, K221, K222, K229, K232, K234): weniger Rechenzeit, mehr Bilder, 0 Abstürze. Hauptablauf mit demselben Stand: Waveshare 6448 Bilder, 3 ausgelassen; Guition 4986, 0 ausgelassen.
 - **Runde 15 behoben, Hauptbaum auf dem neuen Stand** (K220, K240): alle Tests 64 und 32 Bit, FEHLER=0 (kern 224, kolibri 54, desktop, Spiele, netsurf 208; 32 Bit kern 224, kolibri 60, desktop 346, netsurf 230). Image Guition 6 087 696 von 6 094 848 B. Als Nächstes: orf.at (K241), dann Runde 16.
+- **Übergabe 27.12., 13:50:** Auf beiden Geräten läuft die normale Firmware, der Nutzer testet (nicht anfassen, bis er fertig ist). Suchrunde 26 und fünf bekannte Schwächen sind fertig und liegen im Hauptordner, noch ohne Commit; es fehlen der ganze Testlauf, die Einträge K242 bis K285 im PLAN, der Push, eine letzte Suchrunde und die Endmessung.
+- **Suchrunde 16, Browser**: fünf spürbare Funde, alle behoben (K241 bis K245): Schlagzeilenbilder auf orf.at, ein grosses GIF auf nzz.ch, Seiten ohne Gestaltung nach dem Neuladen, fehlende Texte auf gibb.ch und swissinfo.ch. System (143 Bilder, dunkel und Englisch), Programme (70 Bilder, auch mit 1000 Dateien, 200 Notizen, kaputten und leeren Dateien) und Doku ohne Fund. Wegen des Browsers zählt die Runde nicht als sauber.
+- **Suchrunde 17, Browser**: sechs spürbare Funde, alle behoben (K246 bis K251): Farben auf zoo.ch, leere Seite bei stadt-zuerich.ch, Breiten auf uzh.ch, fehlende Logos und Fotos bei wenig Speicher, doppelter Text im Suchfeld. Die Runde zählt darum nicht als sauber.
+- **Grenzen im Browser**: Fotos auf heise.de fehlen, die Seite bettet sie nur über eigene Skripte und in 8K ein. Seiten mit mehr als 1 MB Stylesheets (fhnw.ch, brack.ch) erscheinen ohne Gestaltung: 2,3 MB Stylesheet belegen aufbereitet rund 14 MB, das Programm hat 9 bis 10 MB. Versuch, solche Seiten ohne JavaScript oder gekürzt neu zu laden: brachte nichts, zurückgenommen.
+- **Suchrunde 18**: Spiele und Programme ohne Fund, im Browser drei spürbare, alle behoben (K252 bis K254): GitHub ohne Gestaltung, verlorene Seite bei ikea.com, leere Seite bei lichess.org. Die Runde zählt darum nicht als sauber.
+- **Grenzen im Browser**: espressif.com lädt 1,7 MB Stylesheets und erscheint darum als einfache Liste. Den Fahrplan auf postauto.ch baut ein Modul-Skript, der Rest der Seite ist da. tagesanzeiger.ch leitete nur im Prüfaufbau endlos weiter, weil er Weiterleitungen aufhob; mit geändertem Aufbau lädt die Seite.
+- **Suchrunde 19**: drei spürbare Funde im Browser, alle behoben (K255 bis K257): fehlende Inhalte auf Seiten mit jQuery, leere Seite ohne Hinweis, offenes Menü. Die Runde zählt darum nicht als sauber.
+- **Grenze im Browser**: letemps.ch lädt ein Stylesheet von 1 MB. Es passt nicht ganz in den Speicher, darum sitzt der Kopf der Seite falsch; der Text ist lesbar.
+- **Suchrunde 20**: zwei spürbare Funde im Browser, beide behoben (K258, K259). Skripte brauchen jetzt rund ein Drittel des Speichers von vorher. Die Runde zählt nicht als sauber.
+- **Grenze im Browser**: bbc.com, zkb.ch, wetteronline.ch und meteoschweiz.admin.ch laden so viel, dass der Speicher auch danach nicht für ihre Skripte reicht. Der Browser zeigt sie ohne JavaScript und sagt es.
+- **Suchrunde 21**: vier spürbare Funde im Browser, alle behoben (K260 bis K263). Die Runde zählt nicht als sauber.
+- **Suchrunden 22 und 23** (24 neue Seiten): drei spürbare Funde im Browser, alle behoben (K264 bis K266). Beide zählen nicht als sauber.
+- **Suchrunde 24** (12 neue Seiten): ein spürbarer Fund, behoben (K267).
+- **Grenze des Speichers**: dw.com ohne das eine grosse Titelbild (JPEG in Durchgängen, braucht über 1,4 MB); theguardian.com ohne Gestaltung (760 KB Stylesheet im HTML), Artikel und Bilder sind da; swisscom.ch teils ohne Gestaltung (1,5 MB Stylesheets); openstreetmap.org ohne Karte (zu grosse Skripte).
+- **Suchrunde 25** (27.12., 12 neue Seiten, 144 Bilder der Oberfläche, 20 Programme): Oberfläche und Programme ohne Fund, im Browser drei, behoben (K268 bis K270).
+- **Suchrunde 26** (27.12., 12 neue Seiten, Oberfläche, 10 bediente Programme in zwei Stilen): Oberfläche und Programme ohne Fund, im Browser zehn, alle behoben (K271 bis K280) und an den echten Seiten nachgesehen.
+- **Neues Ziel vom Nutzer** (27.12. mittags): sparsamer, höchstens ein Helfer; am Ende genügt eine letzte Suchrunde ohne Fund.
+- **Beide Geräte mit normaler Firmware zum Testen durch den Nutzer** (27.12.; Sicherungen `waveshare_20261227a` und `guition_20261227a`, Dateien darin gelesen und geprüft).
+- **Bekannte Schwächen behoben** (K281 bis K285): Radio mit HLS, Textsuche im PDF-Betrachter, Anmeldung an Seiten mit Passwort, Hinweis auf neue Versionen von Doom und Quake, Platz im Guition-Abbild.
+- **Runde 27 des Browsers** (12 neue Seiten): vier spürbare Funde, alle behoben (K286 bis K289). Runde 28 (12 weitere): vier Funde, behoben (K290 bis K293). Runde 29 und 30 (24 Seiten): vier Funde, behoben (K294 bis K297).
+- **Letzte Suchrunde sauber** (K298, K299): 12 Webseiten, 135 Systemansichten und 22 Programme ohne neuen spürbaren Fund. Alle 257 Browser-Tests (32 Bit) grün.
+- **Alle Tests grün** (27.12., Stand 09d07eb7): 64 Bit kern 225, kolibri 54, desktop 503, Spiele und Konsole 204, netsurf 234; 32 Bit kern 225, kolibri 60, desktop 349, netsurf 259 (zwei Tests nachgebessert, K301).
+- **Firmware dieses Standes gebaut**: Waveshare 6.206.688 von 6.225.920 B, Guition 6.085.296 von 6.094.848 B, LCD-X 6.198.768 von 6.225.920 B, Doom und Quake für beide Geräte passen. Geflasht wird, sobald der Nutzer fertig getestet hat; dann folgen Messung, Bilder und der gemeinsame Stresstest.
 
 ## 24.12. nachts – H1: Displays am Maximum gemessen, Entwurf steht
 

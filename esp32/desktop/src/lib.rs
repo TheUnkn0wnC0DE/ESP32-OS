@@ -19,6 +19,7 @@ pub mod fuehler;
 mod fundus;
 pub mod galerie;
 pub mod gesten;
+mod hls;
 pub mod insel;
 pub mod kalender;
 pub mod kleinbild;

@@ -2626,6 +2626,10 @@ pub unsafe fn speicher_neu(p: *mut u8, alt: usize, neu: usize) -> *mut u8 {
     // Block bleibt) bei knappem Speicher, und `p = realloc(p, kleiner)`
     // verlor den Zeiger
     if !p.is_null() && neu <= alt && neu > 0 {
+        if let Some(h) = prozess::eigener_heap().filter(|h| h.enthaelt(p)) {
+            // SAFETY: Vertrag des Aufrufers.
+            return unsafe { h.verkleinern(p, neu) };
+        }
         return p;
     }
     if !p.is_null()
