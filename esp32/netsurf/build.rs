@@ -582,7 +582,16 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     g.f(event_kopie(q, aus)).f(text_kopie(q, aus));
     // bitmap.c als geprüfte Kopie (Z27: Symbole mittig in höheren Knöpfen)
     g.f(fbtk_bild_kopie(q, aus));
-    for f in "fill.c user.c window.c osk.c".split_whitespace() {
+    // user.c und window.c ebenso (voller Speicher: nichts anlegen)
+    g.f(kopie_mit(
+        q,
+        aus,
+        "frontends/framebuffer/fbtk/user.c",
+        "fbtk_user.c",
+        &[("\tneww->u.user.pw = pw;\n", "\tif (neww == NULL)\n\t\treturn NULL;\n\tneww->u.user.pw = pw;\n")],
+    ));
+    g.f(kopie_mit(q, aus, "frontends/framebuffer/fbtk/window.c", "fbtk_window.c", &[("\n\tneww->bg = bg;\n", "\tif (neww == NULL)\n\t\treturn NULL;\n\tneww->bg = bg;\n")]));
+    for f in "fill.c osk.c".split_whitespace() {
         g.f(fe.join("fbtk").join(f));
     }
     g.f(c("getopt.c"));
@@ -854,7 +863,7 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
         (
             "\tgw = calloc(1, sizeof(struct gui_window));\n\n\tif (gw == NULL)\n\t\treturn NULL;\n",
             "\t/* ESP32-OS (Z24): höchstens 5 Tabs, auch für target=_blank/window.open */\n\
-             \tif (ns_tab_voll())\n\t\treturn NULL;\n\n\
+             \tif (ns_tab_voll())\n\t\treturn NULL;\n\t/* Ein Tab entsteht ganz oder gar nicht: Platz für alle Bedienelemente */\n\t{\n\t\tvoid *volatile platz = malloc(24576);\n\t\tif (platz == NULL)\n\t\t\treturn NULL;\n\t\tfree(platz);\n\t}\n\n\
              \tgw = calloc(1, sizeof(struct gui_window));\n\n\tif (gw == NULL)\n\t\treturn NULL;\n",
         ),
         (
@@ -1303,6 +1312,15 @@ fn html_kopie(q: &Path, ziel: &Path) -> PathBuf {
              bool ns_auswahl_rollen(struct form_control *control, int x, int y, int scry);\n",
         ),
         ("(nsoption_bool(prefer_dark_mode)) ?\n", "ns_dunkel() ?\n"),
+        // Voller Speicher: eine halb angelegte Seite ganz aufräumen
+        (
+            "\terror = html_css_new_stylesheets(html);\n\tif (error != NSERROR_OK) {\n\t\tcontent_broadcast_error(&html->base, error, NULL);\n\t\tfree(html);\n\t\treturn error;\n\t}\n",
+            "\terror = html_css_new_stylesheets(html);\n\tif (error != NSERROR_OK) {\n\t\tcontent_broadcast_error(&html->base, error, NULL);\n\t\thtml_destroy(&html->base);\n\t\tlwc_string_unref(html->base.mime_type);\n\t\tfree(html->base.user_list);\n\t\tfree(html->base.title);\n\t\tfree(html->base.fallback_charset);\n\t\tfree(html);\n\t\treturn error;\n\t}\n",
+        ),
+        (
+            "static nserror\nhtml_create(const content_handler *handler,\n",
+            "static void html_destroy(struct content *c);\n\nstatic nserror\nhtml_create(const content_handler *handler,\n",
+        ),
         // Eine offene Auswahlliste liegt über der Seite (form.c-Kopie)
         (
             "\t/* TODO: invert order; visit deepest box first */\n",
@@ -2093,7 +2111,12 @@ fn css_ebene_kopie(libcss: &Path, ziel: &Path) -> PathBuf {
 }
 
 fn css_rang_kopie(libcss: &Path, ziel: &Path) -> PathBuf {
-    kopie_aus(libcss, ziel, "src/stylesheet.c", "css_stylesheet.c", &[("sel->specificity = CSS_SPECIFICITY_A;", "sel->specificity = UINT32_MAX;")])
+    kopie_aus(libcss, ziel, "src/stylesheet.c", "css_stylesheet.c", &[
+        ("sel->specificity = CSS_SPECIFICITY_A;", "sel->specificity = UINT32_MAX;"),
+        // Voller Speicher: eine Regel, die nicht fertig wurde
+        ("\t\tlwc_string_unref(charset->encoding);\n", "\t\tif (charset->encoding != NULL)\n\t\t\tlwc_string_unref(charset->encoding);\n"),
+        ("\t\tlwc_string_unref(import->url);\n", "\t\tif (import->url != NULL)\n\t\t\tlwc_string_unref(import->url);\n"),
+    ])
 }
 
 /// `libcss/src/parse/parse.c` als geprüfte Kopie: Endete ein Stück aus dem
@@ -2714,7 +2737,9 @@ fn hlcache_kopie(q: &Path, ziel: &Path) -> PathBuf {
             "#include \"content/content_factory.h\"\n",
             "#include \"content/content_factory.h\"\n\n\
              /* ESP32-OS (Y1): freigegebene verlassene Seiten (Messprotokoll, Test) */\n\
-             unsigned ns_hlcache_verlassen;\n",
+             unsigned ns_hlcache_verlassen;\n\n\
+             /* neuer Inhalt, für dessen Benutzer der Speicher fehlte */\n\
+             static struct hlcache_entry *ns_halb;\n",
         ),
         (
             "/**\n * Determine if the specified MIME type is acceptable\n",
@@ -2732,7 +2757,25 @@ fn hlcache_kopie(q: &Path, ziel: &Path) -> PathBuf {
         (
             "\t\t/* Destroy entry */\n\t\tfree(entry);\n\t}\n\n\t/* Attempt to clean the llcache */\n",
             "\t\t/* Destroy entry */\n\t\tfree(entry);\n\t\tweg = true;\n\t}\n\t}\n\n\t/* Attempt to clean the llcache */\n",
-        )],
+        ),
+        // Voller Speicher: ganz eintragen oder gar nicht
+        (
+            "\t\t/* Insert into cache */\n\t\tentry->prev = NULL;\n",
+            "\t\t/* ESP32-OS: erst den Benutzer eintragen, sonst bliebe bei vollem\n\t\t * Speicher ein Eintrag ohne Benutzer und ohne Abruf zurück\n\t\t * (hlcache_migrate_ctx räumt ihn auf) */\n\t\tif (content_add_user(entry->content,\n\t\t\t\thlcache_content_callback, ctx->handle) == false) {\n\t\t\tns_halb = entry;\n\t\t\treturn NSERROR_NOMEM;\n\t\t}\n\n\t\t/* Insert into cache */\n\t\tentry->prev = NULL;\n",
+        ),
+        (
+            "\t\t/* Found a suitable content: no longer need low-level handle */\n\t\tllcache_handle_release(ctx->llcache);\n\t\thlcache->hit_count++;\n\t}\n\n\t/* Associate handle with content */\n\tif (content_add_user(entry->content,\n\t\t\thlcache_content_callback, ctx->handle) == false)\n\t\treturn NSERROR_NOMEM;\n",
+            "\t\t/* Associate handle with content */\n\t\tif (content_add_user(entry->content,\n\t\t\t\thlcache_content_callback, ctx->handle) == false)\n\t\t\treturn NSERROR_NOMEM;\n\n\t\t/* Found a suitable content: no longer need low-level handle */\n\t\tllcache_handle_release(ctx->llcache);\n\t\thlcache->hit_count++;\n\t}\n",
+        ),
+        (
+            "\t\t\t\t\t\tctx->handle->pw);\n\t\t\t}\n\n\t\t\tllcache_handle_abort(ctx->llcache);\n\t\t\tllcache_handle_release(ctx->llcache);\n\t\t}\n\t} else if (type == CONTENT_NONE &&\n",
+            "\t\t\t\t\t\tctx->handle->pw);\n\t\t\t}\n\n\t\t\tllcache_handle_abort(ctx->llcache);\n\t\t\tif (halb != NULL) {\n\t\t\t\tcontent_destroy(halb->content);\n\t\t\t\tfree(halb);\n\t\t\t} else {\n\t\t\t\tllcache_handle_release(ctx->llcache);\n\t\t\t}\n\t\t}\n\t} else if (type == CONTENT_NONE &&\n",
+        ),
+        (
+            "\t\terror = hlcache_find_content(ctx, effective_type);\n",
+            "\t\terror = hlcache_find_content(ctx, effective_type);\n\t\thlcache_entry *halb = ns_halb;\n\t\tns_halb = NULL;\n",
+        ),
+        ],
     )
 }
 
@@ -2748,7 +2791,7 @@ fn schedule_kopie(q: &Path, ziel: &Path) -> PathBuf {
         &[
             (
                 "\tnscb = calloc(1, sizeof(struct nscallback));\n\n\tgettimeofday(&nscb->tv, NULL);",
-                "\tnscb = calloc(1, sizeof(struct nscallback));\n\tif (nscb == NULL) {\n\t\treturn NSERROR_NOMEM; /* ESP32-OS (BR2) */\n\t}\n\n\tns_jetzt(&nscb->tv);",
+                "\tnscb = ns_frist_neu();\n\tif (nscb == NULL) {\n\t\treturn NSERROR_NOMEM; /* ESP32-OS (BR2) */\n\t}\n\n\tns_jetzt(&nscb->tv);",
             ),
             (
                 "\tnexttime = cur_nscb->tv;\n\n\tgettimeofday(&tv, NULL);\n",
@@ -2762,6 +2805,20 @@ fn schedule_kopie(q: &Path, ziel: &Path) -> PathBuf {
                 "#include \"framebuffer/schedule.h\"\n",
                 "#include \"framebuffer/schedule.h\"\n\n/* ESP32-OS: Fristen nach der Zeit seit dem Start. Die Uhr stellt sich nach dem\n * Verbinden von selbst, dann war auf einmal alles fällig oder lange nichts. */\nstatic void ns_jetzt(struct timeval *tv)\n{\n#ifdef ESP_PLATFORM\n\tstruct timespec t;\n\tclock_gettime(CLOCK_MONOTONIC, &t);\n\ttv->tv_sec = t.tv_sec;\n\ttv->tv_usec = t.tv_nsec / 1000;\n#else\n\tgettimeofday(tv, NULL);\n#endif\n}\n",
             ),
+        // Fristen aus einem festen Vorrat: Fehlt sonst bei vollem Speicher eine
+        // einzige, wartet der Browser für immer (Laden, Zeichnen)
+        (
+            "                        free (unlnk_nscb);\n",
+            "                        ns_frist_frei(unlnk_nscb);\n",
+        ),
+        (
+            "                        free(unlnk_nscb);\n",
+            "                        ns_frist_frei(unlnk_nscb);\n",
+        ),
+        (
+            "\tstruct timeval tv;\n\tvoid (*callback)(void *p);\n\tvoid *p;\n};\n",
+            "\tstruct timeval tv;\n\tvoid (*callback)(void *p);\n\tvoid *p;\n};\n\n/* ESP32-OS: Vorrat an Fristen, beim ersten Mal geholt; erst darüber hinaus\n * einzeln. Frei ist, wer keine Funktion hat. */\n#define NS_FRISTEN 48\nstatic struct nscallback *ns_fristen;\n\nstatic struct nscallback *ns_frist_neu(void)\n{\n\tif (ns_fristen == NULL)\n\t\tns_fristen = calloc(NS_FRISTEN, sizeof *ns_fristen);\n\tfor (int i = 0; ns_fristen != NULL && i < NS_FRISTEN; i++)\n\t\tif (ns_fristen[i].callback == NULL)\n\t\t\treturn &ns_fristen[i];\n\treturn calloc(1, sizeof(struct nscallback));\n}\n\nstatic void ns_frist_frei(struct nscallback *f)\n{\n\tif (ns_fristen != NULL && f >= ns_fristen && f < ns_fristen + NS_FRISTEN)\n\t\tf->callback = NULL;\n\telse\n\t\tfree(f);\n}\n",
+        ),
         ],
     )
 }
@@ -4744,6 +4801,20 @@ fn dom_element_kopie(q: &Path, ziel: &Path) -> PathBuf {
         "../libdom/src/core/element.c",
         "dom_core_element.c",
         &[
+            // Voller Speicher: Der Listeneintrag hält Name und Namensraum noch nicht
+            (
+                "\t\tif (DOM_NO_ERR != _dom_attr_get_value(attr, &value)) {\n\t\t\t_dom_element_attr_list_node_destroy(new_list_node);\n",
+                "\t\tif (DOM_NO_ERR != _dom_attr_get_value(attr, &value)) {\n\t\t\tfree(new_list_node);\n",
+            ),
+            (
+                "\t\t\t_dom_element_attr_list_node_destroy(new_list_node);\n\t\t\tdom_string_unref(value);\n",
+                "\t\t\tfree(new_list_node);\n\t\t\tdom_string_unref(value);\n",
+            ),
+            // Voller Speicher: die gescheiterte Klasse zählt nicht mit
+            (
+                "\t\t\t\tif (lwc_intern_string(s, pos - s, \n\t\t\t\t\t\t&classes[n_classes++]) !=\n\t\t\t\t\t\tlwc_error_ok)\n\t\t\t\t\tgoto error;\n",
+                "\t\t\t\tif (lwc_intern_string(s, pos - s, \n\t\t\t\t\t\t&classes[n_classes]) !=\n\t\t\t\t\t\tlwc_error_ok)\n\t\t\t\t\tgoto error;\n\t\t\t\tn_classes++;\n",
+            ),
             (
             "\t\terr = dom_attr_set_value(match->attr, value);\n\t\tif (err != DOM_NO_ERR)\n\t\t\treturn err;\n",
             "\t\terr = dom_attr_set_value(match->attr, value);\n\t\tif (err != DOM_NO_ERR)\n\t\t\treturn err;\n\n\
@@ -5018,6 +5089,15 @@ fn idna_kopie(q: &Path, ziel: &Path) -> PathBuf {
                 "\tucs4_len = utf8proc_normalize_utf32(ucs4, u_ucs4_len,\n\t\tUTF8PROC_STABLE | UTF8PROC_COMPOSE);\n",
                 "\tucs4_len = ns_nfc(&ucs4, u_ucs4_len);\n",
             ),
+            // Voller Speicher
+            (
+                "\t*ace_host = strdup(fqdn);\n",
+                "\t*ace_host = strdup(fqdn);\n\tif (*ace_host == NULL)\n\t\treturn NSERROR_NOMEM;\n",
+            ),
+            (
+                "\t*host = strdup(fqdn);\n",
+                "\t*host = strdup(fqdn);\n\tif (*host == NULL)\n\t\treturn NSERROR_NOMEM;\n",
+            ),
         ],
     );
     lokale_aenderungen(&datei, "idna_fix.local.txt");
@@ -5229,6 +5309,16 @@ fn urldb_kopie(q: &Path, ziel: &Path) -> PathBuf {
         assert_eq!(t.matches(z[0]).count(), anzahl, "urldb.c: Stellen für urldb_fix.local.txt nicht wie erwartet");
         t = t.replace(z[0], z[1]);
         println!("cargo:rustc-cfg=ns_cookie_fix");
+    }
+    // Voller Speicher: was fehlt, wird nicht eingetragen
+    for (alt, neu) in [
+        ("\t\t/* 4.2.2:i Cookie must have NAME and VALUE */\n\t\tif (!c->name || !c->value) {\n", "\t\tif (!c->name || !c->value || !c->path || !c->domain) {\n"),
+        ("\tassert(scheme && host && url);\n\n\td = (struct path_data *) &host->paths;\n", "\tif (path_query == NULL)\n\t\treturn NULL;\n\td = (struct path_data *) &host->paths;\n"),
+        ("\t\td = urldb_add_host_node(host, d);\n\n", "\t\td = urldb_add_host_node(host, d);\n\t\tif (d == NULL)\n\t\t\treturn NULL;\n\n"),
+        ("\t\t\t\tassert(p->url);\n\n\t\t\t\tif (!url_callback(p->url,\n", "\t\t\t\tif (p->url != NULL && !url_callback(p->url,\n"),
+    ] {
+        assert_eq!(t.matches(alt).count(), 1, "urldb.c: Originaltext nicht (genau einmal) gefunden");
+        t = t.replacen(alt, neu, 1);
     }
     let t = format!("/* Erzeugt von esp32/netsurf/build.rs (urldb_kopie) aus content/urldb.c. */\n{t}");
     let datei = ziel.join("urldb.c");

@@ -107,6 +107,17 @@ static FASSUNG: [u8; 16] = {
     f
 };
 
+/// Welches Abbild läuft: Board, Fassung, Anfang der Prüfsumme (dazu findet
+/// sich die ELF-Datei, mit der sich Codeadressen lesen lassen).
+pub fn abbild() -> String {
+    // SAFETY: wie in `log_chip`
+    let (d, fassung) = unsafe { (&*esp_idf_svc::sys::esp_app_get_description(), core::ptr::read_volatile(&FASSUNG)) };
+    let k = d.app_elf_sha256;
+    // SAFETY: Text mit Null am Ende.
+    let board = unsafe { core::ffi::CStr::from_ptr(d.version.as_ptr()) }.to_string_lossy();
+    format!("{board}, {}, {:02x}{:02x}{:02x}{:02x}", String::from_utf8_lossy(&fassung).trim_end_matches('\0'), k[0], k[1], k[2], k[3])
+}
+
 /// Startmeldung: Abbild, Chip, Takt, Speicher.
 pub fn log_chip() {
     // (die Meldungen von ESP-IDF dazu sind beim Start aus)

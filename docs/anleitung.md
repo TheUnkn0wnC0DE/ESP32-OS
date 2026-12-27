@@ -224,6 +224,7 @@ Lade die Dateien dieser Version bei den [Releases](https://github.com/TheUnkn0wn
 | **«Speicher fast voll»** | Leere den Papierkorb und verschiebe Dateien auf die Karte. Auch Einstellungen und Notizen brauchen diesen Platz. |
 | **Ein Programm startet nicht** | Der Arbeitsspeicher ist knapp: Schliesse das Programm, das die Meldung nennt. Hilft das nicht, starte das Gerät neu. |
 | **Doom oder Quake verlangt eine Datei** | Kopiere die Spieldatei in den [richtigen Ordner](#dateien-und-microsd-karte) auf der Karte. |
+| **Ein Programm wurde einfach beendet** | Öffne es wieder. Der Grund steht in der Datei `SETTINGS/CRASH.TXT` im internen Speicher (öffne sie mit *Dateien*). Darin stehen Version, Programm und technische Angaben. Hänge sie an, wenn du den Fehler meldest, das hilft uns. |
 | **Ein Update klappt nicht** | Prüfe das WLAN und versuche es nochmals. Deine jetzige Version läuft weiter. |
 | **Ich habe die PIN vergessen** | Daran führt kein Weg vorbei. [Installiere neu](#neu-beginnen-oder-zurück) mit dem Häkchen bei *Erase device* und hole deine Sicherung bei der Ersteinrichtung zurück. |
 

@@ -76,11 +76,34 @@ const ANSI: [u8; 8] = [0, 4, 2, 6, 1, 5, 3, 7];
 
 #[derive(Clone, Copy, PartialEq)]
 struct Zelle {
-    z: u8,
+    /// cp866, ab `UNI_KLEIN` Unicode (Umlaute)
+    z: u16,
     a: u8,
 }
 
-const LEER: Zelle = Zelle { z: b' ', a: STANDARD_ATTR };
+const LEER: Zelle = Zelle { z: b' ' as u16, a: STANDARD_ATTR };
+
+/// Angefangenes UTF-8-Zeichen: die ersten Bytes (0: noch keins) und wo die
+/// Schreibmarke danach steht.
+#[derive(Clone, Copy, Default)]
+struct Folge {
+    erstes: u8,
+    zweites: u8,
+    ort: (usize, usize),
+}
+
+impl Folge {
+    /// Zeichen, das mit `c` fertig ist: Buchstaben mit Punkten und Akzenten
+    /// und die Satzzeichen, die Handy und PC von selbst setzen.
+    fn mit(self, c: u8) -> Option<u32> {
+        let u = match (self.erstes, self.zweites, c) {
+            (l @ (0xC2 | 0xC3), 0, 0x80..=0xBF) => u32::from(l & 0x1F) << 6 | u32::from(c & 0x3F),
+            (0xE2, 0x80 | 0x82, 0x80..=0xBF) => 0x2000 | u32::from(self.zweites & 0x3F) << 6 | u32::from(c & 0x3F),
+            _ => return None,
+        };
+        matches!(u, 0xA0..=0xFF | 0x2010..=0x2015 | 0x2018..=0x201E | 0x2022 | 0x2026 | 0x20AC).then_some(u)
+    }
+}
 
 enum Esc {
     Nein,
@@ -106,6 +129,7 @@ pub struct Konsole {
     oben: usize,
     unten: usize,
     esc: Esc,
+    folge: Folge,
     /// geänderte Spalten je Zeile (von, bis ausschliesslich)
     schmutz: Vec<Option<(usize, usize)>>,
     /// gezeichnete Schreibmarke (Zelle)
@@ -172,6 +196,7 @@ impl Konsole {
             oben: 0,
             unten: h - 1,
             esc: Esc::Nein,
+            folge: Folge::default(),
             schmutz: vec![None; h],
             marke: None,
             warte_scancode: None,
@@ -228,7 +253,7 @@ impl Konsole {
         let w = self.w;
         for _ in 0..n.min(unten + 1 - oben) {
             self.zellen.copy_within((oben + 1) * w..(unten + 1) * w, oben * w);
-            let leer = Zelle { z: b' ', a: self.attr() };
+            let leer = Zelle { z: b' '.into(), a: self.attr() };
             self.zellen[unten * w..(unten + 1) * w].fill(leer);
         }
         for y in oben..=unten {
@@ -240,7 +265,7 @@ impl Konsole {
         let w = self.w;
         for _ in 0..n.min(unten + 1 - oben) {
             self.zellen.copy_within(oben * w..unten * w, (oben + 1) * w);
-            let leer = Zelle { z: b' ', a: self.attr() };
+            let leer = Zelle { z: b' '.into(), a: self.attr() };
             self.zellen[oben * w..(oben + 1) * w].fill(leer);
         }
         for y in oben..=unten {
@@ -295,7 +320,7 @@ impl Konsole {
     }
 
     fn loeschen(&mut self, von: usize, bis: usize) {
-        let leer = Zelle { z: b' ', a: self.attr() };
+        let leer = Zelle { z: b' '.into(), a: self.attr() };
         for i in von..bis.min(self.w * self.h) {
             self.setze(i % self.w, i / self.w, leer);
         }
@@ -369,13 +394,38 @@ impl Konsole {
         self.zeichen_setzen(c);
     }
 
+    /// Ein Byte an die Schreibmarke. Programme schreiben cp866, Textdateien
+    /// sind meist UTF-8: Ergeben die Bytes einen Umlaut oder ein ähnliches
+    /// Zeichen, steht er anstelle des ersten Bytes da.
     fn zeichen_setzen(&mut self, c: u8) {
+        let f = std::mem::take(&mut self.folge);
+        if f.erstes != 0 && f.ort == (self.x, self.y) {
+            if let Some(u) = f.mit(c) {
+                let a = self.attr();
+                self.setze(self.x - 1, self.y, Zelle { z: (kern::schrift::UNI_KLEIN + u) as u16, a });
+                return;
+            }
+            if f.erstes == 0xE2 && f.zweites == 0 && matches!(c, 0x80 | 0x82) {
+                self.folge = Folge { zweites: c, ..f };
+                return;
+            }
+            if f.zweites != 0 {
+                self.zelle_setzen(f.zweites);
+            }
+        }
+        self.zelle_setzen(c);
+        if matches!(c, 0xC2 | 0xC3 | 0xE2) {
+            self.folge = Folge { erstes: c, zweites: 0, ort: (self.x, self.y) };
+        }
+    }
+
+    fn zelle_setzen(&mut self, c: u8) {
         if self.x >= self.w {
             self.x = 0;
             self.neue_zeile();
         }
         let a = self.attr();
-        self.setze(self.x, self.y, Zelle { z: c, a });
+        self.setze(self.x, self.y, Zelle { z: c.into(), a });
         self.x += 1;
     }
 
@@ -436,7 +486,7 @@ impl Konsole {
                 let z = self.y * w;
                 let k = n(0).min(w - self.x);
                 self.zellen.copy_within(z + self.x + k..z + w, z + self.x);
-                let leer = Zelle { z: b' ', a: self.attr() };
+                let leer = Zelle { z: b' '.into(), a: self.attr() };
                 self.zellen[z + w - k..z + w].fill(leer);
                 self.markiere(self.y, self.x, w);
             }
@@ -536,7 +586,7 @@ impl Konsole {
                 x += n;
             }
             for (c, x) in zellen.iter().zip(x0 as i32..) {
-                if !matches!(c.z, 0 | b' ') {
+                if c.z != 0 && c.z != u16::from(b' ') {
                     let farbe = rgb(FARBEN[(c.a & 0x0F) as usize]);
                     kern::schrift::glatt_zeichnen(z, &[u32::from(c.z)], kern::schrift::Kodierung::Cp866Klein, 1, x * ZB, oben, farbe);
                 }
@@ -588,7 +638,7 @@ impl Konsole {
             puffer.resize(bw * ZH as usize * 3, 0);
             for (i, &c) in zellen.iter().enumerate() {
                 let (vg, hg) = (FARBEN[(c.a & 0x0F) as usize], FARBEN[(c.a >> 4) as usize]);
-                let g = kern::schrift::glyphe_klein(c.z);
+                let g = kern::schrift::glyphe_klein(c.z.into());
                 for (r, &bits) in g.iter().enumerate() {
                     for s in 0..ZB as usize {
                         let farbe = if bits >> s & 1 != 0 { vg } else { hg };
@@ -1182,7 +1232,7 @@ ffi_fn! {
 #[unsafe(no_mangle)]
 pub fn kos_con_cls() {
     let Some(k) = faden_konsole() else { return };
-    let leer = Zelle { z: b' ', a: k.attr() };
+    let leer = Zelle { z: b' '.into(), a: k.attr() };
     k.zellen.fill(leer);
     k.x = 0;
     k.y = 0;
@@ -1272,4 +1322,40 @@ pub unsafe fn kos_con_get_input(buf: *mut c_char, n: c_int) -> c_int {
     unsafe { core::ptr::copy_nonoverlapping(aus.as_ptr(), buf.cast::<u8>(), aus.len()) };
     aus.len() as c_int
 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Zeile 0 als Text; cp866-Zeichen über 127 als `<..>`.
+    fn zeile(roh: &[&[u8]]) -> String {
+        let mut k = Konsole::neu(80, 25, "T".into());
+        for b in roh.iter().flat_map(|b| b.iter()) {
+            k.zeichen(*b);
+        }
+        let ende = k.x;
+        let uni = kern::schrift::UNI_KLEIN;
+        k.zellen[..ende].iter().map(|c| match u32::from(c.z) {
+            u if u >= uni => char::from_u32(u - uni).unwrap().to_string(),
+            u if u < 128 => char::from_u32(u).unwrap().to_string(),
+            u => format!("<{u:02X}>"),
+        }).collect()
+    }
+
+    /// Umlaute aus Textdateien stehen als ein Zeichen da, auch wenn die Bytes
+    /// einzeln ankommen (`more`); die Rahmen und Buchstaben von cp866 bleiben.
+    #[test]
+    fn umlaute_aus_textdateien() {
+        assert_eq!(zeile(&["Grüße aus Köln – 5 €, „Äpfel“…".as_bytes()]), "Grüße aus Köln – 5 €, „Äpfel“…");
+        assert_eq!(zeile(&[&[0xC3], &[0xA4], b"!"]), "ä!");
+        assert_eq!(zeile(&[&[0xC3, 0xC4, 0xC4, 0xC2, 0xC4]]), "<C3><C4><C4><C2><C4>");
+        assert_eq!(zeile(&[&[0xE2, 0x80, 0xE0, 0x20]]), "<E2><80><E0> ");
+        // nach einem Sprung der Schreibmarke gehört nichts mehr zusammen
+        assert_eq!(zeile(&[&[b'a', b'b', 0xC3, b'\r', 0xA4, b'c', b'd']]), "<A4>cd");
+        // am Zeilenende bricht das Zeichen nicht um
+        let mut k = Konsole::neu(4, 3, "T".into());
+        "abcü".bytes().for_each(|b| k.zeichen(b));
+        assert_eq!((u32::from(k.zellen[3].z), k.x, k.y), (kern::schrift::UNI_KLEIN + 0xFC, 4, 0));
+    }
 }

@@ -1017,6 +1017,91 @@ mod tests {
         f();
     }
 
+    /// Ein Absturz im Prüflauf nennt seine Stelle: Codeadressen vom Stapel,
+    /// ab dem Anfang der Datei gezählt.
+    #[cfg(target_pointer_width = "32")]
+    fn absturz_zeigen() {
+        unsafe extern "system" {
+            fn AddVectoredExceptionHandler(erster: u32, f: unsafe extern "system" fn(*const [*const u32; 2]) -> i32) -> *mut core::ffi::c_void;
+            fn GetModuleHandleA(name: *const u8) -> usize;
+        }
+        unsafe extern "system" fn falle(p: *const [*const u32; 2]) -> i32 {
+            // SAFETY: Windows übergibt gültige Zeiger (EXCEPTION_RECORD und
+            // CONTEXT, 32 Bit); der Stapel ist über Esp hinaus lesbar.
+            unsafe {
+                let [r, c] = *p;
+                let code = *r;
+                if ![0xC000_0005, 0xC000_00FD, 0xC000_001D, 0xC000_0094].contains(&code) {
+                    return 0;
+                }
+                let basis = GetModuleHandleA(core::ptr::null());
+                let (eip, esp) = (*c.add(46) as usize, *c.add(49) as usize);
+                eprintln!("ABSTURZ {code:08x} bei {:x}, Zugriff {} auf {:08x}, Register {:x?}", eip.wrapping_sub(basis), *r.add(5), *r.add(6), core::slice::from_raw_parts(c.add(39), 7));
+                let oben: usize;
+                core::arch::asm!("mov {}, fs:[4]", out(reg) oben);
+                let mut z = String::new();
+                for i in (esp..oben.min(esp + 24_000)).step_by(4) {
+                    let v = (*(i as *const usize)).wrapping_sub(basis);
+                    if (0x1000..0x0200_0000).contains(&v) {
+                        z += &format!(" {v:x}");
+                    }
+                }
+                eprintln!("STAPEL{z}");
+                std::process::exit(78);
+            }
+        }
+        // SAFETY: Die Funktion lebt so lange wie der Prozess.
+        unsafe { AddVectoredExceptionHandler(1, falle) };
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    static MIT_POOL: kern::Plattform = kern::Plattform {
+        bereich_holen: |n| kern::bereichspool::bereich_holen(n).map_or(core::ptr::null_mut(), |a| a as *mut u8),
+        bereich_frei: |p, n| assert!(kern::bereichspool::bereich_frei(p as usize, n), "Bereich nicht aus dem Pool"),
+        ..kern::PC
+    };
+
+    /// Nimmt sich immer wieder Platz, den das Programm abgeben muss, und sieht
+    /// nach, ob dort jemand anderes schreibt.
+    #[cfg(target_pointer_width = "32")]
+    fn stoeren() {
+        let mut z = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos() | 1;
+        let mut zufall = move |bis: usize| {
+            z ^= z << 13;
+            z ^= z >> 17;
+            z ^= z << 5;
+            z as usize % bis
+        };
+        let (mut da, mut mal) = (Vec::<(usize, usize)>::new(), 0);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(1 + zufall(150) as u64));
+            let n = (256 + zufall(12) * 256) * 1024;
+            let ort = kern::bereichspool::bereich_holen(n).or_else(|| {
+                (0..3).any(|_| kern::prozess::heap_abgeben_test(n)).then(|| kern::bereichspool::bereich_holen(n)).flatten()
+            });
+            if let Some(ort) = ort {
+                // SAFETY: eben geholt.
+                unsafe { core::ptr::write_bytes(ort as *mut u8, 0xAA, n) };
+                da.push((ort, n));
+                mal += 1;
+                if mal % 50 == 0 {
+                    println!("Pool: {mal}-mal gestört, {:?}", kern::bereichspool::stand());
+                }
+            }
+            while !da.is_empty() && (ort.is_none() || zufall(3) == 0) {
+                let (ort, n) = da.swap_remove(zufall(da.len()));
+                // SAFETY: gehört noch uns.
+                let s = unsafe { core::slice::from_raw_parts_mut(ort as *mut u8, n) };
+                if let Some(i) = s.iter().position(|&b| b != 0xAA) {
+                    println!("FREMD GESCHRIEBEN bei {i} von {n}: {:02x?}", &s[i..(i + 32).min(n)]);
+                    std::process::exit(77);
+                }
+                s.fill(0x55);
+                assert!(kern::bereichspool::bereich_frei(ort, n));
+            }
+        }
+    }
+
     #[cfg(target_pointer_width = "32")]
     fn c(f: fn()) {
         use std::time::{Duration, Instant};
@@ -1032,18 +1117,47 @@ mod tests {
             let r = std::panic::catch_unwind(f).map(|()| n).map_err(|e| {
                 e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
             });
+            if std::env::var_os("NS_STAPEL").is_some() {
+                let (oben, unten): (usize, usize);
+                // SAFETY: Windows, 32 Bit: Im TEB stehen der Anfang des Stapels
+                // und die tiefste je benutzte Seite (die Wache davor zählt mit).
+                unsafe { core::arch::asm!("mov {}, fs:[4]", "mov {}, fs:[8]", out(reg) oben, out(reg) unten) };
+                println!("STAPEL {} KB", (oben - unten) / 1024);
+            }
             *ERGEBNIS.lock().unwrap() = Some(r);
         }
         // (NS_HEAP: KB, um eine Seite wie am Board zu laden)
         static EINTRAG: std::sync::LazyLock<kern::ProgrammEintrag> = std::sync::LazyLock::new(|| {
             let heap_kb = std::env::var("NS_HEAP").ok().and_then(|v| v.parse().ok()).unwrap_or(128 * 1024);
-            kern::ProgrammEintrag { name: "netsurf_test", heap_kb, bild_kb: 0, stapel_kb: 2048, start }
+            // (NS_STAPEL: KB; am Board sind es 384)
+            let stapel_kb = std::env::var("NS_STAPEL").ok().and_then(|v| v.parse().ok()).unwrap_or(2048);
+            kern::ProgrammEintrag { name: "netsurf_test", heap_kb, bild_kb: 0, stapel_kb, start }
         });
         let _a = allein();
-        kern::init(&kern::PC, kolibri::PROGRAMME);
+        // NS_POOL (MB): Der Bereich kommt wie am Board aus einem Pool, und das
+        // System nimmt dem Programm unterwegs Platz weg und gibt ihn zurück
+        let pool: Option<usize> = std::env::var("NS_POOL").ok().and_then(|v| v.parse().ok());
+        kern::init(if pool.is_some() { &MIT_POOL } else { &kern::PC }, kolibri::PROGRAMME);
+        if let Some(mb) = pool {
+            let n = mb << 20;
+            kern::bereichspool::anlegen(Vec::leak(vec![0u64; n / 8 + 8]).as_ptr() as usize, n);
+        }
         *AUFTRAG.lock().unwrap() = Some(f);
         *ERGEBNIS.lock().unwrap() = None;
         let pid = kern::starte(&EINTRAG).expect("Programm startet");
+        if pool.is_some() {
+            std::thread::spawn(stoeren);
+        }
+        absturz_zeigen();
+        // NS_AUSFALL (n): Nach zwei Sekunden scheitert eine von n Anfragen um
+        // Speicher, und Freigegebenes wird unbrauchbar gemacht
+        if let Some(n) = std::env::var("NS_AUSFALL").ok().and_then(|v| v.parse::<usize>().ok()) {
+            kern::heap::TEST_GIFT.store(true, std::sync::atomic::Ordering::Relaxed);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                kern::heap::TEST_AUSFALL.store(n, std::sync::atomic::Ordering::Relaxed);
+            });
+        }
         let t = Instant::now();
         loop {
             kern::aufraeumen();
@@ -4387,7 +4501,7 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
             return;
         }
         ressourcen();
-        const LEER: &str = "Diese Seite ist leer, oder sie braucht einen grösseren Browser";
+        const LEER: &str = "Diese Website zeigt hier nichts an. Versuche es am Handy oder Computer.";
         let port = pruefserver(|pfad| {
             let rumpf = match pfad {
                 "/app" => "<style>body { background: #fbfbfd }</style><div id=root style='height:300px;background:#fff url(/warten.svg)'></div><p style='visibility:hidden'>a</p><a style='position:absolute;left:-9999px'>Zum Inhalt</a><script>1</script>",
@@ -4403,6 +4517,60 @@ const a = []; while (true) a.push(new Array(1000).fill(1));
         let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}{pfad}"), 640, 360, ms, true).expect("Bild");
         assert_eq!(r, 0);
         assert_eq!((meldung() == LEER, leiste_sichtbar(&bild, Meldungsfarbe::Hinweis)), (gezeigt, da), "{pfad}: {}", meldung());
+    }
+
+    /// Voller Speicher mitten beim Laden (K303): Seiten mit Stylesheets,
+    /// Klassen, Cookies und Bildern gehen in schneller Folge auf, während
+    /// immer wieder eine Anfrage um Speicher scheitert. Der Browser darf
+    /// dabei nicht abstürzen und zeigt danach wieder ganze Seiten.
+    #[test]
+    fn voller_speicher() {
+        c(voller_speicher_innen);
+    }
+
+    fn voller_speicher_innen() {
+        if im_eigenen_prozess("voller_speicher") {
+            return;
+        }
+        ressourcen();
+        struct Aus;
+        impl Drop for Aus {
+            fn drop(&mut self) {
+                kern::heap::TEST_AUSFALL.store(0, std::sync::atomic::Ordering::Relaxed);
+                kern::heap::TEST_GIFT.store(false, std::sync::atomic::Ordering::Relaxed);
+                c_umgebung("NS_TEST_EINGABE", "");
+            }
+        }
+        let _aus = Aus;
+        let port = pruefserver(|pfad| {
+            let nr = pfad.rsplit('/').next().unwrap_or("");
+            if pfad == "/ende" {
+                return (200, "Content-Type: text/html\r\n", "<!DOCTYPE html><body style='margin:0'><div style='height:300px;background:#0a0'></div>".into());
+            }
+            if pfad.starts_with("/stil") {
+                return (200, "Content-Type: text/css\r\n", (0..80).map(|i| format!(".k{i}x{nr} {{ color: #123; margin: {i}px; background-image: url(/bild/{i}x{nr}) }}")).collect());
+            }
+            if pfad.starts_with("/bild") {
+                return (200, "Content-Type: image/svg+xml\r\n", "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><circle r='9' cx='9' cy='9' fill='red'/></svg>".into());
+            }
+            let stile: String = (0..4).map(|i| format!("<link rel=stylesheet href=/stil/{nr}{i}>")).collect();
+            let teile: String = (0..120).map(|i| format!("<div id=d{i} class='k{i}x{nr}0 teil a{nr} b{i}'><a href='http://rechner{i}.example/{nr}'>Text {i}</a><img src=/bild/{nr}y{i}></div>")).collect();
+            (200, "Content-Type: text/html\r\nSet-Cookie: s=1; Path=/\r\n", format!("<!DOCTYPE html><html><head><title>{nr}</title>{stile}</head><body>{teile}</body></html>"))
+        });
+        let mut schritte: Vec<String> = (0..24).map(|i| format!("{}:A:http://127.0.0.1:{port}/s/{i}", 1500 + i * 400)).collect();
+        schritte.push(format!("12500:A:http://127.0.0.1:{port}/ende"));
+        assert!(c_umgebung("NS_TEST_EINGABE", &schritte.join(";")));
+        kern::heap::TEST_GIFT.store(true, std::sync::atomic::Ordering::Relaxed);
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(1400));
+            kern::heap::TEST_AUSFALL.store(300, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(10_000));
+            kern::heap::TEST_AUSFALL.store(0, std::sync::atomic::Ordering::Relaxed);
+        });
+        let (r, bild) = lauf_mit(&format!("http://127.0.0.1:{port}/s/anfang"), 640, 360, 16_000, false).expect("Bild");
+        assert_eq!(r, 0);
+        zeigen(&bild, "voller_speicher");
+        assert_eq!(seite_farbe(&bild, 320, 150), 0x00_AA00, "danach wieder eine ganze Seite");
     }
 
     /// Schickt der Server nur den Fehler und keinen Inhalt, bliebe die Seite

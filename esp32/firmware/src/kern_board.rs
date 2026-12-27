@@ -19,6 +19,10 @@ const TLS_INDEX: i32 = 1;
 /// Programm darf die Bedienung nie blockieren.
 const PRIO: u32 = 3;
 
+/// Frei unter jedem Stapel: Läuft er über, legt die Ausnahme dort ihre
+/// Register ab (absturz.c, `__wrap_panicHandler`).
+const STAPEL_RAND: usize = 1024;
+
 struct Griff {
     handle: sys::TaskHandle_t,
     tcb: *mut sys::StaticTask_t,
@@ -45,7 +49,7 @@ extern "C" fn trampolin(arg: *mut c_void) {
 
 fn starten(name: &str, stapel: usize, heap: &Heap, fd: usize) -> Option<usize> {
     let stapel = stapel.max(8 * 1024) & !15;
-    let st = heap.alloc(stapel, 16);
+    let st = heap.alloc(stapel + STAPEL_RAND, 16);
     if st.is_null() {
         return None;
     }
@@ -75,7 +79,7 @@ fn starten(name: &str, stapel: usize, heap: &Heap, fd: usize) -> Option<usize> {
             stapel as u32,
             arg,
             PRIO,
-            st.cast(),
+            st.add(STAPEL_RAND).cast(),
             tcb,
             i32::MAX, // tskNO_AFFINITY (Makro, nicht in den Bindungen)
         )
@@ -308,6 +312,15 @@ pub mod selbsttest {
     fn absturz() {
         panic!("Absicht");
     }
+    /// Ruft sich auf, bis der Stapel überläuft.
+    #[inline(never)]
+    fn tiefer(n: u32) -> u32 {
+        let v = core::hint::black_box([n; 64]);
+        if n == u32::MAX { 0 } else { tiefer(n + 1) + v[(n % 64) as usize] }
+    }
+    fn stapel_voll() {
+        core::hint::black_box(tiefer(0));
+    }
     fn endlos() {
         LAEUFT.store(true, Ordering::SeqCst);
         loop {
@@ -345,6 +358,7 @@ pub mod selbsttest {
         ProgrammEintrag { name: "faeden", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: faeden },
         ProgrammEintrag { name: "normal", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: normal },
         ProgrammEintrag { name: "absturz", heap_kb: 32, bild_kb: 0, stapel_kb: 16, start: absturz },
+        ProgrammEintrag { name: "stapel", heap_kb: 32, bild_kb: 0, stapel_kb: 16, start: stapel_voll },
         ProgrammEintrag { name: "endlos", heap_kb: 32, bild_kb: 0, stapel_kb: 16, start: endlos },
         ProgrammEintrag { name: "gierig", heap_kb: 256, bild_kb: 0, stapel_kb: 16, start: gierig },
     ];
@@ -370,7 +384,7 @@ pub mod selbsttest {
         let mut nach_runde1 = vorher;
         let mut ok = true;
         for runde in 0..10 {
-            for name in ["normal", "absturz", "gierig", "endlos", "faeden"] {
+            for name in ["normal", "absturz", "stapel", "gierig", "endlos", "faeden"] {
                 let pid = match kern::starte_name(name) {
                     Ok(p) => p,
                     Err(e) => {
@@ -388,7 +402,7 @@ pub mod selbsttest {
                 let e = warte(pid);
                 let erwartet = match (name, &e) {
                     ("normal" | "faeden", Some(Ende::Normal)) | ("endlos", Some(Ende::Beendet)) => true,
-                    ("absturz", Some(Ende::Absturz(_))) | ("gierig", Some(Ende::SpeicherVoll)) => true,
+                    ("absturz" | "stapel", Some(Ende::Absturz(_))) | ("gierig", Some(Ende::SpeicherVoll)) => true,
                     _ => false,
                 };
                 if !erwartet {

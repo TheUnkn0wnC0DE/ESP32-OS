@@ -224,6 +224,7 @@ Download the files of that version from the [releases](https://github.com/TheUnk
 | **“Storage almost full”** | Empty the recycle bin and move files to the card. Settings and notes also need this space. |
 | **A program does not start** | Memory is short: close the program that the message names. If that does not help, restart the device. |
 | **Doom or Quake asks for a file** | Copy the game file to the [right folder](#files-and-the-microsd-card) on the card. |
+| **A program closed by itself** | Open it again. The reason is in the file `SETTINGS/CRASH.TXT` in the internal storage (open it with *Files*). It holds the version, the program and technical details, and helps us if you attach it to a bug report. |
 | **An update fails** | Check the Wi-Fi and try again. The version you have keeps working. |
 | **I forgot the PIN** | There is no way around it. [Install again](#start-over-or-go-back) with *Erase device* ticked, and restore your backup in the first-run setup. |
 

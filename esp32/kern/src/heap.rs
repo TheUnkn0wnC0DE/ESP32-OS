@@ -91,6 +91,47 @@ const _: () = assert!(core::mem::size_of::<Knoten>() <= MIN_BLOCK);
 const BELEGT: usize = 0xA << (usize::BITS - 4) | 1;
 const KENNUNG: usize = 0xF << (usize::BITS - 4) | (GRAN - 1);
 
+/// Prüfläufe am PC: Freigegebenes wird unbrauchbar gemacht, damit auffällt,
+/// wer es noch benutzt.
+#[cfg(not(target_os = "espidf"))]
+pub static TEST_GIFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// Prüfläufe am PC: Von so vielen Anfragen eines C-Programms scheitert eine
+/// (0: keine).
+#[cfg(not(target_os = "espidf"))]
+pub static TEST_AUSFALL: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Soll diese Anfrage scheitern ([`TEST_AUSFALL`])? Mal eine einzelne, mal
+/// eine Weile lang alle grösseren.
+#[cfg(not(target_os = "espidf"))]
+pub(crate) fn test_ausfall(groesse: usize) -> bool {
+    static Z: AtomicUsize = AtomicUsize::new(0);
+    static NOCH: AtomicUsize = AtomicUsize::new(0);
+    let rate = TEST_AUSFALL.load(Ordering::Relaxed);
+    if rate == 0 {
+        return false;
+    }
+    let mut z = Z.load(Ordering::Relaxed) as u32;
+    if z == 0 {
+        z = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos()) | 1;
+    }
+    z ^= z << 13;
+    z ^= z >> 17;
+    z ^= z << 5;
+    Z.store(z as usize, Ordering::Relaxed);
+    let noch = NOCH.load(Ordering::Relaxed);
+    if noch > 0 {
+        NOCH.store(noch - 1, Ordering::Relaxed);
+        return groesse > (noch & 0xFF);
+    }
+    if (z as usize).is_multiple_of(rate) {
+        if (z >> 24) & 3 == 0 {
+            NOCH.store((z >> 16) as usize & 0x7FF, Ordering::Relaxed);
+        }
+        return true;
+    }
+    false
+}
+
 /// Abgelehnte Freigaben aller Heaps (doppelt oder kein belegter Block).
 static ABGELEHNT: AtomicUsize = AtomicUsize::new(0);
 
@@ -394,6 +435,12 @@ impl Heap {
         }
         self.halter.store(crate::prozess::faden() as usize, Ordering::Relaxed);
         true
+    }
+
+    /// Sperre nehmen und nicht mehr hergeben (Tests).
+    #[cfg(not(target_os = "espidf"))]
+    pub(crate) fn sperre_halten_test(&self) {
+        assert!(self.sperren());
     }
 
     /// Heap verwerfen (Zwangsbeenden: ein angehaltener Faden kann die
@@ -770,6 +817,11 @@ impl Heap {
         };
         if !self.sperren() {
             return true;
+        }
+        #[cfg(not(target_os = "espidf"))]
+        if TEST_GIFT.load(Ordering::Relaxed) {
+            // SAFETY: gehört bis hier dem Aufrufer.
+            unsafe { p.write_bytes(0xDD, b + s - p as usize) };
         }
         // SAFETY: Freilisten nur unter Sperre.
         unsafe {

@@ -713,6 +713,8 @@ pub fn regler_x(v: u8, min: u8, max: u8) -> i32 {
 /// Kleines Bild eines Hintergrunds (Kachel, Gerät) in den Zeichner.
 pub(crate) struct Kleinbilder {
     motive: Vec<kern::grafik::Puffer>,
+    /// … für dieses Design
+    motive_dunkel: bool,
     /// der jetzige Hintergrund (Vorschau der Stile), mit dem Stand, für den
     /// er gilt: den ganzen Desktop dafür zu lesen kostet am Gerät mehr als
     /// die halbe Seite, darum bleibt er
@@ -735,7 +737,7 @@ fn grundstand(dunkel: bool) -> Grundstand {
 
 impl Kleinbilder {
     pub(crate) fn neu() -> Kleinbilder {
-        Kleinbilder { motive: Vec::new(), grund: None, symbole: Default::default() }
+        Kleinbilder { motive: Vec::new(), motive_dunkel: false, grund: None, symbole: Default::default() }
     }
     pub(crate) fn leer(&self) -> bool {
         self.grund.is_none()
@@ -758,10 +760,12 @@ impl Kleinbilder {
         self.grund.as_ref().is_none_or(|g| g.0 != grundstand(dunkel))
     }
     /// Für die Seite „Personalisieren“: sofort der jetzige Hintergrund, die
-    /// Motive (je ein JPEG) danach einzeln mit [`Self::naechstes`] – die
-    /// Seite steht so rund 0,3 s früher.
+    /// Motive (je ein JPEG) danach einzeln mit [`Self::naechstes`], wenn sie
+    /// nicht schon da sind – die Seite steht so rund 0,3 s früher.
     fn laden(&mut self, dunkel: bool) {
-        self.motive.clear();
+        if self.motive_dunkel != dunkel {
+            self.motive.clear();
+        }
         self.laden_erstes(dunkel);
     }
     fn unvollstaendig(&self) -> bool {
@@ -769,13 +773,12 @@ impl Kleinbilder {
     }
     /// Das nächste Motiv verkleinern.
     fn naechstes(&mut self, dunkel: bool) {
+        if self.motive_dunkel != dunkel {
+            self.motive.clear();
+            self.motive_dunkel = dunkel;
+        }
         let i = self.motive.len();
         self.motive.push(crate::shell::hintergrund_puffer(&Hintergrund::Motiv(i), dunkel, KB, KH));
-    }
-    /// Nur der kleine Grund bleibt: Damit steht „Personalisieren“ beim
-    /// nächsten Mal sofort.
-    fn weg(&mut self) {
-        *self = Kleinbilder { grund: self.grund.take(), ..Kleinbilder::neu() };
     }
     /// Symbole des Satzes `art` auspacken, wenn sie noch fehlen (vor dem
     /// Zeichnen: das belegt Speicher).
@@ -1015,6 +1018,11 @@ fn geraet_bild(k: &kern::glas::Kulisse) -> (u32, kern::grafik::Puffer) {
     let passt = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= 2 * kern::mass::display().anzahl(96, 54).unwrap_or(0) + 4096);
     let da = passt.then(|| kern::geschuetzt(|| GERAET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|b| b.0 == k.stand()).cloned()));
     da.flatten().unwrap_or_else(|| (k.stand(), k.verkleinert(96, 54)))
+}
+
+/// Wie [`crate::glassymbole::kacheln_ruecken`] für dieses Bild.
+pub(crate) fn geraet_ruecken() -> bool {
+    kern::kern_abschnitt(|| GERAET.try_lock().is_ok_and(|mut b| b.as_mut().is_some_and(|b| kern::im_pool_hoeher(&mut b.1.px))))
 }
 
 /// In Ruhe von der Taskleiste gerufen: das nächste Mal öffnen sich die
@@ -1393,14 +1401,10 @@ fn seite_oeffnen(z: &mut Zustand, k: &mut Kleinbilder, s: Seite) {
         Seite::Zeit => (z.zeit, z.zeit_geaendert) = (ortszeit_felder(), false),
         Seite::Stil => k.laden(ui::farben().dunkel),
         // vielleicht steckt inzwischen eine Karte
-        Seite::Speicher => {
-            k.weg();
-            kern::datei::karte_suchen();
-        }
+        Seite::Speicher => kern::datei::karte_suchen(),
         // (beim ersten Mal tut es die Suche)
         Seite::Wlan if z.wlan.gesucht => kern::wlan::jetzt_versuchen(),
-        // Bilder nur halten, solange man sie sieht
-        _ => k.weg(),
+        _ => {}
     }
 }
 
@@ -1827,6 +1831,7 @@ pub fn programm() {
     let mut bilder_dunkel = ui::farben().dunkel;
     // ein verkleinertes Motiv ist fertig, aber noch nicht gezeichnet
     let mut motiv_offen = false;
+    let mut ruhig_seit = kern::zeit::nanos();
     // Datum & Zeit: Minute und Stand der Internetzeit, wie gezeigt
     let zeitstand = || (zeit::unix() / 60, zeit::ntp_gestellt_um(), kern::wlan::zustand().verbunden);
     let mut zeit_gezeigt = zeitstand();
@@ -1869,6 +1874,9 @@ pub fn programm() {
             crate::wlan::verlassen(&mut z.wlan);
         }
         let ereignis = if zug.aktiv() { sys::warte_bild() } else { sys::warte_ereignis_max(warten) };
+        if ereignis != 0 {
+            ruhig_seit = kern::zeit::nanos();
+        }
         match ereignis {
             // (unter dem Finger wartet es: Sonst bliebe die Seite beim ersten
             // Wischen stehen, bis das kleine Bild da ist)
@@ -1884,6 +1892,9 @@ pub fn programm() {
             }
             // in Ruhe, damit „Personalisieren“ gleich steht, wenn es kommt
             0 if !thema::oldschool() && k.veraltet(ui::farben().dunkel) => k.laden_erstes(ui::farben().dunkel),
+            // … auch die Motive darin: Wer gleich nach dem Öffnen rollt, sah
+            // sie eins nach dem andern erscheinen (K302)
+            0 if kern::zeit::nanos().saturating_sub(ruhig_seit) > 500_000_000 && !thema::oldschool() && k.unvollstaendig() => k.naechstes(ui::farben().dunkel),
             0 if z.seite == Seite::Wlan => {
                 // Zustand (Verbindung, Signal) alle 0,5 s prüfen
                 let neu = kern::wlan::zustand();

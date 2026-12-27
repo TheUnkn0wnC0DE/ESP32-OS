@@ -428,7 +428,7 @@ static void leer_pruefen(void *p)
 	}
 	if (b == NULL && l->ruhe[0] == '\0') {
 		snprintf(l->ruhe, sizeof l->ruhe, "%s",
-			 TEXT("Diese Seite ist leer, oder sie braucht einen grösseren Browser", "This page is empty, or it needs a bigger browser"));
+			 TEXT("Diese Website zeigt hier nichts an. Versuche es am Handy oder Computer.", "This website shows nothing on this device. Try it on a phone or computer."));
 		l->ruhe_art = HINWEIS;
 		l->ruhe_weit = -1;
 	} else if (b != NULL && l->ruhe_art == HINWEIS) {

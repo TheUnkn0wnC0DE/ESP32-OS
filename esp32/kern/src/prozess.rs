@@ -273,19 +273,37 @@ pub fn hw_fehler_abfangen(ursache: u32, pc: u32, adresse: u32, ra: u32) -> bool 
     if f.im_kern.load(Relaxed) != 0 || f.geschuetzt.load(Relaxed) != 0 {
         return false;
     }
-    // Fehler mitten in malloc/free des Programms (Heap gesperrt): das Ende
-    // bräuchte den Heap und stünde für immer (Review 24.11.) – Neustart
     // SAFETY: Heap des Fadens lebt, solange der Faden lebt.
-    if unsafe { (*f.heap).gesperrt() } {
+    let heap = unsafe { &*f.heap };
+    // Hält ein anderer Faden die Sperre, steht dieser vielleicht in ihrem
+    // Weg: Neustart (Review 24.11.)
+    // (ist er schon verworfen, wartet niemand mehr auf sie)
+    let gesperrt = heap.gesperrt() && !heap.ist_verworfen();
+    if gesperrt && heap.sperre_halter() != fd as usize {
         return false;
     }
     if f.hw_fehler.swap(ursache + 1, Relaxed) != 0 {
         return false;
     }
+    // Mitten in malloc oder free: Die Verwaltung des Heaps ist beschädigt, und
+    // die Sperre bleibt zu. Benutzt wird er nicht mehr, auch nicht zum
+    // Aufräumen; der Bereich geht als Ganzes zurück. (Bis 27.12. startete das
+    // ganze Gerät neu.)
+    if gesperrt {
+        heap.verwerfen();
+    }
     f.hw_pc.store(pc, Relaxed);
     f.hw_adresse.store(adresse, Relaxed);
     f.hw_ra.store(ra, Relaxed);
     true
+}
+
+/// Die Sperre des eigenen Heaps nehmen und behalten, wie wenn mitten in malloc
+/// ein Fehler geschieht (Tests).
+#[cfg(not(target_os = "espidf"))]
+pub fn heap_sperren_test() {
+    // SAFETY: eigener Faden, sein Heap lebt.
+    unsafe { (*(*faden()).heap).sperre_halten_test() };
 }
 
 /// D5: nach einem abgefangenen Hardware-Fehler (der Ausnahme-Handler hat
@@ -303,6 +321,7 @@ pub fn hw_fehler_beenden() -> ! {
         5 => "Load access fault",
         6 => "Store address misaligned",
         7 => "Store access fault",
+        100 => "Stack overflow",
         _ => "CPU exception",
     };
     // Text im System-Heap: er landet im Protokoll und überlebt den Bereich
@@ -690,6 +709,12 @@ pub(crate) fn heap_abgeben(n: usize) -> bool {
     heap_abgeben_von(n, false)
 }
 
+/// Wie wenn das System dringend `n` Byte braucht (Tests).
+#[cfg(not(target_os = "espidf"))]
+pub fn heap_abgeben_test(n: usize) -> bool {
+    heap_abgeben(n)
+}
+
 /// Wie [`heap_abgeben`]; `nebenbei`: nur, was gerade niemand gleich braucht.
 #[cfg_attr(target_os = "espidf", optimize(size))]
 pub(crate) fn heap_abgeben_von(n: usize, nebenbei: bool) -> bool {
@@ -965,7 +990,7 @@ fn faden_ende(grund: Ende) {
     }
     kern_abschnitt(|| {
         // SAFETY: eigener Faden.
-        let (pid, tid) = unsafe { ((*fd).pid, (*fd).tid) };
+        let (pid, tid, verworfen) = unsafe { ((*fd).pid, (*fd).tid, (*(*fd).heap).ist_verworfen()) };
         crate::fenster::mit_welt(|w| w.faden_weg(tid));
         crate::datei::faden_weg(tid);
         let mut l = sperre(&kern().prozesse);
@@ -980,7 +1005,10 @@ fn faden_ende(grund: Ende) {
                 p.soll_enden = true;
                 faeden_flaggen(p);
             }
-            if p.ende.is_none() || (p.ende == Some(Ende::Normal) && grund != Ende::Normal) {
+            // Ein Absturz in malloc verwirft den Heap: Die anderen Fäden
+            // bekommen dann keinen Speicher und enden vielleicht vor diesem
+            let folge = verworfen && p.ende == Some(Ende::SpeicherVoll) && matches!(grund, Ende::Absturz(_));
+            if p.ende.is_none() || (p.ende == Some(Ende::Normal) && grund != Ende::Normal) || folge {
                 p.ende = Some(grund);
             }
         }

@@ -1347,7 +1347,7 @@ fn ereignis_holen(w: &mut Welt, s: usize) -> u32 {
     // Der Druck zuerst, wie wenn der Finger noch läge: Die Schlange nahm sonst
     // den Tipp auf „Weiter“ auch als Richtung.
     // H6: Vor dem Knopf erfährt ein Programm, wohin seine Liste gerollt ist.
-    let druck_offen = m & 32 != 0 && fz.maus_ev && (gerollt || fz.maus_ereignisse & 0x700 != 0);
+    let druck_offen = m & 32 != 0 && fz.maus_ev && (gerollt || fz.maus_neu & 0x700 != 0);
     if m & 4 != 0 && !fz.gedrueckte_knoepfe.is_empty() && !druck_offen {
         return 3;
     }
@@ -1356,7 +1356,7 @@ fn ereignis_holen(w: &mut Welt, s: usize) -> u32 {
         return 5;
     }
     if m & 32 != 0 && (fz.maus_ev || !fz.finger.is_empty()) {
-        fz.maus_ev = false;
+        (fz.maus_ev, fz.maus_neu) = (false, 0);
         return 6;
     }
     if m & 64 != 0 && fz.ipc_ev {
@@ -1413,6 +1413,9 @@ fn warten_auf(ms: Option<u64>) -> u32 {
                 drop(g);
                 crate::handuhr::wach();
                 crate::vorrat::arbeiten();
+                return None;
+            }
+            if w.rolle_vorbereiten(s) {
                 return None;
             }
             let rest = match ende {
@@ -2570,6 +2573,10 @@ pub fn notreserve_benutzt() -> usize {
 
 /// Funktion 68.12: Speicherblock im Heap des Programms.
 pub fn speicher_holen(groesse: usize) -> *mut u8 {
+    #[cfg(not(target_os = "espidf"))]
+    if crate::heap::test_ausfall(groesse) {
+        return core::ptr::null_mut();
+    }
     match prozess::heap_geprueft() {
         // (kleine Blöcke auf 8: Auf 16 kostete am Board jeder 8 Byte mehr)
         Some(h) if hat_platz(h, groesse) => h.alloc(groesse, if groesse < 1024 { 8 } else { 16 }),

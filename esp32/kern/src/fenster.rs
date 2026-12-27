@@ -826,6 +826,10 @@ pub struct FadenZ {
     /// erst nach dem Loslassen liest, und Tippen auf die Bildschirmtastatur
     /// zählt nicht als Klick ins Fenster darunter.
     pub maus_ereignisse: u32,
+    /// … was davon noch kein Ereignis 6 gemeldet hat. (Ein Programm, das sie
+    /// nie liest, bekam sonst vor jedem Knopf wieder ein Ereignis 6, und
+    /// solange seine Liste etwas zu zeichnen hatte, den Knopf nie.)
+    pub maus_neu: u32,
     /// Bildschirmlage und Tasten des Drückens (ESP32-OS, B8), das älteste
     /// zuerst: wer Zustand und Lage nur abfragt, sieht beim Ziehen sonst schon
     /// die spätere Lage – Text markieren begänne an der falschen Stelle. Und
@@ -852,6 +856,12 @@ pub struct FadenZ {
     /// Untere Ecken des Rahmens über einer Seite, die bis dorthin reicht
     pub(crate) ecken: crate::aufsatz::Fensterecken,
     pub(crate) lage_offen: Option<(u32, i32)>,
+    /// Seit wann hier niemand mehr zeichnet (ns), wann es sich wieder lohnt,
+    /// für das Rollen vorzuarbeiten, und wie oft es umsonst war
+    /// ([`Welt::rolle_vorbereiten`])
+    pub(crate) still_ab: u64,
+    pub(crate) bereit_ab: u64,
+    pub(crate) bereit_umsonst: u8,
     /// H6: Sein Inhalt ist ein fertiges Bild, das der Kern selbst schieben
     /// kann ([`crate::schau`])
     pub(crate) schau: Option<crate::schau::Gemeldet>,
@@ -886,6 +896,7 @@ impl FadenZ {
         self.druck_lagen[..alt].fill(None);
         self.druck_lagen.rotate_left(alt);
         self.druck_gemeldet = self.druck_lagen.iter().flatten().count();
+        self.maus_neu = 0;
         core::mem::take(&mut self.maus_ereignisse)
     }
 
@@ -903,7 +914,9 @@ impl FadenZ {
         if let Some((_, _, t)) = self.druck_lagen[0] {
             let unten = if self.druck_lagen[1].is_some() { 0 } else { unten };
             self.maus_ev = true;
-            self.maus_ereignisse |= t << 8 | (t & !unten) << 16;
+            let dazu = t << 8 | (t & !unten) << 16;
+            self.maus_ereignisse |= dazu;
+            self.maus_neu |= dazu;
         }
         Some((x, y))
     }
@@ -1945,6 +1958,7 @@ impl Welt {
             startet: false,
             maus_ev: false,
             maus_ereignisse: 0,
+            maus_neu: 0,
             druck_lagen: [None; 4],
             druck_gemeldet: 0,
             hat_druck: false,
@@ -1958,6 +1972,9 @@ impl Welt {
             sichten: Vec::new(),
             ecken: Default::default(),
             lage_offen: None,
+            still_ab: 0,
+            bereit_ab: 0,
+            bereit_umsonst: 0,
             schau: None,
             wisch_nr: 0,
             zoom: (1000, 0, 0),
@@ -3446,7 +3463,9 @@ impl Welt {
                         fz.hat_druck = true;
                     }
                     fz.maus_ev = true;
-                    fz.maus_ereignisse |= (gedrueckt & 7) << 8 | (los & 7) << 16;
+                    let dazu = (gedrueckt & 7) << 8 | (los & 7) << 16;
+                    fz.maus_ereignisse |= dazu;
+                    fz.maus_neu |= dazu;
                 }
             }
         }
@@ -3504,6 +3523,7 @@ impl Welt {
             (self.maus.x, self.maus.y) = (x, y);
             f.maus_ev = true;
             f.maus_ereignisse |= 1 << 8;
+            f.maus_neu |= 1 << 8;
         }
         let Some(fz) = self.slots.get_mut(s).and_then(Option::as_mut).filter(|f| f.finger_selbst) else { return };
         let (x, y) = fz.fenster.as_ref().map_or((x, y), |f| (x - f.x, y - f.y));
