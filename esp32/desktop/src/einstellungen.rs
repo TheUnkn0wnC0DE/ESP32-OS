@@ -1779,7 +1779,7 @@ fn wischen(z: &mut Zustand, k: &Kleinbilder) {
         mit_leiste(z, |l| l.auftraege(&mut leiste));
     }
     let s = sys::rollen().1;
-    if s != 0 && !alt && ((sys::maus(1) >> 16) as i16 as i32) < mass().0 - 8 {
+    if s != 0 && !alt && sys::wisch_x() < mass().0 - 8 {
         mit_leiste(z, |l| l.schieben(s, &mut leiste));
     } else {
         mit_seite(z, k, |r, lauf, malen| r.schieben(s, lauf, malen));

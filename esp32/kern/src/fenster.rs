@@ -848,6 +848,8 @@ pub struct FadenZ {
     /// Z95: Weg in Bildpunkten, für Programme, die so genau rollen
     /// (`sys::rollen` einmal gerufen), sonst der Rest bis zum nächsten Schritt
     pub scroll_px: (i32, i32),
+    /// Dort (x auf dem Schirm) lag der Zeiger dabei
+    pub scroll_x: i32,
     pub px_rollen: bool,
     /// H6: Listen des Fensters, die der Kern selbst rollen kann, und
     /// (welche, Versatz), wenn das Programm nach einem Abbruch neu zeichnen
@@ -1968,6 +1970,7 @@ impl Welt {
             tasten_modus: 0,
             scroll: (0, 0),
             scroll_px: (0, 0),
+            scroll_x: 0,
             px_rollen: false,
             sichten: Vec::new(),
             ecken: Default::default(),
@@ -3656,6 +3659,7 @@ impl Welt {
         }
         if let Some(fz) = self.scroll_ziel().and_then(|s| self.slots[s].as_mut()) {
             fz.maus_ereignisse |= if dy != 0 { 1 << 15 } else { 0 } | if dx != 0 { 1 << 23 } else { 0 };
+            fz.scroll_x = self.maus.x;
             fz.scroll.0 += dx;
             fz.scroll.1 += dy;
             fz.maus_ev = true;
@@ -3673,6 +3677,7 @@ impl Welt {
                 fz.scroll_px = (0, 0);
             }
         }
+        fz.scroll_x = self.maus.x;
         fz.scroll_px.0 += dx;
         fz.scroll_px.1 += dy;
         if fz.px_rollen {

@@ -574,10 +574,11 @@ pub fn starte_mit(e: &'static ProgrammEintrag, argumente: &str) -> Result<u32, S
         // fertiges Glas und Symbole sind nur Zwischenspeicher (zusammen über
         // 1 MB)
         while start_zu_knapp() && crate::glas::speicher_schaffen() {}
+        let bald = aufraeumen_ausstehend();
         if !start_zu_knapp() {
             break;
         }
-        if i == 20 || !aufraeumen_ausstehend() {
+        if i == 20 || !bald {
             crate::sys::debug_text(&format!("Start {}: System-Heap unter {} KB – kein Start", e.name, START_RESERVE / 1024));
             return Err(StartFehler::KeinSpeicher);
         }
@@ -687,9 +688,23 @@ pub fn start_laeuft() -> bool {
 /// ab ([`Heap::halten`])?
 fn aufraeumen_ausstehend() -> bool {
     let ich = eigene_pid();
+    endet_eines() || kern_abschnitt(|| sperre(&kern().prozesse).iter().any(|p| p.heap().gehalten() && Some(p.pid) != ich))
+}
+
+/// So viele Programme sind schon aus der Liste, ihr Bereich ist aber noch
+/// belegt: Er wird erst eine Runde später frei. Steigt unter der Sperre der
+/// Liste, damit jedes Programm entweder dort steht oder hier zählt. (Waveshare
+/// 28.12.: Genau dazwischen fand ein Fenster keinen Platz und niemanden, auf
+/// den es warten könnte; der Umrechner endete mit „Speicher voll“.)
+static NOCH_BELEGT: AtomicU32 = AtomicU32::new(0);
+
+/// Wartet ein beendetes oder endendes Programm noch aufs Aufräumen? (Wer
+/// danach Speicher sucht, fragt vor dem Versuch: Sonst wird er vielleicht
+/// genau dazwischen frei.)
+pub(crate) fn endet_eines() -> bool {
     kern_abschnitt(|| {
-        let bald = |p: &Prozess| p.soll_enden || (p.faeden == 0 && !p.startet) || p.faeden_liste.iter().any(|f| f.beendet) || p.heap().gehalten() && Some(p.pid) != ich;
-        sperre(&kern().prozesse).iter().any(bald)
+        let l = sperre(&kern().prozesse);
+        NOCH_BELEGT.load(Ordering::SeqCst) > 0 || l.iter().any(|p| p.soll_enden || (p.faeden == 0 && !p.startet) || p.faeden_liste.iter().any(|f| f.beendet))
     })
 }
 
@@ -1413,6 +1428,7 @@ pub fn aufraeumen() {
                         (e.1)();
                     }
                     fertig.push(l.remove(i));
+                    NOCH_BELEGT.fetch_add(1, Ordering::SeqCst);
                 } else {
                     i += 1;
                 }
@@ -1469,6 +1485,7 @@ pub fn aufraeumen() {
         let wieder_platz = !alt_frei.is_empty();
         for (b, n, abgegeben) in alt_frei {
             (k.pl.bereich_frei)(b as *mut u8, n);
+            NOCH_BELEGT.fetch_sub(1, Ordering::SeqCst);
             LUECKEN.fetch_or(abgegeben, Ordering::Relaxed);
         }
         sperre(&k.frei_spaeter).extend(neu_frei);

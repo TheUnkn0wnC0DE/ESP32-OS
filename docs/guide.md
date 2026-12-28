@@ -90,7 +90,7 @@ The device asks a few questions, one per page. You can change every answer later
 | Music | MP3, AAC (.aac, .m4a), WAV, Ogg and MIDI. Drag the bar to skip within a track. |
 | Radio | Internet radio in MP3 and AAC. Four stations are preset, and you can add your own. |
 | News | Up to four RSS or Atom feeds. |
-| Browser | Web pages with tabs, bookmarks (the star), history and downloads. Very long pages are cut off, and a message says so. Very large web applications do not load. If a page does not work or its pictures are missing, choose *Load without JavaScript* in the menu with the three dots. Downloads are in *Files*, internal storage, folder *Downloads*. Uploading a file to a web page is not possible. |
+| Browser | Web pages with tabs, bookmarks (the star), history and downloads. Very long pages are cut off, and a message says so. Very large web applications do not load. Hold a word to copy it; for more text, hold briefly and then drag across it. If a page does not work or its pictures are missing, choose *Load without JavaScript* in the menu with the three dots. Downloads are in *Files*, internal storage, folder *Downloads*. Uploading a file to a web page is not possible. |
 | Paint | Draw with your finger; saves as PNG. A drawing you have not saved yet is still there after a power cut. |
 | Calculator, Unit converter | The calculator copies the result when you tap the display. |
 | Pictures | All photos, drawings and screenshots (JPEG, PNG, GIF, BMP and WebP). Press and hold one to set it as wallpaper or delete it. |

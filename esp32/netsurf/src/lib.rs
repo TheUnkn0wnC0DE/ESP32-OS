@@ -10216,11 +10216,35 @@ document.getElementById('r').innerHTML = '<div style=\"width:200px;height:100px;
         let seite = data_url("<html><body style='margin:0;font-size:32px'><p style='margin:0'>Erste Zeile</p><p style='margin:0'>Hallo Welt Ablage</p></body></html>");
         // Zeile ab y = 40 (unter der Werkzeugleiste), von links über den Text
         assert!(c_umgebung("NS_TEST_EINGABE", "600:314:-23;800:D:5:92:700:92"));
-        let (r, _bild) = lauf_mit(&seite, 800, 480, 2000, false).expect("Bild");
+        let (r, bild) = lauf_mit(&seite, 800, 480, 2000, false).expect("Bild");
         assert_eq!(r, 0);
+        let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x10_63EB).count();
+        assert!(blau > 4000, "markiert ist blau: {blau}");
         let t = ablage_inhalt();
         println!("Zwischenablage: {t:?}");
         assert!(t.starts_with("Hallo Welt Ablage"), "markierter Text in der Zwischenablage: {t:?}");
+    }
+
+    /// Länger auf ein Wort halten markiert und kopiert es, wie in Notizen.
+    #[test]
+    fn wort_halten() {
+        c(wort_halten_innen);
+    }
+
+    fn wort_halten_innen() {
+        if im_eigenen_prozess("wort_halten") {
+            return;
+        }
+        ressourcen();
+        let seite = data_url("<html><body style='margin:0;font-size:32px'><p style='margin:0'>Erste Zeile</p><p style='margin:0;width:300px'>Hallo Zürich, Ablage und noch mehr Text</p></body></html>");
+        // (die Zeile ist umbrochen: Danach kam ein Leerzeichen mit)
+        assert!(c_umgebung("NS_TEST_EINGABE", "800:R:140:92"));
+        let (r, bild) = lauf_mit(&seite, 800, 480, 2000, false).expect("Bild");
+        c_umgebung("NS_TEST_EINGABE", "");
+        assert_eq!(r, 0);
+        let blau = bild.px.iter().filter(|&&p| p & 0xFF_FFFF == 0x10_63EB).count();
+        assert_eq!(ablage_inhalt(), "Zürich");
+        assert!((1000..8000).contains(&blau), "nur das Wort ist blau: {blau}");
     }
 
     /// B8: Tabs – ein Link mit target="_blank" öffnet einen zweiten Tab

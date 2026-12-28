@@ -105,6 +105,27 @@ impl Folge {
     }
 }
 
+/// Bytes des ersten Zeichens in `s`: mehrere, wenn die Konsole daraus eines
+/// macht ([`Folge`]), sonst eines (cp866).
+fn zeichen_laenge(s: &[u8]) -> usize {
+    let folge = |erstes, zweites, c: Option<&u8>| c.is_some_and(|&c| Folge { erstes, zweites, ort: (0, 0) }.mit(c).is_some());
+    match *s {
+        [a, ..] if folge(a, 0, s.get(1)) => 2,
+        [a, b, ..] if folge(a, b, s.get(2)) => 3,
+        _ => 1,
+    }
+}
+
+/// So viele Zeichen stehen in `s`, und dort beginnt das letzte.
+fn zeichen_zahl(s: &[u8]) -> (usize, usize) {
+    let (mut zahl, mut letztes, mut i) = (0, 0, 0);
+    while i < s.len() {
+        (zahl, letztes) = (zahl + 1, i);
+        i += zeichen_laenge(&s[i..]);
+    }
+    (zahl, letztes)
+}
+
 enum Esc {
     Nein,
     Esc,
@@ -701,15 +722,28 @@ impl Konsole {
                     self.zeichnen();
                 }
                 2 => {
-                    let t = sys::taste();
+                    let mut t = sys::taste();
+                    // Was cp866 nicht kennt (ä, é, €), kommt als UTF-8 an:
+                    // Byte für Byte, wie es in Dateinamen steht
+                    let mut platz = [0; 4];
+                    let roh = match char::from_u32(t >> 16) {
+                        Some(c) if t & 0xFF == 3 => c.encode_utf8(&mut platz).as_bytes(),
+                        _ => &[],
+                    };
+                    if roh.len() > 1 && zeichen_laenge(roh) == roh.len() {
+                        t = u32::from(roh[0]) << 8;
+                    }
                     if t & 0xFF == 0 {
                         // wer tippt, will die Eingabe sehen
                         self.blaettern(i32::MAX / 2);
+                        // beim Schreiben: Taste aufheben, nicht verlieren
+                        if !warten {
+                            self.vorrat.push_back(getch2_aus(t));
+                        }
+                        self.vorrat.extend(roh.iter().skip(1).map(|&b| u16::from(b)));
                         if warten {
                             return Some(t);
                         }
-                        // beim Schreiben: Taste aufheben, nicht verlieren
-                        self.vorrat.push_back(getch2_aus(t));
                     }
                 }
                 3 => {
@@ -1130,6 +1164,10 @@ unsafe fn zeile_lesen(rr: Option<Rueckruf>, mut str: *mut c_char, mut n: c_int) 
         let l = laenge(str);
         // SAFETY: l Bytes gültig.
         let text = unsafe { core::slice::from_raw_parts(str.cast::<u8>(), l as usize) }.to_vec();
+        // (ein Umlaut hat zwei Bytes, aber nur einen Platz)
+        let plaetze = zeichen_zahl(&text).0;
+        let davor = zeichen_zahl(&text[..pos as usize]);
+        let breit = zeichen_laenge(&text[pos as usize..]) as c_int;
         k.x = sx;
         k.y = sy;
         let vorher = k.flags;
@@ -1138,15 +1176,15 @@ unsafe fn zeile_lesen(rr: Option<Rueckruf>, mut str: *mut c_char, mut n: c_int) 
         for &c in &text {
             k.zeichen_setzen(c);
         }
-        for _ in l..alt_laenge {
+        for _ in plaetze..alt_laenge {
             k.zeichen_setzen(b' ');
         }
         k.flags = vorher;
         // Umbruch in der letzten Zeile hat gerollt: Zeilenanfang mitnehmen
         sy = sy.saturating_sub(k.gerollt - gerollt);
-        alt_laenge = l;
+        alt_laenge = plaetze;
         // Schreibmarke an pos (Umbruch über die Zeilenbreite beachten)
-        let ziel = sx + pos as usize;
+        let ziel = sx + davor.0;
         k.x = ziel % k.w;
         k.y = (sy + ziel / k.w).min(k.h - 1);
         k.zeichnen();
@@ -1165,28 +1203,28 @@ unsafe fn zeile_lesen(rr: Option<Rueckruf>, mut str: *mut c_char, mut n: c_int) 
                     zeile[l as usize + 1] = 0;
                 }
                 // Ende der Eingabe: Schreibmarke hinter die Zeile, neue Zeile
-                let ende = sx + l as usize;
+                let ende = sx + plaetze;
                 k.x = ende % k.w;
                 k.y = (sy + ende / k.w).min(k.h - 1);
                 k.schreiben(b"\n");
                 return str;
             }
             (8, _) if pos > 0 => {
-                zeile.copy_within(pos as usize..=l as usize, pos as usize - 1);
-                pos -= 1;
+                zeile.copy_within(pos as usize..=l as usize, davor.1);
+                pos = davor.1 as c_int;
             }
-            (0, 0x4B) => pos = (pos - 1).max(0),
-            (0, 0x4D) => pos = (pos + 1).min(l),
+            (0, 0x4B) => pos = davor.1 as c_int,
+            (0, 0x4D) => pos = (pos + breit).min(l),
             (0, 0x47) => pos = 0,
             (0, 0x4F) => pos = l,
-            (0, 0x53) if pos < l => zeile.copy_within(pos as usize + 1..=l as usize, pos as usize),
+            (0, 0x53) if pos < l => zeile.copy_within((pos + breit) as usize..=l as usize, pos as usize),
             (c, _) if c >= 0x20 && c != 0x7F && l + 1 < n => {
                 zeile.copy_within(pos as usize..=l as usize, pos as usize + 1);
                 zeile[pos as usize] = c;
                 pos += 1;
                 if l + 2 >= n {
                     // voll: wie das Original zurück nach n−1 Zeichen
-                    let ende = sx + l as usize + 1;
+                    let ende = sx + zeichen_zahl(&zeile[..=l as usize]).0;
                     k.x = ende % k.w;
                     k.y = (sy + ende / k.w).min(k.h - 1);
                     k.zeichnen();
@@ -1341,6 +1379,16 @@ mod tests {
             u if u < 128 => char::from_u32(u).unwrap().to_string(),
             u => format!("<{u:02X}>"),
         }).collect()
+    }
+
+    #[test]
+    fn zeichen_zaehlen() {
+        assert_eq!(zeichen_zahl(b""), (0, 0));
+        assert_eq!(zeichen_zahl("aö€b".as_bytes()), (4, 6));
+        assert_eq!(zeichen_zahl("aö€".as_bytes()), (3, 3));
+        // ein halbes Zeichen und cp866 zählen einzeln, wie auf dem Schirm
+        assert_eq!(zeichen_zahl(&[b'a', 0xC3]), (2, 1));
+        assert_eq!(zeichen_zahl(&[0xC3, 0xC4, 0xE2, 0x80]), (4, 3));
     }
 
     /// Umlaute aus Textdateien stehen als ein Zeichen da, auch wenn die Bytes

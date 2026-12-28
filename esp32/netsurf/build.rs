@@ -236,6 +236,12 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     // `text_noetig`)
     lokale_aenderungen(
         &kopie_aus(&qjs, &qjs_kopie, "quickjs-amalgam.c", "quickjs-amalgam.c", &[
+            // Keine Sperre für Atomics: Es gibt nur einen Faden mit JavaScript,
+            // `Atomics.wait` ist verboten. Jeder Start des Browsers legte sonst
+            // eine an, die im internen Speicher liegen blieb.
+            ("static void js__atomics_init(void) {\n    js_mutex_init(&js_atomics_mutex);\n", "static void js__atomics_init(void) {\n"),
+            ("        js_mutex_lock(&js_atomics_mutex);\n        init_list_head(&waiter_list);\n", "        init_list_head(&waiter_list);\n"),
+            ("        js_mutex_unlock(&js_atomics_mutex);\n    }\n    return js_int32(n);\n", "    }\n    return js_int32(n);\n"),
             (
                 "s->last_ptr - ptr;\n            fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);\n            if (!fd->source)\n                goto fail;\n",
                 "s->last_ptr - ptr;\n            fd->source = ns_js_ohne_text ? NULL : js_strndup(ctx, (const char *)ptr, fd->source_len);\n            if (fd->source == NULL && ns_js_ohne_text)\n                fd->source_len = 0;\n            else if (!fd->source)\n                goto fail;\n",
@@ -824,7 +830,7 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              void ns_touch_zoom_neu(void);\n\
              /* ESP32-OS (B8): Zwischenablage des Systems (c/ablage.c) */\n\
              extern struct gui_clipboard_table ns_ablage_tabelle;\n\
-             unsigned ns_ablage_zaehler(void);\n\
+             void ns_markiertes_kopieren(struct gui_window *gw, struct browser_window *bw);\n\
              /* ESP32-OS (B8): Tabs (c/tabs.c) */\n\
              void ns_tab_stern_setzen(struct gui_window *gw, fbtk_widget_t *knopf);\n\
              void ns_merken_knopf_neu(void);\n\
@@ -894,17 +900,16 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              \t\t\t/* This is a click;\n\t\t\t * clear PRESSED state and pass to core */\n\
              \t\t\tgui_drag.state = GUI_DRAG_NONE;\n\t\t\tmouse = BROWSER_MOUSE_CLICK_1;\n",
             "\t\t\t\t/* Tell core */\n\t\t\t\tbrowser_window_mouse_track(gw->bw, 0, x, y);\n\
-             \t\t\t\t/* ESP32-OS (B8): Markiertes gleich in die Zwischenablage */\n\
-             \t\t\t\t/* (die Auswahl der Seite – auch wenn das Fenster sie\n\
-             \t\t\t\t * noch nicht kennt; ohne Auswahl wird nichts kopiert) */\n\
-             \t\t\t\t{\n\t\t\t\t\tunsigned vorher = ns_ablage_zaehler();\n\
-             \t\t\t\t\tbrowser_window_key_press(gw->bw, NS_KEY_COPY_SELECTION);\n\
-             \t\t\t\t\tif (ns_ablage_zaehler() != vorher)\n\
-             \t\t\t\t\t\tns_meldung_kurz(gw, getenv(\"LANGUAGE\") != NULL && strncmp(getenv(\"LANGUAGE\"), \"de\", 2) == 0 ? \"Text kopiert\" : \"Text copied\");\n\
-             \t\t\t\t}\n\
+             \t\t\t\tns_markiertes_kopieren(gw, gw->bw);\n\
              \t\t\t\tbreak;\n\t\t\t}\n\
              \t\t\t/* This is a click;\n\t\t\t * clear PRESSED state and pass to core */\n\
              \t\t\tgui_drag.state = GUI_DRAG_NONE;\n\t\t\tmouse = BROWSER_MOUSE_CLICK_1;\n",
+        ),
+        // Länger halten markiert ein Wort (interaction.c)
+        (
+            "\t\t\tbrowser_window_mouse_click(gw->bw, mouse, x, y);\n\t\t}\n\n\t\tlast_click.time = time_now;\n",
+            "\t\t\tbrowser_window_mouse_click(gw->bw, mouse, x, y);\n\t\t\tif (mouse & BROWSER_MOUSE_CLICK_2)\n\
+             \t\t\t\tns_markiertes_kopieren(gw, gw->bw);\n\t\t}\n\n\t\tlast_click.time = time_now;\n",
         ),
         ("\terror = nsurl_create(text, &url);\n", "\terror = ns_eingabe_zu_url(text, &url);\n"),
         // Adressfeld (c/adressfeld.c)
@@ -4373,7 +4378,10 @@ fn interaction_kopie(q: &Path, ziel: &Path) -> PathBuf {
                  void ns_formular_zuruecksetzen(struct form *form);\n\
                  bool ns_verdeckt(const struct box *b, const struct box *oben); /* c/raster.c */\n\
                  /* Kästchen/Optionsfeld beim letzten Klick umgeschaltet */\n\
-                 static bool ns_umgeschaltet;\n",
+                 static bool ns_umgeschaltet;\n\
+                 /* Teil eines Wortes (Umlaute sind Bytes ab 0x80) */\n\
+                 static bool ns_im_wort(unsigned char c)\n{\n\
+                 \treturn c >= 0x80 || c == '-' || c == '_' || (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z');\n}\n",
             ),
             // `z-index` und `pointer-events: none`: der Tipp gilt dem, was oben liegt
             ("\tint box_y = 0;\n\n\t/* initialise the mouse action state data */\n", "\tint box_y = 0;\n\tconst struct box *ns_oben = html->layout;\n\n\t/* initialise the mouse action state data */\n"),
@@ -4414,6 +4422,21 @@ fn interaction_kopie(q: &Path, ziel: &Path) -> PathBuf {
                  \t\t}\n\
                  \t\tns_umgeschaltet = false;\n\
                  \t}\n",
+            ),
+            (
+                // Länger halten (rechte Taste) markiert das Wort unter dem
+                // Finger; upstream verschob es die nächste Grenze der Auswahl
+                "\t\t\tif (selection_click(html->sel,\n",
+                "\t\t\tif (mouse & BROWSER_MOUSE_CLICK_2) {\n\
+                 \t\t\t\tconst char *t = mas->text.box->text;\n\
+                 \t\t\t\tsize_t von = idx, bis = idx;\n\
+                 \t\t\t\twhile (von > 0 && ns_im_wort(t[von - 1]))\n\t\t\t\t\tvon--;\n\
+                 \t\t\t\twhile (bis < mas->text.box->length && ns_im_wort(t[bis]))\n\t\t\t\t\tbis++;\n\
+                 \t\t\t\tselection_clear(html->sel, true);\n\
+                 \t\t\t\tif (von < bis)\n\
+                 \t\t\t\t\tselection_set_position(html->sel, mas->text.box->byte_offset + von, mas->text.box->byte_offset + bis);\n\
+                 \t\t\t\tdone = true;\n\
+                 \t\t\t} else if (selection_click(html->sel,\n",
             ),
             (
                 "\tcase ACTION_SUBMIT:\n\t\tres = form_submit(content_get_url(c),\n",
@@ -5633,6 +5656,9 @@ fn spaet_kopie(q: &Path, ziel: &Path, datei: &str) -> PathBuf {
             &rel,
             &name,
             &[
+                // Markierter Text: weiss auf Blau wie im System (sonst ein
+                // Balken in der Farbe des Textes, meist schwarz)
+                ("			pstyle_fill_hback.fill_colour = fstyle->foreground;\n", "			pstyle_fill_hback.fill_colour = 0xEB6310; /* BGR */\n"),
                 // K261: Text auf der Grundlinie der Schrift (c/ecken.c)
                 (
                     "					     &plot_fstyle,\n					     x,\n					     y + (int)(height * 0.75 * scale),\n",

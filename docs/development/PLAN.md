@@ -5987,7 +5987,12 @@ Tests kürzen. Reihenfolge: messen, suchen, beheben, nachprüfen.
   Nachweis: Der Bildspeicher hat 720 × 1280 (Waveshare) und 480 × 800 Punkte
   (Guition), Fotos aller Bildschirme; Tests schau_5, schau_8, kacheln,
   nativ_bilder grün. (waveshare_fo26, guition_fo26)
-- [ ] **H5 Bildrate:** jedes Bild rechtzeitig fertig, kein Tearing.
+- [x] **H5 Bildrate:** jedes Bild rechtzeitig fertig, kein Tearing.
+  **Endstand (28.12.):** Bei gewöhnlicher Bedienung (rund 150 Bewegungen, am
+  echten Bildwechsel gemessen) Guition 0 von 4938 Bildern ausgelassen, vorher
+  1299; Waveshare 7 von 6762, vorher 2676. Rollen auf beiden 0. Die 7 fallen
+  beim Ziehen eines grossen Fensters an: Grenze des Speichers, siehe K109,
+  K146, K159. Tabellen in `docs/nachweise/h3/`.
   Guition: 1299 → 4 ausgelassene Bilder in 161 Abläufen (25.12., Stand k4);
   mit dem Kern-Rollen und Antippen (k5, längerer Ablauf) 80 in 158, alle
   beim Rollen und in Nachrichten. Waveshare: 2696 → 1264 → 572 (k5): Fenster
@@ -6070,8 +6075,16 @@ Tests kürzen. Reihenfolge: messen, suchen, beheben, nachprüfen.
   begrenzt (4, 8, 16 KB) statt gewartet: App-Store-Listen unter Download 0 bis
   1 ausgelassen und 3 bis 5 spät, ohne Grenze 0 bis 1 und 5 bis 7. Kein klarer
   Gewinn; der Sprung gegenüber früher (22 bis 27) kam von geraden Bildern (K166). **Stand p3 (26.12.):** Guition 5905 Bilder in 183 Abläufen, 0 ausgelassen (vorher 1299); Waveshare 7344 Bilder, 12 ausgelassen (vorher 2676). **Grenze der Hardware, belegt (26.12., Messbau mit Zeiten je Bildstück):** Beim Ziehen eines grossen Fensters ändern sich 217 600 von 230 400 Punkten. Von zweimal 13,6 ms rechnen die Kerne 5,4 ms, 2,7 ms kosten Cache und Aufträge, 13 ms warten sie auf die DMA. Der ganze Schirm braucht allein 12,3 ms (gerade) bis 17 ms (krumm) bei 15,14 ms je Bild. Die DMA überträgt schon 128 Byte am Stück, und 250 MHz für den PSRAM gibt es erst ab Chip-Revision 3 (hier 1.3). Versucht: acht Reihen zugleich, ein Bild Vorlauf, nur das Kartenbild für verdeckte Kacheln, Kopieren mit der CPU (K159), Mengen je Bild fürs Netz.
-- [ ] **H6 Berührung:** sichtbare Reaktion nach höchstens zwei Bildern;
+- [x] **H6 Berührung:** sichtbare Reaktion nach höchstens zwei Bildern;
   Inhalte kleben am Finger, jede Animation lässt sich unterbrechen.
+  **Endstand (28.12.):** Zu späte Reaktionen in denselben Abläufen Guition
+  1823 → 0, Waveshare 1212 → 8. Im ganzen Ablauf mit allen Programmen zählt
+  die Messung am Waveshare 13, am Guition 4. Davon am Waveshare sieben mit
+  drei statt zwei Bildwechseln (15 ms mehr, meist beim Ziehen grosser
+  Fenster, siehe H5), am Guition eine. Die übrigen sind keine: Uhr, Wetter,
+  Radio und WLAN-Analyse änderten nach der letzten Berührung nichts
+  Sichtbares, und im PDF-Betrachter hatte sich der Finger noch keine 8 Punkte
+  bewegt (darunter gilt er als Tipp).
   Gemessen (k10, 25.12.): Waveshare 168 von 3612 Berührungen später als zwei
   Bilder, Guition 57 von 3691. Fensterzüge und Listen im Mittel 2,0 bzw.
   1,1 Bildwechsel. k11: 109 von 3751 und 59 von 3683. Davon noch offen:
@@ -6085,10 +6098,13 @@ Tests kürzen. Reihenfolge: messen, suchen, beheben, nachprüfen.
     Dasselbe im Radio beim Verbinden. (behoben im Arbeitsbaum: eigener Faden,
     `kern::abruf::Nebenher`)
     Nachweis: 6b91c2fe, 2fafb44c; Tests rss, wetter, radio grün. k17 Waveshare: Wetter ziehen, Schwung, zurück je 1 Bild, 0 zu spät
-- [ ] **H7 Durchgang** durch jedes Programm und jede Einstellung (Abstände,
+- [x] **H7 Durchgang** durch jedes Programm und jede Einstellung (Abstände,
   Schrift, Farben, Texte, Ladezustände, Fehlermeldungen); Funde hier darunter.
   Erster Durchgang fertig: Systemoberfläche (34 Funde) und Programme (23),
-  behoben im Arbeitsbaum. Davon noch offen:
+  behoben im Arbeitsbaum.
+  **Endstand (28.12.):** Letzte Suchrunde mit dem Endstand: 59 Fotos je Gerät
+  aus jedem Programm und jeder Einstellung, dazu 39 aus Browser, Konsole und
+  Radio, kein neuer Fund und kein Absturz. Davon noch offen:
   - [x] **Waveshare: Browser und Bildbetrachter starten nicht** („zu wenig
     Speicher“), der PDF-Betrachter nur mit 6,4 statt 8 MB. Seit alles in
     voller Auflösung gezeichnet wird, belegt das System dort 8,8 MB; nach dem
@@ -6188,8 +6204,14 @@ Tests kürzen. Reihenfolge: messen, suchen, beheben, nachprüfen.
     Nachweis: 57573e8c; Test dateien_intern
   - [x] Task-Manager: Zeilen 34 Punkte hoch; „Dateien über WLAN“: ein Knopf 32.
     Nachweis: 8c22fbc4, 8e902cec: 40
-- [ ] **H8 Abschluss:** Tabelle vorher/nachher, Bilder aller Bildschirme beider
+- [x] **H8 Abschluss:** Tabelle vorher/nachher, Bilder aller Bildschirme beider
   Boards, zwei Suchrunden ohne Fund, Dauerlauf, Daten auf beiden Boards da.
+  **Nachweis (28.12.):** Tabellen vorher und nachher in `docs/nachweise/h3/`,
+  Bilder beider Boards in `docs/nachweise/v14/`. Zwei Suchrunden ohne neuen
+  Fund. Stresstest 30 Minuten auf beiden Geräten zugleich bestanden. Alle
+  Tests: FEHLER=0, ohne Wiederholung. Daten nach dem Aufspielen gelesen und
+  mit der Sicherung verglichen: Guition 38 von 38 Dateien gleich, Waveshare
+  23 von 23 da, geändert nur das Wetter in den Einstellungen.
 
 ### Kritischer Durchgang vom 25.12. (acht Leser, jedes Programm und jede Einstellung)
 
@@ -6282,8 +6304,8 @@ Geordnet nach Nutzen (5 = stört jeden, 3 = stört manche). Doppelte Funde sind 
   Nachweis: 4b5992a2; Test sperre grün: Stopp und Schlummern auf dem Ziffernfeld
 - [x] K42 (4, spiele 1) Ein Tipp auf «Neues Spiel», «Stufe» oder «Schwarz spielen» vernichtet die Partie ohne Rückweg
   Nachweis: 212c364b; Tests partie_weiter, sudoku, solitaer grün: Rückweg oder Nachfrage bei „Neues Spiel“
-- [ ] K43 (4, spiele 2) Doom und Quake: Die Home-Taste wirft den Spielfortschritt ohne Warnung weg
-  Stand: 1c35f54b und eada6f88; weiterspielen mit WAD und PAK grün (auch abgeschnittener Stand, Quit, Home beim Laden); offen: am Guition prüfen
+- [x] K43 (4, spiele 2) Doom und Quake: Die Home-Taste wirft den Spielfortschritt ohne Warnung weg
+  Stand: 1c35f54b und eada6f88; weiterspielen mit WAD und PAK grün (auch abgeschnittener Stand, Quit, Home beim Laden). **Am Gerät (Waveshare, 28.12.):** Doom: Karte 11, Spielzeit 761 Tics beim Home-Knopf und nach dem Neustart. Quake: Karte „start“, 23,08 s beim Home-Knopf, derselbe Stand nach dem Neustart geladen; er wartet angehalten im Menü. Danach Daten des Nutzers aus der Sicherung zurückgeschrieben und verglichen
 - [x] K44 (4, spiele 3) Schlange läuft unsichtbar weiter und stirbt; auch die Spieluhren laufen verdeckt und auf dem Sperrbild weiter
   Nachweis: 212c364b; Tests partie_weiter, schlange grün: Schlange und Uhren stehen, solange das Spiel nicht zu sehen ist
 - [x] K45 (4, spiele 4) Doom, Quake und Würfelwelt beachten Helligkeit und Lautstärke des Geräts nicht
@@ -6696,8 +6718,8 @@ Geordnet nach Nutzen (5 = stört jeden, 3 = stört manche). Doppelte Funde sind 
 - [x] **K236** Suchrunde 14, Browser: neun Funde, alle behoben: Tab-Liste verschwindet beim Laden; ganz weisse Seiten ohne Hinweis (migros.ch, sbb.ch); endlose Weiterleitung meldet „keine Verbindung“; Kästchen statt Symbolen; Inhalt in Schablonen unsichtbar (meteoschweiz.admin.ch); Dateifeld ohne Wirkung; Auswahlfeld ohne Pfeil; lange Adressen laufen aus dem Kasten; GitHub mit zufälligen Farben. Commits 8c28f501 bis ae939171, 64 Bit 197 Tests grün.
 - [x] **K237** Suchrunde 14, Programme: sechs Funde, alle behoben, je mit Test, der vorher rot war: graues Viereck nach dem Antippen (Kalender, Wecker, Passwörter), umbenannte Fotos in Bilder, springende Reiter, „Zurück“ in Solitär nach dem Sieg. Commits 98f59ada bis 0bdc26ec.
 - [x] **K238** Kleines aus Runde 14: Reiter in Meshtastic und Schalter im Dateiserver gleiten noch nicht; „Rekord“, „Lädt…“ und „Verbinde…“ einheitlich; kurze Meldungen in Kalender, Wetter und Netzwerk nach dem Sprachwechsel; „Zurücksetzen“ und Pflichtfelder in Web-Formularen; Download ohne Datenordner bleibt stumm; Doom merkt sich Lautstärke und Steuerung nicht. **Behoben**: Reiter und Schalter gleiten überall, Wörter einheitlich, Meldungen in der neuen Sprache (2aeef8ce); Doom merkt sich die Menü-Einstellungen, auch bei Stromausfall beim Speichern (8c4a7d43, Test weiterspielen); „Zurücksetzen“, Pflichtfelder und Download ohne Speicher (0eaadb98, Test formular_knoepfe mit und ohne JavaScript).
-- [ ] **K239** Platz: Mit allen Behebungen aus Runde 14 waren die Images 11 KB (Waveshare) und rund 12 KB (Guition) zu gross. Schriften, Symbole und Hintergründe mit LZMA statt Deflate (eigener Entpacker `kern/src/dicht.rs`, Inhalt Byte für Byte gleich): 31 KB weniger beim Waveshare. HTML-Zeichennamen 24 auf 14 KB. Offen: Grösse beider Images und Startzeit am Board.
-- [ ] **K240** Suchrunde 15 (System, Browser, Programme und Spiele, Doku): fünf spürbare Funde, alle behoben. `mkdir` ohne Namen beendete die Konsole (jetzt eine Meldung); Prüfsummen mit Umlauten im Dateinamen passten nicht zur Datei; Musikliste blieb hinter dem Hochladen-Fenster alt (d4f05000); ein Skript, das am vollen Speicher scheiterte, liess die Seite halb geladen stehen (jetzt Neuladen ohne JavaScript); zwei falsche Angaben in der Doku. Damit zählt Runde 15 nicht als sauber. Offen: Nachweis der Behebungen am Board.
+- [x] **K239** Platz: Mit allen Behebungen aus Runde 14 waren die Images 11 KB (Waveshare) und rund 12 KB (Guition) zu gross. Schriften, Symbole und Hintergründe mit LZMA statt Deflate (eigener Entpacker `kern/src/dicht.rs`, Inhalt Byte für Byte gleich): 31 KB weniger beim Waveshare. HTML-Zeichennamen 24 auf 14 KB. **Endstand (28.12.):** Waveshare 6.214.048 von 6.225.920 Byte, Guition 6.091.760 von 6.094.848. Desktop 0,66 s nach dem Startbild (Waveshare, vorher 3,0) und 0,52 s (Guition).
+- [x] **K240** Suchrunde 15 (System, Browser, Programme und Spiele, Doku): fünf spürbare Funde, alle behoben. `mkdir` ohne Namen beendete die Konsole (jetzt eine Meldung); Prüfsummen mit Umlauten im Dateinamen passten nicht zur Datei; Musikliste blieb hinter dem Hochladen-Fenster alt (d4f05000); ein Skript, das am vollen Speicher scheiterte, liess die Seite halb geladen stehen (jetzt Neuladen ohne JavaScript); zwei falsche Angaben in der Doku. Damit zählt Runde 15 nicht als sauber. **Am Guition (28.12.):** `mkdir` ohne Namen meldet sich nur noch (Foto); die Prüfsumme von `Prüfung.txt` stimmt mit der am PC überein (3290ec3c…, Foto); 20min.ch und sbb.ch im Wechsel laden nach vollem Speicher ohne JavaScript neu (K303). Musikliste: Test am PC.
 - [x] **K241** Browser, orf.at: Schlagzeilen ohne Bilder. Nachgestellt am PC mit dem Speicher des Waveshare: Nach dem Neuladen ohne JavaScript sind 5 MB frei, aber höchstens 575 KB am Stück; ein Bild braucht 738 KB. Dazu sac-cas.ch (erster Bildschirm weiss) und swissinfo.ch (erster Bildschirm leer, Text erst nach dem Rollen). **Behoben** (09d07eb7): Vor dem Neuladen ohne JavaScript geht die gescheiterte Fassung ganz weg, die Bilder von orf.at finden Platz. swissinfo.ch: Was eine Animation am Ende ausblendet, ist gleich ausgeblendet. sac-cas.ch: `attributes` mit Namen wie im Standard, der Text steht sofort da. Tests kachel_mit_picture, vorgaben_und_stylesheets, js_grundlagen_grosser_seiten.
 - [x] **K242** Browser, nzz.ch: Ein grosses GIF, für das der Speicher nicht reicht, störte beim Rollen. **Behoben** (09d07eb7): Fehlt der Platz, bleibt das Bild leer, und das nächste Zeichnen versucht es wieder. Test gif_ohne_platz.
 - [x] **K243** Browser: Seiten erschienen nach dem Neuladen ohne JavaScript manchmal ganz ohne Gestaltung (docs.arduino.cc, post.ch, ethz.ch). Zwei Ursachen: Bilder, Skripte und Stylesheets der alten Seite blieben bis zum nächsten Aufräumen verstreut liegen (5 MB von 9 MB), und ein <style> von 324 KB brauchte beim Umschreiben ein Vielfaches davon am Stück. **Behoben** (09d07eb7): Das Aufräumen geht so lange durch, bis nichts mehr frei wird; lange Stylesheets gehen in Stücken von 32 KB durch. docs.arduino.cc vorher 0 von 3 richtig, nachher 19 von 19 Aufrufen (6 Seiten).
@@ -6771,6 +6793,15 @@ Note „8 oder 7,5 von 10“, „viel besser als davor“. Gestört haben:
 - [x] **K306** Tippte man beim Rollen auf einen Knopf, konnten der Tipp und das Zeichnen der Liste aufeinander warten, und das Programm stand (Meshtastic; gefunden bei K302). Ursache: Das System meldete die Maus immer wieder neu, bevor der Knopf dran war. Nachweis: `rollen_5` (Meshtastic) dreimal rot, nach der Behebung grün
 - [x] **K307** Konsole: Umlaute in Textdateien standen als Kästchen. Jetzt liest die Konsole UTF-8. Nachweis: Test `umlaute_aus_textdateien`
 - [x] **K308** Taskleiste: Das Menü eines Programms blieb offen, wenn das Programm endete. Jetzt schliesst es mit dem Programm. Nachweis: Test `taskleiste_eintraege`
+- [x] **K309** Im 30-Minuten-Stresstest wurde der schnelle interne Speicher langsam weniger (Waveshare 99 → 94 KB, 0,34 KB je Runde mit rund 40 Programmstarts). Zwei Ursachen, gefunden mit Vergleichen aller Speicherblöcke auf beiden Boards und einer Fassung, die sich zu jeder Sperre merkt, wer sie anlegt: 1. Die JavaScript-Engine legte bei jedem Start des Browsers eine Sperre an, die niemand freigab (rund 100 Byte); der Browser braucht sie nicht. 2. Beim Umrechnen von Kommazahlen legt die C-Bibliothek je Programm kleine Tabellen an und gibt sie am Ende nicht frei (100 bis 150 Byte); das macht jetzt `faden_ende.c`. **Nachweis (28.12., Endstand, 30 Minuten Stresstest auf beiden Geräten zugleich):** Waveshare 99 → 98 KB, Guition 166 → 166 KB, Verlust je Runde 0 KB (vorher Waveshare 99 → 94 KB in 22 Minuten).
+- [x] **K310** Browser: Hält man ein Wort länger, ist es jetzt markiert und kopiert, wie in Notizen. Vorher geschah nichts, und Markieren ging nur mit kurzem Halten und Ziehen. Markiertes ist blau statt schwarz. Nachweis am PC: Tests `wort_halten` (vorher rot), `text_kopieren`. **Am Gerät (Guition, 28.12.):** „domain“ gehalten → blau markiert, Meldung „Text copied“.
+- [x] **K311** Stresstest vom 28.12. am Waveshare, nach 24 Minuten: Der Umrechner endete mit „Speicher voll“. Der PDF-Betrachter sollte enden, las aber noch von der SD-Karte, und sein Speicher war deshalb noch belegt. Ein neues Fenster wartet jetzt bis zu einer Sekunde, wenn ein anderes Programm gerade endet, statt aufzugeben. Test `platz_abwarten` (vorher rot). **Am Gerät:** Stresstest wiederholt, 30 Minuten auf beiden Boards, kein Programm endete mit „Speicher voll“.
+- [x] **K312** Danach rechnete das Waveshare die Fensterschatten bei jedem Bild neu (4 ms, 776 statt 318 ausgelassene Bilder im Stresstest), bis zum Neustart. Ursache: Fertige Schatten standen in einer Liste mit zwölf Plätzen, und war sie voll, kam nie mehr einer dazu. Das trifft jeden, der zwischen Hell und Dunkel wechselt oder viele Fenster verschiebt. Jetzt weicht der am längsten unbenutzte. Test `schattentafel_nie_voll` (vorher rot). **Am Gerät (Waveshare):** Schatten im letzten Drittel des Stresstests 1,93 → 0,16 ms je Bild, ausgelassene Bilder 776 → 327 von rund 46 800.
+- [x] **K313** Konsole: „ü“ von der Bildschirmtastatur kam nicht an, `touch Prüfung.txt` legte „Prfung.txt“ an, und `ls` zeigte Umlaute als Fragezeichen (Foto vom Guition, 28.12.). Jetzt gehen Umlaute, Akzente und € beim Tippen, Löschen und mit den Pfeilen, und Dateinamen damit in allen Befehlen. Test `shell_dateien` (vorher rot). **Am Gerät (Guition):** Foto mit `touch Prüfung.txt`, `ls` und `rm`, Prüfsummen öffnet die Datei.
+- [x] **K314** Browser: Am kopierten Wort hing ein Leerzeichen, wenn seine Zeile umbrochen war (Guition, 28.12.: 7 statt 6 Zeichen). Test `wort_halten`. **Am Gerät (Guition):** Log „kopiert (6 Zeichen): domain“.
+- [x] **K315** Konsole: `echo` ohne eigene Umleitung las eine Variable, die nie einen Wert bekam. Am PC ging das gut, auf dem Gerät endete die Konsole (Guition, 28.12., `echo Hallo > Prüfung.txt` und `echo` ohne Text). Der Bau für den PC bricht jetzt ab, wenn ein Konsolenbefehl so etwas tut (vorher rot mit zwei Stellen); dieselbe Suche über Browser, Doom und Quake fand keine weitere eindeutige Stelle. `kill abc` meldet jetzt immer einen Fehler. Test `shell_dateien`. **Am Guition (28.12.):** dieselben Befehle und 36 weitere eingetippt, auch mit falschen Angaben: 0 Abstürze (vorher einer).
+- [x] **K316** Dritter Stresstest (28.12.): Am Waveshare endete der Umrechner nach 26 Minuten noch einmal mit „Speicher voll“, obwohl gleich danach 10 MB am Stück frei waren. K311 hatte eine Lücke: Ein beendetes Programm verschwindet aus der Liste, sein Speicher wird aber erst eine Runde später frei. Genau dazwischen fand das neue Fenster weder Platz noch jemanden, auf den es warten könnte. Jetzt zählt ein Programm mit, bis sein Speicher wirklich frei ist, und gefragt wird vor dem Versuch. Test `platz_abwarten` spielt 150 Zeitpunkte durch (vorher spätestens beim achten rot). **Am Gerät (28.12., Endstand):** 30 Minuten Stresstest, Waveshare 47.122 Bilder, Guition 37.747, 0 Abstürze, kein Programm endete mit „Speicher voll“.
+- [x] **K317** Einstellungen: Tippte man gleich nach einem Wisch über eine kurze Seite auf die Leiste links, traf der Tipp manchmal einen anderen Eintrag. Das Programm fragte, wo der Finger jetzt ist, statt wo gewischt wurde, und rollte so die Leiste. Der Kern merkt sich nun den Ort des Wischs; auch Notizen und Uhr nutzen ihn. Test `doppeltipp` (vorher in 10 von 25 Versuchen falsch, jetzt in keinem). **Am Guition (28.12.):** viermal gewischt und 30 bis 130 ms später getippt, viermal öffnete sich „Ton“ (Fotos).
 
 ## Abweichungen
 

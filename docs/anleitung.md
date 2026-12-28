@@ -90,7 +90,7 @@ Das Gerät stellt ein paar Fragen, eine je Seite. Jede Antwort kannst du später
 | Musik | MP3, AAC (.aac, .m4a), WAV, Ogg und MIDI. Ziehe den Balken, um im Titel zu springen. |
 | Radio | Internetradio in MP3 und AAC. Vier Sender sind eingetragen, eigene kannst du hinzufügen. |
 | Nachrichten | Bis zu vier Feeds (RSS oder Atom). |
-| Browser | Webseiten mit Tabs, Lesezeichen (der Stern), Verlauf und Downloads. Sehr lange Seiten werden abgeschnitten, eine Meldung sagt es dir. Sehr grosse Web-Anwendungen laden nicht. Geht eine Seite nicht oder fehlen ihre Bilder, wähle im Menü mit den drei Punkten *Ohne JavaScript laden*. Downloads liegen in *Dateien*, interner Speicher, Ordner *Downloads*. Dateien auf eine Webseite hochladen geht nicht. |
+| Browser | Webseiten mit Tabs, Lesezeichen (der Stern), Verlauf und Downloads. Sehr lange Seiten werden abgeschnitten, eine Meldung sagt es dir. Sehr grosse Web-Anwendungen laden nicht. Halte ein Wort länger, um es zu kopieren; für mehr Text halte kurz und zieh dann darüber. Geht eine Seite nicht oder fehlen ihre Bilder, wähle im Menü mit den drei Punkten *Ohne JavaScript laden*. Downloads liegen in *Dateien*, interner Speicher, Ordner *Downloads*. Dateien auf eine Webseite hochladen geht nicht. |
 | Malen | Zeichnen mit dem Finger; speichert als PNG. Eine noch nicht gespeicherte Zeichnung ist auch nach einem Stromausfall noch da. |
 | Rechner, Umrechner | Der Rechner kopiert das Ergebnis, wenn du auf die Anzeige tippst. |
 | Bilder | Alle Fotos, Zeichnungen und Bildschirmfotos (JPEG, PNG, GIF, BMP und WebP). Halte eines länger, um es als Hintergrund zu setzen oder zu löschen. |

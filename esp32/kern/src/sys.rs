@@ -185,7 +185,12 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
     // stünde sonst jede Bewegung auf dem Schirm. (Alles in einem Kern-
     // Abschnitt: Endet das Programm dazwischen, bliebe das Bild sonst liegen.)
     crate::ablegen::eigenes_holen(false);
-    let fehlt = kern_abschnitt(|| {
+    // Fehlt der Platz, und ein anderes Programm ist am Enden, kommt gleich
+    // seiner dazu: so oft 20 ms darauf warten, ehe geräumt wird. (Waveshare
+    // 28.12.: Der PDF-Betrachter las noch von der Karte, als der Umrechner
+    // startete; der endete mit „Speicher voll“.)
+    let mut geduld = 50;
+    let mut anlegen = || kern_abschnitt(|| {
         let (mut bild, mut fertig) = crate::abgang::tauschbild(stil, edx >> 28).unzip();
         if bild.is_none() {
             crate::abgang::beiseite();
@@ -198,18 +203,30 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
             }
             // gewöhnliche Programme lassen den Diensten (Menü, Meldung) Platz
             let frei = prozess::fenster_frei();
+            let bald = geduld > 0 && prozess::endet_eines();
             bild = match rand {
                 Some(rand) => Puffer::versuche_rand(w as usize, h as usize, farbe, frei, rand),
                 None => Puffer::versuche(w as usize, h as usize, farbe, frei),
             };
             let bytes = crate::mass::display().anzahl(w as usize, h as usize).unwrap_or(0) * 2;
-            if bild.is_none() && !crate::ablegen::platz_schaffen(bytes) {
-                return Some(bytes);
+            if bild.is_none() {
+                let platz = if bald { prozess::heap_abgeben(bytes) } else { crate::ablegen::platz_schaffen(bytes) };
+                if !platz {
+                    geduld -= i32::from(bald);
+                    return Some((bytes, bald));
+                }
             }
         }
         None
     });
-    if let Some(n) = fehlt {
+    let mut fehlt = anlegen();
+    while let Some((_, true)) = fehlt {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        prozess::aufraeumen();
+        pruefe_ende();
+        fehlt = anlegen();
+    }
+    if let Some((n, _)) = fehlt {
         // kein Fenster ohne Puffer: Programm endet mit „Speicher voll“ (bei
         // der nächsten Systemfunktion), das System läuft weiter
         debug_text(&format!(
@@ -2077,9 +2094,26 @@ pub fn rollen() -> (i32, i32) {
             fz.scroll_px = (0, 0);
         }
         let ((x, y), (sx, sy)) = (core::mem::take(&mut fz.scroll_px), core::mem::take(&mut fz.scroll));
-        (x + sx * fenster::SCROLL_SCHRITT, y + sy * fenster::SCROLL_SCHRITT)
+        let weg = (x + sx * fenster::SCROLL_SCHRITT, y + sy * fenster::SCROLL_SCHRITT);
+        if weg == (0, 0) {
+            fz.scroll_x = w.maus.x;
+        }
+        weg
     })
     .unwrap_or((0, 0))
+}
+
+/// ESP32-OS: Wo (x im Fenster, wie Funktion 37.1) der Wisch lag, den [`rollen`]
+/// eben meldete. Wo der Finger jetzt ist, sagt das nicht: Tippte er gleich
+/// danach auf die Leiste der Einstellungen, rollte der Wisch über die Seite
+/// sie unter ihm weg, und der Tipp traf einen anderen Eintrag.
+pub fn wisch_x() -> i32 {
+    mit_faden(|w, s| {
+        let f = w.slots[s].as_ref()?;
+        Some(f.scroll_x - f.fenster.as_ref().map_or(0, |f| f.x + f.clientbox(&w.skin).0))
+    })
+    .flatten()
+    .unwrap_or(0)
 }
 
 /// ESP32-OS (Z110): Nummer des Wischs, zu dem [`rollen`] gehört: Sie ändert
