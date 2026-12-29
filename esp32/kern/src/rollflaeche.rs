@@ -3252,6 +3252,13 @@ impl Welt {
         self.aktiv().is_some_and(|s| self.slots[s].as_ref().is_some_and(|f| f.schwung || f.rollt.0 && (f.sichten.is_empty() || self.sicht_bei(s, x, y).is_some_and(|g| g.sicht.inhalt > g.sicht.l.3))))
     }
 
+    /// Rollt das aktive Fenster nur noch der Form nach? So viele Wischschritte
+    /// (einer je Bild, zusammen gut 0,2 s) blieben ohne ein neues Bild.
+    pub(crate) fn rollt_ins_leere(&self) -> bool {
+        const UMSONST: u8 = 16;
+        self.aktiv().and_then(|s| self.slots[s].as_ref()).is_some_and(|f| f.rad_umsonst >= UMSONST)
+    }
+
     /// Ein Finger setzt bei (x, y) auf. `vorab`: Er hat noch nicht gewischt;
     /// dann zählt nur das Fenster unter ihm.
     #[cfg_attr(target_os = "espidf", optimize(size))]

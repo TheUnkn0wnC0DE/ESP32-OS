@@ -69,6 +69,34 @@ fn leiste() {
     }
 }
 
+/// Eine Seite wie im Browser: Sie rollt selbst und meldet das immer. Passt sie
+/// ganz ins Fenster, bewegt ein Wisch nichts.
+static SEITE_LANG: AtomicBool = AtomicBool::new(false);
+
+fn seite() {
+    sys::maske(0x27);
+    sys::schwung(true);
+    loop {
+        match sys::warte_ereignis() {
+            1 => {
+                sys::neuzeichnen(1);
+                sys::fenster(100 << 16 | 299, 60 << 16 | 199, 0x33 << 24 | 0xE6E6E6, 0, Some("Seite"));
+                sys::knopf(20 << 16 | 99, 20 << 16 | 39, 8, 0x3A7AC0);
+                sys::neuzeichnen(2);
+            }
+            3 => KNOPF.store(sys::knopf_id(), Ordering::SeqCst),
+            6 => {
+                let s = sys::maus(7) as i16 as i32;
+                if s != 0 && SEITE_LANG.load(Ordering::SeqCst) {
+                    sys::rechteck(150 << 16 | 100, 20 << 16 | 100, (SCROLL.load(Ordering::SeqCst) as u32 & 0xFF) | 0x204000);
+                }
+                SCROLL.fetch_add(s, Ordering::SeqCst);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Z130: Rechner mit zwei Ziffern
 static GETIPPT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
@@ -130,6 +158,7 @@ static P: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "hoch", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: hoch },
     ProgrammEintrag { name: "ziel", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: ziel },
     ProgrammEintrag { name: "leiste", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: leiste },
+    ProgrammEintrag { name: "seite", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: seite },
     ProgrammEintrag { name: "ziffern", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: ziffern },
     ProgrammEintrag { name: "@tastatur", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: langsam },
     ProgrammEintrag { name: "liste", heap_kb: 512, bild_kb: 0, stapel_kb: 128, start: liste },
@@ -605,6 +634,49 @@ fn ausrollen_nach_dem_wischen() {
     folge(&mut g, &mut t, &[(300, AUF(knopf.0, knopf.1)), (80, LOS)]);
     bis(|| KNOPF.load(Ordering::SeqCst) != 0, "Klick danach");
     LISTE.store(false, Ordering::SeqCst);
+}
+
+/// Suchrunde 29.12.: Auf einer Seite, die ganz ins Fenster passt, bewegt ein
+/// Wisch nichts. Der Schwung lief trotzdem unsichtbar weiter, und der nächste
+/// Tipp hielt nur ihn an (Browser, Startseite: bis 1,5 s lang ging jeder Tipp
+/// verloren). Bewegt sich etwas, hält der Finger es weiter an.
+#[test]
+fn tipp_gilt_wenn_der_wisch_nichts_bewegt() {
+    let _g = init();
+    let mut g = Gesten::default();
+    g.mit_schwung = true;
+    let mut t = 1000u64;
+    kern::starte_name("seite").unwrap();
+    bis(|| fenster("Seite").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(200));
+    let (fx, fy, _, _) = fenster("Seite").unwrap();
+    let knopf = (fx + 5 + 60, fy + 48 + 30);
+    for lang in [false, true] {
+        SEITE_LANG.store(lang, Ordering::SeqCst);
+        SCROLL.store(0, Ordering::SeqCst);
+        for i in 0..8 {
+            t += 16;
+            g.schritt(t, AUF(300, 230 - i * 10));
+        }
+        t += 10;
+        g.schritt(t, LOS);
+        // 0,3 s später, der Schwung liefe noch
+        for _ in 0..18 {
+            t += 16;
+            g.schritt(t, LOS);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_ne!(SCROLL.load(Ordering::SeqCst), 0, "Schritte kommen an");
+        KNOPF.store(0, Ordering::SeqCst);
+        folge(&mut g, &mut t, &[(16, AUF(knopf.0, knopf.1)), (80, LOS), (100, LOS)]);
+        if lang {
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(KNOPF.load(Ordering::SeqCst), 0, "angehalten, nicht geklickt");
+        } else {
+            bis(|| KNOPF.load(Ordering::SeqCst) != 0, "Klick auf der Seite, die nicht rollt");
+        }
+        folge(&mut g, &mut t, &[(900, LOS), (900, LOS)]);
+    }
 }
 
 /// Rollt der Inhalt noch aus, gilt ein Tipp auf das Kreuz und auf die

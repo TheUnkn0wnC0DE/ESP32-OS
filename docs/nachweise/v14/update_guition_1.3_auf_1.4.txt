@@ -3,6 +3,7 @@ Update über WLAN am Guition: 1.3 → 1.4, mit der fertigen Datei der Endfassung
 Ausgangslage: Quellstand des Releases 1.3 mit Autopilot, Update-Quelle auf diesen PC gestellt (update_testquelle.py --tag v1.4).
 Ablauf per Touch (Autopilot): Einstellungen → System → „Check for updates“ → „Install v1.4“.
 Danach Platz B ausgelesen: bitgleich mit guition-esp32os.bin (SHA-256 7fa026d075bf…).
+Danach kam in 1.4 nur noch K349 dazu (Tippen kurz nach einem Wisch im Browser); am Weg des Updates hat sich nichts geändert.
 
 === Lauf ===
 rst:0x17 (CHIP_USB_UART_RESET),boot:0x10c (SPI_FAST_FLASH_BOOT)

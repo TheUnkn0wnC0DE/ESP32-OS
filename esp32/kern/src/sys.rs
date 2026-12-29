@@ -2979,9 +2979,10 @@ pub mod eingabe {
 
     /// Z81: Liegt (x, y) im aktiven Fenster auf dem Inhalt, der rollt? (Ein
     /// Finger hält ihn dort an; anderswo ist es ein gewöhnlicher Tipp, auch auf
-    /// dem Kreuz und in der Werkzeugleiste desselben Fensters.)
+    /// dem Kreuz und in der Werkzeugleiste desselben Fensters, und auf einer
+    /// Seite, die sich gar nicht bewegt.)
     pub fn im_aktiven(x: i32, y: i32) -> bool {
-        kern_abschnitt(|| fenster::mit_welt(|w| w.aktiv().is_some_and(|s| w.fenster_bei(x, y) == Some(s)) && w.kopf_bei(x, y).is_none() && !w.zeichenflaeche_bei(x, y) && w.rollt_bei(x, y) && !w.fest_bei(x, y)))
+        kern_abschnitt(|| fenster::mit_welt(|w| w.aktiv().is_some_and(|s| w.fenster_bei(x, y) == Some(s)) && w.kopf_bei(x, y).is_none() && !w.zeichenflaeche_bei(x, y) && w.rollt_bei(x, y) && !w.fest_bei(x, y) && !w.rollt_ins_leere()))
     }
 
     /// Was ein Tipp bei (x, y) jetzt träfe.

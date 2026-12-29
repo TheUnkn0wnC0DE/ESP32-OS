@@ -1,6 +1,6 @@
 # Bekannte Schwächen und was daraus wurde
 
-Stand 28.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursache, Behebung und Nachweis in [PLAN.md](PLAN.md). Rund 170 ältere Schwächen waren schon am 26.12. behoben; hier stehen die, die danach noch offen waren.
+Stand 29.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursache, Behebung und Nachweis in [PLAN.md](PLAN.md). Rund 170 ältere Schwächen waren schon am 26.12. behoben; hier stehen die, die danach noch offen waren.
 
 ## Behoben
 
@@ -27,6 +27,7 @@ Stand 28.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursach
 | Waveshare: Im Kalender fiel je Wisch ein Bild aus, während der neue Monat erschien | Das weiche Erscheinen rechnet jetzt mit Vektorbefehlen | K331 |
 | Waveshare: Neben drei offenen Programmen bekam der Browser selten 8,1 statt 9,3 MB Speicher | Ein kleines gemerktes Bildstück lag im Weg und rückt jetzt vor jedem Start zur Seite; der Test stellt die Lage gezielt her | K332 |
 | Waveshare: Aus dem offenen Startmenü startete der Browser neben mehreren Programmen nicht | Das Menü gibt seine Bilder vor dem Start her | K335 |
+| Browser: Ein Tipp in den ersten 1,5 s nach einem Wisch ging verloren, wenn die Seite ganz auf den Schirm passt | Der Finger hält nur an, was sich wirklich bewegt; der Tipp gilt | K349: am Guition vorher 1 von 6 angekommen, jetzt auf beiden Geräten 8 von 8 |
 | Waveshare: Mit offener Fernbedienung stand das Bild einzeln bis zu 0,4 s still | Die Fernbedienung wartet nicht mehr auf ein Programm, das gerade zeichnet | K336 |
 | Waveshare: Zeichnete beim Start gerade ein anderes Fenster, bekam der Browser 7,3 statt 9,3 MB Speicher | Der Start wartet kurz, bis es fertig ist | K337 |
 | Waveshare: Neben drei offenen Programmen stürzte der App-Store beim Öffnen einmal ab | Fehlt der Speicher für die rollende Liste, rollt sie ohne Zwischenspeicher weiter | K338 |

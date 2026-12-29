@@ -792,6 +792,10 @@ pub struct FadenZ {
     pub rollt: (bool, bool),
     /// Rollt immer aus (Browser: eigene Bildlaufleisten).
     pub schwung: bool,
+    /// Wischschritte, seit das Programm zuletzt etwas gemalt hat: Steht seine
+    /// Seite (sie passt ganz ins Fenster oder ist am Ende), hält ein Finger
+    /// nichts an, sein Tipp gilt ([`Welt::rollt_ins_leere`]).
+    pub rad_umsonst: u8,
     /// Z81: letzter Knopfdruck, dessen Folgen noch nicht gezeichnet sind
     /// (ns), und der Weg des nächsten Übergangs (`sys::uebergang`).
     pub knopf_um: Option<u64>,
@@ -1945,6 +1949,7 @@ impl Welt {
             ungezeigt: false,
             rollt: (false, false),
             schwung: false,
+            rad_umsonst: 0,
             knopf_um: None,
             uebergang: 0,
             abgang_offen: None,
@@ -3733,6 +3738,7 @@ impl Welt {
     /// nur Schritte kennt, bekommt sie je [`SCROLL_SCHRITT`] Punkte.
     pub fn scroll_px(&mut self, dx: i32, dy: i32, neu: bool) {
         let Some(fz) = self.scroll_ziel().and_then(|s| self.slots[s].as_mut()) else { return };
+        fz.rad_umsonst = if neu { 0 } else { fz.rad_umsonst.saturating_add(1) };
         if neu {
             fz.wisch_nr = fz.wisch_nr.wrapping_add(1);
             if !fz.px_rollen {
