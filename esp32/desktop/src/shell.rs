@@ -219,7 +219,7 @@ pub fn gemerkt(i: usize, g: u32, erzeugen: impl FnOnce() -> Rgba) -> Rgba {
     // ohne Zwischenspeicher neu entpacken
     // Glas-Symbole bringen ihren Schatten mit und sind bis 14 Punkte grösser
     let bytes = (kern::mass::punkte(g as i32 + 14) as usize).pow(2).saturating_mul(4);
-    let passt = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= bytes + 4096);
+    let passt = kern::sys::programm_passt_am_stueck(bytes + 4096);
     let gespeichert = if passt {
         kern::geschuetzt(|| im_speicher(i, g, Rgba::clone))
     } else {
@@ -1480,7 +1480,7 @@ fn aussehen_aufbauen(alt: &mut Option<Aufbau>, ersatz: &mut Option<kern::grafik:
         // ohne Glas bleibt wenigstens das Bild (im Heap des Schreibtischs,
         // wenn es dort Platz hat); ein neuer Versuch folgt, sobald wieder
         // Platz ist
-        *ersatz = (k.is_none() && kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= bild + 64 * 1024)).then(|| hintergrund_puffer(&neu.0, neu.1, w, h));
+        *ersatz = (k.is_none() && kern::sys::programm_passt_am_stueck(bild + 64 * 1024)).then(|| hintergrund_puffer(&neu.0, neu.1, w, h));
         if k.is_none() {
             sys::debug_text("Hintergrund: zu wenig Speicher für das Glas\n");
         }

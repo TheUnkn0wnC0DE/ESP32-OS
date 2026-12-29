@@ -592,6 +592,7 @@ fn main() {
         // JPEG über die Hardware-Einheit (P2); progressiv → Software
         kolibri::dekoder::jpeg_hw_setzen(pudding_fw::jpeg::dekodieren);
         kolibri::dekoder::jpeg_hw_raster_setzen(pudding_fw::jpeg::gerastert);
+        kolibri::dekoder::jpeg_hw_zeilen_setzen(pudding_fw::jpeg::zeilen);
         pudding_fw::glas::einsetzen();
         #[cfg(esp32os_testbilder)]
         pudding_fw::testbilder::ablegen_und_messen();

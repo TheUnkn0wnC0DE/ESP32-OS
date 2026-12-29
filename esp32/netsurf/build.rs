@@ -236,6 +236,16 @@ fn gruppen(q: &Path, aus: &Path, board: bool) -> Vec<Gruppe> {
     // `text_noetig`)
     lokale_aenderungen(
         &kopie_aus(&qjs, &qjs_kopie, "quickjs-amalgam.c", "quickjs-amalgam.c", &[
+            // K350: Ein grosses Skript zu übersetzen dauert am Board bis 1,1 s;
+            // dazwischen wirkt das Kreuz
+            (
+                "static __exception int next_token(JSParseState *s)\n{\n",
+                "static __exception int next_token(JSParseState *s)\n{\n    static unsigned ns_n;\n    if ((++ns_n & 63) == 0)\n        ns_zwischendurch();\n",
+            ),
+            (
+                "static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)\n{\n",
+                "static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)\n{\n    ns_zwischendurch();\n",
+            ),
             // Keine Sperre für Atomics: Es gibt nur einen Faden mit JavaScript,
             // `Atomics.wait` ist verboten. Jeder Start des Browsers legte sonst
             // eine an, die im internen Speicher liegen blieb.
@@ -1315,10 +1325,16 @@ fn html_kopie(q: &Path, ziel: &Path) -> PathBuf {
              bool ns_ohne_js(struct nsurl *url);\n\
              /* ESP32-OS: Design des Systems (src/aussehen.rs, c/design.c) */\n\
              bool ns_dunkel(void);\n\
+             void ns_zwischendurch(void); /* c/spaet.c */\n\
              struct form_control;\n\
              bool ns_auswahl_rollen(struct form_control *control, int x, int y, int scry);\n",
         ),
         ("(nsoption_bool(prefer_dark_mode)) ?\n", "ns_dunkel() ?\n"),
+        // K350: 32 KB lesen dauert am Board bis 0,6 s; dazwischen wirkt das Kreuz
+        (
+            "\tdom_ret = dom_hubbub_parser_parse_chunk(html->parser,\n\t\t\t\t\t      (const uint8_t *) data,\n\t\t\t\t\t      size);\n\n\terr = libdom_hubbub_error_to_nserror(dom_ret);\n",
+            "\tunsigned int ab = 0;\n\tdo {\n\t\tunsigned int n = size - ab > 2048 ? 2048 : size - ab;\n\n\t\tdom_ret = dom_hubbub_parser_parse_chunk(html->parser,\n\t\t\t\t(const uint8_t *) data + ab, n);\n\t\terr = libdom_hubbub_error_to_nserror(dom_ret);\n\t\tab += n;\n\t\tns_zwischendurch();\n\t} while (err == NSERROR_OK && ab < size);\n",
+        ),
         // Voller Speicher: eine halb angelegte Seite ganz aufräumen
         (
             "\terror = html_css_new_stylesheets(html);\n\tif (error != NSERROR_OK) {\n\t\tcontent_broadcast_error(&html->base, error, NULL);\n\t\tfree(html);\n\t\treturn error;\n\t}\n",
@@ -2277,7 +2293,15 @@ fn css_inhalt_kopie(q: &Path, ziel: &Path) -> PathBuf {
         &[
             (
                 "#include \"css/internal.h\"\n",
-                "#include \"css/internal.h\"\n\n/* ESP32-OS Q3: c/css_vorbereitung.c */\n#include <stdlib.h>\nsize_t ns_programm_frei(void); /* netsurf/src/lib.rs */\nchar *ns_css_stueck(const void *k, const char *s, size_t n, size_t *aus_n);\nchar *ns_css_ende(const void *k, size_t *aus_n);\nvoid ns_css_vorab(const void *k, const char *s, size_t n);\nvoid ns_css_vergessen(const void *k);\nvoid ns_css_dabei(const void *k, const char *s, size_t n);\nbool ns_css_nochmal(const void *k);\n",
+                "#include \"css/internal.h\"\n\n/* ESP32-OS Q3: c/css_vorbereitung.c */\n#include <stdlib.h>\nsize_t ns_programm_frei(void); /* netsurf/src/lib.rs */\nchar *ns_css_stueck(const void *k, const char *s, size_t n, size_t *aus_n);\nchar *ns_css_ende(const void *k, size_t *aus_n);\nvoid ns_css_vorab(const void *k, const char *s, size_t n);\nvoid ns_css_vergessen(const void *k);\nvoid ns_css_dabei(const void *k, const char *s, size_t n);\nbool ns_css_nochmal(const void *k);\n\
+                 void ns_zwischendurch(void); /* c/spaet.c */\n\n\
+                 /* K350: in kleinen Stücken, dazwischen wirkt das Kreuz */\n\
+                 static css_error ns_css_lesen(css_stylesheet *s, const uint8_t *d, size_t n)\n{\n\
+                 \tcss_error e = CSS_NEEDDATA;\n\
+                 \twhile (n > 0 && (e == CSS_OK || e == CSS_NEEDDATA)) {\n\
+                 \t\tsize_t m = n > 2048 ? 2048 : n;\n\
+                 \t\te = css_stylesheet_append_data(s, d, m);\n\
+                 \t\td += m;\n\t\tn -= m;\n\t\tns_zwischendurch();\n\t}\n\treturn e;\n}\n",
             ),
             (
                 "\treturn css_stylesheet_append_data(c->sheet,\n\t\t\t(const uint8_t *) data, size);\n}\n",
@@ -2288,13 +2312,13 @@ fn css_inhalt_kopie(q: &Path, ziel: &Path) -> PathBuf {
                  \t\tsize_t n;\n\t\tchar *t;\n\
                  \t\tm = size - ab > 65536 ? 32768 : size - ab;\n\
                  \t\tt = ns_css_stueck(c, data + ab, m, &n);\n\
-                 \t\tif (t == NULL && n > 0)\n\t\t\te = css_stylesheet_append_data(c->sheet, (const uint8_t *) data + ab, m);\n\
-                 \t\telse\n\t\t\te = n > 0 ? css_stylesheet_append_data(c->sheet, (const uint8_t *) t, n) : CSS_NEEDDATA;\n\
+                 \t\tif (t == NULL && n > 0)\n\t\t\te = ns_css_lesen(c->sheet, (const uint8_t *) data + ab, m);\n\
+                 \t\telse\n\t\t\te = n > 0 ? ns_css_lesen(c->sheet, (const uint8_t *) t, n) : CSS_NEEDDATA;\n\
                  \t\tfree(t);\n\t}\n\tns_css_vorab(NULL, NULL, 0);\n\treturn e;\n}\n",
             ),
             (
                 "\terror = css_stylesheet_data_done(c->sheet);\n",
-                "\t{\n\t\t/* ESP32-OS Q3: vorbereiteter Rest des letzten Stücks */\n\t\tsize_t n;\n\t\tchar *t = ns_css_ende(c, &n);\n\t\tif (t != NULL) {\n\t\t\tif (n > 0)\n\t\t\t\t(void) css_stylesheet_append_data(c->sheet, (const uint8_t *) t, n);\n\t\t\tfree(t);\n\t\t}\n\t}\n\terror = css_stylesheet_data_done(c->sheet);\n",
+                "\t{\n\t\t/* ESP32-OS Q3: vorbereiteter Rest des letzten Stücks */\n\t\tsize_t n;\n\t\tchar *t = ns_css_ende(c, &n);\n\t\tif (t != NULL) {\n\t\t\tif (n > 0)\n\t\t\t\t(void) ns_css_lesen(c->sheet, (const uint8_t *) t, n);\n\t\t\tfree(t);\n\t\t}\n\t}\n\terror = css_stylesheet_data_done(c->sheet);\n",
             ),
             // Eigene Eigenschaften, die mit einem anderen Stylesheet erst danach
             // kamen: seinen Text noch einmal lesen
@@ -3296,6 +3320,15 @@ fn box_construct_kopie(q: &Path, ziel: &Path) -> PathBuf {
         "content/handlers/html/box_construct.c",
         "box_construct.c",
         &[
+            // K350: Zehn Kästen dauern am Board bis 0,2 s; dazwischen wirkt das Kreuz
+            (
+                "\t} while (++num_processed < max_processed_before_yield);\n",
+                "\t\tns_zwischendurch();\n\t} while (++num_processed < max_processed_before_yield);\n",
+            ),
+            (
+                "#include \"html/box_construct.h\"\n",
+                "#include \"html/box_construct.h\"\n\nvoid ns_zwischendurch(void); /* c/spaet.c */\n",
+            ),
             // Text nur für Vorleseprogramme (`clip: rect(0 0 0 0)`) bricht die Zeile nicht um
             (
                 "\t\t\t(css_display == CSS_DISPLAY_INLINE ||\n\t\t\t css_display == CSS_DISPLAY_INLINE_BLOCK ||\n",
@@ -4027,6 +4060,24 @@ fn layout_kopie(q: &Path, ziel: &Path) -> PathBuf {
         "content/handlers/html/layout.c",
         "layout.c",
         &[
+            // K350: Eine grosse Seite anzuordnen dauert bis 1,1 s; dazwischen
+            // wirkt das Kreuz
+            (
+                "#include \"html/layout.h\"\n",
+                "#include \"html/layout.h\"\n\nvoid ns_zwischendurch(void); /* c/spaet.c */\n",
+            ),
+            (
+                "\t * to each in the order shown. */\n\twhile (box) {\n",
+                "\t * to each in the order shown. */\n\twhile (box) {\n\t\tns_zwischendurch();\n",
+            ),
+            (
+                "\tfor (c = inline_container->children; c; ) {\n\n",
+                "\tfor (c = inline_container->children; c; ) {\n\t\tns_zwischendurch();\n\n",
+            ),
+            (
+                "\tbool using_min_border_box = false;\n\tbool using_max_border_box = false;\n\tbool child_has_height = false;\n\n\tassert(block->type == BOX_BLOCK ||\n",
+                "\tbool using_min_border_box = false;\n\tbool using_max_border_box = false;\n\tbool child_has_height = false;\n\n\tns_zwischendurch();\n\tassert(block->type == BOX_BLOCK ||\n",
+            ),
             // auch `position: sticky` ist Bezug für `absolute` (rtr.ch, srf.ch)
             (
                 "\t\t} else if (c->style && css_computed_position(c->style) ==\n\t\t\t\tCSS_POSITION_RELATIVE) {\n",

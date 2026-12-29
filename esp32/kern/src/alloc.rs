@@ -530,7 +530,7 @@ impl Platz {
         // SAFETY: eigener Faden; sein Heap lebt, solange er läuft.
         let h = unsafe { f.as_ref()?.heap.as_ref()? };
         let l = Layout::array::<u16>(n).ok().filter(|l| l.size() > 0)?;
-        if h.frei() < l.size() + rest || h.groesster_freier_block() < l.size() + 1024 {
+        if h.frei() < l.size() + rest || !h.passt_am_stueck(l.size() + 1024) {
             return None;
         }
         crate::kern_abschnitt(|| {

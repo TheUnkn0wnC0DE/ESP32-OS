@@ -56,13 +56,19 @@ Stand 29.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursach
 | Konsole: kein Zurückblättern | Wischen zeigt bis zu 300 Zeilen | K210 |
 | „Gerät zurücksetzen“ fehlte im Stil KolibriOS | Ist da | K61 |
 | Images zu gross | Schriften und Bilder besser gepackt | K239 |
+| Browser: Schliessen während des Ladens dauerte bis 1 s | 23 von 23 Tipps wirken in höchstens 0,02 s | K350 |
+| Browser: Fotos blieben beim Wischen bis 0,8 s leer | Ein Foto mit 500 × 333 Punkten ist in 0,05 bis 0,1 s da | K351 |
+| Browser: progressive JPEG langsam | 0,05 bis 0,1 statt 0,3 bis 0,4 s | K352 |
+| Browser: Stocken nach einem Seitenwechsel, über 1 s vor dem ersten Bild | Längste Lücke 0,27 s, beim Wischen 1 von 915 Bildern mit fehlenden Zeilen statt 23 von 832 | K353 |
+| Browser: Sehr selten scheiterte die erste Verbindung nach dem Einschalten, mit falscher Begründung | Ursache behoben, der Browser versucht es von selbst noch einmal | K354 |
 
 ## Beleg am Gerät (Endstand, 29.12.2026)
 
 | | Waveshare | Guition |
 |---|---|---|
 | 30 Minuten Stresstest der Messversion, beide zugleich | bestanden, 0 Abstürze, 0 KB Verlust | bestanden, 0 Abstürze, 0 KB Verlust |
-| 30 Minuten Stresstest mit der Endfassung, vom PC über die Fernbedienung bedient, beide zugleich | bestanden, 192 Programme, 0 Abstürze | bestanden, 256 Programme, 0 Abstürze |
+| 30 Minuten Stresstest mit der Endfassung, vom PC über die Fernbedienung bedient, beide zugleich | bestanden, 37 Minuten, 192 Programme, 0 Abstürze | bestanden, 32 Minuten, 224 Programme, 0 Abstürze |
+| Tipp auf das Kreuz des Browsers, während er lädt (23 Tipps), am PC gesehen, mit 0,5 bis 1,5 s für die Übertragung (Mitte, längster) | 2,3 und 3,6 s → 1,7 und 2,2 s; in Ruhe 1,7 bis 1,8 s | 0,86 und 1,8 s → 0,79 und 1,1 s; in Ruhe 0,77 bis 0,92 s |
 | Ausgelassene Bilder im Stresstest der Messversion | 336 von 47.458 | 1 von 37.748 |
 | Gewöhnliche Bedienung, rund 150 Bewegungen: ausgelassen (24.12. → heute) | 2676 → 6 (zweiter Lauf 11) | 1299 → 0 |
 | Tippen und Blättern neben offenen Programmen: ausgelassen | 0 von 1162 und 1 von 1161 | 0 von 903 |

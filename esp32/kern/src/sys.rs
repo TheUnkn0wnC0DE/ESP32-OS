@@ -2632,6 +2632,13 @@ pub fn programm_speicher_groesster_block() -> Option<usize> {
     prozess::eigener_heap().map(|h| h.groesster_freier_block())
 }
 
+/// Passt eine Belegung von `n` Byte am Stück in den Heap des eigenen
+/// Programms (true ohne eigenen Heap)? Schneller als nach dem grössten Block
+/// zu fragen: [`crate::heap::Heap::passt_am_stueck`].
+pub fn programm_passt_am_stueck(n: impl TryInto<usize>) -> bool {
+    prozess::eigener_heap().is_none_or(|h| n.try_into().is_ok_and(|n| h.passt_am_stueck(n)))
+}
+
 /// Y2: Notreserve von `groesse` Byte im Heap des eigenen Programms anlegen
 /// (bzw. nach einer Benutzung wieder anlegen); siehe
 /// [`crate::heap::Heap::notreserve_anlegen`]. false: kein eigener Heap oder
@@ -2865,7 +2872,7 @@ pub fn ablage_text() -> Option<String> {
     // `blob` bliebe im System liegen. (Beim Umwandeln wächst er durch
     // Verdoppeln, der alte Block liegt so lange daneben)
     let mal = if k == 1 || k == 2 || core::str::from_utf8(t).is_err() { 7 } else { 1 };
-    if programm_speicher_groesster_block().is_some_and(|b| b < mal * t.len() + 16 * 1024) {
+    if !programm_passt_am_stueck(mal * t.len() + 16 * 1024) {
         return None;
     }
     Some(match k {

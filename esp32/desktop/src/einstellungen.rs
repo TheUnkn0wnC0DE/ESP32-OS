@@ -1016,7 +1016,7 @@ fn geraet_bild(k: &kern::glas::Kulisse) -> (u32, kern::grafik::Puffer) {
     crate::shell::sperre_vorbereiten(&GERAET);
     // (nur mit Platz für die Kopie: Wer mit der Sperre in der Hand an „Speicher
     // voll“ endet, gibt sie nie mehr her)
-    let passt = kern::sys::programm_speicher_groesster_block().is_none_or(|b| b >= 2 * kern::mass::display().anzahl(96, 54).unwrap_or(0) + 4096);
+    let passt = kern::sys::programm_passt_am_stueck(2 * kern::mass::display().anzahl(96, 54).unwrap_or(0) + 4096);
     let da = passt.then(|| kern::geschuetzt(|| GERAET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|b| b.0 == k.stand()).cloned()));
     da.flatten().unwrap_or_else(|| (k.stand(), k.verkleinert(96, 54)))
 }
