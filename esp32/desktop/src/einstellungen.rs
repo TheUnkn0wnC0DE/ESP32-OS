@@ -367,6 +367,7 @@ fn bild_ort(pfad: &str) -> String {
 }
 
 /// Zeilen der Seite.
+#[cfg_attr(target_os = "espidf", optimize(size))]
 fn aufbau(z: &Zustand) -> Vec<Zeile> {
     let mut v = Vec::new();
     match z.seite {
@@ -1022,7 +1023,7 @@ fn geraet_bild(k: &kern::glas::Kulisse) -> (u32, kern::grafik::Puffer) {
 
 /// Wie [`crate::glassymbole::kacheln_ruecken`] für dieses Bild.
 pub(crate) fn geraet_ruecken() -> bool {
-    kern::kern_abschnitt(|| GERAET.try_lock().is_ok_and(|mut b| b.as_mut().is_some_and(|b| kern::im_pool_hoeher(&mut b.1.px))))
+    kern::kern_abschnitt(|| GERAET.try_lock().is_ok_and(|mut b| b.as_mut().is_some_and(|b| kern::aus_dem_weg(&mut b.1.px))))
 }
 
 /// In Ruhe von der Taskleiste gerufen: das nächste Mal öffnen sich die
@@ -1788,6 +1789,7 @@ fn wischen(z: &mut Zustand, k: &Kleinbilder) {
 }
 
 /// Programm „einstellungen“ (Parameter: Seite, z. B. „language“).
+#[cfg_attr(target_os = "espidf", optimize(size))]
 pub fn programm() {
     WUNSCH.store(0, Relaxed);
     let bereit = UPDATE_BEREIT.load(Relaxed);

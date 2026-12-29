@@ -59,6 +59,17 @@ fn streifen_wie_am_stueck() {
             }
             // passt nicht: neben dem Raster oder über den Rand
             assert!(sys::mitlesen(&mut stueck, 2, None).is_none() && sys::mitlesen(&mut stueck, h - 12, None).is_none());
+            // Zeichnet ein Programm gerade, wartet hier niemand darauf: Die
+            // Fenster blieben so lange gesperrt, und Anzeige und Eingabe
+            // standen (Waveshare 28.12., mit offener Fernbedienung: 449 ms)
+            let bild = fenster::mit_welt(|w| w.slots.iter().flatten().find_map(|f| f.fenster.as_ref()).unwrap().buf.clone());
+            let zeichnet = bild.lock().unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let nebenan = std::thread::spawn(move || tx.send(sys::mitlesen(&mut Puffer::fuer_display(640, h as usize, 3), 0, None).is_none()));
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true), "Mitlesen wartet auf ein Programm, das zeichnet");
+            drop(zeichnet);
+            nebenan.join().unwrap().unwrap();
+            assert!(sys::mitlesen(&mut ganz, 0, None).is_some());
             for pid in pids {
                 kern::beende(pid);
             }

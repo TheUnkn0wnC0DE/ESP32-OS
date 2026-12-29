@@ -351,6 +351,7 @@ pub fn schreiber_neu() {
 
 /// Alles Wartende jetzt schreiben (vor einem Neustart, vor einer Sicherung).
 pub fn sichern() -> bool {
+    kern::nachher::fertig();
     kern::kern_abschnitt(|| {
         let _g = SCHREIBT.lock().unwrap_or_else(|e| e.into_inner());
         let v = WARTEND.lock().unwrap_or_else(|e| e.into_inner()).clone();

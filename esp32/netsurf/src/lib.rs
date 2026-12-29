@@ -282,6 +282,49 @@ pub extern "C-unwind" fn ns_programm_laedt() {
     kern::sys::speicher_gleich_gebraucht();
 }
 
+/// gui.c (Kopie, build.rs), wenn Verlauf und Cookies übergeben sind: Als
+/// Programm endet der Browser hier. Seite, Bilder und Skripte einzeln
+/// freizugeben dauerte am Waveshare 2 s, und sein Speicher wird ohnehin als
+/// Ganzes frei. (Die Tests hier rufen ihn auf und prüfen danach weiter; sie
+/// räumen wie bisher alles einzeln weg.)
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn ns_programm_fertig() {
+    if cfg!(not(test)) && kern::eigene_pid().is_some() {
+        kern::sys::ende();
+    }
+}
+
+/// c/lesezeichen.c: Verlauf oder Cookies sichern, ohne darauf zu warten
+/// ([`kern::nachher`]). false: kein Platz dafür, er schreibt selbst.
+///
+/// # Safety
+/// `ziel` endet mit 0, `text` hat `lang` Byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn ns_sichern(ziel: *const core::ffi::c_char, text: *const u8, lang: usize) -> bool {
+    let (ziel, text) = unsafe { (core::ffi::CStr::from_ptr(ziel), core::slice::from_raw_parts(text, lang)) };
+    ziel.to_str().is_ok_and(|z| kern::nachher::sichern(z, text))
+}
+
+/// c/lesezeichen.c: warten, bis alles im Flash steht.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn ns_sichern_abwarten() {
+    kern::nachher::fertig();
+}
+
+/// c/lesezeichen.c: So viele Byte von `ziel` stehen noch nicht im Flash (0:
+/// keine); passen sie in `platz`, stehen sie danach in `text`.
+///
+/// # Safety
+/// `ziel` endet mit 0, `text` hat `platz` Byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn ns_sichern_wartet(ziel: *const core::ffi::c_char, text: *mut u8, platz: usize) -> usize {
+    let Some(v) = unsafe { core::ffi::CStr::from_ptr(ziel) }.to_str().ok().and_then(kern::nachher::wartet) else { return 0 };
+    if v.inhalt.len() <= platz {
+        unsafe { core::ptr::copy_nonoverlapping(v.inhalt.as_ptr(), text, v.inhalt.len()) };
+    }
+    v.inhalt.len()
+}
+
 /// Y2 (c/spaet.c): Notreserve des Browsers im Kern anlegen (Board und
 /// i686-Tests: im Heap des Programms; 64 Bit ohne Programm-Heap: nichts zu
 /// tun, gilt als vorhanden).
@@ -776,6 +819,7 @@ pub fn lauf_mit(url: &str, breite: i32, hoehe: i32, ms: i32, js: bool) -> Option
     // SAFETY: Zeiger auf lokale Variablen; das Bild bleibt bis zum nächsten
     // Lauf gültig und wird sofort kopiert.
     let r = unsafe { ns_probe_lauf(u.as_ptr(), breite, hoehe, ms, i32::from(js), mass.viertel(), &mut p, &mut b, &mut h, &mut z, &mut n) };
+    kern::nachher::fertig();
     if p.is_null() || b <= 0 || h <= 0 {
         return None;
     }

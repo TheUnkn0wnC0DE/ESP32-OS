@@ -1427,6 +1427,7 @@ struct Schrift {
 }
 
 impl Schrift {
+    #[cfg_attr(target_os = "espidf", optimize(size))]
     fn laden(pdf: &Pdf, o: &Obj) -> Schrift {
         let o = pdf.aufloesen(o);
         let art = o.get("Subtype").and_then(Obj::name).unwrap_or(b"");

@@ -48,6 +48,27 @@ fn ziel() {
     }
 }
 
+/// Eine Liste unter einer Werkzeugleiste mit einem Knopf (9), wie der Browser
+fn leiste() {
+    use kern::rollflaeche::{Grenzen, Sicht, anmelden};
+    sys::maske(0x27);
+    loop {
+        match sys::warte_ereignis() {
+            1 => {
+                sys::neuzeichnen(1);
+                sys::fenster(100 << 16 | 299, 60 << 16 | 199, 0x33 << 24 | 0xE6E6E6, 0, Some("Leiste"));
+                sys::knopf(20 << 16 | 99, 2 << 16 | 25, 9, 0x3A7AC0);
+                let bahn = (280, 44, 3, 100);
+                sys::malen(|z| desktop::ui::z_bildlauf(z, desktop::ui::farben(), bahn, 1000, 100, 0));
+                let l = (0, 40, 290, 110);
+                anmelden(Sicht { nr: 0, seite: 1, l, inhalt: 1000, zeilen: (0, 0), grenzen: Grenzen::KEINE, leiste: bahn, leiste_rand: 0, leiste_alt: None, eigener_grund: false, kanten: false, deckend: None }, 0);
+                sys::neuzeichnen(2);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Z130: Rechner mit zwei Ziffern
 static GETIPPT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
@@ -108,6 +129,7 @@ fn hoch() {
 static P: &[ProgrammEintrag] = &[
     ProgrammEintrag { name: "hoch", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: hoch },
     ProgrammEintrag { name: "ziel", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: ziel },
+    ProgrammEintrag { name: "leiste", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: leiste },
     ProgrammEintrag { name: "ziffern", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: ziffern },
     ProgrammEintrag { name: "@tastatur", heap_kb: 256, bild_kb: 0, stapel_kb: 128, start: langsam },
     ProgrammEintrag { name: "liste", heap_kb: 512, bild_kb: 0, stapel_kb: 128, start: liste },
@@ -583,6 +605,61 @@ fn ausrollen_nach_dem_wischen() {
     folge(&mut g, &mut t, &[(300, AUF(knopf.0, knopf.1)), (80, LOS)]);
     bis(|| KNOPF.load(Ordering::SeqCst) != 0, "Klick danach");
     LISTE.store(false, Ordering::SeqCst);
+}
+
+/// Rollt der Inhalt noch aus, gilt ein Tipp auf das Kreuz und auf die
+/// Werkzeugleiste gleich; nur auf dem Inhalt hält er ihn an. (Waveshare
+/// 28.12.: Der Browser ging nach einem Wisch erst beim zweiten Tipp zu.)
+#[test]
+fn tipp_neben_dem_rollenden_inhalt_gilt() {
+    let _g = init();
+    let kreuz = |titel: &str| {
+        let ort = fenster(titel).unwrap();
+        let k = kern::fenster::mit_welt(|w| {
+            let f = w.slots.iter().flatten().filter_map(|s| s.fenster.as_ref()).find(|f| (f.x, f.y, f.w, f.h) == ort)?;
+            let k = f.knoepfe.iter().find(|k| k.system && k.id == 1)?;
+            Some((f.x + k.x + k.w / 2, f.y + k.y + k.h / 2))
+        });
+        k.expect("Kreuz")
+    };
+    let kopf = kern::fenster::mit_welt(|w| w.skin.hoehe);
+    // Fenster mit Werkzeugleiste: Was hält ein Finger an?
+    kern::starte_name("leiste").unwrap();
+    bis(|| fenster("Leiste").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(200));
+    let (fx, fy, _, _) = fenster("Leiste").unwrap();
+    let orte = [(fx + 65, fy + kopf + 90), (fx + 65, fy + kopf + 14), kreuz("Leiste")];
+    assert_eq!(orte.map(|(x, y)| sys::eingabe::im_aktiven(x, y)), [true, false, false], "Inhalt, Werkzeugleiste, Kreuz");
+    for p in kern::liste() {
+        kern::zwangsbeenden(p.pid, 2000);
+    }
+    // Ganzer Ablauf: wischen, und beim Ausrollen auf das Kreuz tippen
+    let mut g = Gesten::default();
+    g.mit_schwung = true;
+    let mut t = 1000u64;
+    LISTE.store(true, Ordering::SeqCst);
+    kern::starte_name("ziel").unwrap();
+    bis(|| fenster("Gesten").is_some(), "Fenster");
+    std::thread::sleep(Duration::from_millis(200));
+    for i in 0..8 {
+        t += 16;
+        g.schritt(t, AUF(300, 230 - i * 10));
+    }
+    t += 10;
+    g.schritt(t, LOS);
+    std::thread::sleep(Duration::from_millis(120));
+    SCROLL.store(0, Ordering::SeqCst);
+    KNOPF.store(0, Ordering::SeqCst);
+    for _ in 0..8 {
+        t += 16;
+        g.schritt(t, LOS);
+    }
+    std::thread::sleep(Duration::from_millis(60));
+    let (rollt, k) = (SCROLL.load(Ordering::SeqCst), kreuz("Gesten"));
+    folge(&mut g, &mut t, &[(16, AUF(k.0, k.1)), (80, LOS), (100, LOS)]);
+    LISTE.store(false, Ordering::SeqCst);
+    assert_ne!(rollt, 0, "rollt aus");
+    bis(|| KNOPF.load(Ordering::SeqCst) >> 8 == 1, "Kreuz gedrückt");
 }
 
 /// Z81: Ein Knopf leuchtet, solange der Finger liegt; beim Loslassen klingt er

@@ -1,0 +1,48 @@
+Stresstest mit der ausgelieferten Version (29.12.2026), beide Geräte zugleich
+
+Der PC bedient die Geräte über ihre Fernbedienung wie ein Mensch mit dem Finger. Jede Runde öffnet
+32 Programme (auch Browser mit Wikipedia, Wetter, Radio, News, Spiele), tippt, rollt und schliesst sie.
+Der Programmcode ist Byte für Byte der ausgelieferte, ohne Messungen und ohne Autopilot.
+
+Waveshare
+  Runde  Dauer   Programme  Tipps  Züge
+     1   361 s        32     161     78
+     2   339 s        32     158     80
+     3   339 s        32     158     78
+     4   340 s        32     158     78
+     5   339 s        32     158     78
+     6   339 s        32     158     78
+  1-mal erreichte ein Skript einer Webseite seine Speichergrenze (gewollt, die Seite läuft weiter)
+  Laufzeit des Geräts: 34.4 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
+  Freier Speicher, jeweils das Beste in 5 Minuten (Programme offen oder zu):
+    Minute  0 bis  5: intern  114 KB, PSRAM  1035 KB, Programme   4239 KB
+    Minute  5 bis 10: intern  107 KB, PSRAM  1307 KB, Programme   6844 KB
+    Minute 10 bis 15: intern  106 KB, PSRAM   992 KB, Programme   5382 KB
+    Minute 15 bis 20: intern  106 KB, PSRAM  1145 KB, Programme   5015 KB
+    Minute 20 bis 25: intern  106 KB, PSRAM  1051 KB, Programme   7251 KB
+    Minute 25 bis 30: intern  106 KB, PSRAM  1036 KB, Programme   6359 KB
+    Minute 30 bis 35: intern  106 KB, PSRAM   900 KB, Programme   5948 KB
+  Kleinster Rest intern: 77 KB
+
+Guition
+  Runde  Dauer   Programme  Tipps  Züge
+     1   270 s        32     163     76
+     2   248 s        32     162     80
+     3   248 s        32     160     78
+     4   248 s        32     159     78
+     5   249 s        32     164     82
+     6   249 s        32     164     78
+     7   279 s        32     163     80
+     8   249 s        31     161     76
+  Laufzeit des Geräts: 34.1 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
+  Freier Speicher, jeweils das Beste in 5 Minuten (Programme offen oder zu):
+    Minute  0 bis  5: intern  176 KB, PSRAM  1069 KB, Programme  13149 KB
+    Minute  5 bis 10: intern  171 KB, PSRAM  1461 KB, Programme  13039 KB
+    Minute 10 bis 15: intern  172 KB, PSRAM  1670 KB, Programme  12855 KB
+    Minute 15 bis 20: intern  171 KB, PSRAM  1304 KB, Programme  12258 KB
+    Minute 20 bis 25: intern  170 KB, PSRAM  1784 KB, Programme  12258 KB
+    Minute 25 bis 30: intern  170 KB, PSRAM  1064 KB, Programme  13371 KB
+    Minute 30 bis 35: intern  169 KB, PSRAM   815 KB, Programme  12914 KB
+  Kleinster Rest intern: 100 KB
+
+BESTANDEN

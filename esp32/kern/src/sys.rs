@@ -188,8 +188,12 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
     // Fehlt der Platz, und ein anderes Programm ist am Enden, kommt gleich
     // seiner dazu: so oft 20 ms darauf warten, ehe geräumt wird. (Waveshare
     // 28.12.: Der PDF-Betrachter las noch von der Karte, als der Umrechner
-    // startete; der endete mit „Speicher voll“.)
-    let mut geduld = 50;
+    // startete; der endete mit „Speicher voll“.) Sichert es noch, dauert das
+    // bis 4 s: Nach drei Versuchen kommt dazu, was sich ohne Verlust räumen
+    // lässt. (28.12.: So lange stand nach dem Schliessen des Browsers kein
+    // Startmenü da.) Verworfen wird erst, wenn das Warten nichts half.
+    let anfang = if prozess::geht_eines() { 300 } else { 50 };
+    let mut geduld = anfang;
     let mut anlegen = || kern_abschnitt(|| {
         let (mut bild, mut fertig) = crate::abgang::tauschbild(stil, edx >> 28).unzip();
         if bild.is_none() {
@@ -210,7 +214,12 @@ fn fenster_setzen(ebx: u32, ecx: u32, edx: u32, esi: u32, titel: Option<&str>) {
             };
             let bytes = crate::mass::display().anzahl(w as usize, h as usize).unwrap_or(0) * 2;
             if bild.is_none() {
-                let platz = if bald { prozess::heap_abgeben(bytes) } else { crate::ablegen::platz_schaffen(bytes) };
+                let platz = if bald {
+                    // (jedes zehnte Mal: Öfter bremste es den, der sichert, auf 5 s)
+                    prozess::heap_abgeben(bytes) || (anfang - geduld) % 10 == 3 && (crate::ablegen::platz_ohne_verlust(bytes) || crate::ablegen::ablegen(true))
+                } else {
+                    crate::ablegen::platz_schaffen(bytes)
+                };
                 if !platz {
                     geduld -= i32::from(bald);
                     return Some((bytes, bald));
@@ -1794,7 +1803,15 @@ pub fn knopf_id() -> u32 {
 /// (ESP32-OS-Erweiterung, siehe [`fenster::Welt::fenster_entfernen`]): ein
 /// Programm, das nach dem Schliessen noch Daten sichert, verschwindet gleich
 /// vom Schirm. Zeichnet es danach wieder (Funktion 0), erscheint es neu.
+/// Bis es endet, wartet, wem Speicher fehlt ([`prozess::geht_eines`]).
 pub fn fenster_entfernen() {
+    prozess::geht_gleich();
+    fenster_weg();
+}
+
+/// Dasselbe, ohne dass jemand auf den Speicher wartet: Das Startmenü macht
+/// Platz und startet gleich noch ein Programm.
+pub fn fenster_weg() {
     pinsel::weg();
     if mit_faden(|w, s| {
         let tid = w.slots[s].as_ref().map_or(0, |f| f.tid);
@@ -1803,6 +1820,18 @@ pub fn fenster_entfernen() {
     .is_some()
     {
         fenster::wecken();
+    }
+}
+
+/// Dasselbe, um einem Programm Platz zu machen, das der eigene Faden gleich
+/// startet: kehrt zurück, wenn auch das Bild fort ist (es blendet noch aus).
+pub fn fenster_weichen() {
+    fenster_weg();
+    for _ in 0..40 {
+        if fenster::mit_welt(|w| w.abgaenge.is_empty()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
@@ -2576,6 +2605,18 @@ pub fn speicher_behalten<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
+/// Umgekehrt: Während `f` läuft, rechnet dieser Faden nicht mit dem freien
+/// Platz, auch mitten in [`speicher_behalten`] nicht. Für ein Programm, das
+/// auf seinen eigenen Dialog wartet. (Waveshare 28.12.: Der PDF-Betrachter
+/// hielt bei offener Dateiauswahl 5,6 MB und benutzte 0,2; daneben ging nicht
+/// einmal das Startmenü auf.)
+pub fn speicher_loslassen<R>(f: impl FnOnce() -> R) -> R {
+    let hielt = heap_halten(false);
+    let r = f();
+    heap_halten(hielt);
+    r
+}
+
 /// Der Browser lädt eine Seite: Zwei Sekunden lang gibt das Programm nichts
 /// ab, nur damit ein Bild im Hintergrund ausgepackt liegen kann. (Startet ein
 /// anderes Programm, gibt es weiterhin ab, was es nicht benutzt.)
@@ -2894,7 +2935,12 @@ pub mod eingabe {
     /// Ein Finger setzt bei (x, y) auf: Wandern dort Seiten
     /// ([`crate::blaettern`]), hält er sie an.
     pub fn blatt_fassen(x: i32, y: i32) -> bool {
-        kern_abschnitt(|| fenster::mit_welt(|w| w.blatt_fassen(x, y)))
+        kern_abschnitt(|| {
+            // (für die Seite daneben ist gleich Platz, nicht erst, wenn ihr
+            // Programm drankommt: Ein schneller Wisch ist dann schon vorbei)
+            while crate::blaettern::steht_an() && (crate::ablegen::reihe_frei() && crate::ablegen::bereite_weg() || crate::glas::merkbild_weg()) {}
+            fenster::mit_welt(|w| w.blatt_fassen(x, y))
+        })
     }
 
     /// Der Finger setzte bei `p` auf und ist seither um `weg` Punkte nach
@@ -2932,9 +2978,10 @@ pub mod eingabe {
     }
 
     /// Z81: Liegt (x, y) im aktiven Fenster auf dem Inhalt, der rollt? (Ein
-    /// Finger hält ihn dort an; anderswo ist es ein gewöhnlicher Tipp.)
+    /// Finger hält ihn dort an; anderswo ist es ein gewöhnlicher Tipp, auch auf
+    /// dem Kreuz und in der Werkzeugleiste desselben Fensters.)
     pub fn im_aktiven(x: i32, y: i32) -> bool {
-        kern_abschnitt(|| fenster::mit_welt(|w| w.aktiv().is_some_and(|s| w.fenster_bei(x, y) == Some(s)) && w.kopf_bei(x, y).is_none() && !w.zeichenflaeche_bei(x, y) && w.rollt_bei(x, y)))
+        kern_abschnitt(|| fenster::mit_welt(|w| w.aktiv().is_some_and(|s| w.fenster_bei(x, y) == Some(s)) && w.kopf_bei(x, y).is_none() && !w.zeichenflaeche_bei(x, y) && w.rollt_bei(x, y) && !w.fest_bei(x, y)))
     }
 
     /// Was ein Tipp bei (x, y) jetzt träfe.
@@ -3112,15 +3159,19 @@ pub fn komponieren(ziel: &mut Puffer, immer: bool) -> bool {
 /// geänderten Bereiche wegzunehmen. In Streifen, weil ein ganzes Bild in der
 /// Auflösung des Displays bis 1,8 MB braucht. `gesehen` ist der Stand vom
 /// letzten Mal; liefert den neuen oder None, wenn sich nichts geändert hat,
-/// ein Fenster gerade halb gezeichnet ist (gleich noch einmal fragen) oder
-/// `ziel` nicht passt ([`Welt::komponieren_ab`]).
+/// ein Fenster gerade halb gezeichnet ist (gleich noch einmal fragen), jemand
+/// dringend Platz schafft oder `ziel` nicht passt
+/// ([`Welt::komponieren_wenn_frei`]).
 pub fn mitlesen(ziel: &mut Puffer, y: i32, gesehen: Option<u32>) -> Option<u32> {
+    if crate::ablegen::eilig() {
+        return None;
+    }
     kern_abschnitt(|| {
         fenster::mit_welt(|w| {
             if gesehen == Some(w.aenderungen) || w.zeichnet_gerade(crate::zeit::nanos()) {
                 return None;
             }
-            w.komponieren_ab(ziel, y).then_some(w.aenderungen)
+            w.komponieren_wenn_frei(ziel, y).then_some(w.aenderungen)
         })
     })
 }

@@ -823,6 +823,7 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              void ns_daten_ende(void);\n\
              /* ESP32-OS: Schritte beim Beenden mit Zeit (c/flaeche_esp32os.c) */\n\
              void ns_ende_schritt(const char *was);\n\
+             void ns_programm_fertig(void); /* src/lib.rs */\n\
              /* ESP32-OS (B5): Touch-Scrollen und Pinch-Zoom (c/touch.c) */\n\
              int ns_touch_scroll_nehmen(void);\n\
              int ns_touch_quer_nehmen(void);\n\
@@ -1041,7 +1042,8 @@ fn gui_kopie(q: &Path, ziel: &Path) -> PathBuf {
              \tns_daten_ende();\n\
              \tns_ende_schritt(\"Verlauf und Lesezeichen gespeichert\");\n\
              \tns_cookies_speichern();\n\
-             \tns_ende_schritt(\"Cookies gespeichert\");\n\n\tframebuffer_finalise();\n",
+             \tns_ende_schritt(\"Cookies gespeichert\");\n\
+             \tns_programm_fertig();\n\n\tframebuffer_finalise();\n",
         ),
         // Extremtest 7.12.: Schliessen beim Laden dauerte Sekunden – jeder
         // Schritt des Beendens mit der Zeit seit dem Schliessen-Knopf im Log
@@ -2866,7 +2868,22 @@ fn lesezeichen_kopie(q: &Path, ziel: &Path) -> PathBuf {
             ),
             (
                 "/* Save the hotlist to to a file at the given path\n",
-                "bool ns_datei_ersetzen(const char *ziel); /* c/lesezeichen.c */\n\n/* Save the hotlist to to a file at the given path\n",
+                "bool ns_datei_ersetzen(const char *ziel); /* c/lesezeichen.c */\n\
+                 static bool ungesichert;\n\n/* Save the hotlist to to a file at the given path\n",
+            ),
+            // Beim Schliessen nur, wenn sich etwas geändert hat (Waveshare
+            // 28.12.: Das hielt den Browser jedes Mal 1,5 bis 2 s auf)
+            (
+                "\tif (hl_ctx.save_scheduled == false && hl_ctx.save_path != NULL) {\n",
+                "\tungesichert = true;\n\tif (hl_ctx.save_scheduled == false && hl_ctx.save_path != NULL) {\n",
+            ),
+            (
+                "\terr = hotlist_save(hl_ctx.save_path);\n",
+                "\terr = ungesichert ? hotlist_save(hl_ctx.save_path) : NSERROR_OK;\n",
+            ),
+            (
+                "\t\tgoto cleanup;\n\t}\n\ncleanup:\n\tfree(temp_path);\n\n\treturn res;\n}\n\n\n/**\n * Scheduler",
+                "\t\tgoto cleanup;\n\t}\n\tungesichert = false;\n\ncleanup:\n\tfree(temp_path);\n\n\treturn res;\n}\n\n\n/**\n * Scheduler",
             ),
             (
                 "\t/* Remove old hotlist to handle non-POSIX rename() implementations. */\n\t(void)remove(path);\n\n\t/* Replace any old hotlist file with the one we just saved */\n\tif (rename(temp_path, path) != 0) {\n",
@@ -5318,6 +5335,23 @@ fn lokale_aenderungen(datei: &Path, name: &str) {
     std::fs::write(datei, t).expect("Kopie");
 }
 
+const URLDB_DATEIEN: &str = "
+struct ns_datei *ns_datei_auf(const char *name, const char *art); /* c/lesezeichen.c */
+int ns_datei_druck(struct ns_datei *d, const char *form, ...);
+char *ns_datei_zeile(char *s, int n, struct ns_datei *d);
+int ns_datei_zu(struct ns_datei *d);
+#undef FILE
+#undef fopen
+#undef fprintf
+#undef fgets
+#undef fclose
+#define FILE struct ns_datei
+#define fopen ns_datei_auf
+#define fprintf ns_datei_druck
+#define fgets ns_datei_zeile
+#define fclose ns_datei_zu
+";
+
 fn urldb_kopie(q: &Path, ziel: &Path) -> PathBuf {
     let quelle = q.join("netsurf/content/urldb.c");
     println!("cargo:rerun-if-changed={}", quelle.display());
@@ -5343,6 +5377,11 @@ fn urldb_kopie(q: &Path, ziel: &Path) -> PathBuf {
         assert_eq!(t.matches(alt).count(), 1, "urldb.c: Originaltext nicht (genau einmal) gefunden");
         t = t.replacen(alt, neu, 1);
     }
+    // Verlauf und Cookies gehen über c/lesezeichen.c: Der Browser wartet nicht,
+    // bis sie im Flash stehen
+    let letzte = "#include \"content/urldb.h\"\n";
+    assert_eq!(t.matches(letzte).count(), 1, "urldb.c: letzte Zeile mit #include");
+    t = t.replacen(letzte, &format!("{letzte}{URLDB_DATEIEN}"), 1);
     let t = format!("/* Erzeugt von esp32/netsurf/build.rs (urldb_kopie) aus content/urldb.c. */\n{t}");
     let datei = ziel.join("urldb.c");
     std::fs::create_dir_all(ziel).expect("Ordner");

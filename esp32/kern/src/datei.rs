@@ -565,6 +565,7 @@ pub fn attribute_setzen(pfad: &str, attr: &[u8]) -> u32 {
 /// Unterfunktion 7: Programm starten. Der Dateiname (ohne Endung, Gross/Klein
 /// egal) wählt das eingelinkte Programm; Parameter abrufbar mit
 /// [`crate::prozess::argumente`]. Liefert PID oder −Fehlercode.
+#[cfg_attr(target_os = "espidf", optimize(size))]
 pub fn starten(pfad: &str, parameter: &str) -> i32 {
     pruefe_ende();
     let name = pfad.rsplit('/').next().unwrap_or("");
@@ -582,6 +583,7 @@ pub fn starten(pfad: &str, parameter: &str) -> i32 {
 }
 
 /// Unterfunktion 8: Datei oder leeren Ordner löschen.
+#[cfg_attr(target_os = "espidf", optimize(size))]
 pub fn loeschen(pfad: &str) -> u32 {
     pruefe_ende();
     kern_abschnitt(|| match host(pfad) {
