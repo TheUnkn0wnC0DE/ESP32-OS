@@ -6,47 +6,44 @@ Der Programmcode ist Byte für Byte der ausgelieferte, ohne Messungen und ohne A
 
 Waveshare
   Runde  Dauer   Programme  Tipps  Züge
-     1   361 s        32     158     80
-     2   369 s        32     158     80
-     3   369 s        32     160     78
-     4   369 s        32     156     78
-     5   369 s        32     157     82
-     6   369 s        32     158     80
-  1-mal erreichte ein Skript einer Webseite seine Speichergrenze (gewollt, die Seite läuft weiter)
-  Laufzeit des Geräts: 36.9 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
+     1   361 s        32     156     78
+     2   340 s        32     159     82
+     3   339 s        32     158     82
+     4   339 s        31     155     78
+     5   370 s        31     159     80
+     6   339 s        32     158     78
+  Runde 4 und 5: Je einmal stockte das WLAN, und das Bild kam am PC erst, als das Skript nicht mehr
+  wartete. Laut Protokoll des Geräts gingen beide Programme (Umrechner, Notizen) auf und wieder zu.
+  Laufzeit des Geräts: 35.0 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
   Freier Speicher, jeweils das Beste in 5 Minuten (Programme offen oder zu):
-    Minute  0 bis  5: intern  113 KB, PSRAM  1011 KB, Programme   7691 KB
-    Minute  5 bis 10: intern  107 KB, PSRAM  1093 KB, Programme   6235 KB
-    Minute 10 bis 15: intern  107 KB, PSRAM  1215 KB, Programme   6541 KB
-    Minute 15 bis 20: intern  106 KB, PSRAM   793 KB, Programme   6343 KB
-    Minute 20 bis 25: intern  106 KB, PSRAM  1021 KB, Programme   5466 KB
-    Minute 25 bis 30: intern  107 KB, PSRAM  1205 KB, Programme   5379 KB
-    Minute 30 bis 35: intern  107 KB, PSRAM  1146 KB, Programme   6394 KB
-    Minute 35 bis 40: intern  106 KB, PSRAM   654 KB, Programme   4970 KB
-  Kleinster Rest intern: 85 KB
+    Minute  0 bis  5: intern  114 KB, PSRAM  1023 KB, Programme   4424 KB
+    Minute  5 bis 10: intern  107 KB, PSRAM  1247 KB, Programme   6556 KB
+    Minute 10 bis 15: intern  106 KB, PSRAM   932 KB, Programme   7056 KB
+    Minute 15 bis 20: intern  106 KB, PSRAM  1181 KB, Programme   6636 KB
+    Minute 20 bis 25: intern  106 KB, PSRAM  1142 KB, Programme   4769 KB
+    Minute 25 bis 30: intern  106 KB, PSRAM  1136 KB, Programme   4821 KB
+    Minute 30 bis 35: intern  107 KB, PSRAM  1138 KB, Programme   6326 KB
+  Kleinster Rest intern: 81 KB
 
 Guition
   Runde  Dauer   Programme  Tipps  Züge
-     1   271 s        32     163     80
-     2   280 s        31     164     78
-     3   279 s        32     165     80
-     4   250 s        32     165     78
-     5   249 s        32     161     78
-     6   280 s        32     167     80
-     7   280 s        32     164     82
-  2-mal erreichte ein Skript einer Webseite seine Speichergrenze (gewollt, die Seite läuft weiter)
-  Laufzeit des Geräts: 31.6 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
+     1   271 s        32     160     80
+     2   249 s        32     163     78
+     3   249 s        32     167     80
+     4   249 s        32     159     80
+     5   249 s        31     159     78
+     6   279 s        31     164     82
+     7   280 s        32     165     80
+     8   249 s        32     158     80
+  Laufzeit des Geräts: 34.7 Minuten, 1 Start (der am Anfang), 0 Abstürze oder Fehler
   Freier Speicher, jeweils das Beste in 5 Minuten (Programme offen oder zu):
-    Minute  0 bis  5: intern  176 KB, PSRAM  1051 KB, Programme  13008 KB
-    Minute  5 bis 10: intern  172 KB, PSRAM   582 KB, Programme  12572 KB
-    Minute 10 bis 15: intern  172 KB, PSRAM  1437 KB, Programme  12399 KB
-    Minute 15 bis 20: intern  171 KB, PSRAM  1440 KB, Programme  11926 KB
-    Minute 20 bis 25: intern  172 KB, PSRAM  1567 KB, Programme  12399 KB
-    Minute 25 bis 30: intern  172 KB, PSRAM  1227 KB, Programme  12914 KB
-    Minute 30 bis 35: intern  174 KB, PSRAM  1632 KB, Programme  14183 KB
+    Minute  0 bis  5: intern  176 KB, PSRAM  1008 KB, Programme  12927 KB
+    Minute  5 bis 10: intern  172 KB, PSRAM  1192 KB, Programme  12663 KB
+    Minute 10 bis 15: intern  173 KB, PSRAM  1800 KB, Programme  12914 KB
+    Minute 15 bis 20: intern  173 KB, PSRAM   810 KB, Programme  12914 KB
+    Minute 20 bis 25: intern  172 KB, PSRAM  1616 KB, Programme  12914 KB
+    Minute 25 bis 30: intern  172 KB, PSRAM  1100 KB, Programme  12914 KB
+    Minute 30 bis 35: intern  173 KB, PSRAM   828 KB, Programme  12914 KB
   Kleinster Rest intern: 102 KB
-
-Runde 2 am Guition: Beim Rechner blieb das Startmenü offen, weil das Prüfprogramm zweimal in weniger als 0,35 s auf
-den Startknopf tippte. Das zählt mit Absicht als ein Tipp (K348). Das Fenster ging danach normal zu.
 
 BESTANDEN

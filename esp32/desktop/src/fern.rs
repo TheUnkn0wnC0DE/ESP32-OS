@@ -71,7 +71,9 @@ pub fn stand() -> String {
 // --------------------------------------------------------------- Eingabe
 
 /// Finger aus der Ferne: Ring mit einem Schreiber (dieses Programm) und
-/// einem Leser (`Desktop::update`). Eintrag: [`UNTEN`] | x << 16 | y, 0 = los.
+/// einem Leser (`Desktop::update`). Eintrag: [`UNTEN`] | [`BEWEGT`] |
+/// Liegezeit << 20 (in 20 ms) | x << 10 | y; ohne [`UNTEN`] = los,
+/// [`ABGERISSEN`] = der Browser ist weg.
 static RING: [AtomicU32; 64] = [const { AtomicU32::new(0) }; 64];
 static SCHREIB: AtomicU32 = AtomicU32::new(0);
 static LESE: AtomicU32 = AtomicU32::new(0);
@@ -80,11 +82,15 @@ static SEIT: AtomicU32 = AtomicU32::new(0);
 /// Taste oder Rad aus der Ferne seit dem letzten [`aktiv`]
 static TASTE: AtomicBool = AtomicBool::new(false);
 const UNTEN: u32 = 1 << 31;
+const BEWEGT: u32 = 1 << 30;
+const ABGERISSEN: u32 = 1;
+/// Liegezeit eines Fingers, dessen Browser weg ist (siehe [`finger`])
+pub const WEG: u32 = u32::MAX;
 /// So lange liegt ein Finger mindestens auf bzw. ist er mindestens weg (ms)
 /// – ein Mausklick ist sonst kürzer als ein Bild und ginge verloren.
 const MINDESTENS: u32 = 60;
 /// Zeitzähler der letzten Nachricht des Browsers. Hält er einen Finger,
-/// schickt die Seite alle 0,5 s ein Lebenszeichen; bleibt es
+/// schickt die Seite alle 0,1 s ein Lebenszeichen; bleibt es
 /// [`STILL`] Hundertstel aus (WLAN weg, Programm beendet), gilt der Finger
 /// als losgelassen – sonst läge er für immer auf und das Gerät wäre nicht
 /// mehr zu bedienen.
@@ -115,17 +121,34 @@ pub fn loslassen() {
     AKTUELL.store(0, Relaxed);
 }
 
-/// Lage des fernen Fingers für dieses Bild (`ms` = Zeit der Gesten); vom
-/// Desktop einmal je Bild gerufen.
-pub fn finger(ms: u64) -> Option<(i32, i32)> {
+/// Lage des fernen Fingers für dieses Bild (`ms` = Zeit der Gesten) und wie
+/// lange er nach der Uhr des Browsers schon liegt (auch noch in dem Bild, in
+/// dem er loslässt), [`WEG`] = die Verbindung riss ab; vom Desktop einmal je
+/// Bild gerufen.
+///
+/// Die Zeit kommt vom Browser, weil das WLAN stocken kann: Kam nach dem
+/// Aufsetzen 0,6 s nichts, wurde aus einem Wisch langes Drücken und startete
+/// ein Spiel (29.12., Stresstest).
+pub fn finger(ms: u64) -> (Option<(i32, i32)>, Option<u32>) {
     let ms = ms as u32;
+    let mut zeit = None;
     if AKTUELL.load(Relaxed) & UNTEN != 0 && LESE.load(Relaxed) == SCHREIB.load(Acquire) && sys::zeitzaehler().wrapping_sub(PULS.load(Relaxed)) > STILL {
         loslassen();
         SEIT.store(ms, Relaxed);
+        zeit = Some(WEG);
     }
     let mut l = LESE.load(Relaxed);
     let mut a = AKTUELL.load(Relaxed);
     let s = SCHREIB.load(Acquire);
+    if l != s {
+        let lesen = |l: u32| RING[(l % 64) as usize].load(Relaxed);
+        // Der Finger galt schon als weg: Was von ihm noch kommt, setzt nicht
+        // neu auf
+        while a & UNTEN == 0 && l != s && lesen(l) & BEWEGT != 0 {
+            l = l.wrapping_add(1);
+        }
+        LESE.store(l, Release);
+    }
     if l != s {
         let lesen = |l: u32| RING[(l % 64) as usize].load(Relaxed);
         // mehrere Bewegungen hintereinander: nur die letzte zählt
@@ -137,13 +160,17 @@ pub fn finger(ms: u64) -> Option<(i32, i32)> {
         if !wechsel || ms.wrapping_sub(SEIT.load(Relaxed)) >= MINDESTENS {
             if wechsel {
                 SEIT.store(ms, Relaxed);
+                zeit = Some(if e == ABGERISSEN { WEG } else { (e >> 20 & 0x3FF) * 20 });
             }
             a = e;
             AKTUELL.store(a, Relaxed);
             LESE.store(l.wrapping_add(1), Release);
         }
     }
-    (a & UNTEN != 0).then_some(((a >> 16 & 0x7FFF) as i32, (a & 0xFFFF) as i32))
+    if a & UNTEN == 0 {
+        return (None, zeit);
+    }
+    (Some(((a >> 10 & 0x3FF) as i32, (a & 0x3FF) as i32)), Some((a >> 20 & 0x3FF) * 20))
 }
 
 /// Ferne Eingabe seit dem letzten Aufruf? (Zählt als Berührung: weckt den
@@ -181,20 +208,23 @@ fn taste(name: &str) -> Option<u32> {
 }
 
 /// Bildpunkt im Browser (Gerätepunkt) → logischer Punkt des Bildschirms.
+fn liegezeit(ms: i32) -> u32 {
+    ((ms / 20).clamp(0, 0x3FF) as u32) << 20
+}
+
 fn logisch(x: i32, y: i32) -> (i32, i32) {
     let m = kern::mass::display();
-    let k = |v: i32| m.logisch(v.clamp(0, 0x7FFF));
+    let k = |v: i32| m.logisch(v.clamp(0, 0x7FFF)).min(0x3FF);
     (k(x), k(y))
 }
 
 /// Eine Nachricht des Browsers; Tasten kommen nach `tasten` (siehe
-/// [`Gast::tippen`]). Liefert true bei „z“ (Bild gezeichnet). „p“ ist nur
-/// ein Lebenszeichen.
+/// [`Gast::tippen`]). Liefert true bei „z“ (Bild gezeichnet).
 fn nachricht(m: &str, unten: &mut bool, tasten: &mut VecDeque<Taste>) -> bool {
     let mut z = m.chars();
     let art = z.next().unwrap_or(' ');
     let rest = z.as_str();
-    // „x,y“ oder „x,y,richtung“
+    // „x,y“, „x,y,richtung“ oder „x,y,ms“ (so lange liegt der Finger schon)
     let zahlen = || {
         let mut i = rest.split(',').map(|s| s.parse::<i32>().ok());
         Some((i.next()??, i.next()??, i.next().flatten().unwrap_or(0)))
@@ -206,17 +236,18 @@ fn nachricht(m: &str, unten: &mut bool, tasten: &mut VecDeque<Taste>) -> bool {
     match art {
         'z' => return true,
         'd' | 'm' => {
-            if let Some((x, y, _)) = zahlen()
+            if let Some((x, y, t)) = zahlen()
                 && (art == 'd' || *unten)
             {
                 *unten = true;
                 let (x, y) = logisch(x, y);
-                einreihen(UNTEN | (x as u32) << 16 | y as u32, art == 'm');
+                let art = if art == 'm' { BEWEGT } else { 0 };
+                einreihen(UNTEN | art | liegezeit(t) | (x as u32) << 10 | y as u32, art != 0);
             }
         }
         'u' if *unten => {
             *unten = false;
-            einreihen(0, false);
+            einreihen(liegezeit(rest.parse().unwrap_or(0)), false);
         }
         'w' => {
             // nicht, während irgendwo ein Finger aufliegt (das Rad liesse
@@ -468,6 +499,8 @@ struct Gast {
     alt: Vec<u64>,
     /// Änderungszähler des letzten Bildes
     gesehen: Option<u32>,
+    /// Streifen, mit dem das nächste Bild beginnt
+    ab: usize,
     /// Mitten in einem Rahmen darf kein anderer hinaus
     mitten: bool,
     /// Antwort auf ein Ping, die noch hinaus muss
@@ -484,7 +517,7 @@ impl Drop for Gast {
     fn drop(&mut self) {
         // ein gehaltener Finger bliebe sonst für immer liegen
         if self.unten {
-            einreihen(0, false);
+            einreihen(ABGERISSEN, false);
         }
     }
 }
@@ -492,7 +525,7 @@ impl Drop for Gast {
 impl Gast {
     /// `alt`: Prüfwerte der leeren, schwarzen Zeichenfläche im Browser
     fn neu(v: Verbindung, von: String, ein: Vec<u8>, alt: Vec<u64>) -> Gast {
-        Gast { v, von, ein, bereit: true, unten: false, tasten: VecDeque::new(), alt, gesehen: None, mitten: false, pong: Vec::new(), zuletzt: Instant::now(), bilder: 0, bytes: 0, zeiten: [0; 3] }
+        Gast { v, von, ein, bereit: true, unten: false, tasten: VecDeque::new(), alt, gesehen: None, ab: 0, mitten: false, pong: Vec::new(), zuletzt: Instant::now(), bilder: 0, bytes: 0, zeiten: [0; 3] }
     }
 
     /// Wartende Tasten weitergeben, solange das Programm Platz hat.
@@ -574,7 +607,9 @@ impl Gast {
         // ein Teil dieses Bilds ist schon unterwegs
         let mut begonnen = false;
         let mut geaendert = false;
-        for s in 0..self.alt.len() / felder {
+        let n = self.alt.len() / felder;
+        for i in 0..n {
+            let s = (self.ab + i) % n;
             #[cfg(not(target_os = "espidf"))]
             std::thread::sleep(Duration::from_millis(TEST_STREIFEN_MS.load(Relaxed).into()));
             // Das ganze Bild dauert am Waveshare 0,45 s: Kommt so lange nicht
@@ -592,15 +627,17 @@ impl Gast {
             // startete erst nach 4,4 s oder gar nicht)
             let start = kern::start_laeuft();
             // die Änderungen gelten ab dem Stand des ersten Streifens
-            let Some(stand) = (if start { None } else { sys::mitlesen(p, y as i32, self.gesehen.filter(|_| s == 0)) }) else {
-                if s == 0 {
+            let Some(stand) = (if start { None } else { sys::mitlesen(p, y as i32, self.gesehen.filter(|_| i == 0)) }) else {
+                if i == 0 {
                     return true;
                 }
-                // ein Fenster zeichnet gerade: Rest beim nächsten Mal
-                self.gesehen = None;
+                // ein Fenster zeichnet gerade: hier geht es beim nächsten Mal
+                // weiter. Wieder von oben kam das Bild nie bis nach unten,
+                // solange der Browser rollte (29.12.)
+                (self.gesehen, self.ab) = (None, s);
                 break;
             };
-            if s == 0 {
+            if i == 0 {
                 self.zuletzt = Instant::now();
                 self.gesehen = Some(stand);
             }
@@ -1024,7 +1061,7 @@ mod tests {
         assert!(aktiv());
         nachricht("w", &mut unten);
         assert!(TASTE.load(Relaxed), "Rad zählt als Eingabe");
-        let lage: Vec<_> = (0..20).map(|i| finger(1000 + i * 16)).collect();
+        let lage: Vec<_> = (0..20).map(|i| finger(1000 + i * 16).0).collect();
         let auf = lage.iter().take_while(|l| **l == Some((10, 20))).count();
         assert!(auf >= 4, "{lage:?}");
         let weg = lage[auf..].iter().take_while(|l| l.is_none()).count();
@@ -1034,15 +1071,19 @@ mod tests {
         for i in 0..5 {
             nachricht(&format!("m{i},5"), &mut unten);
         }
-        assert_eq!(finger(2000), Some((4, 5)));
+        assert_eq!(finger(2000), (Some((4, 5)), Some(0)));
+        // die Zeit, wie lange er liegt, kommt vom Browser
+        nachricht("m4,5,700", &mut unten);
+        assert_eq!(finger(2016), (Some((4, 5)), Some(700)));
         for i in 0..500 {
-            nachricht(&format!("m{i},5"), &mut unten);
+            nachricht(&format!("m{i},5,{}", 700 + i), &mut unten);
         }
-        nachricht("u", &mut unten);
+        nachricht("u1240", &mut unten);
         assert!(!unten);
         let _ = aktiv();
-        let ende = (0..200).map(|i| finger(5000 + i * 16)).last().flatten();
-        assert_eq!(ende, None, "losgelassen");
+        let ende: Vec<_> = (0..200).map(|i| finger(5000 + i * 16)).collect();
+        assert_eq!(ende[199], (None, None), "losgelassen");
+        assert_eq!(ende.iter().find(|e| e.0.is_none()), Some(&(None, Some(1240))), "lag so lange");
         assert!(!aktiv());
         // ohne Aufsetzen keine Bewegung, Unsinn stört nicht
         for m in ["m1,2", "u", "", "dx,y", "d", "w", "k", "kF99", "t\u{7}", "p", "kBackspace", "tä"] {
@@ -1052,10 +1093,21 @@ mod tests {
         assert!(!unten && !aktiv());
         // wer am Gerät tippt, beendet die ferne Berührung samt Wartendem
         nachricht("d5,5", &mut unten);
-        assert_eq!(finger(9000), Some((5, 5)));
+        assert_eq!(finger(9000).0, Some((5, 5)));
         nachricht("m6,6", &mut unten);
         loslassen();
-        assert_eq!(finger(9016), None);
+        assert_eq!(finger(9016), (None, None));
+        // … und was von ihr noch unterwegs war, setzt nicht neu auf
+        nachricht("m7,7,300", &mut unten);
+        nachricht("u320", &mut unten);
+        assert!((0..20).all(|i| finger(9100 + i * 16).0.is_none()));
+        assert!(!aktiv());
+        // Verbindung weg, während der Finger liegt: kein gewöhnliches Loslassen
+        nachricht("d5,5", &mut unten);
+        assert_eq!(finger(9500).0, Some((5, 5)));
+        einreihen(ABGERISSEN, false);
+        assert_eq!(finger(9600), (None, Some(WEG)));
+        assert_eq!(finger(9616), (None, None));
         // Tasten warten geordnet
         assert_eq!(tasten, [Taste::Code(8 << 8), Taste::Zeichen('ä')]);
     }
