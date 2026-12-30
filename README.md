@@ -20,7 +20,7 @@
 
 ESP32-OS is a KolibriOS-compatible system that runs natively on the microcontroller, without an emulator. It turns a [5-inch Waveshare or a 4.3-inch Guition board](#supported-boards) into a small touch computer. It is free and open source, and stays that way ([support it](#support-esp32-os)).
 
-The picture shows the Liquid Glass style of version 1.4, which is **not released yet**. The version you can install now is 1.3. It looks like the KolibriOS style, the first one below.
+The picture shows the style *Liquid Glass*. A new device starts in the style *KolibriOS*, the first one below, unless you pick another one in the first-run setup. You can switch at any time under *Settings → Personalise*.
 
 ## Three styles
 
@@ -64,12 +64,12 @@ You need one of the two [supported boards](#supported-boards) with chip revision
 
 1. **Connect the board.** Waveshare: the port marked *USB TO UART* (on the computer it is called *USB-Enhanced-SERIAL CH343* or *USB Single Serial*). Guition: the port that shows up as *USB JTAG/serial debug unit*.
 2. **Open the [web flasher](https://theunkn0wnc0de.github.io/ESP32-OS/)**, choose your board, click *Connect*, pick the port and click *Install ESP32-OS*. Leave *Erase device* unticked unless you want to delete everything on the internal storage, click *Next*, then *Install*. It installs the latest release and takes a few minutes. Whatever was on the board before is overwritten; to keep the original firmware, [save it first](#go-back).
-3. **Press RESET.** The device asks for language, keyboard, Wi-Fi and time (from 1.4 also for the look and the time zone). Then the desktop opens. The [user guide](docs/guide.md) shows what to do next.
+3. **Press RESET.** The device asks for language, look, keyboard, Wi-Fi, time zone and time. Then the desktop opens. The [user guide](docs/guide.md) shows what to do next.
 
 <details>
 <summary><b>Optional: a microSD card</b> for games, music, photos and backups</summary>
 
-A card gives you room for games, music, photos and backups. It must be formatted as **FAT32**. Cards with 64 GB or more usually come as exFAT, which is not recognised; Windows often offers FAT32 only up to 32 GB, so a larger card may need a separate formatting tool. Insert the card before you switch the device on (from 1.4 it also works while running, see below). For Doom and Quake, copy the shareware files `DOOM1.WAD` (Doom 1.9) to `ESP32-OS/doom/` and `pak0.pak` (Quake 1.06) to `ESP32-OS/quake/` on the card, and leave the card in the device; the files are not included ([where to get them](docs/guide.md#files-and-the-microsd-card)).
+A card gives you room for games, music, photos and backups. It must be formatted as **FAT32**. Cards with 64 GB or more usually come as exFAT, which is not recognised; Windows often offers FAT32 only up to 32 GB, so a larger card may need a separate formatting tool. Insert the card before you switch the device on, or insert it later and open *Settings → Storage*. For Doom and Quake, copy the shareware files `DOOM1.WAD` (Doom 1.9) to `ESP32-OS/doom/` and `pak0.pak` (Quake 1.06) to `ESP32-OS/quake/` on the card, and leave the card in the device; the files are not included ([where to get them](docs/guide.md#files-and-the-microsd-card)).
 
 </details>
 
@@ -226,13 +226,13 @@ ESP32-OS re-implements the KolibriOS system functions in Rust instead of emulati
 | Wi-Fi 6 | Via the ESP32-C6 (2.4 GHz): scan and connect by touch, remembered networks, time via NTP |
 | Browser | NetSurf 3.11, HTTPS with certificate check, tabs, bookmarks, history, downloads, zoom, forms, JavaScript (QuickJS-ng: DOM, events, timers, fetch, cookies, localStorage), from 1.4 also SVG and WebP pictures |
 | All games | Pudding Panic and Cube World (in 1.3 still called Pudding-Panik and Würfelwelt), Doom, Quake, started from the desktop; Number Slide, Mine Field, Sudoku, Four in a Row, Snake, Pairs, Solitaire and Chess (in a window) |
-| Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board, for example from 1.2 to 1.3 ([log](docs/nachweise/v13/update_guition_1.2_auf_1.3.txt)) |
+| Updates | Firmware update over Wi-Fi from GitHub releases with SHA-256 check and rollback; tested on the board, for example from 1.3 to 1.4 ([log](docs/nachweise/v14/update_guition_1.3_auf_1.4.txt), German) |
 
 </details>
 
 ### New in 1.4
 
-Not released yet; until then you can [build it from source](#building). Unless noted otherwise, this needs the style *Liquid Glass* or *Plain* (Settings > Personalise). All details are in the [changelog](CHANGELOG.md).
+Unless noted otherwise, this needs the style *Liquid Glass* or *Plain* (Settings > Personalise). All details are in the [changelog](CHANGELOG.md).
 
 <details>
 <summary>Changes in 1.4</summary>
@@ -301,7 +301,7 @@ Not released yet; until then you can [build it from source](#building). Unless n
 
 ## Measured
 
-On real boards. Unless noted otherwise: Waveshare, chip revision v1.x, 360 MHz, release 1.3 or earlier. Rows marked *1.4* come from the development version and are measured again for the release.
+On real boards. Unless noted otherwise: Waveshare, chip revision v1.x, 360 MHz, release 1.3 or earlier. Rows marked *1.4* were measured with the last builds before the release of 1.4.
 
 | | Value | Evidence |
 |---|---|---|

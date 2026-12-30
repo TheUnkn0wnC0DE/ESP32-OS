@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4 (not released yet)
+## 1.4 (2026-12-30)
 
 The default style *KolibriOS* keeps its look. Unless noted otherwise, what is new here needs the style *Liquid Glass* or *Plain* (Settings > Personalise); the full resolution, the speed-ups, the Wi-Fi map, the speed test, skipping within a track, Files over Wi-Fi, the time zone, hidden networks, the microSD card while running, snooze, changing appointments, double tap to zoom, WebP pictures, the browser, the room temperature and the fixes apply to every style.
 
