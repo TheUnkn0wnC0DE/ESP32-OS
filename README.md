@@ -308,11 +308,11 @@ On real boards. Unless noted otherwise: Waveshare, chip revision v1.x, 360 MHz, 
 | Power-on to desktop | 3.5 s with a microSD card, about 6.5 s without (the Waveshare waits 3 s for one); Guition 2.9 s | [o4_1_apps_log.txt](docs/nachweise/o4/o4_1_apps_log.txt), [starttest_release_v1.3.txt](docs/nachweise/v13/starttest_release_v1.3.txt) |
 | Power-on to desktop, *1.4* | 2.6 s (Waveshare) and 2.1 s (Guition). From the start screen to the desktop it takes 0.66 s and 0.52 s | [start_entwicklungsstand.txt](docs/nachweise/v14/start_entwicklungsstand.txt) |
 | Display, *1.4* | 1280×720 at 66.1 Hz (Waveshare), 800×480 at 60.5 Hz (Guition) | [h1/](docs/nachweise/h1/) |
-| Smooth movement, *1.4* | Dropped pictures while opening, dragging and scrolling, automatic run with about 150 movements: Guition 0 of 5,026, Waveshare 2 of 6,848 | [Guition](docs/nachweise/h3/guition_vergleich.md), [Waveshare](docs/nachweise/h3/waveshare_vergleich.md) (German, before and after) |
+| Smooth movement, *1.4* | Dropped pictures while opening, dragging and scrolling, automatic run with about 150 movements: Guition 0 of 5,015, Waveshare 1 of 6,844 | [Guition](docs/nachweise/h3/guition_vergleich.md), [Waveshare](docs/nachweise/h3/waveshare_vergleich.md) (German, before and after) |
 | Browser scrolling | 32 frames/s (Wikipedia article) | [o1_scroll_log.txt](docs/nachweise/o1/o1_scroll_log.txt) |
 | PDF page (A4 with photo, text, shapes) | 0.24 s | [z1_board_log.txt](docs/nachweise/z1/z1_board_log.txt) |
 | Games | Pudding Panic 55, Doom 55 (the limit of the display before 1.4), Cube World 27.6, Quake 27.5 frames/s | [o4/](docs/nachweise/o4/) |
-| Games, *1.4* | Waveshare: Pudding Panic 55, Doom 55, Cube World 33, Quake 33 frames/s. Guition: Pudding Panic 60, Cube World 30 frames/s. 3D scenes at 640×360 and 640×384, Doom and Quake in their own 320×200 and 320×240 | [spiele.txt](docs/nachweise/v14/spiele.txt) (German) |
+| Games, *1.4* | Waveshare: Pudding Panic 55, Doom 55, Cube World 33, Quake 33 frames/s. Guition: Pudding Panic 60, Doom 60, Cube World 30, Quake 30 frames/s. 3D scenes at 640×360 and 640×384, Doom and Quake in their own 320×200 and 320×240 | [spiele.txt](docs/nachweise/v14/spiele.txt) (German) |
 | Wi-Fi throughput (TCP) | 11.6 Mbit/s to the board, 9.8 Mbit/s from the board | [w8_durchsatz.txt](docs/nachweise/w8_durchsatz.txt) |
 | Endurance | 40 + 35 min with release 1.3 on the Guition (34 programs, menu, browser; 928 program starts): 0 crashes, 0 resets, internal RAM stable (197 → 204 KB) | [dauerlauf_guition_v1.3.txt](docs/nachweise/v13/dauerlauf_guition_v1.3.txt) |
 | Stress test, *1.4* | 30 min on both boards at the same time, programs opened, dragged and closed without a pause: 0 crashes, 0 resets, no memory lost | [Waveshare](docs/nachweise/v14/stress_waveshare.txt), [Guition](docs/nachweise/v14/stress_guition.txt) (German) |
@@ -328,7 +328,7 @@ On real boards. Unless noted otherwise: Waveshare, chip revision v1.x, 360 MHz, 
 - AAC in Radio and Music means AAC-LC in mono or stereo. Stations in HE-AAC play without their highest tones (only the AAC-LC core is decoded, SBR is skipped), HE-AAC v2 also in mono. AAC files show neither artist nor cover.
 - No battery gauge chip and no camera module on the boards. The Waveshare measures its battery voltage itself since 1.3 (the charging state is not visible to the software).
 - Release images combine GPL-2.0 code (NetSurf, KolibriOS) with Apache-2.0 code (ESP-IDF). Whether binaries may be distributed in this combination has not been settled; the source code is not affected.
-- Guition: the microSD slot, Doom and Quake were tested by the contributor of this board, not by the maintainer.
+- Guition: the microSD slot was tested by the contributor of this board, not by the maintainer. Doom and Quake were measured there without a card, with a test build that reads the game files from free flash.
 
 Full list with reasons: [`docs/development/PLAN.md`](docs/development/PLAN.md), section "Abweichungen" (German).
 
