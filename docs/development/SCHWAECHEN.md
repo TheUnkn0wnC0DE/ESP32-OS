@@ -1,6 +1,6 @@
 # Bekannte Schwächen und was daraus wurde
 
-Stand 29.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursache, Behebung und Nachweis in [PLAN.md](PLAN.md). Rund 170 ältere Schwächen waren schon am 26.12. behoben; hier stehen die, die danach noch offen waren.
+Stand 30.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursache, Behebung und Nachweis in [PLAN.md](PLAN.md). Rund 170 ältere Schwächen waren schon am 26.12. behoben; hier stehen die, die danach noch offen waren.
 
 ## Behoben
 
@@ -66,34 +66,42 @@ Stand 29.12.2026, Entwicklungsstand von 1.4. Die Nummern mit K stehen mit Ursach
 | Browser: Sehr selten scheiterte die erste Verbindung nach dem Einschalten, mit falscher Begründung | Ursache behoben, der Browser versucht es von selbst noch einmal | K354 |
 | Sehr grosse GIF, BMP und progressive JPEG: „Bild zu gross“ | Öffnen sich verkleinert, am Guition 48 Megapixel in 3,2 s, 12 Megapixel in 2,3 bis 2,9 s | K356 |
 | Lange GIF-Animationen brachen nach wenigen Bildern ab, manchmal war ein Bild halb alt | Laufen ganz durch, jedes Bild erscheint auf einmal | K358 |
+| Waveshare: Beim Ziehen grosser Fenster fehlten einzelne Bilder, immer an denselben Stellen | Ursache gefunden: Das Programm im Fenster zeichnete dabei seinen Vorrat zum Rollen weiter. Jetzt ruht es: News 0 statt 2 von 180 | K362 |
+| Waveshare: Pudding PANIK zeigte nur jedes zweite Bild, 33 je Sekunde | 55 Bilder je Sekunde, jeder Bildwechsel bringt ein neues; Würfelwelt 33 statt 22 bis 29 in voller Auflösung und Sicht | K366 |
+| Waveshare: Doom zeigte nur jedes zweite Bild, 33 je Sekunde (1.3: 55) | 55 Bilder je Sekunde, 0 von 3028 ausgelassen, 12,3 statt 17,2 ms je Bild | K366 |
+| Spiele: Beim Start eines Levels stand das Bild 0,06 bis 0,11 s still | Buchstaben werden vorab gemalt, längstes Bild 23 ms | K366 |
+| Waveshare: Neben offenem „Bilder“ endeten andere Programme mit „Speicher voll“ (News in 3 von 3 Versuchen) | „Bilder“ hält nur Platz für vorhandene Bilder (vier: 0,45 statt 5,5 MB) und gibt ihn im Hintergrund her; ein neues Programm wartet kurz, statt sofort aufzugeben | K367: News 3 von 3, Stresstest |
 
-## Beleg am Gerät (Endstand, 29.12.2026)
+## Beleg am Gerät (Endstand, 30.12.2026)
 
 | | Waveshare | Guition |
 |---|---|---|
 | 30 Minuten Stresstest der Messversion, beide zugleich | bestanden, 0 Abstürze, 0 KB Verlust | bestanden, 0 Abstürze, 0 KB Verlust |
-| 30 Minuten Stresstest mit der Endfassung, vom PC über die Fernbedienung bedient, beide zugleich | bestanden, 35 Minuten, 192 Programme, 0 Abstürze | bestanden, 35 Minuten, 256 Programme, 0 Abstürze |
+| 30 Minuten Stresstest mit der Endfassung, vom PC über die Fernbedienung bedient, beide zugleich | bestanden, 35 Minuten, 160 Programme, 0 Abstürze | bestanden, 33 Minuten, 224 Programme, 0 Abstürze |
 | Letzte Suchrunde: alle Programme und Einstellungen mit der Endfassung | kein neuer Fund | kein neuer Fund |
 | Tipp auf das Kreuz des Browsers, während er lädt (23 Tipps), am PC gesehen, mit 0,5 bis 1,5 s für die Übertragung (Mitte, längster) | 2,3 und 3,6 s → 1,7 und 2,2 s; in Ruhe 1,7 bis 1,8 s | 0,86 und 1,8 s → 0,79 und 1,1 s; in Ruhe 0,77 bis 0,92 s |
 | Ausgelassene Bilder im Stresstest der Messversion | 336 von 47.458 | 1 von 37.748 |
-| Gewöhnliche Bedienung, rund 150 Bewegungen: ausgelassen (24.12. → heute) | 2676 → 5 (frühere Läufe 6 und 11) | 1299 → 0 |
-| Tippen und Blättern neben offenen Programmen: ausgelassen | 0 von 1150 | 0 von 901 |
-| Bedienung während eines Downloads (18 bis 29 Mbit/s): ausgelassen | 28 von 1491 und 34 von 1464, ohne Download gleich viele (30 von 1489) | 0 von 1228 und 0 von 1220 |
+| Gewöhnliche Bedienung, rund 150 Bewegungen: ausgelassen (24.12. → heute) | 2676 → 2 von 6848 | 1299 → 0 von 5026 |
+| Tippen und Blättern neben offenen Programmen: ausgelassen | 0 von 1027 | 0 von 1019 |
+| Bedienung während eines Downloads (18 bis 29 Mbit/s), über drei anderen Programmen: ausgelassen | 23 von 1492, ohne Download gleich viele (21 von 1476) | 0 von 1228 und 0 von 1220 |
 | Rollen durch Einstellungen, Dateien, App-Store | 0 von 1057 | 0 von 985 |
+| Spiele, Bilder je Sekunde (ausgelassen): Pudding PANIK | 55 (8 von 2193) | 60 (0 von 2424) |
+| Würfelwelt | 33 (2 von 828) | 30 (5 von 846) |
+| Doom, Quake | 55 (0 von 3028), 33 (0 von 996) | nicht gemessen: Die Spieldateien liegen auf einer Speicherkarte, und das Testgerät hat keine |
+| Tearing: So oft las die Anzeige den Bildspeicher, in den gerade gezeichnet wurde | 0 von 214.614 Prüfungen | 0 von 12.932 |
 | Vom Einschalten zum Desktop | 2,6 s | 2,1 s |
 
-Das Guition antwortet auf jede Berührung nach höchstens zwei Bildern. Am Waveshare gelang das im ganzen Ablauf bis auf 7 Fälle (vorher 1212), meist beim Ziehen grosser Fenster. In den Messungen bleiben ausserdem einzelne „späte“ Reaktionen stehen, die keine sind: Bei Uhr, Wetter, Radio und WLAN-Analyse ist es deren eigene Anzeige, die sich nach dem Zug weiterdreht. Beim PDF bewegt sich der Messfinger so langsam, dass er die 8 Punkte, ab denen es als Ziehen gilt, erst nach 64 ms zurückgelegt hat; schnell gezogen folgt die Seite nach höchstens zwei Bildern.
+Das Guition antwortet auf jede Berührung nach höchstens zwei Bildern. Am Waveshare gelang das im ganzen Ablauf bis auf 2 Fälle (vorher 1212): der erste Wisch zurück im Kalender und einmal am Titel des App-Stores, je drei statt zwei Bilder (45 statt 30 ms). In den Messungen bleiben ausserdem einzelne „späte“ Reaktionen stehen, die keine sind: Bei Uhr, Wetter, Radio und WLAN-Analyse ist es deren eigene Anzeige, die sich nach dem Zug weiterdreht. Beim PDF bewegt sich der Messfinger so langsam, dass er die 8 Punkte, ab denen es als Ziehen gilt, erst nach 64 ms zurückgelegt hat; schnell gezogen folgt die Seite nach höchstens zwei Bildern.
 
-Messwerte: [Waveshare](../nachweise/h3/waveshare_vergleich.md), [Guition](../nachweise/h3/guition_vergleich.md), Stresstest [Waveshare](../nachweise/v14/stress_waveshare.txt), [Guition](../nachweise/v14/stress_guition.txt), [mit der Endfassung](../nachweise/v14/stress_ausgeliefert.txt). Fotos vom Bildschirm: [Waveshare](../nachweise/v14/bilder_waveshare.jpg), [Guition](../nachweise/v14/bilder_guition.jpg).
+Messwerte: [Waveshare](../nachweise/h3/waveshare_vergleich.md), [Guition](../nachweise/h3/guition_vergleich.md), [Spiele](../nachweise/v14/spiele.txt), [Tearing](../nachweise/v14/tearing.txt), Stresstest [Waveshare](../nachweise/v14/stress_waveshare.txt), [Guition](../nachweise/v14/stress_guition.txt), [mit der Endfassung](../nachweise/v14/stress_ausgeliefert.txt). Fotos vom Bildschirm: [Waveshare](../nachweise/v14/bilder_waveshare.jpg), [Guition](../nachweise/v14/bilder_guition.jpg).
 
 ## Grenze der Hardware
 
 | Schwäche | Beweis | Versuchte Wege |
 |---|---|---|
-| Waveshare: Beim Ziehen eines grossen Fensters fehlen einzelne Bilder | Jedes Bild bewegt 3,7 MB, das dauert 14 bis 15 von 15,1 ms (K159) | Zwei DMA-Paare, Kopie durch die CPU in acht Aufteilungen, Pixelbeschleuniger, heisser Code im internen Speicher (K146): kein Gewinn |
-| Waveshare: Wischt man im App-Store schnell zurück und sind drei weitere Programme offen, kommen 2 von 11 Berührungen nach drei statt zwei Bildern (45 statt 30 ms) | Rollen und Ausgeben brauchen dort 13 von 15,1 ms auf beiden Kernen, für neue Zeilen bleibt kaum Rechenzeit; die ganze Liste samt Glas bräuchte 5,1 MB am Stück (K334) | Ganze Liste ohne fertiges Glas: 2 zu spät, Bilder bis 20 ms; zwei Drittel mit Glas: 2 zu spät, Bilder bis 17 ms (so geblieben); in Ruhe umräumen für die ganze Liste: 1 bis 3 zu spät und auch vorwärts gebremst, zurückgenommen |
-| Waveshare: Blättert man im Kalender und sind drei weitere Programme offen, fehlt rund 1 von 280 Bildern (acht Messungen: 24 von 6702); beim schnellen Hin und Her kommt etwa jede zweite Antwort nach drei statt zwei Bildern (45 statt 30 ms) | Jedes Bild braucht dort im Mittel 12,5 von 15,1 ms auf beiden Kernen; hält etwas einen Kern 3 ms auf, reicht es nicht mehr | Glas unter der Seite nur einmal rechnen (K326: 20 auf 12 ms je Bild, vorher 17 von 200 Bildern weg), Platz für beide Seiten schon beim Aufsetzen des Fingers (K324, K329), weiches Einblenden mit Vektorbefehlen (K331: 16,6 auf 13 ms) |
-| Waveshare: Zieht man grosse Fenster, während etwas Grosses lädt, fehlen rund 2 von 100 Bildern | Genauso viele wie ohne Download (28 und 34 von 1480 gegen 34 und 32): Es ist dieselbe Grenze wie beim Ziehen | Pausen beim Lesen aus dem Netz, Fenster in kleinen Feldern abgelegt (K156), verdeckte Flächen nicht mehr gezeichnet (K185, K189): 590 von 753 auf 28 von 1495 gesenkt |
+| Waveshare: Beim ersten Wisch zurück im Kalender und beim schnellen Ziehen im App-Store, je neben drei offenen Programmen, kommen 1 bis 3 von rund 1000 Antworten nach drei statt zwei Bildern (45 statt 30 ms). Ausgelassen wird dabei nichts mehr (0 von 9081) | Das erste Bild braucht dort 13,6 bis 14,5 von 15,1 ms auf beiden Kernen. Kommt die Berührung später als 1 ms nach einem Bildwechsel, ist es für den nächsten zu spät fertig | Glas unter der Seite nur einmal rechnen (K326: 20 auf 12 ms je Bild); die Seite sofort bewegen und den neuen Monat nachreichen; nur Reihen mit Inhalt zeichnen; die Ausgabe sofort wecken statt nachsehen lassen (K363). App-Store: ganze Liste ohne Glas, zwei Drittel mit Glas (so geblieben), Umräumen in Ruhe (K334) |
+| Waveshare: Zieht man ein grosses Fenster über drei andere offene Programme, fehlen 4 bis 6 von 85 Bildern | Allein das Ausgeben der geänderten 222.000 Punkte braucht 11,5 bis 12,5 von 15,1 ms, begrenzt vom PSRAM; das ganze Bild im Mittel 14,9, mit unverdeckten Rändern dahinter bis 18,8 ms. Ein Download nebenher ändert nichts (23 von 1492 gegen 21 von 1476 ohne) | Fenster in kleinen Feldern abgelegt (K156), verdeckte Flächen nicht mehr gezeichnet (K185, K189), Programme zeichnen beim Ziehen nicht weiter (K362): 590 von 753 auf 21 von 1476 gesenkt |
+| Waveshare: Ist der Browser mit einer grossen Seite offen und dazu vier weitere Programme, rollt „Dateien“ mit rund 40 statt 66 Bildern je Sekunde | Der Speicher ist voll (1,1 von 15,8 MB frei). Fertiges Glas unter der Liste braucht 0,8 MB am Stück; ohne muss es jedes Bild neu gerechnet werden, 22 statt 9 ms | Der Browser gibt ab, was er nicht braucht (8,2 auf 4,3 MB), verdeckte Fenster werden gepackt, das Glas darf bis auf 96 KB alles nehmen: 52 statt 15 Bilder in 1,3 s (26.12.). Weniger behält der Browser nicht, sonst lädt er keine Bilder mehr |
 | Grosse Webseiten brauchen rund 10 s | Reine Rechenzeit eines Prozessors mit 360 MHz | Lesen in Stücken (K163: „Schweiz“ in Wikipedia nach 12 s lesbar statt nach über 20 s), Suche nach Elementen in C statt in JavaScript (K152), weniger Rechnen bei den Stilen: watson.ch 13,9 auf 10,4 s |
 | Browser höchstens 10,5 MB, sehr lange Seiten gekürzt | 32 MB für alles zusammen | Kürzen nach freiem Speicher, Skripte ohne Quelltext, andere Programme weichen aus |
 | GIF-Animationen, bei denen sich jedes Mal das ganze Bild ändert, zeigen am Guition höchstens rund 10 Bilder je Sekunde (480 × 270) | Entpacken 31 ms, Vergrössern 47 ms: reine Rechenzeit eines Kerns mit 360 MHz | Nur der geänderte Teil (Teilbilder 293 → 18 ms), gleich auf die Leinwand entpackt (43 → 10 ms), drei Farben in einem Wort gerechnet (67 → 47 ms): 194 → 101 ms je Bild (K358) |
