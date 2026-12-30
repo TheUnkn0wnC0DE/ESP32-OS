@@ -17,6 +17,41 @@ unsafe extern "C" {
         ziel: *mut c_void,
         fertig: extern "C" fn(*mut c_void, *const u8, u32, u32, u32, u32),
     ) -> i32;
+    fn esp32os_jpeg_kodieren(pixel: *const u16, breite: u32, hoehe: u32, qualitaet: u8, ausgabe: *mut *mut u8, laenge: *mut u32) -> i32;
+    fn esp32os_jpeg_kodiert_frei(p: *mut c_void);
+}
+
+/// RGB565 mit der JPEG-Einheit kodieren.
+pub fn kodieren(pixel: &[u16], breite: usize, hoehe: usize) -> Result<Vec<u8>, String> {
+    if breite.checked_mul(hoehe) != Some(pixel.len()) || breite > u32::MAX as usize || hoehe > u32::MAX as usize {
+        return Err("ungültige Bildmasse".into());
+    }
+    let (mut ausgabe, mut laenge) = (core::ptr::null_mut(), 0);
+    // SAFETY: Der Puffer bleibt während des synchronen Aufrufs gültig.
+    let r = unsafe { esp32os_jpeg_kodieren(pixel.as_ptr(), breite as u32, hoehe as u32, 85, &mut ausgabe, &mut laenge) };
+    if r != 0 {
+        return Err(format!("JPEG-Kodierer: {r:#x}"));
+    }
+    if ausgabe.is_null() || laenge < 4 {
+        if !ausgabe.is_null() {
+            unsafe { esp32os_jpeg_kodiert_frei(ausgabe.cast()) };
+        }
+        return Err("JPEG-Kodierer: ungültige Ausgabe".into());
+    }
+    let mut bild = Vec::new();
+    let reserviert = bild.try_reserve_exact(laenge as usize).is_ok();
+    if reserviert {
+        // SAFETY: Die C-Funktion liefert `laenge` gültige Bytes.
+        bild.extend_from_slice(unsafe { core::slice::from_raw_parts(ausgabe, laenge as usize) });
+    }
+    unsafe { esp32os_jpeg_kodiert_frei(ausgabe.cast()) };
+    if !reserviert {
+        return Err("JPEG-Kodierer: kein Speicher für Ausgabe".into());
+    }
+    if !bild.starts_with(&[0xff, 0xd8]) || !bild.ends_with(&[0xff, 0xd9]) {
+        return Err("JPEG-Kodierer: ungültiges JPEG".into());
+    }
+    Ok(bild)
 }
 
 /// `n` Byte für die Ausgabe der Einheit (1280 × 720: 2,8 MB): `KernAlloc` nimmt

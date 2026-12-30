@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "driver/jpeg_decode.h"
+#include "driver/jpeg_encode.h"
 #include "hal/efuse_hal.h"
 #include "esp_private/esp_cache_private.h"
 #include "esp_heap_caps.h"
@@ -14,9 +15,22 @@
 #include "freertos/semphr.h"
 
 static jpeg_decoder_handle_t dekoder;
+static jpeg_encoder_handle_t encoder;
 static SemaphoreHandle_t sperre;
 
 static int ausrichten(int v, int a) { return (v + a - 1) / a * a; }
+
+static bool sperre_anlegen(void) {
+    if (__atomic_load_n(&sperre, __ATOMIC_ACQUIRE) == NULL) {
+        SemaphoreHandle_t s = xSemaphoreCreateMutex();
+        if (s == NULL) return false;
+        SemaphoreHandle_t leer = NULL;
+        if (!__atomic_compare_exchange_n(&sperre, &leer, s, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            vSemaphoreDelete(s);
+        }
+    }
+    return true;
+}
 
 // K351: Ist Breite · Höhe nicht durch 8 teilbar (500 × 333), lehnt der Treiber
 // das Bild ab, und die Software rechnete bis 0,8 s daran. Im Bild stehen immer
@@ -56,14 +70,7 @@ int esp32os_jpeg_dekodieren(const uint8_t *daten, uint32_t laenge, bool dicht, v
     // Z21: Sperre atomar anlegen – zwei Programme, die gleichzeitig ihr
     // erstes JPEG dekodierten, legten sonst je eine eigene Sperre (und danach
     // je einen Dekoder) an und nutzten die Einheit gleichzeitig
-    if (__atomic_load_n(&sperre, __ATOMIC_ACQUIRE) == NULL) {
-        SemaphoreHandle_t s = xSemaphoreCreateMutex();
-        if (s == NULL) return ESP_ERR_NO_MEM;
-        SemaphoreHandle_t leer = NULL;
-        if (!__atomic_compare_exchange_n(&sperre, &leer, s, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            vSemaphoreDelete(s);
-        }
-    }
+    if (!sperre_anlegen()) return ESP_ERR_NO_MEM;
     xSemaphoreTake(sperre, portMAX_DELAY);
     int r = ESP_OK;
     uint8_t *ein = NULL, *aus = NULL, *geliehen = NULL;
@@ -117,4 +124,47 @@ ende:
     else if (aus) heap_caps_free(aus);
     xSemaphoreGive(sperre);
     return r;
+}
+
+int esp32os_jpeg_kodieren(const uint16_t *pixel, uint32_t breite, uint32_t hoehe,
+                          uint8_t qualitaet, uint8_t **ausgabe, uint32_t *laenge) {
+    if (!pixel || !ausgabe || !laenge || !breite || !hoehe ||
+        breite % 16 || hoehe % 16 || !qualitaet || qualitaet > 100 ||
+        breite > (UINT32_MAX - 4096) / 2 / hoehe) return ESP_ERR_INVALID_ARG;
+    *ausgabe = NULL;
+    *laenge = 0;
+    if (!sperre_anlegen()) return ESP_ERR_NO_MEM;
+    xSemaphoreTake(sperre, portMAX_DELAY);
+    uint32_t eingabe = breite * hoehe * 2;
+    size_t kapazitaet = 0;
+    jpeg_encode_memory_alloc_cfg_t speicher = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
+    uint8_t *ziel = jpeg_alloc_encoder_mem((size_t)eingabe + 4096, &speicher, &kapazitaet);
+    int r = ziel ? ESP_OK : ESP_ERR_NO_MEM;
+    if (r != ESP_OK) goto ende_kodieren;
+    if (encoder == NULL) {
+        jpeg_encode_engine_cfg_t motor = {.intr_priority = 0, .timeout_ms = 2000};
+        r = jpeg_new_encoder_engine(&motor, &encoder);
+        if (r != ESP_OK) goto ende_kodieren;
+    }
+    jpeg_encode_cfg_t cfg = {
+        .height = hoehe,
+        .width = breite,
+        .src_type = JPEG_ENCODE_IN_FORMAT_RGB565,
+        .sub_sample = JPEG_DOWN_SAMPLING_YUV420,
+        .image_quality = qualitaet,
+        .pixel_reverse = false,
+    };
+    r = jpeg_encoder_process(encoder, &cfg, (const uint8_t *)pixel, eingabe, ziel, kapazitaet, laenge);
+    if (r == ESP_OK) {
+        *ausgabe = ziel;
+        ziel = NULL;
+    }
+ende_kodieren:
+    if (ziel) heap_caps_free(ziel);
+    xSemaphoreGive(sperre);
+    return r;
+}
+
+void esp32os_jpeg_kodiert_frei(void *p) {
+    heap_caps_free(p);
 }

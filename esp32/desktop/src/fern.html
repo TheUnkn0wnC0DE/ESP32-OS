@@ -17,16 +17,18 @@ let w,B=0,H=0,unten=0,fid=0,rad=0,letzt=0,ab=0,rest=null,da='',zahl=0,byte=0;
 const F=new Uint32Array(65536);
 for(let i=0;i<65536;i++){const r=i>>11,g=i>>5&63,b=i&31;F[i]=(255<<24|(b<<3|b>>2)<<16|(g<<2|g>>4)<<8|(r<<3|r>>2))>>>0}
 function passen(){if(!B)return;const f=Math.min((innerWidth-8)/B,(innerHeight-60)/H),d=devicePixelRatio||1,z=f*d>=2,g=z?Math.floor(f*d)/d:f;c.style.width=B*g+'px';c.style.height=H*g+'px';c.style.imageRendering=z?'pixelated':'auto'}
-function bild(a){const d=new DataView(a),u=new Uint8Array(a);let i=1;
-while(i<u.length){const X=d.getUint16(i,1),Y=d.getUint16(i+2,1),b=d.getUint16(i+4,1),h=d.getUint16(i+6,1);i+=8;
+async function bild(a,aktiv){const d=new DataView(a),u=new Uint8Array(a);let i=1;
+while(i<u.length){const X=d.getUint16(i,1),Y=d.getUint16(i+2,1),b=d.getUint16(i+4,1);
+if(!b){const bw=d.getUint16(i+6,1),bh=d.getUint16(i+8,1),n=d.getUint32(i+10,1);i+=14;if(n>u.length-i)throw Error('JPEG length');const im=await createImageBitmap(new Blob([u.subarray(i,i+n)],{type:'image/jpeg'}));if(!aktiv()){im.close();return}x.drawImage(im,0,0,bw,bh,X,Y,bw,bh);im.close();i+=n;continue}
+const h=d.getUint16(i+6,1);i+=8;
 const n=b*h,p=new Uint16Array(n);let k=0,v=0;
 while(k<n){const o=u[i++];let l,m=o>>6;if(m==3){l=((o&31)<<8|u[i++])+1;m=o>>5&1}else l=(o&63)+1;
 if(m==0)while(l--)p[k++]=v;else if(m==1){while(l--){p[k]=p[k-b];k++}v=p[k-1]}else{while(l--){p[k++]=u[i]|u[i+1]<<8;i+=2}v=p[k-1]}}
 const im=x.createImageData(b,h),q=new Uint32Array(im.data.buffer);for(k=0;k<n;k++)q[k]=F[p[k]];x.putImageData(im,X,Y)}}
 function s(m){if(w&&w.readyState==1)w.send(m)}
-function auf(){$('a').hidden=true;$('s').textContent='...';w=new WebSocket('ws://'+location.host+location.pathname+'ws');w.binaryType='arraybuffer';
-w.onmessage=e=>{const u=new Uint8Array(e.data),d=new DataView(e.data);if(u[0]==2){B=d.getUint16(1,1);H=d.getUint16(3,1);c.width=B;c.height=H;passen();$('s').textContent=''}else{bild(e.data);zahl++;byte+=u.length;s('z')}};
-w.onclose=e=>{$('s').textContent='';$('m').textContent=e.code==4000?'@ANDERER@':'@GETRENNT@';$('a').hidden=false}}
+function auf(){$('a').hidden=true;$('s').textContent='...';const verbindung=w=new WebSocket('ws://'+location.host+location.pathname+'ws');w.binaryType='arraybuffer';
+verbindung.onmessage=async e=>{if(w!==verbindung)return;const u=new Uint8Array(e.data),d=new DataView(e.data);if(u[0]==2){B=d.getUint16(1,1);H=d.getUint16(3,1);c.width=B;c.height=H;passen();$('s').textContent=''}else{try{await bild(e.data,()=>w===verbindung&&verbindung.readyState==1);if(w!==verbindung||verbindung.readyState!=1)return;zahl++;byte+=u.length;verbindung.send('z')}catch(err){console.error('Remote image:',err);verbindung.close()}}};
+verbindung.onclose=e=>{if(w!==verbindung)return;$('s').textContent='';$('m').textContent=e.code==4000?'@ANDERER@':'@GETRENNT@';$('a').hidden=false}}
 setInterval(()=>{if(w&&w.readyState==1)$('s').textContent=zahl?zahl+' @BILDER@/s, '+Math.round(byte/1024)+' KB/s':'';zahl=byte=0},1000);
 function ort(e){const r=c.getBoundingClientRect(),g=(v,m)=>Math.max(0,Math.min(m-1,Math.floor(v*m)));return g((e.clientX-r.left)/r.width,B)+','+g((e.clientY-r.top)/r.height,H)}
 // die rechte Maustaste ist wie Halten: Sie lässt erst nach 700 ms los

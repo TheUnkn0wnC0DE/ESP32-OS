@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added experimental source builds for the Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3 with P4 revision v3.x on macOS and Linux (`--board waveshare-43`).
+- **Screenshots and remote control:** use hardware JPEG when available; screenshots fall back to PNG, remote control to lossless RGB565.
 
 ## 1.4 (2026-12-30)
 

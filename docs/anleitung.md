@@ -106,7 +106,7 @@ Unter *Start → Mehr → Netzwerk*:
 | Programm | Was es kann |
 |---|---|
 | WLAN-Dateien | [Kopiert Dateien](#dateien-ohne-kabel-kopieren) zwischen Gerät und PC oder Handy, im Browser. |
-| Fernbedienung | Zeigt den Bildschirm in einem Browser im selben WLAN; dort bedienst du ihn mit Maus, Finger und Tastatur. Ein Rechtsklick wirkt wie Halten. Das Fenster darfst du dabei weglegen. Es geht nur ein Browser aufs Mal: Wer sich zuletzt verbindet, übernimmt. |
+| Fernbedienung | Zeigt den Bildschirm in einem Browser im selben WLAN; dort bedienst du ihn mit Maus, Finger und Tastatur. Geänderte Bereiche werden als JPEG übertragen, wenn der Hardware-Kodierer verfügbar und das Ergebnis kleiner ist, sonst verlustfrei. Ein Rechtsklick wirkt wie Halten. Das Fenster darfst du dabei weglegen. Es geht nur ein Browser aufs Mal: Wer sich zuletzt verbindet, übernimmt. |
 | WLAN-Analyse | Zeigt, welche Kanäle belegt sind, und zeichnet eine Karte des Signals in deinen Räumen. |
 | Netzwerk-Tools | Verbindung, Ping, Geräte, Ports und eine Tempomessung (bis zu 60 MB Daten). |
 | Wake-on-LAN | Weckt bis zu fünf Computer. |

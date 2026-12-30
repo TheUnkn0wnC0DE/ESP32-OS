@@ -1,11 +1,9 @@
 //! Bildschirmfoto (P6, Auftrag 12.3): `@screenshot` – ausgelöst über das
 //! Startmenü oder einen langen Druck auf die Uhr der Taskleiste. Wartet,
 //! bis Menü/Kontextmenü weg sind, nimmt den ganzen Bildschirm auf und
-//! speichert ihn als PNG unter `/sd0/1/Screenshots` (ohne SD-Karte:
-//! `/rd/1/Screenshots`). Die Datei wird zur Kontrolle wieder gelesen und
-//! dekodiert; danach meldet ein Dialog den Pfad. Das Foto hat die volle
-//! Auflösung des Displays; ausser dem Bild (RGB565) liegt nichts davon ganz
-//! im Speicher.
+//! speichert ihn als JPEG mit Hardware-Kodierung, sonst als PNG, unter
+//! `/sd0/1/Screenshots` (ohne SD-Karte: `/rd/1/Screenshots`). Die Datei wird
+//! zur Kontrolle wieder gelesen; danach meldet ein Dialog den Pfad.
 
 use crate::shell::melden;
 use kern::grafik::{Puffer, von565};
@@ -42,6 +40,35 @@ fn speichern(p: &Puffer) -> Result<(String, usize), String> {
     let (w, h) = (p.gw(), p.gh());
     let o = ordner();
     let _ = datei::ordner_erstellen(o);
+    if let Some(bild) = crate::jpeg::kodieren(&p.px, w, h) {
+        let name = dateiname().replace(".png", ".jpg");
+        let mut pfad = format!("{o}/{name}");
+        let mut zusatz = 2;
+        while crate::dateimanager::art(&pfad).is_some() {
+            pfad = format!("{o}/{}", name.replace(".jpg", &format!("_{zusatz}.jpg")));
+            zusatz += 1;
+        }
+        let (code, geschrieben) = datei::erstellen(&pfad, &bild);
+        if code != datei::OK || geschrieben as usize != bild.len() {
+            let _ = datei::loeschen(&pfad);
+            return Err(if code == datei::OK {
+                format!("{pfad}: {}", t("incomplete write", "unvollständig geschrieben"))
+            } else {
+                format!("{}: {}", pfad, crate::dateimanager::fehlertext(code))
+            });
+        }
+        let mut puffer = [0u8; 4096];
+        for (i, teil) in bild.chunks(puffer.len()).enumerate() {
+            let (code, gelesen) = datei::lesen(&pfad, (i * puffer.len()) as u64, &mut puffer[..teil.len()]);
+            if (code != datei::OK && code != datei::EOF)
+                || gelesen as usize != teil.len()
+                || &puffer[..teil.len()] != teil
+            {
+                return Err(format!("{pfad}: {}", t("check failed", "Prüfung fehlgeschlagen")));
+            }
+        }
+        return Ok((pfad, bild.len()));
+    }
     let mut pfad = format!("{o}/{}", dateiname());
     // gleiche Sekunde (zweimal kurz hintereinander) → Zusatz
     let mut n = 2;
@@ -98,16 +125,74 @@ pub fn programm() {
         if neu == alt {
             break;
         }
+
         alt = neu;
     }
     match speichern(&p) {
         Ok((pfad, n)) => {
             sys::debug_text(&format!("Screenshot: {pfad} ({n} Bytes, gelesen und geprüft)\n"));
-            crate::notify::gespeichert(t("Screenshot", "Bildschirmfoto"), t("Screenshot saved", "Bildschirmfoto gespeichert"), &pfad);
+            crate::notify::gespeichert(
+                t("Screenshot", "Bildschirmfoto"),
+                t("Screenshot saved", "Bildschirmfoto gespeichert"),
+                &pfad,
+            );
         }
         Err(f) => {
             sys::debug_text(&format!("Screenshot: Fehler {f}\n"));
             melden(t("Screenshot", "Bildschirmfoto"), &format!("{} {f}", t("Not saved:", "Nicht gespeichert:")));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static FEHLER: AtomicBool = AtomicBool::new(false);
+
+    fn kodierer(_: &[u16], _: usize, _: usize) -> Result<Vec<u8>, String> {
+        if FEHLER.load(Ordering::Relaxed) { Err("Testfehler".into()) } else { Ok(vec![0xff, 0xd8, 0xff, 0xd9]) }
+    }
+
+    #[test]
+    fn jpeg_speichern_und_png_fallback() {
+        const KIND: &str = "ESP32OS_SCREENSHOT_JPEG_TEST";
+        if std::env::var_os(KIND).is_none() {
+            let aus = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "bildschirmfoto::tests::jpeg_speichern_und_png_fallback"])
+                .env(KIND, "1")
+                .output()
+                .unwrap();
+            assert!(
+                aus.status.success() && String::from_utf8_lossy(&aus.stdout).contains("1 passed"),
+                "{}{}",
+                String::from_utf8_lossy(&aus.stdout),
+                String::from_utf8_lossy(&aus.stderr)
+            );
+            return;
+        }
+        let wurzel = std::env::temp_dir().join(format!("esp32os_jpeg_test_{}", std::process::id()));
+        std::fs::create_dir(&wurzel).unwrap();
+        kern::init(&kern::PC, crate::PROGRAMME);
+        kern::datei::einhaengen("/sd0/1", &wurzel);
+        crate::jpeg::kodierer_setzen(kodierer);
+        let p = Puffer::neu(16, 16, 0);
+        let (pfad, n) = speichern(&p).unwrap();
+        assert!(pfad.ends_with(".jpg"));
+        assert_eq!(n, 4);
+        let ordner = wurzel.join("Screenshots");
+        let jpg = ordner.join(pfad.rsplit('/').next().unwrap());
+        assert_eq!(std::fs::read(&jpg).unwrap(), [0xff, 0xd8, 0xff, 0xd9]);
+        let (zweiter, _) = speichern(&p).unwrap();
+        assert_ne!(pfad, zweiter);
+        FEHLER.store(true, Ordering::Relaxed);
+        let (png, _) = speichern(&p).unwrap();
+        assert!(png.ends_with(".png"));
+        std::fs::remove_file(jpg).unwrap();
+        std::fs::remove_file(ordner.join(zweiter.rsplit('/').next().unwrap())).unwrap();
+        std::fs::remove_file(ordner.join(png.rsplit('/').next().unwrap())).unwrap();
+        std::fs::remove_dir(ordner).unwrap();
+        std::fs::remove_dir(wurzel).unwrap();
     }
 }

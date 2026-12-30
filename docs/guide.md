@@ -58,7 +58,7 @@ The device asks a few questions, one per page. You can change every answer later
 - the keyboard symbol shows or hides the on-screen keyboard; if no window is showing, it opens the search
 - a tap on Wi-Fi or battery opens the quick settings: Wi-Fi, light or dark, lock, sleep, brightness, volume and the last notifications
 - a tap on the clock opens the calendar, or the notifications while a dot shows that something is new
-- pressing and holding the clock takes a screenshot
+- pressing and holding the clock takes a screenshot (JPEG when hardware encoding is available, otherwise PNG)
 
 **Keyboard.** It opens by itself when you tap a text field. Hold a letter for its accents, tap shift twice for capital letters only, and swipe on the space bar to move the cursor. Sentences start with a capital letter by themselves; you can switch that off with *Settings → Touch & keys → Capitalise sentences*.
 
@@ -106,7 +106,7 @@ In *Start → More → Network*:
 | Program | What it does |
 |---|---|
 | Wi-Fi files | [Copies files](#copy-files-without-a-cable) between the device and a PC or phone, in the browser. |
-| Remote control | Shows the screen in a browser in the same Wi-Fi, where you can use it with mouse, finger and keyboard. A right click is the same as holding. You can put the window away meanwhile. One browser at a time: the last one to connect takes over. |
+| Remote control | Shows the screen in a browser in the same Wi-Fi, where you can use it with mouse, finger and keyboard. Changed areas use JPEG when hardware encoding is available and smaller, otherwise lossless encoding. A right click is the same as holding. You can put the window away meanwhile. One browser at a time: the last one to connect takes over. |
 | Wi-Fi analyser | Shows which channels are busy, and draws a map of the signal in your rooms. |
 | Network tools | Connection, ping, devices, ports and a speed test (up to 60 MB of data). |
 | Wake-on-LAN | Wakes up to five computers. |

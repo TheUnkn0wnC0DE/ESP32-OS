@@ -10,8 +10,8 @@
 //!
 //! Ablauf: `GET /schluessel/` liefert die Seite (`fern.html`), die einen
 //! WebSocket (`…/ws`) öffnet. Das Gerät schickt geänderte Streifen des
-//! Bildschirms ([`streifen`], RGB565 mit einer einfachen Lauflängen-
-//! Kodierung), das nächste Bild erst, wenn der Browser das letzte
+//! Bildschirms ([`streifen`], Hardware-JPEG oder RGB565 mit einer einfachen
+//! Lauflängen-Kodierung), das nächste Bild erst, wenn der Browser das letzte
 //! bestätigt hat. Zurück kommen Tipps, Rad und Tasten. Ein zweiter
 //! Browser löst den ersten ab.
 //!
@@ -321,6 +321,24 @@ pub fn kodieren(x: usize, y: usize, breite: usize, px: &[u16], aus: &mut Vec<u8>
     }
 }
 
+fn kodieren_mit_jpeg(x: usize, y: usize, breite: usize, px: &[u16], aus: &mut Vec<u8>, jpeg: Option<Vec<u8>>) {
+    let anfang = aus.len();
+    kodieren(x, y, breite, px, aus);
+    if let Some(jpeg) = jpeg
+        && jpeg.len() <= u32::MAX as usize
+        && jpeg.len().saturating_add(14) < aus.len() - anfang
+    {
+        aus.truncate(anfang);
+        for v in [x, y, 0] {
+            aus.extend_from_slice(&(v as u16).to_le_bytes());
+        }
+        aus.extend_from_slice(&(breite as u16).to_le_bytes());
+        aus.extend_from_slice(&((px.len() / breite) as u16).to_le_bytes());
+        aus.extend_from_slice(&(jpeg.len() as u32).to_le_bytes());
+        aus.extend_from_slice(&jpeg);
+    }
+}
+
 /// Prüfwert der Punkte eines Felds: `h` = der bisherige. Eine einzelne
 /// geänderte Stelle ändert ihn immer.
 fn pruefwert(h: u64, px: &[u16]) -> u64 {
@@ -362,7 +380,9 @@ pub fn streifen(alt: &mut [u64], neu: &[u16], breite: usize, y: usize, feld: &mu
     }
     feld.clear();
     neu.chunks_exact(breite).for_each(|z| feld.extend_from_slice(&z[x0..x1]));
-    kodieren(x0, y, x1 - x0, feld, aus);
+    let b = x1 - x0;
+    let jpeg = crate::jpeg::streifen_kodieren(feld, b, feld.len() / b);
+    kodieren_mit_jpeg(x0, y, b, feld, aus, jpeg);
     true
 }
 
@@ -939,6 +959,28 @@ pub fn programm() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jpeg_und_verlustfreier_fallback() {
+        let pixel: Vec<u16> = (0..256).collect();
+        let jpeg = vec![0xff, 0xd8, 0xff, 0xd9];
+        let mut aus = vec![1];
+        kodieren_mit_jpeg(16, 32, 16, &pixel, &mut aus, Some(jpeg.clone()));
+        assert_eq!(&aus[1..7], &[16, 0, 32, 0, 0, 0]);
+        assert_eq!(&aus[7..11], &[16, 0, 16, 0]);
+        assert_eq!(&aus[11..15], &(jpeg.len() as u32).to_le_bytes());
+        assert_eq!(&aus[15..], jpeg);
+
+        for kandidat in [None, Some(vec![0; 1024])] {
+            let mut aus = Vec::new();
+            kodieren_mit_jpeg(16, 0, 16, &pixel, &mut aus, kandidat);
+            let mut bild = vec![0; 32 * 16];
+            dekodieren(&aus, 32, &mut bild);
+            for (zeile, soll) in bild.chunks_exact(32).zip(pixel.chunks_exact(16)) {
+                assert_eq!(&zeile[16..], soll);
+            }
+        }
+    }
 
     /// Gegenstück zu [`kodieren`] (wie in fern.html).
     fn dekodieren(d: &[u8], breite: usize, bild: &mut [u16]) {

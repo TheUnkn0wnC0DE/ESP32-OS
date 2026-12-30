@@ -9,6 +9,7 @@ pub mod notify;
 pub mod pdf;
 pub mod pdfbetrachter;
 pub mod bildschirmfoto;
+pub mod jpeg;
 pub mod dateimanager;
 pub mod einstellungen;
 pub mod ersteinrichtung;
