@@ -175,9 +175,10 @@ espflash write-bin 0xD80000 guition-quakeapp.bin
 |---|---|---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-5 (default) | 5" 720×1280 | 32 MB | web flasher, release files or [build from source](#building) |
 | Guition JC4880P443C_I_W | 4.3" 480×800 | 16 MB | web flasher, release files starting with `guition-`, or [build from source](#building) |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-4.3 (experimental, v3.x) | 4.3" 480×800 | 32 MB | [Build from source on macOS or Linux](esp32/firmware/README.md#boards) with `--board waveshare-43`. No online updates. |
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (experimental, by erni4711) | 10.1" 800×1280 | 32 MB | build from source on Windows ([firmware README](esp32/firmware/README.md)); no release files, no updates over Wi-Fi |
 
-The release files are for chip revision v1.x. For v3.x there are none; on the Waveshare you can try to [build from source](#building) (not tested). You can only read the revision from the connected board (`espflash board-info`), so ask the seller before you buy. Other ESP32-P4 boards are not supported, even if they look similar.
+The release files are for chip revision v1.x. For v3.x, [build from source](#building). The 4.3-inch Waveshare build has booted on v3.2. The 5-inch v3.x build is untested. You can only read the revision from the connected board (`espflash board-info`), so ask the seller before you buy. Other ESP32-P4 boards are not supported, even if they look similar.
 
 ### Hardware
 
@@ -339,7 +340,7 @@ git clone https://github.com/TheUnkn0wnC0DE/ESP32-OS.git
 cd ESP32-OS
 ```
 
-### macOS or Linux (both boards)
+### macOS or Linux (Guition and Waveshare 4.3-inch and 5-inch boards)
 
 <details>
 <summary>Requirements and commands</summary>
@@ -355,7 +356,7 @@ cd esp32/firmware
 ./build_flash.sh --board guition --release <version>            # Guition release files (publishes nothing)
 ```
 
-Use `--board waveshare` for the Waveshare board (chip revision v1.x). `<version>` must match `VERSION` in `esp32/desktop/src/shell.rs`. Flashing replaces the firmware and partition table on the board. Doom and Quake also need their game data on a microSD card.
+Use `--board waveshare` for the 5-inch Waveshare (v1.x) or `--board waveshare-43` for the 4.3-inch Waveshare (v3.x). `<version>` must match `VERSION` in `esp32/desktop/src/shell.rs`. Flashing replaces the firmware and partition table on the board. Doom and Quake also need their game data on a microSD card.
 
 </details>
 
