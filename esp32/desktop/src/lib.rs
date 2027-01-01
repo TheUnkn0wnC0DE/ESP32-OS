@@ -1312,7 +1312,7 @@ const SHELL: [kern::ProgrammEintrag; 56] = [
     kern::ProgrammEintrag { name: "radio", heap_kb: 1024, bild_kb: 0, stapel_kb: 256, start: radio::programm },
     // Z75: Fernbedienung – das kodierte Bild (500 KB, grössere gehen in
     // Teilen hinaus), ein Streifen des Bildschirms und Prüfwerte (110 KB)
-    eintrag!("fern", fern::programm, 1024),
+    eintrag!("fern", fern::programm, 4096),
     // Z81: Schnelleinstellungen
     eintrag!("@schnell", schnell::programm, 448, 32),
     // Z125: Ordner des Desktops

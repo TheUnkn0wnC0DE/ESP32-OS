@@ -10,10 +10,10 @@
 //!
 //! Ablauf: `GET /schluessel/` liefert die Seite (`fern.html`), die einen
 //! WebSocket (`…/ws`) öffnet. Das Gerät schickt geänderte Streifen des
-//! Bildschirms ([`streifen`], Hardware-JPEG oder RGB565 mit einer einfachen
-//! Lauflängen-Kodierung), das nächste Bild erst, wenn der Browser das letzte
-//! bestätigt hat. Zurück kommen Tipps, Rad und Tasten. Ein zweiter
-//! Browser löst den ersten ab.
+//! Bildschirms aus einer vollständigen Momentaufnahme ([`streifen`],
+//! Hardware-JPEG oder RGB565 mit einer einfachen Lauflängen-Kodierung), das
+//! nächste Bild erst, wenn der Browser das letzte bestätigt hat. Zurück kommen
+//! Tipps, Rad und Tasten. Ein zweiter Browser löst den ersten ab.
 //!
 //! Tipps gehen denselben Weg wie die des Bildschirms: [`finger`] liefert
 //! sie der Gestenerkennung in `Desktop::update`.
@@ -519,8 +519,6 @@ struct Gast {
     alt: Vec<u64>,
     /// Änderungszähler des letzten Bildes
     gesehen: Option<u32>,
-    /// Streifen, mit dem das nächste Bild beginnt
-    ab: usize,
     /// Mitten in einem Rahmen darf kein anderer hinaus
     mitten: bool,
     /// Antwort auf ein Ping, die noch hinaus muss
@@ -545,7 +543,7 @@ impl Drop for Gast {
 impl Gast {
     /// `alt`: Prüfwerte der leeren, schwarzen Zeichenfläche im Browser
     fn neu(v: Verbindung, von: String, ein: Vec<u8>, alt: Vec<u64>) -> Gast {
-        Gast { v, von, ein, bereit: true, unten: false, tasten: VecDeque::new(), alt, gesehen: None, ab: 0, mitten: false, pong: Vec::new(), zuletzt: Instant::now(), bilder: 0, bytes: 0, zeiten: [0; 3] }
+        Gast { v, von, ein, bereit: true, unten: false, tasten: VecDeque::new(), alt, gesehen: None, mitten: false, pong: Vec::new(), zuletzt: Instant::now(), bilder: 0, bytes: 0, zeiten: [0; 3] }
     }
 
     /// Wartende Tasten weitergeben, solange das Programm Platz hat.
@@ -608,8 +606,8 @@ impl Gast {
         true
     }
 
-    /// Geänderte Streifen schicken; false = Verbindung zu Ende. `p` = Platz
-    /// für einen Streifen, `feld` und `aus` zum Kodieren.
+    /// Geänderte Streifen einer Momentaufnahme schicken; false = Verbindung
+    /// zu Ende. `feld` und `aus` dienen zum Kodieren.
     fn bild(&mut self, p: &mut kern::grafik::Puffer, feld: &mut Vec<u16>, aus: &mut Vec<u8>) -> bool {
         if !self.bereit {
             return self.zuletzt.elapsed() < BILD_FRIST;
@@ -617,19 +615,23 @@ impl Gast {
         if self.zuletzt.elapsed() < TAKT {
             return true;
         }
+        let t = Instant::now();
+        let Some(stand) = (if kern::start_laeuft() { None } else { sys::mitlesen(p, 0, self.gesehen) }) else {
+            return true;
+        };
+        self.zuletzt = Instant::now();
+        self.gesehen = Some(stand);
+        self.zeiten[0] += t.elapsed().as_micros() as u32;
         // vorn Platz für den Rahmen: alles in einem Stück senden
         aus.clear();
         aus.resize(RAHMEN_MAX, 0);
         aus.push(1);
-        let (breite, sh) = (p.gw(), p.gh());
+        let (breite, sh) = (p.gw(), p.mass.kante(STREIFEN as i32) as usize);
         let felder = breite.div_ceil(FELD);
-        let hoehe = kern::fenster::hoehe() as usize;
         // ein Teil dieses Bilds ist schon unterwegs
         let mut begonnen = false;
         let mut geaendert = false;
-        let n = self.alt.len() / felder;
-        for i in 0..n {
-            let s = (self.ab + i) % n;
+        for (s, zeilen) in p.px.chunks(breite * sh).enumerate() {
             #[cfg(not(target_os = "espidf"))]
             std::thread::sleep(Duration::from_millis(TEST_STREIFEN_MS.load(Relaxed).into()));
             // Das ganze Bild dauert am Waveshare 0,45 s: Kommt so lange nicht
@@ -637,35 +639,9 @@ impl Gast {
             if !self.lesen() {
                 return false;
             }
-            // der letzte Streifen reicht vielleicht über den Rand: dann höher
-            // ansetzen
-            let y = (s * STREIFEN).min(hoehe - STREIFEN);
             let t = Instant::now();
-            // Ein Programm, das startet, schafft Platz und braucht dafür immer
-            // wieder kurz die Fenster. Wer hier Streifen um Streifen liest,
-            // hält sie am Waveshare fast ohne Pause (28.12.: Der Browser
-            // startete erst nach 4,4 s oder gar nicht)
-            let start = kern::start_laeuft();
-            // die Änderungen gelten ab dem Stand des ersten Streifens
-            let Some(stand) = (if start { None } else { sys::mitlesen(p, y as i32, self.gesehen.filter(|_| i == 0)) }) else {
-                if i == 0 {
-                    return true;
-                }
-                // ein Fenster zeichnet gerade: hier geht es beim nächsten Mal
-                // weiter. Wieder von oben kam das Bild nie bis nach unten,
-                // solange der Browser rollte (29.12.)
-                (self.gesehen, self.ab) = (None, s);
-                break;
-            };
-            if i == 0 {
-                self.zuletzt = Instant::now();
-                self.gesehen = Some(stand);
-            }
-            let t1 = Instant::now();
-            self.zeiten[0] += (t1 - t).as_micros() as u32;
-            let oben = p.mass.kante(y as i32) as usize;
-            geaendert |= streifen(&mut self.alt[s * felder..][..felder], &p.px, breite, oben, feld, aus);
-            self.zeiten[1] += t1.elapsed().as_micros() as u32;
+            geaendert |= streifen(&mut self.alt[s * felder..][..felder], zeilen, breite, s * sh, feld, aus);
+            self.zeiten[1] += t.elapsed().as_micros() as u32;
             // passt der nächste nicht mehr sicher, erst diesen Teil senden
             if aus.len() + 3 * breite * sh > TEIL {
                 if !self.teil_senden(aus, begonnen, false) {
@@ -847,12 +823,14 @@ pub fn programm() {
     STAND.setzen("wartet");
     sys::debug_text(&format!("Fernbedienung: Port {port}, {fehler:?}"));
     // Der Browser bekommt die Gerätepunkte des Displays
-    let (w, h) = crate::shell::bildschirm();
-    let mut puffer = kern::grafik::Puffer::fuer_display(w as usize, STREIFEN, 0);
-    let (w, h) = (puffer.gw(), puffer.mass.kante(h) as usize);
+    let (logisch_w, logisch_h) = crate::shell::bildschirm();
+    let mass = kern::mass::display();
+    let (w, h) = (mass.kante(logisch_w) as usize, mass.kante(logisch_h) as usize);
+    let sh = mass.kante(STREIFEN as i32) as usize;
+    let mut puffer = None;
     // gleich so gross, wie sie werden: Verdoppeln beim Wachsen liesse im Heap
     // Lücken zurück
-    let mut feld = Vec::with_capacity(puffer.px.len());
+    let mut feld = Vec::with_capacity(w * sh);
     let mut aus = Vec::with_capacity(TEIL);
     let mut gast: Option<Gast> = None;
     let mut anfragen: Vec<Anfrage> = Vec::new();
@@ -912,6 +890,16 @@ pub fn programm() {
             ende |= v.stopp;
             neu |= v.neu;
             if neuer_gast {
+                if puffer.is_none() {
+                    let frei = sys::programm_speicher_frei().unwrap_or(usize::MAX);
+                    puffer = kern::grafik::Puffer::versuche(logisch_w as usize, logisch_h as usize, 0, frei);
+                    if puffer.is_none() {
+                        let text = t("Not enough memory for a remote screen snapshot.", "Nicht genug Speicher für das Fernbild.");
+                        sys::debug_text(&format!("Fernbedienung: {text}"));
+                        crate::shell::melden(t("Remote control", "Fernbedienung"), text);
+                        continue;
+                    }
+                }
                 sys::debug_text(&format!("Fernbedienung: verbunden mit {von}"));
                 // löst einen anderen Browser ab und sagt es ihm (Grund 4000).
                 // (Wartet noch Ungelesenes, bricht das Schliessen die
@@ -920,12 +908,12 @@ pub fn programm() {
                     g.lesen();
                     let _ = netz::senden(g.v.nr, &[0x88, 2, 0x0F, 0xA0], netz::MSG_DONTWAIT);
                 }
-                gast = Some(Gast::neu(v, von, rest, schwarz(w, h, puffer.gh())));
+                gast = Some(Gast::neu(v, von, rest, schwarz(w, h, sh)));
                 neu = true;
             }
         }
-        if let Some(g) = &mut gast {
-            let weiter = g.lesen() && g.bild(&mut puffer, &mut feld, &mut aus);
+        if let (Some(g), Some(p)) = (&mut gast, &mut puffer) {
+            let weiter = g.lesen() && g.bild(p, &mut feld, &mut aus);
             ende |= g.v.stopp;
             neu |= core::mem::take(&mut g.v.neu);
             STAND.setzen(&format!("verbunden mit {}, {} Bilder, {} KB", g.von, g.bilder, g.bytes / 1024));
@@ -940,6 +928,9 @@ pub fn programm() {
                 STAND.setzen("wartet");
                 neu = true;
             }
+        }
+        if gast.is_none() {
+            puffer = None;
         }
         if ende {
             drop(gast);

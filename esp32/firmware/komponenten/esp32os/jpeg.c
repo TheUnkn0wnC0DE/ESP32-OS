@@ -9,6 +9,7 @@
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "hal/efuse_hal.h"
+#include "esp_cache.h"
 #include "esp_private/esp_cache_private.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -138,8 +139,21 @@ int esp32os_jpeg_kodieren(const uint16_t *pixel, uint32_t breite, uint32_t hoehe
     uint32_t eingabe = breite * hoehe * 2;
     size_t kapazitaet = 0;
     jpeg_encode_memory_alloc_cfg_t speicher = {.buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER};
-    uint8_t *ziel = jpeg_alloc_encoder_mem((size_t)eingabe + 4096, &speicher, &kapazitaet);
+    size_t versuch = (size_t)eingabe + 4096;
+    uint8_t *ziel = jpeg_alloc_encoder_mem(versuch, &speicher, &kapazitaet);
+    // Ein Bildschirmfoto braucht meist weit weniger als das unkomprimierte
+    // Bild. Bei Speichermangel kleinere Puffer versuchen und WLAN Platz lassen.
+    while (!ziel && versuch > 4096) {
+        versuch = versuch / 2 < 4096 ? 4096 : versuch / 2;
+        size_t frei = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (frei < versuch || frei - versuch < 256 * 1024) continue;
+        ziel = jpeg_alloc_encoder_mem(versuch, &speicher, &kapazitaet);
+    }
     int r = ziel ? ESP_OK : ESP_ERR_NO_MEM;
+    if (r != ESP_OK) goto ende_kodieren;
+    // calloc hinterlässt ggf. schmutzige Cache-Zeilen: Sie dürfen die spätere
+    // DMA-Ausgabe nicht verdrängen und dabei überschreiben.
+    r = esp_cache_msync(ziel, kapazitaet, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
     if (r != ESP_OK) goto ende_kodieren;
     if (encoder == NULL) {
         jpeg_encode_engine_cfg_t motor = {.intr_priority = 0, .timeout_ms = 2000};

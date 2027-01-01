@@ -42,7 +42,7 @@ fn maler() {
     sys::fenster(100 << 16 | 299, 40 << 16 | 259, 0x01_00_00_00, 0, None);
     let mut n = 0;
     while MALT.load(Relaxed) {
-        n = (n + 8) & 0xFF;
+        n = if n >= 120 { 8 } else { n + 8 };
         sys::neuzeichnen(3);
         sys::rechteck(300, 260, n << 16 | n << 8 | n);
         std::thread::sleep(Duration::from_millis(30));
@@ -108,6 +108,8 @@ fn http(port: u16, pfad: &str) -> String {
 struct Browser {
     s: Arc<Mutex<TcpStream>>,
     bild: Arc<Mutex<Vec<u16>>>,
+    proben_an: Arc<AtomicBool>,
+    proben: Arc<Mutex<Vec<[u16; 3]>>>,
     /// Zahl der Bilder und Bytes; Verbindung noch offen
     stand: Arc<Mutex<(u32, usize, bool)>>,
     /// Grund, mit dem das Gerät die Verbindung schloss
@@ -170,8 +172,8 @@ impl Browser {
         let kopf = String::from_utf8(kopf).unwrap();
         assert!(kopf.starts_with("HTTP/1.1 101 ") && kopf.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"), "{kopf}");
         let mut lesen = s.try_clone().unwrap();
-        let r = Browser { s: Arc::new(Mutex::new(s)), bild: Arc::new(Mutex::new(Vec::new())), stand: Arc::new(Mutex::new((0, 0, true))), grund: Arc::default() };
-        let (s, bild, stand, grund) = (r.s.clone(), r.bild.clone(), r.stand.clone(), r.grund.clone());
+        let r = Browser { s: Arc::new(Mutex::new(s)), bild: Arc::new(Mutex::new(Vec::new())), proben_an: Arc::default(), proben: Arc::default(), stand: Arc::new(Mutex::new((0, 0, true))), grund: Arc::default() };
+        let (s, bild, proben_an, proben, stand, grund) = (r.s.clone(), r.bild.clone(), r.proben_an.clone(), r.proben.clone(), r.stand.clone(), r.grund.clone());
         std::thread::spawn(move || {
             // ein Rahmen: letzter der Nachricht?, Inhalt
             let mut stueck = |erstes: bool| -> std::io::Result<(bool, Vec<u8>)> {
@@ -218,7 +220,14 @@ impl Browser {
                     *bild.lock().unwrap() = vec![0; gw * gh];
                     continue;
                 }
-                zeichnen(&d, gw, &mut bild.lock().unwrap());
+                {
+                    let mut bild = bild.lock().unwrap();
+                    zeichnen(&d, gw, &mut bild);
+                    if proben_an.load(Relaxed) {
+                        let x = kern::mass::punkte(250) as usize;
+                        proben.lock().unwrap().push([80, 150, 220].map(|y| bild[kern::mass::punkte(y) as usize * gw + x]));
+                    }
+                }
                 let mut z = stand.lock().unwrap();
                 z.0 += 1;
                 z.1 += d.len();
@@ -549,6 +558,7 @@ fn fernbedienung() {
     sys::eingabe::aktivieren(sys::fenster_liste().iter().find(|w| w.titel == "maler").unwrap().slot);
     d.warten(600);
     fern::TEST_STREIFEN_MS.store(3, Relaxed);
+    b2.proben_an.store(true, Relaxed);
     let mut laengstes = Duration::ZERO;
     for y in [60, 170, 280] {
         for _ in 0..3 {
@@ -558,6 +568,11 @@ fn fernbedienung() {
         }
     }
     println!("längstes Stehen: {laengstes:?}");
+    b2.proben_an.store(false, Relaxed);
+    let proben = b2.proben.lock().unwrap();
+    assert!(proben.len() >= 3, "zu wenige Bilder: {}", proben.len());
+    assert!(proben.iter().all(|p| p[0] == p[1] && p[1] == p[2]), "gemischte Bilder: {proben:?}");
+    drop(proben);
     MALT.store(false, Relaxed);
     fern::TEST_STREIFEN_MS.store(0, Relaxed);
     d.bis(|| b2.wie_bildschirm(), "wieder gleiches Bild");
